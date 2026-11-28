@@ -156,11 +156,15 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(html.includes('html[data-theme="light"]{--acc-line:#527923}'));
     assert(html.includes('border-left-width:2px;border-left-color:var(--acc-line)'));
     assert(html.includes('html[data-theme="dark"] .seg button.on{background:rgba(209,248,121,.10)'));
-    assert(html.includes('html[data-theme="dark"] .tabbar{background:rgba(6,22,18,.97)'));
+    assert(html.includes('html[data-theme="dark"] .tabbar{background:linear-gradient(180deg,rgba(31,72,60,.98)'));
+    assert(html.includes('html[data-theme="light"] .tabbar{background:linear-gradient(180deg,#edf2e0'));
     assert(html.includes('.tabbar .tb{padding:7px 0 9px;gap:3px;font-size:11px}'));
     assert(html.includes('.tb-ic{width:32px;height:28px}.tb-ic svg{width:22px;height:22px}'));
-    assert(html.includes('.tabbar{padding-bottom:max(24px,env(safe-area-inset-bottom))}'));
-    assert(html.includes('padding:20px 16px calc(92px + max(24px,env(safe-area-inset-bottom)))'));
+    assert(!html.includes('padding-bottom:max(24px,env(safe-area-inset-bottom))'));
+    assert(html.includes('padding:20px 16px calc(92px + env(safe-area-inset-bottom))'));
+    assert(html.includes("if(typeof navigator!=='undefined'&&/Android/i.test(navigator.userAgent))document.documentElement.classList.add('is-android')"));
+    assert(html.includes('html.is-android .tabbar{left:28px;right:28px;bottom:28px'));
+    assert(html.includes('html.is-android main{padding-bottom:calc(92px + 64px)}'));
   });
   await test('自动化分类筛选与AI试跑合并，导出入移到设置',async()=>{
     const autos=html.slice(html.indexOf('<section id="tab-autos">'),html.indexOf('<section id="tab-groups">'));

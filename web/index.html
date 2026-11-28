@@ -445,9 +445,9 @@ html[data-theme="light"] header{background:rgba(243,242,233,.9)}
 .logo .dot.on{background:var(--ok);box-shadow:0 0 0 4px var(--ok-soft)}
 #accountTop{background-color:var(--panel);border-color:var(--hair2);font-weight:600}
 .icon,.pill{background:transparent;border-color:var(--hair2);border-radius:10px}.icon:hover,.pill:hover{background:var(--acc-soft);border-color:rgba(209,248,121,.45);color:var(--acc)}
-main{width:min(100%,680px);max-width:none;padding:20px 16px calc(92px + max(24px,env(safe-area-inset-bottom)));margin-inline:auto}
+main{width:min(100%,680px);max-width:none;padding:20px 16px calc(92px + env(safe-area-inset-bottom));margin-inline:auto}
 .tabbar{padding-bottom:env(safe-area-inset-bottom);background:rgba(11,33,30,.92);border-color:var(--hair);backdrop-filter:saturate(130%) blur(18px)}
-html[data-theme="light"] .tabbar{background:rgba(243,242,233,.94)}
+html[data-theme="light"] .tabbar{background:linear-gradient(180deg,#edf2e0,#e3ebd0)}
 .tabbar .tb{min-width:0;padding:8px 2px 9px;color:var(--dim)}.tabbar .tb.act{color:var(--acc)}
 .tabbar .tb.act .tb-ic{background:var(--acc-soft);box-shadow:inset 0 0 0 1px rgba(209,248,121,.12)}
 .page-head{margin:2px 2px 15px;padding-left:12px;border-left:3px solid var(--acc)}.page-head h1{font-size:22px;letter-spacing:-.025em}.page-head p{color:var(--sub)}
@@ -592,9 +592,8 @@ html[data-theme="dark"] .page-head h1,html[data-theme="dark"] section>h2{font-we
 html[data-theme="dark"] body::before{background:radial-gradient(560px 260px at 8% -4%,rgba(66,132,96,.13),transparent 68%),radial-gradient(520px 240px at 96% 12%,rgba(209,248,121,.025),transparent 64%)}
 html[data-theme="dark"] .seg button.on{background:rgba(209,248,121,.10);border-color:rgba(209,248,121,.45);color:var(--acc)}
 @media(max-width:759px){
-  .tabbar{padding-bottom:max(24px,env(safe-area-inset-bottom))}
-  html[data-theme="dark"] .tabbar{background:rgba(6,22,18,.97);border-top-color:rgba(164,185,172,.22);box-shadow:0 -10px 26px -16px rgba(0,0,0,.75)}
-  html[data-theme="light"] .tabbar{border-top-color:rgba(38,74,55,.18);box-shadow:0 -8px 22px -18px rgba(33,67,51,.25)}
+  html[data-theme="dark"] .tabbar{background:linear-gradient(180deg,rgba(31,72,60,.98),rgba(24,58,48,.98));border-top-color:rgba(209,248,121,.32);box-shadow:0 -12px 30px -20px rgba(0,0,0,.85),inset 0 1px 0 rgba(209,248,121,.08)}
+  html[data-theme="light"] .tabbar{border-top:1px solid rgba(82,121,35,.24);box-shadow:0 -12px 28px -22px rgba(33,67,51,.3),inset 0 1px 0 rgba(255,255,255,.55)}
 }
 @media(max-width:560px){
   .tabbar .tb{padding:7px 0 9px;gap:3px;font-size:11px}.tabbar .tb.act{font-weight:600}
@@ -602,6 +601,11 @@ html[data-theme="dark"] .seg button.on{background:rgba(209,248,121,.10);border-c
   .tabbar .tb.act .tb-ic{box-shadow:inset 0 0 0 1px var(--acc-soft2);border-radius:10px}
 }
 input[aria-invalid="true"]{border-color:var(--err)!important;box-shadow:0 0 0 3px var(--err-soft)!important}
+@media(max-width:759px){
+  html.is-android .tabbar{left:28px;right:28px;bottom:28px;max-width:none;border:1px solid rgba(209,248,121,.36);border-radius:20px;padding-bottom:0;background:linear-gradient(180deg,rgba(31,72,60,.98),rgba(22,55,45,.98));box-shadow:0 14px 34px -16px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,255,255,.06)}
+  html.is-android[data-theme="light"] .tabbar{background:linear-gradient(180deg,#eef2e1,#e2ebcf);border-color:rgba(82,121,35,.26);box-shadow:0 12px 28px -18px rgba(33,67,51,.32),inset 0 1px 0 rgba(255,255,255,.55)}
+  html.is-android main{padding-bottom:calc(92px + 64px)}
+}
 </style>
 </head>
 <body>
@@ -2242,6 +2246,7 @@ input[aria-invalid="true"]{border-color:var(--err)!important;box-shadow:0 0 0 3p
 
 <script>
 // ---------- 工具 ----------
+if(typeof navigator!=='undefined'&&/Android/i.test(navigator.userAgent))document.documentElement.classList.add('is-android');
 const $=s=>document.querySelector(s);
 let state={tg:{},logged_in:false,running:true};
 const EMOJIS=["👍","👎","❤","🔥","🥰","👏","😁","🤔","🤯","😱","🤬","😢","🎉","🤩","🤮","💩","🙏","👌","🤡","🥱","🥴","😍","🐳","🌚","🌭","🍌","🍎","😘","😎","🆒","🆕","🏆","✌","🍾","🖖","😭","😅","🥳","🎃","🙃","🤝","🗿","🛸","🤗","😴","😂","💅","🎊","🥂","😈"];
