@@ -368,6 +368,7 @@ input[type=time],input[type=date],input[type=datetime-local]{max-width:100%;min-
 .fold .fold-h{display:flex;align-items:center;gap:9px;cursor:pointer;user-select:none;padding:0;-webkit-touch-callout:none}
 .card.fold{transition:transform .14s ease,box-shadow .14s ease}
 .card.fold.reordering{visibility:hidden;pointer-events:none}
+.reorder-ghost .cnt{display:none}
 .reorder-ghost{position:fixed!important;left:0!important;top:0!important;z-index:1000!important;margin:0!important;pointer-events:none!important;visibility:visible!important;transform-origin:center;transition:transform .1s ease-out;border-color:var(--acc)!important;box-shadow:0 18px 42px -14px rgba(0,0,0,.55),0 0 0 2px var(--acc-soft)!important;opacity:.97}
 #tab-autos>.card.fold>.fold-h .cnt,#tab-settings>.card.fold>.fold-h .cnt{display:none}
 body.reorder-active{user-select:none;-webkit-user-select:none}
@@ -2641,18 +2642,34 @@ function reorderCleanup(state,save){
   }
   if(reorderState===state)reorderState=null;
 }
+function reorderLayoutTop(section,card){
+  const parent=card.offsetParent||section;
+  return parent.getBoundingClientRect().top+card.offsetTop;
+}
+function reorderSpotAt(section,dragged,y){
+  const cards=outerFoldCards(section).filter(c=>c!==dragged&&c.getBoundingClientRect().height>0);
+  for(const card of cards){
+    if(y<reorderLayoutTop(section,card)+card.offsetHeight/2)return{target:card,before:true};
+  }
+  const last=cards[cards.length-1];
+  return last?{target:last,before:false}:null;
+}
 function reorderFlip(section,dragged,change){
   const cards=outerFoldCards(section).filter(c=>c!==dragged&&c.getBoundingClientRect().height>0);
-  const before=new Map(cards.map(c=>[c,c.getBoundingClientRect().top]));
+  const before=new Map(cards.map(c=>{
+    clearTimeout(c._reorderTimer);
+    return [c,c.getBoundingClientRect().top];
+  }));
   change();
-  const after=new Map(cards.map(c=>[c,c.getBoundingClientRect().top]));
   for(const card of cards){
-    const delta=before.get(card)-after.get(card);
-    if(!delta)continue;
-    card.style.transition='none';card.style.transform='translateY('+delta+'px)';card.style.willChange='transform';
+    const start=before.get(card)-reorderLayoutTop(section,card);
+    if(Math.abs(start)<1)continue;
+    card.style.transition='none';card.style.transform='translateY('+start+'px)';card.style.willChange='transform';
     card.getBoundingClientRect();
-    card.style.transition='transform .18s cubic-bezier(.2,.7,.2,1)';card.style.transform='';
-    setTimeout(()=>{card.style.transition='';card.style.transform='';card.style.willChange=''},240);
+    card.style.transition='transform .16s cubic-bezier(.2,.7,.2,1)';card.style.transform='';
+    card._reorderTimer=setTimeout(()=>{
+      card.style.transition='';card.style.transform='';card.style.willChange='';
+    },210);
   }
 }
 function makeReorderGhost(state){
@@ -2662,11 +2679,11 @@ function makeReorderGhost(state){
   ghost.querySelectorAll('.fold-b').forEach(el=>el.remove());
   ghost.classList.remove('open','reordering');ghost.classList.add('reorder-ghost');
   ghost.style.width=rect.width+'px';
-  state.offsetX=state.x-rect.left;state.offsetY=state.y-rect.top;
-  ghost.style.transform='translate3d('+rect.left+'px,'+rect.top+'px,0) scale(.97)';
+  state.offsetX=state.x-rect.left;state.offsetY=state.y-rect.top;state.ghostMoves=0;
+  ghost.style.transform='translate3d('+rect.left+'px,'+(rect.top-8)+'px,0) scale(.97)';
   document.body.appendChild(ghost);
   state.ghost=ghost;
-  requestAnimationFrame(()=>{if(state.ghost===ghost&&ghost.parentNode)ghost.style.transform='translate3d('+rect.left+'px,'+rect.top+'px,0) scale(1.03)'});
+  requestAnimationFrame(()=>{if(state.ghost===ghost&&ghost.parentNode&&!state.ghostMoves)ghost.style.transform='translate3d('+rect.left+'px,'+(rect.top-8)+'px,0) scale(1.03)'});
 }
 function bindReorderGlobals(){
   if(reorderGlobalBound)return;reorderGlobalBound=true;
@@ -2677,13 +2694,15 @@ function bindReorderGlobals(){
       return;
     }
     e.preventDefault();
-    if(state.ghost)state.ghost.style.transform='translate3d('+(e.clientX-state.offsetX)+'px,'+(e.clientY-state.offsetY)+'px,0) scale(1.03)';
-    const node=document.elementFromPoint(e.clientX,e.clientY);
-    const target=node&&node.closest&&node.closest('.card.fold');
-    if(target&&target!==state.card&&target.parentElement===state.section){
-      const rect=target.getBoundingClientRect();
-      const before=e.clientY<rect.top+rect.height/2;
-      reorderFlip(state.section,state.card,()=>state.section.insertBefore(state.card,before?target:target.nextSibling));
+    state.ghostMoves=(state.ghostMoves||0)+1;
+    if(state.ghost){
+      state.ghost.style.transition='none';
+      state.ghost.style.transform='translate3d('+(e.clientX-state.offsetX)+'px,'+(e.clientY-state.offsetY-8)+'px,0) scale(1.03)';
+    }
+    const spot=reorderSpotAt(state.section,state.card,e.clientY);
+    if(spot&&spot.target){
+      const card=state.card, same=spot.before?card.nextElementSibling===spot.target:card.previousElementSibling===spot.target;
+      if(!same)reorderFlip(state.section,card,()=>state.section.insertBefore(card,spot.before?spot.target:spot.target.nextSibling));
     }
     const height=(window.innerHeight||document.documentElement.clientHeight||0);
     if(e.clientY<72)window.scrollBy(0,-10);
