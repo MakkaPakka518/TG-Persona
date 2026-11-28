@@ -165,6 +165,7 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(html.includes("if(typeof navigator!=='undefined'&&/Android/i.test(navigator.userAgent))document.documentElement.classList.add('is-android')"));
     assert(html.includes('html.is-android .tabbar{left:28px;right:28px;bottom:28px'));
     assert(html.includes('html.is-android main{padding-bottom:calc(92px + 64px)}'));
+    assert(html.includes('M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2')&&html.includes('M22 21v-2a4 4 0 0 0-3-3.87'));
   });
   await test('自动化分类筛选与AI试跑合并，导出入移到设置',async()=>{
     const autos=html.slice(html.indexOf('<section id="tab-autos">'),html.indexOf('<section id="tab-groups">'));
