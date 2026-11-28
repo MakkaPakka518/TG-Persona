@@ -1521,6 +1521,15 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     await ex("healthAction(9,'ack')");resolve=requests.filter(([p])=>p==='/api/anomalies/9/resolve').at(-1);assert.deepStrictEqual(JSON.parse(resolve[1].body),{action:'ack'});
     app.loadAutos=oldLoadAutos;app.loadState=oldLoadState;app.window.confirm=oldConfirm;app.api=realApi;ex(`selectedAccount=${JSON.stringify(oldAccount)};accountEpoch=${oldEpoch}`);
   });
+  await test('自动与设置只对外层折叠卡启用长按排序',async()=>{
+    assert(html.includes('function setupLongPressReorder'));
+    assert(html.includes("REORDER_KEYS={autos:'tgp_order_autos',settings:'tgp_order_settings'}"));
+    assert(html.includes("card.parentElement!==section")&&html.includes("card.classList.contains('fold')"));
+    assert(html.includes("setupLongPressReorder(document.querySelector('#tab-autos'),REORDER_KEYS.autos)"));
+    assert(html.includes("setupLongPressReorder(document.querySelector('#tab-settings'),REORDER_KEYS.settings)"));
+    assert(html.includes('id="configIoCard"'));
+    assert(html.includes("document.addEventListener('touchmove'")&&html.includes('{passive:false}'));
+  });
   await test('共享库修改后旧图标选择失效，重新加载再选择',async()=>{
     ex('openIconPicker();acceptIcons(iconsFixture)');const old=q('#iconGrid').children[0];const before=q('#sIconUrl').value;app.api=async()=>({libraries:[{id:'l',enabled:false}],ok:true});await ex("updateIconLibrary('l',{enabled:false})");old.listeners.click();assert.strictEqual(q('#sIconUrl').value,before);assert.strictEqual(ex('iconsLoaded'),false);assert.strictEqual(q('#iconGrid').children.length,0);
   });
