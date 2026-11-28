@@ -1533,6 +1533,8 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(html.includes('.id-card .grow{flex:1;min-width:0}'));
     assert(html.includes('.reorder-ghost .cnt{display:none}')&&html.includes('function reorderLayoutTop'));
     assert(html.includes("document.addEventListener('touchmove'")&&html.includes('{passive:false}'));
+    const autos=['registerHubCard','redpacketCard','gameCard','waterAiCard','signinCard','aiTestCard','keepaliveCard','embyKaCard','customCard','aiAssistantCard'];
+    let last=-1;for(const id of autos){const pos=html.indexOf('id="'+id+'"');assert(pos>last);last=pos;}
   });
   await test('共享库修改后旧图标选择失效，重新加载再选择',async()=>{
     ex('openIconPicker();acceptIcons(iconsFixture)');const old=q('#iconGrid').children[0];const before=q('#sIconUrl').value;app.api=async()=>({libraries:[{id:'l',enabled:false}],ok:true});await ex("updateIconLibrary('l',{enabled:false})");old.listeners.click();assert.strictEqual(q('#sIconUrl').value,before);assert.strictEqual(ex('iconsLoaded'),false);assert.strictEqual(q('#iconGrid').children.length,0);

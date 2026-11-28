@@ -820,41 +820,6 @@ input[aria-invalid="true"]{border-color:var(--err)!important;box-shadow:0 0 0 3p
       <button type="button" data-auto-view="keepalive" onclick="setAutoView('keepalive')">保号</button>
       <button type="button" data-auto-view="custom" onclick="setAutoView('custom')">自定义</button>
     </div>
-    <div class="card fold" id="aiAssistantCard" data-auto-cat="tool">
-      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="m12 3-1.9 5.7a2 2 0 0 1-1.4 1.4L3 12l5.7 1.9a2 2 0 0 1 1.4 1.4L12 21l1.9-5.7a2 2 0 0 1 1.4-1.4L21 12l-5.7-1.9a2 2 0 0 1-1.4-1.4z"/></svg>AI 助手 · 生成 / 试跑</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
-      <div class="fold-b">
-        <div class="seg ai-tool-tabs" id="aiToolTabs" role="tablist" aria-label="AI 助手功能">
-          <button type="button" class="on" data-ai-tool="draft" onclick="switchAITool('draft')">生成任务</button>
-          <button type="button" data-ai-tool="run" onclick="switchAITool('run')">AI 试跑</button>
-        </div>
-        <div id="aiDraftPane">
-          <label for="aiDraftText">告诉我你想做什么</label>
-          <textarea id="aiDraftText" rows="4" maxlength="2000" placeholder="每天 08:00–09:00 给 @xxxbot 发 /start，等 2 秒点签到按钮，点完再等 3 秒，成功回复包含签到成功。" oninput="invalidateAIDraft()"></textarea>
-          <div class="hint">使用设置中已启用的 AI API，按列表轮询并在失败时自动切换。描述会发送给 AI，可能产生费用，请勿填写密码、密钥或登录码。只生成配置，不会发 Telegram 消息。</div>
-          <button type="button" class="btn" id="aiDraftBtn" onclick="generateAIDraft()">生成预览</button>
-          <pre class="hint" id="aiDraftResult" role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
-          <div class="flex" style="gap:8px;flex-wrap:wrap">
-            <button class="ghost" type="button" id="aiDraftFill" disabled onclick="fillAIDraft()">填入新建表单</button>
-            <button class="ghost" type="button" id="aiDraftSave" disabled onclick="saveAIDraft()">确认保存为停用任务</button>
-          </div>
-        </div>
-        <div id="aiRunPane" class="hidden">
-          <label for="aiRunTarget">试跑目标</label>
-          <input type="text" id="aiRunTarget" maxlength="256" placeholder="@bot 用户名、群 ID 或已保存会话">
-          <label for="aiRunGoal">告诉 AI 你想完成什么</label>
-          <textarea id="aiRunGoal" rows="3" maxlength="2000" placeholder="例如：给这个机器人签到，遇到古诗填空就选正确的字，看到签到成功再停。"></textarea>
-          <div class="hint">AI 会读取目标会话最近消息和按钮，逐步决定发送、点击或等待，并展示每一步的观察、判断和结果。请先确认目标和诉求，试跑会真实发送消息/点击按钮。</div>
-          <div class="flex" style="gap:8px;flex-wrap:wrap">
-            <button class="btn" type="button" id="aiRunStart" onclick="startAIRun()">开始试跑</button>
-            <button class="ghost" type="button" id="aiRunStop" disabled onclick="stopAIRun()">停止</button>
-            <button class="ghost" type="button" id="aiRunSave" disabled onclick="saveAIRunScript()">保存为停用任务</button>
-            <button class="ghost" type="button" id="aiRunEdit" disabled onclick="editAIRunScript()">填入表单核对</button>
-          </div>
-          <pre id="aiRunTrace" class="hint" role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto"></pre>
-        </div>
-      </div>
-    </div>
-
     <div class="card fold" id="registerHubCard" data-auto-cat="register">
       <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>抢注</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b" id="registerHubBody">
@@ -1150,49 +1115,48 @@ input[aria-invalid="true"]{border-color:var(--err)!important;box-shadow:0 0 0 3p
 
 
 
-    <div class="card fold" id="aiTestCard" data-auto-cat="tool">
-      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M7 21h10M12 17a5 5 0 0 0 5-5V5a2 2 0 0 0-4 0v6M5 12a7 7 0 0 0 7 7 7 7 0 0 0 7-7"/></svg>能力测试</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+
+    <div class="card fold" id="redpacketCard" data-auto-cat="interact">
+      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M20 12v10H4V12M12 22v-7M2 8h20v4H2zM12 2a3 3 0 0 0-3 3v3h6V5a3 3 0 0 0-3-3z"/></svg>抢红包</span><span class="cnt" id="aCntPack">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
-        <div class="seg" id="aiTestSeg">
-          <button class="on" type="button" data-ai-test-mode="captcha">验证码识别</button>
-          <button type="button" data-ai-test-mode="image">图片识别</button>
-          <button type="button" data-ai-test-mode="poem">古诗填空</button>
-        </div>
-        <div id="aiTestCaptchaSettings" style="margin-top:14px">
-          <div class="recognition-switches">
-            <label><input type="checkbox" id="sAiOn"> 启用 AI 识别</label>
-            <label><input type="checkbox" id="sOcrOn"> 启用本地 OCR</label>
-          </div>
-          <div class="hint" id="aiTestChannelHint" style="margin-top:8px"></div>
-          <button class="btn" type="button" style="margin-top:12px" onclick="saveSettings()">保存识别开关</button>
-        </div>
-        <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--hair)">
-          <label>测试使用的 AI API（可多选）</label>
-          <div id="aiTestProviders" class="grp-pick"></div>
-          <div class="hint">不选择表示使用全部已启用 API；选中多条时失败自动切换。</div>
-          <div id="aiTestImagePromptWrap" class="hidden">
-            <label for="aiTestImageAction">图片识别测试</label>
-            <select id="aiTestImageAction">
-              <option value="reply" selected>识别并输出答案</option>
-              <option value="click">从候选项中选择</option>
-            </select>
-            <div id="aiTestImageOptionsWrap" class="hidden">
-              <label for="aiTestImageOptions">候选项（每行一个，与机器人按钮文字一致）</label>
-              <textarea id="aiTestImageOptions" maxlength="4000" rows="4" placeholder="苹果&#10;香蕉&#10;橙子"></textarea>
+        <button class="btn addtask" type="button" onclick="openAutoForm('redpacket')">＋ 添加抢红包任务</button>
+        <div id="aListPack"></div>
+        <div class="empty" id="aEmptyPack">暂无抢红包任务,点上面按钮添加</div>
+        <div class="autof" id="af-redpacket"><div class="autof-card"><div class="autof-head"><b>新增 / 编辑抢红包任务</b><button class="ghost" type="button" onclick="closeAutoForm('redpacket')">关闭</button></div><form onsubmit="saveAuto('redpacket');return false">
+          <label>任务名称</label>
+          <input type="text" id="rpName" placeholder="如: 群红包自动领取">
+          <label>监控群</label>
+          <div class="hint" style="margin:0 0 8px">不勾 = 全部监听群</div>
+          <div id="pGroups" class="grp-pick"></div>
+          <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="pSuccessReply" style="width:auto" onchange="toggleRedpacketReply()"> 抢到后回群发一条</label>
+          <div id="pSuccessReplyBox" class="hidden">
+            <div class="flex">
+              <div><label>延时(秒)</label><input type="number" id="pSuccessDelay" value="40" min="0" max="600"></div>
             </div>
-            <label for="aiTestImagePrompt">图片识别提示词</label>
-            <textarea id="aiTestImagePrompt" maxlength="2000" rows="5">你是一个高精度的验证码，图像识别和古诗填空助手。请仔细观察图片中的核心事物、场景、服装、物品或者古诗，并根据机器人题目说明给出最匹配名称或者古诗填空的字。必须且只能输出答案本身，严禁输出任何多余字符、标点符号、解释、理由或思考过程！</textarea>
-            <div class="flex" style="gap:8px;margin-top:8px"><button class="ghost" type="button" onclick="applyDefaultImagePrompt()">恢复默认提示词</button><div class="hint" style="margin:0;align-self:center">改坏了随时点这里还原</div></div>
-            <div class="hint" id="aiTestModeHint">模型回答会直接用于签到，请让提示词要求只输出答案。图片识别仅使用 AI，不回退本地 OCR。</div>
+            <label for="pSuccessText">回复内容</label>
+            <input type="text" id="pSuccessText" placeholder="如: 领到了">
+            <div class="hint">AI 水群开启时不发这条，避免同一件事说两遍。</div>
           </div>
-          <label for="captchaTestFile" id="aiTestUploadLabel">上传验证码图片（PNG / JPG / WebP，最大 2MB）</label>
-          <input type="file" id="captchaTestFile" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" onchange="previewCaptchaFile()" style="max-width:100%">
-          <img id="captchaTestPreview" alt="待识别图片预览" style="display:none;max-width:100%;max-height:160px;object-fit:contain;margin-top:12px">
-          <div id="captchaTestLengthWrap"><label for="captchaTestLength">期望字符数（可选，0 表示不限）</label><input type="number" id="captchaTestLength" min="0" max="16" step="1" value="0" inputmode="numeric"></div>
-          <button class="ghost" type="button" id="captchaTestBtn" disabled style="margin-top:12px" onclick="testCaptchaRecognition()">开始验证码识别</button>
-          <div class="hint">选择图片只在本地预览；点击识别才上传。</div>
-          <div id="captchaTestResult" class="hint" role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere"></div>
-        </div>
+          <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="pAiFlock" style="width:auto" onchange="toggleRedpacketFlock()"> 抢到后 AI 观察群聊</label>
+          <div id="pAiFlockBox" class="hidden">
+            <div class="flex">
+              <div><label>观察窗口(秒)</label><input type="number" id="pAiWindow" value="40" min="10" max="600"></div>
+            </div>
+            <label for="pAiPrompt">人格提示词</label>
+            <textarea id="pAiPrompt" rows="7" placeholder="留空使用内置红包人格"></textarea>
+            <button class="ghost" type="button" onclick="resetRedpacketPrompt()">恢复默认人格</button>
+            <div class="hint">窗口内按聊天内容判断：明确质疑才否认，打招呼可轻回一句，闲聊不接。</div>
+          </div>
+          <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="pCdUnlimited" style="width:auto"> 冷却不限制</label>
+          <div class="flex">
+            <div><label>同群冷却(秒)</label><input type="number" id="rpCd" value="5" min="0"></div>
+          </div>
+          <div class="hint">只点击红包自身的回调按钮（data 以 red_envelope 开头）；链接类、跳转类按钮一律不点（群里可能夹带盗号钓鱼链接）。按钮文案会变，所以不按文字识别。</div>
+          <div class="flex" style="margin-top:14px">
+            <button class="btn" type="submit">保存</button>
+            <button class="ghost" type="button" onclick="cancelAutoEdit('redpacket')" id="rpCancel" style="display:none">取消编辑</button>
+          </div>
+        </form></div></div>
       </div>
     </div>
 
@@ -1241,6 +1205,7 @@ input[aria-invalid="true"]{border-color:var(--err)!important;box-shadow:0 0 0 3p
         </div>
       </div>
     </div>
+
 
     <div class="card fold" id="waterAiCard" data-auto-cat="interact">
       <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM19 8v6M22 11h-6"/></svg>AI 水群</span><span class="cnt" id="waterAiCount">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
@@ -1311,6 +1276,7 @@ input[aria-invalid="true"]{border-color:var(--err)!important;box-shadow:0 0 0 3p
         <div class="hint" style="margin-top:12px">水群任务会继承当前账号在「设置 → AI 学习」中的学习记忆。</div>
       </div>
     </div>
+
     <div class="card fold" id="signinCard" data-auto-cat="signin">
       <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M9 11l3 3 8-8M21 12a9 9 0 1 1-9-9"/></svg>签到任务</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
@@ -1537,6 +1503,167 @@ input[aria-invalid="true"]{border-color:var(--err)!important;box-shadow:0 0 0 3p
     </div>
 
 
+
+    <div class="card fold" id="aiTestCard" data-auto-cat="tool">
+      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M7 21h10M12 17a5 5 0 0 0 5-5V5a2 2 0 0 0-4 0v6M5 12a7 7 0 0 0 7 7 7 7 0 0 0 7-7"/></svg>能力测试</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+      <div class="fold-b">
+        <div class="seg" id="aiTestSeg">
+          <button class="on" type="button" data-ai-test-mode="captcha">验证码识别</button>
+          <button type="button" data-ai-test-mode="image">图片识别</button>
+          <button type="button" data-ai-test-mode="poem">古诗填空</button>
+        </div>
+        <div id="aiTestCaptchaSettings" style="margin-top:14px">
+          <div class="recognition-switches">
+            <label><input type="checkbox" id="sAiOn"> 启用 AI 识别</label>
+            <label><input type="checkbox" id="sOcrOn"> 启用本地 OCR</label>
+          </div>
+          <div class="hint" id="aiTestChannelHint" style="margin-top:8px"></div>
+          <button class="btn" type="button" style="margin-top:12px" onclick="saveSettings()">保存识别开关</button>
+        </div>
+        <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--hair)">
+          <label>测试使用的 AI API（可多选）</label>
+          <div id="aiTestProviders" class="grp-pick"></div>
+          <div class="hint">不选择表示使用全部已启用 API；选中多条时失败自动切换。</div>
+          <div id="aiTestImagePromptWrap" class="hidden">
+            <label for="aiTestImageAction">图片识别测试</label>
+            <select id="aiTestImageAction">
+              <option value="reply" selected>识别并输出答案</option>
+              <option value="click">从候选项中选择</option>
+            </select>
+            <div id="aiTestImageOptionsWrap" class="hidden">
+              <label for="aiTestImageOptions">候选项（每行一个，与机器人按钮文字一致）</label>
+              <textarea id="aiTestImageOptions" maxlength="4000" rows="4" placeholder="苹果&#10;香蕉&#10;橙子"></textarea>
+            </div>
+            <label for="aiTestImagePrompt">图片识别提示词</label>
+            <textarea id="aiTestImagePrompt" maxlength="2000" rows="5">你是一个高精度的验证码，图像识别和古诗填空助手。请仔细观察图片中的核心事物、场景、服装、物品或者古诗，并根据机器人题目说明给出最匹配名称或者古诗填空的字。必须且只能输出答案本身，严禁输出任何多余字符、标点符号、解释、理由或思考过程！</textarea>
+            <div class="flex" style="gap:8px;margin-top:8px"><button class="ghost" type="button" onclick="applyDefaultImagePrompt()">恢复默认提示词</button><div class="hint" style="margin:0;align-self:center">改坏了随时点这里还原</div></div>
+            <div class="hint" id="aiTestModeHint">模型回答会直接用于签到，请让提示词要求只输出答案。图片识别仅使用 AI，不回退本地 OCR。</div>
+          </div>
+          <label for="captchaTestFile" id="aiTestUploadLabel">上传验证码图片（PNG / JPG / WebP，最大 2MB）</label>
+          <input type="file" id="captchaTestFile" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" onchange="previewCaptchaFile()" style="max-width:100%">
+          <img id="captchaTestPreview" alt="待识别图片预览" style="display:none;max-width:100%;max-height:160px;object-fit:contain;margin-top:12px">
+          <div id="captchaTestLengthWrap"><label for="captchaTestLength">期望字符数（可选，0 表示不限）</label><input type="number" id="captchaTestLength" min="0" max="16" step="1" value="0" inputmode="numeric"></div>
+          <button class="ghost" type="button" id="captchaTestBtn" disabled style="margin-top:12px" onclick="testCaptchaRecognition()">开始验证码识别</button>
+          <div class="hint">选择图片只在本地预览；点击识别才上传。</div>
+          <div id="captchaTestResult" class="hint" role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere"></div>
+        </div>
+      </div>
+    </div>
+
+
+    <div class="card fold" id="keepaliveCard" data-auto-cat="keepalive">
+      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M4 4h16v12H5.2L4 17.5z"/><path d="M8 9h8M8 12h5"/></svg>群聊保号</span><span class="cnt" id="aCntKeep">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+      <div class="fold-b">
+        <div class="hint" style="margin-bottom:10px">每隔一段时间在指定群发一条内容,可设置发完 N 秒删除(Emby 保号常用)</div>
+        <button class="btn addtask" type="button" onclick="openAutoForm('keepalive')">＋ 添加群聊发言任务</button>
+        <div id="aListKeep"></div>
+        <div class="empty" id="aEmptyKeep">暂无群聊发言任务,点上面按钮添加</div>
+        <div class="autof" id="af-keepalive"><div class="autof-card"><div class="autof-head"><b>新增 / 编辑群聊发言任务</b><button class="ghost" type="button" onclick="closeAutoForm('keepalive')">关闭</button></div><form onsubmit="saveAuto('keepalive');return false">
+          <label>任务名称</label>
+          <input type="text" id="kName" placeholder="如: 星影保号">
+          <label>目标群(@用户名 或群ID)</label>
+          <input type="text" id="kTarget" placeholder="如: @some_chat 或 -1001234567890">
+          <label>发送内容(多条用 || 分隔随机选一条,支持 {num:N} {word:N} {uuid})</label>
+          <textarea id="kText" rows="3" placeholder="签到一下,保持活跃||冒个泡"></textarea>
+          <div class="flex">
+            <div style="flex:2"><label>间隔</label><input type="number" id="kEvery" value="7" min="1"></div>
+            <div style="flex:1"><label>单位</label>
+              <select id="kUnit">
+                <option value="86400">天</option>
+                <option value="3600">小时</option>
+                <option value="60">分钟</option>
+              </select>
+            </div>
+          </div>
+          <label>发送后删除(秒,0 = 不删除)</label>
+          <input type="number" id="kDel" value="10" min="0" max="86400">
+          <div class="hint">删除是「发完等 N 秒再删」,不是编辑为空白;0 表示一直保留</div>
+          <div class="flex" style="margin-top:14px">
+            <button class="btn" type="submit">保存</button>
+            <button class="ghost" type="button" onclick="cancelAutoEdit('keepalive')" id="kCancel" style="display:none">取消编辑</button>
+          </div>
+        </form></div></div>
+      </div>
+    </div>
+
+
+    <div class="card fold" id="embyKaCard" data-auto-cat="keepalive">
+      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M3 5h18v14H3z"/><path d="M10 9l5 3-5 3z"/></svg>观看保号</span><span class="cnt" id="embyKaCount">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+      <div class="fold-b">
+        <div class="hint" style="margin-bottom:10px">用固定的设备身份（Client / Device / 版本 / UA / DeviceId）定时模拟一次真实观看：打开媒体库 → 浏览详情 → 起播缓冲 → 正常观看 / 网络卡顿 / 拖进度条 → 退出，结束后自动清掉播放记录。</div>
+        <div class="hint" style="margin-bottom:10px">设备身份绑定后不再变动。Emby 一般限制设备登录数，每次换 DeviceId 都会多出一台设备，所以这里只允许「新建时挑一次」。</div>
+        <div class="flex" style="gap:8px;flex-wrap:wrap;margin-bottom:10px">
+          <button class="btn addtask" type="button" onclick="openEmbyForm()">＋ 添加保号账号</button>
+          <button class="ghost" type="button" onclick="openKaCenter()">保活中心</button>
+        </div>
+        <div id="embyKaList"></div>
+        <div class="empty" id="embyKaEmpty">暂无观看保号账号，点上面按钮添加</div>
+        <div class="autof" id="embyForm"><div class="autof-card"><div class="autof-head"><b id="embyFormTitle">新增观看保号账号</b><button class="ghost" type="button" onclick="closeEmbyForm()">关闭</button></div>
+          <form onsubmit="saveEmbyAccount();return false">
+            <label for="eName">账号名称</label><input type="text" id="eName" maxlength="60" placeholder="如: 星影主号" required>
+            <label for="eBase">站点地址</label><input type="text" id="eBase" maxlength="300" placeholder="https://emby.example.com" required>
+            <div class="flex">
+              <div style="flex:1"><label for="eUser">用户名</label><input type="text" id="eUser" maxlength="120" autocomplete="off"></div>
+              <div style="flex:1"><label for="ePass">密码</label><input type="password" id="ePass" maxlength="300" autocomplete="off" placeholder="留空不修改"></div>
+            </div>
+            <label for="eApiKey">API Key（可选，优先于账号密码）</label><input type="text" id="eApiKey" maxlength="400" autocomplete="off" placeholder="留空则用上面的账号密码登录">
+            <label for="eTpl">身份模板</label><select id="eTpl" onchange="applyEmbyTemplate(this.value)"><option value="">自定义 / 使用全局默认</option></select>
+            <div class="flex">
+              <div style="flex:1"><label for="eClient">Client</label><input type="text" id="eClient" maxlength="40"></div>
+              <div style="flex:1"><label for="eVersion">Version</label><input type="text" id="eVersion" maxlength="40"></div>
+            </div>
+            <div class="flex">
+              <div style="flex:1"><label for="eDevice">Device</label><input type="text" id="eDevice" maxlength="60"></div>
+              <div style="flex:1"><label for="eDeviceId">DeviceId</label><input type="text" id="eDeviceId" maxlength="64"></div>
+            </div>
+            <label for="eUa">User-Agent</label><input type="text" id="eUa" maxlength="300">
+            <div class="flex" style="gap:8px;margin-top:8px;flex-wrap:wrap">
+              <button class="ghost" type="button" onclick="randomEmbyDeviceId()">随机生成 DeviceId</button>
+              <button class="ghost" type="button" onclick="applyEmbyTemplate('senplayer')">套用 SenPlayer</button>
+            </div>
+            <div class="hint">保存时校验身份自洽：UA 必须以 Client 开头且包含 Version，Client 不能是 Web 身份。</div>
+            <div class="flex">
+              <div style="flex:1"><label for="eInterval">间隔上限（天）</label><input type="number" id="eInterval" min="0.1" max="60" step="0.1" value="3"></div>
+              <div style="flex:1"><label for="eCap">拉流上限（MB）</label><input type="number" id="eCap" min="20" max="1024" value="400"></div>
+            </div>
+            <div class="hint">实际观看时间在「上限的一半 ~ 上限」之间随机挑一天、随机挑时刻（比如上限填 20 天，就是 10~20 天内某天某个时间）。成功看完一次后会重新抽下一次，不会固定成每 14 天准点看一次。</div>
+            <div class="hint">服务重启 / 面板升级后，已到期的账号会自动延后 5~10 分钟再跑，等网络和上游鉴权稳定下来。</div>
+            <label for="eNotify">通知</label><select id="eNotify"><option value="all">成功和失败都通知</option><option value="fail">仅失败通知</option><option value="off">不通知</option></select>
+            <label class="check"><input type="checkbox" id="eClean" checked> 观看结束后清除播放记录（已看状态 / 播放次数 / 续播进度）</label>
+            <label class="check"><input type="checkbox" id="eEnabled" checked> 启用</label>
+            <input type="hidden" id="eId" value="">
+            <div class="flex" style="margin-top:14px">
+              <button class="btn" type="submit">保存</button>
+              <button class="ghost" type="button" onclick="closeEmbyForm()">取消</button>
+            </div>
+          </form>
+        </div></div>
+      </div>
+    </div>
+
+    <div class="autof" id="kaCenter"><div class="autof-card" style="max-width:760px"><div class="autof-head"><b>保活中心</b><button class="ghost" type="button" onclick="closeKaCenter()">关闭</button></div>
+      <div class="hint" id="kaLiveTitle">当前空闲</div>
+      <div style="height:6px;background:var(--hair);border-radius:4px;overflow:hidden;margin:8px 0 12px"><div id="kaLiveBar" style="height:100%;width:0;background:var(--accent);transition:width .3s"></div></div>
+      <div id="kaLiveSteps" class="hint" style="white-space:pre-wrap;line-height:1.7"></div>
+      <h3 class="fold-h" style="margin-top:14px"><span class="lbl">队列</span><span class="cnt" id="kaQueueCount">0</span></h3>
+      <div id="kaQueue"></div>
+      <h3 class="fold-h" style="margin-top:14px"><span class="lbl">排期</span><span class="cnt" id="kaScheduleCount">0</span></h3>
+      <div id="kaSchedule"></div>
+      <h3 class="fold-h" style="margin-top:14px"><span class="lbl">设置</span></h3>
+      <div class="flex">
+        <div style="flex:1"><label for="kaConc">并发</label><input type="number" id="kaConc" min="1" max="3" value="1"></div>
+        <div style="flex:1"><label for="kaRetry">失败重试（小时）</label><input type="number" id="kaRetry" min="0.5" max="48" step="0.5" value="4"></div>
+        <div style="flex:1"><label for="kaCapCfg">默认拉流上限（MB）</label><input type="number" id="kaCapCfg" min="20" max="1024" value="400"></div>
+      </div>
+      <div class="flex" style="gap:8px;margin-top:10px;flex-wrap:wrap">
+        <button class="btn" type="button" onclick="saveKaSettings()">保存设置</button>
+        <button class="ghost" type="button" onclick="loadKaHistory()">刷新历史</button>
+      </div>
+      <h3 class="fold-h" style="margin-top:14px"><span class="lbl">最近记录</span></h3>
+      <div id="kaHistory"></div>
+    </div></div>
+
+
     <div class="card fold" id="customCard" data-auto-cat="custom">
       <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>自定义任务</span><span class="cnt" id="aCntCustom">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
@@ -1624,160 +1751,42 @@ input[aria-invalid="true"]{border-color:var(--err)!important;box-shadow:0 0 0 3p
       </div>
     </div>
 
-    <div class="card fold" id="keepaliveCard" data-auto-cat="keepalive">
-      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M4 4h16v12H5.2L4 17.5z"/><path d="M8 9h8M8 12h5"/></svg>群聊保号</span><span class="cnt" id="aCntKeep">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
-      <div class="fold-b">
-        <div class="hint" style="margin-bottom:10px">每隔一段时间在指定群发一条内容,可设置发完 N 秒删除(Emby 保号常用)</div>
-        <button class="btn addtask" type="button" onclick="openAutoForm('keepalive')">＋ 添加群聊发言任务</button>
-        <div id="aListKeep"></div>
-        <div class="empty" id="aEmptyKeep">暂无群聊发言任务,点上面按钮添加</div>
-        <div class="autof" id="af-keepalive"><div class="autof-card"><div class="autof-head"><b>新增 / 编辑群聊发言任务</b><button class="ghost" type="button" onclick="closeAutoForm('keepalive')">关闭</button></div><form onsubmit="saveAuto('keepalive');return false">
-          <label>任务名称</label>
-          <input type="text" id="kName" placeholder="如: 星影保号">
-          <label>目标群(@用户名 或群ID)</label>
-          <input type="text" id="kTarget" placeholder="如: @some_chat 或 -1001234567890">
-          <label>发送内容(多条用 || 分隔随机选一条,支持 {num:N} {word:N} {uuid})</label>
-          <textarea id="kText" rows="3" placeholder="签到一下,保持活跃||冒个泡"></textarea>
-          <div class="flex">
-            <div style="flex:2"><label>间隔</label><input type="number" id="kEvery" value="7" min="1"></div>
-            <div style="flex:1"><label>单位</label>
-              <select id="kUnit">
-                <option value="86400">天</option>
-                <option value="3600">小时</option>
-                <option value="60">分钟</option>
-              </select>
-            </div>
-          </div>
-          <label>发送后删除(秒,0 = 不删除)</label>
-          <input type="number" id="kDel" value="10" min="0" max="86400">
-          <div class="hint">删除是「发完等 N 秒再删」,不是编辑为空白;0 表示一直保留</div>
-          <div class="flex" style="margin-top:14px">
-            <button class="btn" type="submit">保存</button>
-            <button class="ghost" type="button" onclick="cancelAutoEdit('keepalive')" id="kCancel" style="display:none">取消编辑</button>
-          </div>
-        </form></div></div>
-      </div>
-    </div>
 
-    <div class="card fold" id="embyKaCard" data-auto-cat="keepalive">
-      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M3 5h18v14H3z"/><path d="M10 9l5 3-5 3z"/></svg>观看保号</span><span class="cnt" id="embyKaCount">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+    <div class="card fold" id="aiAssistantCard" data-auto-cat="tool">
+      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="m12 3-1.9 5.7a2 2 0 0 1-1.4 1.4L3 12l5.7 1.9a2 2 0 0 1 1.4 1.4L12 21l1.9-5.7a2 2 0 0 1 1.4-1.4L21 12l-5.7-1.9a2 2 0 0 1-1.4-1.4z"/></svg>AI 助手 · 生成 / 试跑</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
-        <div class="hint" style="margin-bottom:10px">用固定的设备身份（Client / Device / 版本 / UA / DeviceId）定时模拟一次真实观看：打开媒体库 → 浏览详情 → 起播缓冲 → 正常观看 / 网络卡顿 / 拖进度条 → 退出，结束后自动清掉播放记录。</div>
-        <div class="hint" style="margin-bottom:10px">设备身份绑定后不再变动。Emby 一般限制设备登录数，每次换 DeviceId 都会多出一台设备，所以这里只允许「新建时挑一次」。</div>
-        <div class="flex" style="gap:8px;flex-wrap:wrap;margin-bottom:10px">
-          <button class="btn addtask" type="button" onclick="openEmbyForm()">＋ 添加保号账号</button>
-          <button class="ghost" type="button" onclick="openKaCenter()">保活中心</button>
+        <div class="seg ai-tool-tabs" id="aiToolTabs" role="tablist" aria-label="AI 助手功能">
+          <button type="button" class="on" data-ai-tool="draft" onclick="switchAITool('draft')">生成任务</button>
+          <button type="button" data-ai-tool="run" onclick="switchAITool('run')">AI 试跑</button>
         </div>
-        <div id="embyKaList"></div>
-        <div class="empty" id="embyKaEmpty">暂无观看保号账号，点上面按钮添加</div>
-        <div class="autof" id="embyForm"><div class="autof-card"><div class="autof-head"><b id="embyFormTitle">新增观看保号账号</b><button class="ghost" type="button" onclick="closeEmbyForm()">关闭</button></div>
-          <form onsubmit="saveEmbyAccount();return false">
-            <label for="eName">账号名称</label><input type="text" id="eName" maxlength="60" placeholder="如: 星影主号" required>
-            <label for="eBase">站点地址</label><input type="text" id="eBase" maxlength="300" placeholder="https://emby.example.com" required>
-            <div class="flex">
-              <div style="flex:1"><label for="eUser">用户名</label><input type="text" id="eUser" maxlength="120" autocomplete="off"></div>
-              <div style="flex:1"><label for="ePass">密码</label><input type="password" id="ePass" maxlength="300" autocomplete="off" placeholder="留空不修改"></div>
-            </div>
-            <label for="eApiKey">API Key（可选，优先于账号密码）</label><input type="text" id="eApiKey" maxlength="400" autocomplete="off" placeholder="留空则用上面的账号密码登录">
-            <label for="eTpl">身份模板</label><select id="eTpl" onchange="applyEmbyTemplate(this.value)"><option value="">自定义 / 使用全局默认</option></select>
-            <div class="flex">
-              <div style="flex:1"><label for="eClient">Client</label><input type="text" id="eClient" maxlength="40"></div>
-              <div style="flex:1"><label for="eVersion">Version</label><input type="text" id="eVersion" maxlength="40"></div>
-            </div>
-            <div class="flex">
-              <div style="flex:1"><label for="eDevice">Device</label><input type="text" id="eDevice" maxlength="60"></div>
-              <div style="flex:1"><label for="eDeviceId">DeviceId</label><input type="text" id="eDeviceId" maxlength="64"></div>
-            </div>
-            <label for="eUa">User-Agent</label><input type="text" id="eUa" maxlength="300">
-            <div class="flex" style="gap:8px;margin-top:8px;flex-wrap:wrap">
-              <button class="ghost" type="button" onclick="randomEmbyDeviceId()">随机生成 DeviceId</button>
-              <button class="ghost" type="button" onclick="applyEmbyTemplate('senplayer')">套用 SenPlayer</button>
-            </div>
-            <div class="hint">保存时校验身份自洽：UA 必须以 Client 开头且包含 Version，Client 不能是 Web 身份。</div>
-            <div class="flex">
-              <div style="flex:1"><label for="eInterval">间隔上限（天）</label><input type="number" id="eInterval" min="0.1" max="60" step="0.1" value="3"></div>
-              <div style="flex:1"><label for="eCap">拉流上限（MB）</label><input type="number" id="eCap" min="20" max="1024" value="400"></div>
-            </div>
-            <div class="hint">实际观看时间在「上限的一半 ~ 上限」之间随机挑一天、随机挑时刻（比如上限填 20 天，就是 10~20 天内某天某个时间）。成功看完一次后会重新抽下一次，不会固定成每 14 天准点看一次。</div>
-            <div class="hint">服务重启 / 面板升级后，已到期的账号会自动延后 5~10 分钟再跑，等网络和上游鉴权稳定下来。</div>
-            <label for="eNotify">通知</label><select id="eNotify"><option value="all">成功和失败都通知</option><option value="fail">仅失败通知</option><option value="off">不通知</option></select>
-            <label class="check"><input type="checkbox" id="eClean" checked> 观看结束后清除播放记录（已看状态 / 播放次数 / 续播进度）</label>
-            <label class="check"><input type="checkbox" id="eEnabled" checked> 启用</label>
-            <input type="hidden" id="eId" value="">
-            <div class="flex" style="margin-top:14px">
-              <button class="btn" type="submit">保存</button>
-              <button class="ghost" type="button" onclick="closeEmbyForm()">取消</button>
-            </div>
-          </form>
-        </div></div>
+        <div id="aiDraftPane">
+          <label for="aiDraftText">告诉我你想做什么</label>
+          <textarea id="aiDraftText" rows="4" maxlength="2000" placeholder="每天 08:00–09:00 给 @xxxbot 发 /start，等 2 秒点签到按钮，点完再等 3 秒，成功回复包含签到成功。" oninput="invalidateAIDraft()"></textarea>
+          <div class="hint">使用设置中已启用的 AI API，按列表轮询并在失败时自动切换。描述会发送给 AI，可能产生费用，请勿填写密码、密钥或登录码。只生成配置，不会发 Telegram 消息。</div>
+          <button type="button" class="btn" id="aiDraftBtn" onclick="generateAIDraft()">生成预览</button>
+          <pre class="hint" id="aiDraftResult" role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+          <div class="flex" style="gap:8px;flex-wrap:wrap">
+            <button class="ghost" type="button" id="aiDraftFill" disabled onclick="fillAIDraft()">填入新建表单</button>
+            <button class="ghost" type="button" id="aiDraftSave" disabled onclick="saveAIDraft()">确认保存为停用任务</button>
+          </div>
+        </div>
+        <div id="aiRunPane" class="hidden">
+          <label for="aiRunTarget">试跑目标</label>
+          <input type="text" id="aiRunTarget" maxlength="256" placeholder="@bot 用户名、群 ID 或已保存会话">
+          <label for="aiRunGoal">告诉 AI 你想完成什么</label>
+          <textarea id="aiRunGoal" rows="3" maxlength="2000" placeholder="例如：给这个机器人签到，遇到古诗填空就选正确的字，看到签到成功再停。"></textarea>
+          <div class="hint">AI 会读取目标会话最近消息和按钮，逐步决定发送、点击或等待，并展示每一步的观察、判断和结果。请先确认目标和诉求，试跑会真实发送消息/点击按钮。</div>
+          <div class="flex" style="gap:8px;flex-wrap:wrap">
+            <button class="btn" type="button" id="aiRunStart" onclick="startAIRun()">开始试跑</button>
+            <button class="ghost" type="button" id="aiRunStop" disabled onclick="stopAIRun()">停止</button>
+            <button class="ghost" type="button" id="aiRunSave" disabled onclick="saveAIRunScript()">保存为停用任务</button>
+            <button class="ghost" type="button" id="aiRunEdit" disabled onclick="editAIRunScript()">填入表单核对</button>
+          </div>
+          <pre id="aiRunTrace" class="hint" role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto"></pre>
+        </div>
       </div>
     </div>
 
-    <div class="autof" id="kaCenter"><div class="autof-card" style="max-width:760px"><div class="autof-head"><b>保活中心</b><button class="ghost" type="button" onclick="closeKaCenter()">关闭</button></div>
-      <div class="hint" id="kaLiveTitle">当前空闲</div>
-      <div style="height:6px;background:var(--hair);border-radius:4px;overflow:hidden;margin:8px 0 12px"><div id="kaLiveBar" style="height:100%;width:0;background:var(--accent);transition:width .3s"></div></div>
-      <div id="kaLiveSteps" class="hint" style="white-space:pre-wrap;line-height:1.7"></div>
-      <h3 class="fold-h" style="margin-top:14px"><span class="lbl">队列</span><span class="cnt" id="kaQueueCount">0</span></h3>
-      <div id="kaQueue"></div>
-      <h3 class="fold-h" style="margin-top:14px"><span class="lbl">排期</span><span class="cnt" id="kaScheduleCount">0</span></h3>
-      <div id="kaSchedule"></div>
-      <h3 class="fold-h" style="margin-top:14px"><span class="lbl">设置</span></h3>
-      <div class="flex">
-        <div style="flex:1"><label for="kaConc">并发</label><input type="number" id="kaConc" min="1" max="3" value="1"></div>
-        <div style="flex:1"><label for="kaRetry">失败重试（小时）</label><input type="number" id="kaRetry" min="0.5" max="48" step="0.5" value="4"></div>
-        <div style="flex:1"><label for="kaCapCfg">默认拉流上限（MB）</label><input type="number" id="kaCapCfg" min="20" max="1024" value="400"></div>
-      </div>
-      <div class="flex" style="gap:8px;margin-top:10px;flex-wrap:wrap">
-        <button class="btn" type="button" onclick="saveKaSettings()">保存设置</button>
-        <button class="ghost" type="button" onclick="loadKaHistory()">刷新历史</button>
-      </div>
-      <h3 class="fold-h" style="margin-top:14px"><span class="lbl">最近记录</span></h3>
-      <div id="kaHistory"></div>
-    </div></div>
-
-    <div class="card fold" id="redpacketCard" data-auto-cat="interact">
-      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M20 12v10H4V12M12 22v-7M2 8h20v4H2zM12 2a3 3 0 0 0-3 3v3h6V5a3 3 0 0 0-3-3z"/></svg>抢红包</span><span class="cnt" id="aCntPack">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
-      <div class="fold-b">
-        <button class="btn addtask" type="button" onclick="openAutoForm('redpacket')">＋ 添加抢红包任务</button>
-        <div id="aListPack"></div>
-        <div class="empty" id="aEmptyPack">暂无抢红包任务,点上面按钮添加</div>
-        <div class="autof" id="af-redpacket"><div class="autof-card"><div class="autof-head"><b>新增 / 编辑抢红包任务</b><button class="ghost" type="button" onclick="closeAutoForm('redpacket')">关闭</button></div><form onsubmit="saveAuto('redpacket');return false">
-          <label>任务名称</label>
-          <input type="text" id="rpName" placeholder="如: 群红包自动领取">
-          <label>监控群</label>
-          <div class="hint" style="margin:0 0 8px">不勾 = 全部监听群</div>
-          <div id="pGroups" class="grp-pick"></div>
-          <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="pSuccessReply" style="width:auto" onchange="toggleRedpacketReply()"> 抢到后回群发一条</label>
-          <div id="pSuccessReplyBox" class="hidden">
-            <div class="flex">
-              <div><label>延时(秒)</label><input type="number" id="pSuccessDelay" value="40" min="0" max="600"></div>
-            </div>
-            <label for="pSuccessText">回复内容</label>
-            <input type="text" id="pSuccessText" placeholder="如: 领到了">
-            <div class="hint">AI 水群开启时不发这条，避免同一件事说两遍。</div>
-          </div>
-          <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="pAiFlock" style="width:auto" onchange="toggleRedpacketFlock()"> 抢到后 AI 观察群聊</label>
-          <div id="pAiFlockBox" class="hidden">
-            <div class="flex">
-              <div><label>观察窗口(秒)</label><input type="number" id="pAiWindow" value="40" min="10" max="600"></div>
-            </div>
-            <label for="pAiPrompt">人格提示词</label>
-            <textarea id="pAiPrompt" rows="7" placeholder="留空使用内置红包人格"></textarea>
-            <button class="ghost" type="button" onclick="resetRedpacketPrompt()">恢复默认人格</button>
-            <div class="hint">窗口内按聊天内容判断：明确质疑才否认，打招呼可轻回一句，闲聊不接。</div>
-          </div>
-          <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="pCdUnlimited" style="width:auto"> 冷却不限制</label>
-          <div class="flex">
-            <div><label>同群冷却(秒)</label><input type="number" id="rpCd" value="5" min="0"></div>
-          </div>
-          <div class="hint">只点击红包自身的回调按钮（data 以 red_envelope 开头）；链接类、跳转类按钮一律不点（群里可能夹带盗号钓鱼链接）。按钮文案会变，所以不按文字识别。</div>
-          <div class="flex" style="margin-top:14px">
-            <button class="btn" type="submit">保存</button>
-            <button class="ghost" type="button" onclick="cancelAutoEdit('redpacket')" id="rpCancel" style="display:none">取消编辑</button>
-          </div>
-        </form></div></div>
-      </div>
-    </div>
   </section>
 
   <section id="tab-groups">
