@@ -175,6 +175,7 @@ class AccountRuntime:
     _ai_budget_lock: object = None
     _ai_scheduler: object = None
     session_alerted: bool = False
+    session_fail_streak: int = 0
     handler_registered: bool = False
     closing: bool = False
     stopping: bool = False
@@ -397,6 +398,7 @@ class AccountRuntime:
             self.custom_trigger_pending.clear()
             self.custom_trigger_task = None
             self.session_alerted = False
+            self.session_fail_streak = 0
             if secure_storage and not self.storage_error:
                 secure_directory(self.directory)
                 secure_files(self.directory)

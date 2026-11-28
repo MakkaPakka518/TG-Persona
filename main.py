@@ -5757,8 +5757,10 @@ def _is_context_length_error(error):
         "tokens exceed", "上下文", "长度超限", "输出达到本次上限"))
 
 
-async def _upload_flock_skill():
+async def _upload_flock_skill(trigger="manual"):
     runtime = get_runtime()
+    if trigger != "manual" and get_setting("unified_backup_enabled", "0") == "1":
+        return {"ok": False, "skipped": True, "reason": "已启用统一上传"}
     if runtime.client is None or runtime.tg_state["phase"] != "ready":
         raise ValueError("TG 尚未登录")
     if runtime.ai_skill_upload_busy:
@@ -5782,9 +5784,11 @@ async def _upload_flock_skill():
         await runtime.client.send_file("me", documents if len(documents) > 1 else documents[0],
                                        force_document=True,
                                        caption=captions if len(captions) > 1 else captions[0])
+        removed = await _safe_prune(runtime, "学习/风格备份", _prune_skill_study_uploads)
         today = _beijing_now().strftime("%Y-%m-%d")
         set_setting("flock_skill_last_upload_date", today)
-        return {"ok": True, "date": today, "files": files}
+        log.info("学习/风格备份已上传收藏夹：%s，清理旧批次 %s 份", "、".join(files), removed)
+        return {"ok": True, "date": today, "files": files, "removed": removed}
     finally:
         runtime.ai_skill_upload_busy = False
 
@@ -5803,7 +5807,7 @@ async def ai_learning_loop():
             if (get_setting("flock_skill_upload_enabled", "0") == "1"
                     and get_setting("flock_skill_last_upload_date", "") != _beijing_now().strftime("%Y-%m-%d")
                     and _beijing_now().strftime("%H:%M") >= get_setting("flock_skill_upload_time", "03:00")):
-                await _upload_flock_skill()
+                await _upload_flock_skill("schedule")
             if (get_setting("flock_skill_distill_enabled", "0") == "1"
                     and get_setting("flock_skill_last_distill_date", "") != _beijing_now().strftime("%Y-%m-%d")
                     and _beijing_now().strftime("%H:%M") >= get_setting("flock_skill_distill_time", "04:00")):
@@ -6410,6 +6414,9 @@ async def watcher_loop():
             backoff = min(backoff + 1, 12)
             await asyncio.sleep(min(60, 5 * backoff))
             await ensure_client()
+            if runtime.client is not None:
+                # is_user_authorized 会把一次 RPCError 永久缓存成 False；重连后强制重新探测。
+                runtime.client._authorized = None
             if runtime.client is not None and await runtime.client.is_user_authorized():
                 backoff = 0
                 log.info("账号 %s 监听连接已恢复", runtime.id)
@@ -10675,49 +10682,61 @@ async def emby_keepalive_loop():
 
 @account_locked
 async def _health_check_once():
-    """临时网络/RPC 故障不等同于撤销授权,error 状态仍持续复查。"""
-    checked_client = get_runtime().client
-    if checked_client is None or get_runtime().tg_state["phase"] not in ("ready", "error"):
+    """用 get_me 做严格授权探测；连续两次明确未授权才判定失效。
+
+    Telethon 的 is_user_authorized() 会把任意 RPCError 都缓存成 False，
+    临时网关错误之后也会一直返回 False，曾被误判成「会话失效」。
+    get_me() 只在 UnauthorizedError 时返回 None，其它 RPC/网络异常继续复查。
+    """
+    runtime = get_runtime()
+    checked_client = runtime.client
+    if checked_client is None or runtime.tg_state["phase"] not in ("ready", "error"):
         return
     try:
-        ok = await asyncio.wait_for(checked_client.is_user_authorized(), timeout=20)
+        me = await asyncio.wait_for(checked_client.get_me(), timeout=20)
     except Exception as e:
         unauthorized = tuple(cls for name in ("AuthKeyUnregisteredError", "SessionRevokedError",
                                                "UserDeactivatedError", "UserDeactivatedBanError",
                                                "AuthKeyDuplicatedError")
                              if isinstance((cls := getattr(errors, name, None)), type))
-        if unauthorized and isinstance(e, unauthorized):
-            ok = False
-        else:
-            if get_runtime().client is checked_client and get_runtime().tg_state["phase"] in ("ready", "error"):
-                get_runtime().tg_state["health_error"] = f"临时连接异常: {type(e).__name__}"
+        if not (unauthorized and isinstance(e, unauthorized)):
+            if runtime.client is checked_client and runtime.tg_state["phase"] in ("ready", "error"):
+                runtime.tg_state["health_error"] = f"临时连接异常: {type(e).__name__}"
             log.debug("心跳临时故障: %s", type(e).__name__)
             return
+        me = None
     # 心跳期间用户可能退出/重新登录;不能覆盖新客户端的状态。
-    if get_runtime().client is not checked_client or get_runtime().tg_state["phase"] not in ("ready", "error"):
+    if runtime.client is not checked_client or runtime.tg_state["phase"] not in ("ready", "error"):
         return
-    if not ok:
-        get_runtime().tg_state["phase"] = "error"
-        get_runtime().tg_state["err"] = "会话已失效,请重新登录"
-        get_runtime().tg_state["health_error"] = None
-        if not get_runtime().session_alerted:
-            get_runtime().session_alerted = True
-            send_notify("⚠️ TG 会话失效", "明确检测到登录已失效,请打开面板重新登录")
+    if me is None:
+        streak = int(getattr(runtime, "session_fail_streak", 0) or 0) + 1
+        runtime.session_fail_streak = streak
+        if streak < 2:
+            runtime.tg_state["health_error"] = "授权复核中（1/2）"
+            log.warning("授权探测未通过，等待下一次复核")
+            return
+        runtime.tg_state["phase"] = "error"
+        runtime.tg_state["err"] = "会话已失效,请重新登录"
+        runtime.tg_state["health_error"] = None
+        if not runtime.session_alerted:
+            runtime.session_alerted = True
+            send_notify("⚠️ TG 会话失效", "连续两次确认登录已失效,请打开面板重新登录")
             log.warning("会话失效,已推送提醒")
     else:
-        if get_runtime().tg_state["phase"] == "error" and not get_runtime().tg_state.get("me"):
-            await finish_login()
-        get_runtime().tg_state.update({"phase": "ready", "err": None, "health_error": None})
-        if get_runtime().session_alerted:
+        if runtime.tg_state["phase"] == "error" and not runtime.tg_state.get("me"):
+            await finish_login(me)
+        runtime.tg_state.update({"phase": "ready", "err": None, "health_error": None})
+        runtime.session_fail_streak = 0
+        if runtime.session_alerted:
             log.info("会话已恢复正常")
-        get_runtime().session_alerted = False
-        if not getattr(get_runtime(), "flock_entities_warm", False):
-            get_runtime().flock_entities_warm = True
+        runtime.session_alerted = False
+        if not getattr(runtime, "flock_entities_warm", False):
+            runtime.flock_entities_warm = True
             try:
                 warmed = await asyncio.wait_for(_warm_flock_entities(), timeout=60)
                 log.info("水群实体缓存预热 %s 个群", warmed)
             except Exception:
-                get_runtime().flock_entities_warm = False
+                runtime.flock_entities_warm = False
                 log.warning("水群实体缓存预热超时，稍后重试")
 
 
@@ -10874,6 +10893,7 @@ async def lifespan(app):
         except Exception:
             log.warning("friends.md 初始化失败", exc_info=True)
         backup_task = asyncio.create_task(auto_backup_loop())
+        unified_task = asyncio.create_task(unified_backup_loop())
         knowledge_task = asyncio.create_task(knowledge_upload_loop())
         friends_task = asyncio.create_task(friends_upload_loop())
         flock_task = asyncio.create_task(_flock_heartbeat_loop())
@@ -10881,8 +10901,9 @@ async def lifespan(app):
         pending_cleanup_task = asyncio.create_task(cleanup_pending_accounts())
         yield
     finally:
-        for task in (locals().get("backup_task"), locals().get("knowledge_task"),
-                     locals().get("friends_task"), locals().get("flock_task"),
+        for task in (locals().get("backup_task"), locals().get("unified_task"),
+                     locals().get("knowledge_task"), locals().get("friends_task"),
+                     locals().get("flock_task"),
                      locals().get("feedback_task"), locals().get("pending_cleanup_task")):
             try:
                 task.cancel()
@@ -11582,6 +11603,7 @@ async def finish_login(me=None):
     me = me or await runtime.client.get_me()
     runtime.tg_state.update(phase="ready", err=None, health_error=None)
     runtime.session_alerted = False
+    runtime.session_fail_streak = 0
     set_setting("login_pending_at", "")
     runtime.tg_state["me"] = {
         "id": me.id,
@@ -15629,39 +15651,103 @@ async def export_machine_backup(body: dict):
 
 
 AUTO_BACKUP_PREFIX = "tg-persona-migration-"
+KNOWLEDGE_UPLOAD_PREFIX = "tg-persona-knowledge-"
+FRIENDS_UPLOAD_PREFIX = "tg-persona-friends-"
+KNOWLEDGE_UPLOAD_NAME = "knowledge.md"
+FRIENDS_UPLOAD_NAME = "friends.md"
 
 
 def _auto_backup_name_matches(name):
     return bool(name) and str(name).startswith(AUTO_BACKUP_PREFIX) and str(name).endswith(".tgp")
 
 
-async def _prune_remote_backups(runtime, keep=3):
-    """Remove older auto-backup packages from the target account's Saved Messages."""
+def _saved_file_name(message):
+    """Return the original file name of a Saved Messages document, if any."""
+    document = getattr(message, "document", None)
+    for attribute in getattr(document, "attributes", None) or []:
+        candidate = getattr(attribute, "file_name", None)
+        if candidate:
+            return str(candidate)
+    return ""
+
+
+async def _saved_messages_matching(runtime, matcher, limit=500):
+    """List matching Saved Messages newest-first; never trust server message order."""
     try:
-        messages = await runtime.client.get_messages("me", limit=100)
+        messages = await runtime.client.get_messages("me", limit=limit)
+    except AttributeError:
+        return []
     except Exception as error:
-        raise ValueError("读取收藏夹备份列表失败：" + _safe_ai_error(error)) from None
-    ours = []
-    for message in messages or []:
-        document = getattr(message, "document", None)
-        filename = ""
-        for attribute in getattr(document, "attributes", None) or []:
-            candidate = getattr(attribute, "file_name", None)
-            if candidate:
-                filename = candidate
-                break
-        if _auto_backup_name_matches(filename):
-            ours.append(message)
-    for message in ours[keep:]:
+        raise ValueError("读取收藏夹文件列表失败：" + _safe_ai_error(error)) from None
+    ours = [message for message in (messages or []) if matcher(_saved_file_name(message))]
+    try:
+        ours.sort(key=lambda message: int(getattr(message, "id", 0) or 0), reverse=True)
+    except Exception:
+        pass
+    return ours
+
+
+async def _safe_prune(runtime, label, func, *args):
+    """Cleanup must never turn a successful upload into a failure."""
+    try:
+        return await func(runtime, *args)
+    except Exception as error:
+        log.warning("%s清理失败：%s", label, _safe_ai_error(error))
+        return 0
+
+
+async def _delete_saved_messages(messages, label):
+    """Delete messages and report only calls that actually succeeded."""
+    removed = 0
+    for message in messages:
         try:
             await message.delete()
+            removed += 1
         except Exception as error:
-            log.warning("清理旧自动备份失败: %s", type(error).__name__)
-    return max(0, len(ours) - keep)
+            log.warning("清理旧%s失败（消息 %s）: %s", label,
+                        getattr(message, "id", "?"), type(error).__name__)
+    return removed
+
+
+async def _prune_remote_backups(runtime, keep=3):
+    """Remove older auto-backup packages from the target account's Saved Messages."""
+    ours = await _saved_messages_matching(runtime, _auto_backup_name_matches)
+    return await _delete_saved_messages(ours[int(keep):], "自动备份")
+
+
+SKILL_STUDY_NAMES = ("skill.md", "study.md")
+
+
+def _skill_study_name_matches(name):
+    return str(name or "") in SKILL_STUDY_NAMES
+
+
+def _upload_batch_key(message):
+    stamp = getattr(message, "date", None)
+    if stamp is not None:
+        return str(stamp)[:16]
+    return "id:" + str(getattr(message, "id", 0))
+
+
+async def _prune_skill_study_uploads(runtime, keep=3):
+    """Keep the newest N skill.md/study.md upload batches (one batch = one pair)."""
+    ours = await _saved_messages_matching(runtime, _skill_study_name_matches, limit=800)
+    keys = []
+    seen = set()
+    for message in ours:
+        key = _upload_batch_key(message)
+        if key not in seen:
+            seen.add(key)
+            keys.append(key)
+    keep_keys = set(keys[:int(keep)])
+    stale = [message for message in ours if _upload_batch_key(message) not in keep_keys]
+    return await _delete_saved_messages(stale, "学习/风格备份")
 
 
 async def _run_auto_backup(trigger="manual"):
     """Create a full migration package, upload it to the chosen account, then clean up."""
+    if trigger != "manual" and get_setting("unified_backup_enabled", "0") == "1":
+        return {"ok": False, "skipped": True, "reason": "已启用统一上传"}
     if get_setting("auto_backup_enabled", "0") != "1" and trigger != "manual":
         return {"ok": False, "skipped": True, "reason": "自动备份未启用"}
     password = str(get_setting("auto_backup_password", "") or "")
@@ -15688,7 +15774,7 @@ async def _run_auto_backup(trigger="manual"):
                 if note_password:
                     caption += "\n迁移包密码：" + password
                 await runtime.client.send_file("me", str(package), force_document=True, caption=caption)
-                removed = await _prune_remote_backups(runtime)
+                removed = await _safe_prune(runtime, "自动备份", _prune_remote_backups)
             set_setting("auto_backup_last_run", _beijing_now().strftime("%Y-%m-%d %H:%M"))
             set_setting("auto_backup_last_file", package.name)
             set_setting("auto_backup_last_error", "")
@@ -15701,6 +15787,144 @@ async def _run_auto_backup(trigger="manual"):
         finally:
             if work is not None:
                 shutil.rmtree(work, ignore_errors=True)
+
+
+async def _run_unified_backup(trigger="manual"):
+    """Upload every persona backup file into Saved Messages as one album."""
+    if get_setting("unified_backup_enabled", "0") != "1" and trigger != "manual":
+        return {"ok": False, "skipped": True, "reason": "统一上传未启用"}
+    account_id = str(get_setting("unified_backup_account",
+                                 get_setting("auto_backup_account", "default")) or "default")
+    runtime = account_registry.accounts.get(account_id)
+    if runtime is None or runtime.storage_error:
+        raise ValueError("统一上传账号不存在或数据不可用")
+    if _migration_busy() or _migration_lock.locked():
+        raise ValueError("有任务或系统更新正在运行，稍后再执行统一上传")
+    async with _migration_lock:
+        package = work = None
+        started = _beijing_now()
+        documents = []
+        captions = []
+        uploaded = []
+        try:
+            async with runtime.skill_lock:
+                skill = _read_skill()
+                study = _read_study()
+            if skill.strip():
+                document = io.BytesIO(skill.encode("utf-8"))
+                document.name = "skill.md"
+                documents.append(document)
+                captions.append("TG-Persona 主人风格备份")
+                uploaded.append("skill.md")
+            if study.strip():
+                document = io.BytesIO(study.encode("utf-8"))
+                document.name = "study.md"
+                documents.append(document)
+                captions.append("TG-Persona 群聊学习备份")
+                uploaded.append("study.md")
+            knowledge = _read_knowledge_auto()
+            if knowledge.strip():
+                filename = KNOWLEDGE_UPLOAD_NAME
+                document = io.BytesIO(knowledge.encode("utf-8"))
+                document.name = filename
+                documents.append(document)
+                captions.append("TG-Persona 自动知识 " + started.strftime("%Y-%m-%d %H:%M") +
+                                "\n共 %d 条，%d 字节" % (len(_knowledge_auto_entries(knowledge)),
+                                                         len(knowledge.encode("utf-8"))))
+                uploaded.append("knowledge-auto.md")
+            friends = _read_friends()
+            if not friends.strip():
+                friends = _sync_friends_md()
+            if friends.strip():
+                filename = FRIENDS_UPLOAD_NAME
+                document = io.BytesIO(friends.encode("utf-8"))
+                document.name = filename
+                documents.append(document)
+                captions.append("TG-Persona friends.md " + started.strftime("%Y-%m-%d %H:%M") +
+                                "\n%d 字节" % len(friends.encode("utf-8")))
+                uploaded.append("friends.md")
+            password = str(get_setting("auto_backup_password", "") or "")
+            if len(password) >= 8:
+                account_ids = [aid for aid in account_registry.accounts if aid != "default"]
+                package, work = await asyncio.get_running_loop().run_in_executor(
+                    None, lambda: data_migration.create_package(
+                        BASE, DATA, account_ids, updater.current_version(), password))
+                caption = "TG-Persona 自动整机备份 " + started.strftime("%Y-%m-%d %H:%M")
+                if get_setting("auto_backup_caption_password", "0") == "1":
+                    caption += "\n迁移包密码：" + password
+                documents.append(str(package))
+                captions.append(caption)
+                uploaded.append("整机迁移包")
+            if not documents:
+                raise ValueError("没有可上传的备份文件")
+            async with runtime.lifecycle():
+                if runtime.client is None or runtime.tg_state.get("phase") != "ready":
+                    raise ValueError("统一上传账号未登录，无法写入收藏夹")
+                await runtime.client.send_file(
+                    "me", documents if len(documents) > 1 else documents[0],
+                    force_document=True, caption=captions if len(captions) > 1 else captions[0])
+                removed = {"skill_study": await _safe_prune(runtime, "学习/风格备份", _prune_skill_study_uploads),
+                           "knowledge": await _safe_prune(runtime, "知识上传", _prune_knowledge_uploads),
+                           "friends": await _safe_prune(runtime, "friends 导出", _prune_friends_uploads)}
+                if package is not None:
+                    removed["backup"] = await _safe_prune(runtime, "自动备份", _prune_remote_backups)
+            now_text = _beijing_now().strftime("%Y-%m-%d %H:%M")
+            set_setting("unified_backup_last_run", now_text)
+            set_setting("unified_backup_last_error", "")
+            if "整机迁移包" in uploaded:
+                set_setting("auto_backup_last_run", now_text)
+                set_setting("auto_backup_last_file", package.name)
+                set_setting("auto_backup_last_error", "")
+            if "skill.md" in uploaded or "study.md" in uploaded:
+                set_setting("flock_skill_last_upload_date", _beijing_now().strftime("%Y-%m-%d"))
+            if "knowledge-auto.md" in uploaded:
+                set_setting("knowledge_upload_last_run", now_text)
+                set_setting("knowledge_upload_last_file", KNOWLEDGE_UPLOAD_NAME)
+                set_setting("knowledge_upload_last_error", "")
+            if "friends.md" in uploaded:
+                set_setting("friends_upload_last_run", now_text)
+                set_setting("friends_upload_last_file", FRIENDS_UPLOAD_NAME)
+                set_setting("friends_upload_last_error", "")
+            log.info("统一备份已上传收藏夹：%s，清理旧文件 %s", "、".join(uploaded), removed)
+            return {"ok": True, "files": uploaded, "removed": removed}
+        except Exception as error:
+            set_setting("unified_backup_last_error", _safe_ai_error(error)[:300])
+            set_setting("unified_backup_last_run", _beijing_now().strftime("%Y-%m-%d %H:%M"))
+            raise
+        finally:
+            if work is not None:
+                shutil.rmtree(work, ignore_errors=True)
+
+
+def _unified_backup_due(now, target, last_run):
+    """当天定时统一上传是否还没跑过。
+
+    手动上传发生在定时时间之前时，不能算作当天那次定时上传；否则用户
+    02:30 试跑一次，03:00 的定时任务会被静默跳过。手动上传发生在定时
+    时间之后，则视为已经完成当天那次，避免紧接着再传一份。
+    """
+    if now.strftime("%H:%M") < target:
+        return False
+    last_text = str(last_run or "")
+    if not last_text.startswith(now.strftime("%Y-%m-%d")):
+        return True
+    if len(last_text) < 16:
+        return False
+    return last_text[11:16] < target
+
+
+async def unified_backup_loop():
+    """Run the unified upload once per local day at the configured time."""
+    while True:
+        try:
+            if get_setting("unified_backup_enabled", "0") == "1":
+                now = now_local()
+                target = str(get_setting("unified_backup_time", "03:30") or "03:30")
+                if _unified_backup_due(now, target, get_setting("unified_backup_last_run", "")):
+                    await _run_unified_backup("schedule")
+        except Exception as error:
+            log.warning("统一备份失败：%s", _safe_ai_error(error))
+        await asyncio.sleep(60)
 
 
 async def auto_backup_loop():
@@ -15719,40 +15943,22 @@ async def auto_backup_loop():
         await asyncio.sleep(60)
 
 
-KNOWLEDGE_UPLOAD_PREFIX = "tg-persona-knowledge-"
-
-
 def _knowledge_upload_name_matches(name):
-    return bool(name) and str(name).startswith(KNOWLEDGE_UPLOAD_PREFIX) and str(name).endswith(".md")
+    text = str(name or "")
+    return text in (KNOWLEDGE_UPLOAD_NAME, "knowledge-auto.md") or (
+        text.startswith(KNOWLEDGE_UPLOAD_PREFIX) and text.endswith(".md"))
 
 
 async def _prune_knowledge_uploads(runtime, keep=3):
     """收藏夹里只留最近几份自动上传，避免把收藏刷满。"""
-    try:
-        messages = await runtime.client.get_messages("me", limit=100)
-    except Exception as error:
-        raise ValueError("读取收藏夹失败：" + _safe_ai_error(error)) from None
-    ours = []
-    for message in messages or []:
-        document = getattr(message, "document", None)
-        filename = ""
-        for attribute in getattr(document, "attributes", None) or []:
-            candidate = getattr(attribute, "file_name", None)
-            if candidate:
-                filename = candidate
-                break
-        if _knowledge_upload_name_matches(filename):
-            ours.append(message)
-    for message in ours[keep:]:
-        try:
-            await message.delete()
-        except Exception as error:
-            log.warning("清理旧知识上传失败: %s", type(error).__name__)
-    return max(0, len(ours) - keep)
+    ours = await _saved_messages_matching(runtime, _knowledge_upload_name_matches)
+    return await _delete_saved_messages(ours[int(keep):], "知识上传")
 
 
 async def _run_knowledge_auto_upload(trigger="manual"):
     """把 knowledge-auto.md 传到指定账号的收藏夹（Saved Messages）。"""
+    if trigger != "manual" and get_setting("unified_backup_enabled", "0") == "1":
+        return {"ok": False, "skipped": True, "reason": "已启用统一上传"}
     if get_setting("knowledge_upload_enabled", "0") != "1" and trigger != "manual":
         return {"ok": False, "skipped": True, "reason": "定时上传未启用"}
     content = _read_knowledge_auto()
@@ -15768,7 +15974,7 @@ async def _run_knowledge_auto_upload(trigger="manual"):
     import tempfile as _tempfile
     from telethon.tl.types import DocumentAttributeFilename as _DocName
     stamp = _beijing_now()
-    filename = KNOWLEDGE_UPLOAD_PREFIX + stamp.strftime("%Y%m%d-%H%M") + ".md"
+    filename = KNOWLEDGE_UPLOAD_NAME
     temp = _tempfile.NamedTemporaryFile("w", suffix=".md", prefix="knowledge-auto-",
                                         delete=False, encoding="utf-8")
     work = temp.name
@@ -15782,7 +15988,7 @@ async def _run_knowledge_auto_upload(trigger="manual"):
                       "\n共 %d 条，%d 字节" % (len(_knowledge_auto_entries(content)), len(content.encode("utf-8")))
             await runtime.client.send_file("me", work, force_document=True,
                                            caption=caption, attributes=[_DocName(filename)])
-            removed = await _prune_knowledge_uploads(runtime)
+            removed = await _safe_prune(runtime, "知识上传", _prune_knowledge_uploads)
         set_setting("knowledge_upload_last_run", stamp.strftime("%Y-%m-%d %H:%M"))
         set_setting("knowledge_upload_last_file", filename)
         set_setting("knowledge_upload_last_error", "")
@@ -15815,40 +16021,22 @@ async def knowledge_upload_loop():
         await asyncio.sleep(60)
 
 
-FRIENDS_UPLOAD_PREFIX = "tg-persona-friends-"
-
-
 def _friends_upload_name_matches(name):
-    return bool(name) and str(name).startswith(FRIENDS_UPLOAD_PREFIX) and str(name).endswith(".md")
+    text = str(name or "")
+    return text == FRIENDS_UPLOAD_NAME or (
+        text.startswith(FRIENDS_UPLOAD_PREFIX) and text.endswith(".md"))
 
 
 async def _prune_friends_uploads(runtime, keep=3):
     """收藏夹里只留最近几份 friends.md，避免越攒越多。"""
-    try:
-        messages = await runtime.client.get_messages("me", limit=100)
-    except Exception as error:
-        raise ValueError("读取收藏夹失败：" + _safe_ai_error(error)) from None
-    ours = []
-    for message in messages or []:
-        document = getattr(message, "document", None)
-        filename = ""
-        for attribute in getattr(document, "attributes", None) or []:
-            candidate = getattr(attribute, "file_name", None)
-            if candidate:
-                filename = candidate
-                break
-        if _friends_upload_name_matches(filename):
-            ours.append(message)
-    for message in ours[keep:]:
-        try:
-            await message.delete()
-        except Exception as error:
-            log.warning("清理旧 friends 导出失败: %s", type(error).__name__)
-    return max(0, len(ours) - keep)
+    ours = await _saved_messages_matching(runtime, _friends_upload_name_matches)
+    return await _delete_saved_messages(ours[int(keep):], "friends 导出")
 
 
 async def _run_friends_upload(trigger="manual"):
     """把 friends.md 传到指定账号的收藏夹。"""
+    if trigger != "manual" and get_setting("unified_backup_enabled", "0") == "1":
+        return {"ok": False, "skipped": True, "reason": "已启用统一上传"}
     if get_setting("friends_upload_enabled", "0") != "1" and trigger != "manual":
         return {"ok": False, "skipped": True, "reason": "定时导出未启用"}
     content = _read_friends()
@@ -15865,7 +16053,7 @@ async def _run_friends_upload(trigger="manual"):
     import tempfile as _tempfile
     from telethon.tl.types import DocumentAttributeFilename as _DocName
     stamp = _beijing_now()
-    filename = FRIENDS_UPLOAD_PREFIX + stamp.strftime("%Y%m%d-%H%M") + ".md"
+    filename = FRIENDS_UPLOAD_NAME
     temp = _tempfile.NamedTemporaryFile("w", suffix=".md", prefix="friends-", delete=False, encoding="utf-8")
     work = temp.name
     try:
@@ -15878,7 +16066,7 @@ async def _run_friends_upload(trigger="manual"):
                       "\n%d 字节" % len(content.encode("utf-8"))
             await runtime.client.send_file("me", work, force_document=True,
                                            caption=caption, attributes=[_DocName(filename)])
-            removed = await _prune_friends_uploads(runtime)
+            removed = await _safe_prune(runtime, "friends 导出", _prune_friends_uploads)
         set_setting("friends_upload_last_run", stamp.strftime("%Y-%m-%d %H:%M"))
         set_setting("friends_upload_last_file", filename)
         set_setting("friends_upload_last_error", "")
@@ -16001,6 +16189,11 @@ async def get_auto_backup():
             "last_run": get_setting("auto_backup_last_run", ""),
             "last_error": get_setting("auto_backup_last_error", ""),
             "last_file": get_setting("auto_backup_last_file", ""),
+            "unified_enabled": get_setting("unified_backup_enabled", "0") == "1",
+            "unified_time": get_setting("unified_backup_time", "03:30"),
+            "unified_account": get_setting("unified_backup_account", "default"),
+            "unified_last_run": get_setting("unified_backup_last_run", ""),
+            "unified_last_error": get_setting("unified_backup_last_error", ""),
             "accounts": [{"id": aid, "label": rt.label, "logged_in": rt.tg_state.get("phase") == "ready"}
                          for aid, rt in account_registry.accounts.items()]}
 
@@ -16030,6 +16223,36 @@ async def update_auto_backup(body: AutoBackupInput):
     set_setting("auto_backup_account", body.account)
     set_setting("auto_backup_caption_password", str(int(body.caption_password)))
     return {"ok": True}
+
+
+class UnifiedBackupInput(BaseModel):
+    enabled: int = Field(0, ge=0, le=1)
+    time: str = Field("03:30", max_length=5)
+    account: str = Field("default", max_length=64)
+
+
+@app.put("/api/migration/unified-backup")
+async def update_unified_backup(body: UnifiedBackupInput):
+    if _win_minutes(body.time) is None:
+        raise HTTPException(400, "统一上传时间须为 HH:MM")
+    if body.account not in account_registry.accounts:
+        raise HTTPException(400, "统一上传账号不存在")
+    if body.enabled and len(str(get_setting("auto_backup_password", "") or "")) < 8:
+        raise HTTPException(400, "请先设置自动备份密码，统一上传会一并生成整机迁移包")
+    set_setting("unified_backup_enabled", str(int(body.enabled)))
+    set_setting("unified_backup_time", body.time)
+    set_setting("unified_backup_account", body.account)
+    return {"ok": True}
+
+
+@app.post("/api/migration/unified-backup/run")
+async def run_unified_backup_now():
+    try:
+        return await _run_unified_backup("manual")
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
+    except Exception as error:
+        raise HTTPException(502, "统一上传失败：" + _safe_ai_error(error)) from None
 
 
 @app.post("/api/migration/auto-backup/run")

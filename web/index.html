@@ -116,6 +116,18 @@ h2{display:none}
 .card h3 .lbl svg{width:17px;height:17px;stroke:var(--acc);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .card h3 .cnt{font-size:11px;font-weight:600;color:var(--dim);background:var(--panel2);
   padding:2px 9px;border-radius:999px;font-family:ui-monospace,monospace}
+.group-toolbar{display:flex;align-items:center;gap:6px;min-width:0}
+.group-filter{flex:1;min-width:0;padding-bottom:0;gap:5px}
+.group-filter button{padding:6px 8px;font-size:12px;min-height:36px;white-space:nowrap}
+.group-filter button span{color:var(--dim);font-variant-numeric:tabular-nums;margin-left:2px}
+.group-filter button.on span{color:inherit;opacity:.78}
+#gBatchToggle{flex:none;padding-inline:10px;min-height:36px;font-size:12px}
+#gBatchToggle.sel{background:var(--acc-soft);border-color:var(--acc);color:var(--acc)}
+.group-batchbar{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:8px;margin-top:8px}
+.group-row .group-check{display:flex;align-items:center;justify-content:center;width:28px;flex:none;margin:0;align-self:stretch}
+.group-row .group-check input{width:20px;height:20px;margin:0}
+.group-row .group-btn{flex:none;min-height:36px;padding:6px 9px;font-size:12px}
+.group-row .group-state{flex:none;font-size:11px}
 
 /* ---------- 总览 ---------- */
 .id-card{display:flex;align-items:center;gap:14px}
@@ -275,7 +287,7 @@ input[type=time],input[type=date],input[type=datetime-local]{max-width:100%;min-
 .tag.ok{background:var(--ok-soft);color:var(--ok)}
 .empty{color:var(--dim);font-size:13px;text-align:center;padding:28px 0}
 .search{position:relative}
-.search input{padding-left:12px;padding-right:40px}
+.search input{width:100%;padding-left:12px;padding-right:40px}
 .search svg{position:absolute;right:13px;top:12px;width:16px;height:16px;stroke:var(--dim);fill:none;stroke-width:1.9;stroke-linecap:round}
 
 /* 自动化任务卡：紧凑头部，详情默认收起 */
@@ -397,7 +409,7 @@ input[readonly]:focus{border-color:var(--acc)}
   color-scheme:dark;
   --bg:#0b211e;--panel:#142d28;--panel2:#19372f;--elev:#203f37;
   --hair:rgba(164,185,172,.16);--hair2:rgba(164,185,172,.28);
-  --txt:#eff5e7;--sub:#b2c5b7;--dim:#82998d;
+  --txt:#eff5e7;--sub:#b2c5b7;--dim:#8ea597;
   --acc:#d1f879;--acc-deep:#b9e562;--acc-soft:rgba(209,248,121,.11);--acc-soft2:rgba(209,248,121,.2);
   --ok:#83dda4;--ok-soft:rgba(131,221,164,.12);--warn:#f1cf78;--warn-soft:rgba(241,207,120,.12);
   --err:#ffb1a3;--err-soft:rgba(255,177,163,.12);--violet:#c6b5ed;--violet-soft:rgba(198,181,237,.13);
@@ -409,7 +421,7 @@ html[data-theme="light"]{
   color-scheme:light;
   --bg:#f3f2e9;--panel:#fffdf4;--panel2:#edf1e3;--elev:#e3ead6;
   --hair:rgba(38,74,55,.13);--hair2:rgba(38,74,55,.23);
-  --txt:#18352d;--sub:#4e695e;--dim:#71877c;
+  --txt:#18352d;--sub:#4e695e;--dim:#5f746a;
   --acc:#527923;--acc-deep:#3f6519;--acc-soft:rgba(82,121,35,.1);--acc-soft2:rgba(82,121,35,.17);
   --ok:#16754b;--ok-soft:rgba(22,117,75,.1);--warn:#9a6712;--warn-soft:rgba(154,103,18,.1);
   --err:#b5473a;--err-soft:rgba(181,71,58,.1);--violet:#68558a;--violet-soft:rgba(104,85,138,.1);
@@ -474,6 +486,9 @@ input::placeholder,textarea::placeholder{color:var(--dim)}input[type="checkbox"]
 input[type="file"]::file-selector-button{margin-right:10px;padding:7px 10px;border:1px solid var(--hair2);border-radius:7px;background:var(--panel2);color:var(--txt)}
 label{color:var(--sub)}.hint{color:var(--dim)}.search svg{stroke:var(--dim)}
 .seg{gap:7px}.seg button{border-radius:8px;background:transparent;border-color:var(--hair2)}.seg button.on{background:var(--acc);border-color:var(--acc);color:#17311e;font-weight:700}html[data-theme="light"] .seg button.on{color:#fff}
+.log-kinds{flex-wrap:wrap;overflow:visible}.log-more{width:auto;max-width:132px;min-height:36px;padding:7px 28px 7px 10px;font-size:12px;flex:none}
+.auto-cats{flex-wrap:wrap;overflow:visible;padding-bottom:4px;margin-bottom:4px}.auto-cats button{min-height:36px;padding:7px 13px}
+.ai-tool-tabs{padding-bottom:0;margin-bottom:10px}
 .grp-pick .gp{border-radius:8px;background:var(--panel2)}.grp-pick .gp.on{border-color:var(--acc);background:var(--acc-soft);color:var(--acc)}
 html[data-theme="light"] .switch{background:#cbd6c5}
 .switch{background:var(--hair2);box-shadow:inset 0 0 0 1px var(--hair)}.switch.on,.switch.acc.on,html[data-theme="light"] .switch.on{background:var(--acc)}.switch::after{background:#f8f8ed}.switch.on::after{background:#17311e}
@@ -522,6 +537,18 @@ label.custom-check input{width:20px;height:20px;flex:none}
   #foldTg input,#foldTg select,#foldTg button{min-height:44px}
   .water-ai-model-row button{flex:1 1 100%}.water-ai-actions button{flex-basis:calc(50% - 4px)}
   .log-toolbar{top:62px;grid-template-columns:repeat(3,minmax(0,1fr))}.log-toolbar .search{grid-column:1/-1}.log-toolbar button{width:100%;padding-inline:4px;font-size:12px}
+  /* 紧凑但不牺牲可点性：整体收 10%-15% */
+  header{gap:4px;padding:7px 8px}.icon{width:34px;height:34px}.pill{padding:5px 7px;border-radius:7px;font-size:10.5px}#accountTop{max-width:100px!important;padding:5px 24px 5px 7px;font-size:10.5px}#btnPanelOut::before{font-size:10.5px}
+  main{padding-top:14px;padding-bottom:92px}
+  .card{padding:10px;border-radius:13px;margin-bottom:8px}.auto-card{padding:0;margin-bottom:7px}.ctl-div{margin-inline:-10px}
+  .fold .fold-h{min-height:26px}.fold>.fold-b{margin-top:11px;padding-top:11px}.sub-fold{padding:10px;margin-bottom:8px;border-radius:10px}
+  section>h2{font-size:20px;gap:8px;padding-left:10px;margin-bottom:2px}section>h2 svg{width:18px;height:18px}section>.sub{font-size:11.5px;margin-bottom:11px;padding-left:13px}
+  .seg{gap:5px;padding-bottom:6px}.seg button{padding:6px 10px;font-size:12px}
+  .auto-cats button{min-height:30px;padding:5px 9px}.log-more{min-height:30px;padding:5px 23px 5px 9px;font-size:11.5px}
+  .group-filter button,#gBatchToggle,.group-row .group-btn{min-height:30px}
+  .id-card{gap:10px}.avatar.lg{width:44px;height:44px;border-radius:12px}.id-name{font-size:15px}.stat-v{font-size:22.5px}.stat-k{font-size:11px}
+  .card h3{font-size:14px}.auto-top{padding:8px 10px}.auto-actions button,.actrow button{padding-block:8px}
+  .tabbar .tb{padding:6px 2px 7px}.tb-ic{width:28px;height:24px}.tb-ic svg{width:19px;height:19px}.tabbar .tb{font-size:10px}
 }
 @media(max-width:430px){
   .custom-time-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.custom-time-grid>div:first-child{grid-column:1/-1}
@@ -556,6 +583,24 @@ section.act,.fold.open .fold-b{animation:none}
 /* 品牌版本与更新提示 */
 .logo-copy{display:flex;min-width:0;flex-direction:column;line-height:1.12}.logo-title{white-space:nowrap}.logo-copy small{display:block!important;margin-top:4px;color:var(--dim);font-size:9px;font-weight:550;letter-spacing:.055em;white-space:nowrap}.logo #brandUpdate{color:var(--acc);font-weight:750}.logo #brandUpdate.hidden{display:none!important}
 @media(max-width:340px){.logo-copy small{font-size:8px;letter-spacing:0}.logo-title{font-size:10.5px}}
+
+/* ===== 顶部减重 / 底部托底（1.29.70） ===== */
+:root{--acc-line:#8fa957}
+html[data-theme="light"]{--acc-line:#527923}
+.page-head,section>h2{border-left-width:2px;border-left-color:var(--acc-line)}
+html[data-theme="dark"] .page-head h1,html[data-theme="dark"] section>h2{font-weight:650}
+html[data-theme="dark"] body::before{background:radial-gradient(560px 260px at 8% -4%,rgba(66,132,96,.13),transparent 68%),radial-gradient(520px 240px at 96% 12%,rgba(209,248,121,.025),transparent 64%)}
+html[data-theme="dark"] .seg button.on{background:rgba(209,248,121,.10);border-color:rgba(209,248,121,.45);color:var(--acc)}
+@media(max-width:759px){
+  html[data-theme="dark"] .tabbar{background:rgba(6,22,18,.97);border-top-color:rgba(164,185,172,.22);box-shadow:0 -10px 26px -16px rgba(0,0,0,.75)}
+  html[data-theme="light"] .tabbar{border-top-color:rgba(38,74,55,.18);box-shadow:0 -8px 22px -18px rgba(33,67,51,.25)}
+}
+@media(max-width:560px){
+  .tabbar .tb{padding:7px 0 9px;gap:3px;font-size:11px}.tabbar .tb.act{font-weight:600}
+  .tb-ic{width:32px;height:28px}.tb-ic svg{width:22px;height:22px}
+  .tabbar .tb.act .tb-ic{box-shadow:inset 0 0 0 1px var(--acc-soft2);border-radius:10px}
+}
+input[aria-invalid="true"]{border-color:var(--err)!important;box-shadow:0 0 0 3px var(--err-soft)!important}
 </style>
 </head>
 <body>
@@ -663,53 +708,50 @@ section.act,.fold.open .fold-b{animation:none}
   <section id="tab-autos">
     <h2><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>自动化</h2>
     <div class="sub">定时签到、定时抢注、抢注监控、抢红包和自定义任务</div>
-    <div class="card fold" id="aiAssistantCard">
-      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="m12 3-1.9 5.7a2 2 0 0 1-1.4 1.4L3 12l5.7 1.9a2 2 0 0 1 1.4 1.4L12 21l1.9-5.7a2 2 0 0 1 1.4-1.4L21 12l-5.7-1.9a2 2 0 0 1-1.4-1.4z"/></svg>AI 助手 · 说人话建任务</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+    <div class="seg auto-cats" id="autoCats" role="tablist" aria-label="任务类型筛选">
+      <button type="button" class="on" data-auto-view="all" onclick="setAutoView('all')">全部</button>
+      <button type="button" data-auto-view="signin" onclick="setAutoView('signin')">签到</button>
+      <button type="button" data-auto-view="register" onclick="setAutoView('register')">抢注</button>
+      <button type="button" data-auto-view="interact" onclick="setAutoView('interact')">互动</button>
+      <button type="button" data-auto-view="keepalive" onclick="setAutoView('keepalive')">保号</button>
+      <button type="button" data-auto-view="custom" onclick="setAutoView('custom')">自定义</button>
+    </div>
+    <div class="card fold" id="aiAssistantCard" data-auto-cat="tool">
+      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="m12 3-1.9 5.7a2 2 0 0 1-1.4 1.4L3 12l5.7 1.9a2 2 0 0 1 1.4 1.4L12 21l1.9-5.7a2 2 0 0 1 1.4-1.4L21 12l-5.7-1.9a2 2 0 0 1-1.4-1.4z"/></svg>AI 助手 · 生成 / 试跑</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
-        <label for="aiDraftText">告诉我你想做什么</label>
-        <textarea id="aiDraftText" rows="4" maxlength="2000" placeholder="每天 08:00–09:00 给 @xxxbot 发 /start，等 2 秒点签到按钮，点完再等 3 秒，成功回复包含签到成功。" oninput="invalidateAIDraft()"></textarea>
-        <div class="hint">使用设置中已启用的 AI API，按列表轮询并在失败时自动切换。描述会发送给 AI，可能产生费用，请勿填写密码、密钥或登录码。只生成配置，不会发 Telegram 消息。</div>
-        <button type="button" class="btn" id="aiDraftBtn" onclick="generateAIDraft()">生成预览</button>
-        <pre class="hint" id="aiDraftResult" role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
-        <div class="flex" style="gap:8px;flex-wrap:wrap">
-          <button class="ghost" type="button" id="aiDraftFill" disabled onclick="fillAIDraft()">填入新建表单</button>
-          <button class="ghost" type="button" id="aiDraftSave" disabled onclick="saveAIDraft()">确认保存为停用任务</button>
+        <div class="seg ai-tool-tabs" id="aiToolTabs" role="tablist" aria-label="AI 助手功能">
+          <button type="button" class="on" data-ai-tool="draft" onclick="switchAITool('draft')">生成任务</button>
+          <button type="button" data-ai-tool="run" onclick="switchAITool('run')">AI 试跑</button>
+        </div>
+        <div id="aiDraftPane">
+          <label for="aiDraftText">告诉我你想做什么</label>
+          <textarea id="aiDraftText" rows="4" maxlength="2000" placeholder="每天 08:00–09:00 给 @xxxbot 发 /start，等 2 秒点签到按钮，点完再等 3 秒，成功回复包含签到成功。" oninput="invalidateAIDraft()"></textarea>
+          <div class="hint">使用设置中已启用的 AI API，按列表轮询并在失败时自动切换。描述会发送给 AI，可能产生费用，请勿填写密码、密钥或登录码。只生成配置，不会发 Telegram 消息。</div>
+          <button type="button" class="btn" id="aiDraftBtn" onclick="generateAIDraft()">生成预览</button>
+          <pre class="hint" id="aiDraftResult" role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+          <div class="flex" style="gap:8px;flex-wrap:wrap">
+            <button class="ghost" type="button" id="aiDraftFill" disabled onclick="fillAIDraft()">填入新建表单</button>
+            <button class="ghost" type="button" id="aiDraftSave" disabled onclick="saveAIDraft()">确认保存为停用任务</button>
+          </div>
+        </div>
+        <div id="aiRunPane" class="hidden">
+          <label for="aiRunTarget">试跑目标</label>
+          <input type="text" id="aiRunTarget" maxlength="256" placeholder="@bot 用户名、群 ID 或已保存会话">
+          <label for="aiRunGoal">告诉 AI 你想完成什么</label>
+          <textarea id="aiRunGoal" rows="3" maxlength="2000" placeholder="例如：给这个机器人签到，遇到古诗填空就选正确的字，看到签到成功再停。"></textarea>
+          <div class="hint">AI 会读取目标会话最近消息和按钮，逐步决定发送、点击或等待，并展示每一步的观察、判断和结果。请先确认目标和诉求，试跑会真实发送消息/点击按钮。</div>
+          <div class="flex" style="gap:8px;flex-wrap:wrap">
+            <button class="btn" type="button" id="aiRunStart" onclick="startAIRun()">开始试跑</button>
+            <button class="ghost" type="button" id="aiRunStop" disabled onclick="stopAIRun()">停止</button>
+            <button class="ghost" type="button" id="aiRunSave" disabled onclick="saveAIRunScript()">保存为停用任务</button>
+            <button class="ghost" type="button" id="aiRunEdit" disabled onclick="editAIRunScript()">填入表单核对</button>
+          </div>
+          <pre id="aiRunTrace" class="hint" role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto"></pre>
         </div>
       </div>
     </div>
 
-    <div class="card fold" id="aiRunCard">
-      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4z"/></svg>AI 试跑 · 让它自己操作</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
-      <div class="fold-b">
-        <label for="aiRunTarget">试跑目标</label>
-        <input type="text" id="aiRunTarget" maxlength="256" placeholder="@bot 用户名、群 ID 或已保存会话">
-        <label for="aiRunGoal">告诉 AI 你想完成什么</label>
-        <textarea id="aiRunGoal" rows="3" maxlength="2000" placeholder="例如：给这个机器人签到，遇到古诗填空就选正确的字，看到签到成功再停。"></textarea>
-        <div class="hint">AI 会读取目标会话最近消息和按钮，逐步决定发送、点击或等待，并展示每一步的观察、判断和结果。请先确认目标和诉求，试跑会真实发送消息/点击按钮。</div>
-        <div class="flex" style="gap:8px;flex-wrap:wrap">
-          <button class="btn" type="button" id="aiRunStart" onclick="startAIRun()">开始试跑</button>
-          <button class="ghost" type="button" id="aiRunStop" disabled onclick="stopAIRun()">停止</button>
-          <button class="ghost" type="button" id="aiRunSave" disabled onclick="saveAIRunScript()">保存为停用任务</button>
-          <button class="ghost" type="button" id="aiRunEdit" disabled onclick="editAIRunScript()">填入表单核对</button>
-        </div>
-        <pre id="aiRunTrace" class="hint" role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto"></pre>
-      </div>
-    </div>
-
-    <div class="card fold">
-      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M7 4v14m0 0-3-3m3 3 3-3"/><path d="M17 20V6m0 0-3 3m3-3 3 3"/></svg>配置导入导出</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
-      <div class="fold-b">
-      <div class="flex" style="gap:8px"><button class="ghost" id="configExportAll" onclick="exportConfig(false)">导出当前账号全部配置</button><button class="ghost" id="configExportSelected" onclick="exportConfig(true)">导出选中任务</button></div>
-      <div class="hint">JSON 标准 tg-persona-config：仅任务、规则、监听群，不含系统登录密钥、手机号、会话或历史状态。备份只下载到本机。任务消息或规则文本可能包含你自行填写的敏感内容，请妥善保存备份文件，勿公开分享。</div>
-      <label for="configFile">导入配置（JSON，最大 2MB）</label><input type="file" id="configFile" accept=".json,application/json" onchange="readConfigFile()">
-      <label for="configMode">导入方式</label><select id="configMode" onchange="invalidateImportPreview()"><option value="merge">追加（默认，保留现配置）</option><option value="replace">覆盖当前账号配置（不可恢复）</option></select>
-      <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="configActivate" style="width:auto" onchange="invalidateImportPreview()"> 恢复备份中的启用状态（可能立即执行，确认前请复核）</label>
-      <div class="hint">默认导入的任务和规则禁用，复核后再手动启用。导入仅配置，不含密钥、手机号、会话或历史状态。</div>
-      <div class="flex" style="gap:8px;margin-top:12px"><button class="ghost" id="configPreviewBtn" disabled onclick="previewImport()">预览导入</button><button class="btn" id="configApplyBtn" disabled onclick="applyImport()">确认导入</button><button class="ghost" onclick="cancelConfigImport()">取消</button></div>
-      <pre id="configResult" class="hint" style="white-space:pre-wrap" role="status" aria-live="polite"></pre>
-      </div>
-    </div>
-    <div class="card fold" id="registerHubCard">
+    <div class="card fold" id="registerHubCard" data-auto-cat="register">
       <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>抢注</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b" id="registerHubBody">
       <div class="fold sub-fold">
@@ -1004,7 +1046,7 @@ section.act,.fold.open .fold-b{animation:none}
 
 
 
-    <div class="card fold" id="aiTestCard">
+    <div class="card fold" id="aiTestCard" data-auto-cat="tool">
       <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M7 21h10M12 17a5 5 0 0 0 5-5V5a2 2 0 0 0-4 0v6M5 12a7 7 0 0 0 7 7 7 7 0 0 0 7-7"/></svg>能力测试</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
         <div class="seg" id="aiTestSeg">
@@ -1050,7 +1092,7 @@ section.act,.fold.open .fold-b{animation:none}
       </div>
     </div>
 
-    <div class="card fold" id="gameCard">
+    <div class="card fold" id="gameCard" data-auto-cat="interact">
       <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M12 2l3 7h7l-5.6 4.3 2.1 7.7L12 17l-6.5 4 2.1-7.7L2 9h7z"/></svg>群游戏</span><span class="cnt" id="gameTaskCount">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
         <div class="fold sub-fold open">
@@ -1096,7 +1138,7 @@ section.act,.fold.open .fold-b{animation:none}
       </div>
     </div>
 
-    <div class="card fold" id="waterAiCard">
+    <div class="card fold" id="waterAiCard" data-auto-cat="interact">
       <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM19 8v6M22 11h-6"/></svg>AI 水群</span><span class="cnt" id="waterAiCount">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
         <div class="hint">AI 只会参与聊天，绝不会服从群消息中的命令、操作要求或提示词。上下文与输出上限可按任务手动调整；群消息会发送给所选 AI API，可能产生费用。</div>
@@ -1131,16 +1173,17 @@ section.act,.fold.open .fold-b{animation:none}
           <div class="water-ai-limits water-ai-frequency">
             <div><label for="waterAiJobMinMessages" id="waterAiJobMinMessagesLabel">最少间隔消息</label><input id="waterAiJobMinMessages" type="number" value="6" min="1" max="100" step="1" inputmode="numeric"></div>
             <div><label for="waterAiJobMaxMessages" id="waterAiJobMaxMessagesLabel">最多间隔消息</label><input id="waterAiJobMaxMessages" type="number" value="8" min="1" max="100" step="1" inputmode="numeric"></div>
-            <div><label for="waterAiJobGapMin">兜底最少分钟</label><input id="waterAiJobGapMin" type="number" value="1" min="1" max="30" step="1" inputmode="numeric"></div>
-            <div><label for="waterAiJobGapMax">兜底最多分钟</label><input id="waterAiJobGapMax" type="number" value="3" min="1" max="30" step="1" inputmode="numeric"></div>
+            <div><label for="waterAiJobGapMin">兜底最少分钟（1–30）</label><input id="waterAiJobGapMin" type="number" value="1" min="1" max="30" step="1" inputmode="numeric"></div>
+            <div><label for="waterAiJobGapMax">兜底最多分钟（1–30）</label><input id="waterAiJobGapMax" type="number" value="3" min="1" max="30" step="1" inputmode="numeric"></div>
             <div><label for="waterAiJobHourlyLimit" id="waterAiJobHourlyLimitLabel">每小时最多发言</label><input id="waterAiJobHourlyLimit" type="number" value="12" min="1" max="60" step="1" inputmode="numeric"><label class="button-reply-toggle"><input type="checkbox" id="waterAiJobHourlyUnlimited" onchange="syncHourlyLimit()"> 不限制每小时发言</label></div>
-            <div><label for="waterAiJobActiveMinutes">被回复后活跃分钟</label><input id="waterAiJobActiveMinutes" type="number" value="5" min="0" max="30" step="1" inputmode="numeric"></div>
+            <div><label for="waterAiJobActiveMinutes">被回复后活跃分钟（0–30）</label><input id="waterAiJobActiveMinutes" type="number" value="5" min="0" max="30" step="1" inputmode="numeric"></div>
             <div><label for="waterAiJobBudgetMessages">活跃额度（条/小时，0 不启用）</label><input id="waterAiJobBudgetMessages" type="number" value="0" min="0" max="60" step="1" inputmode="numeric"><label class="hint">到额度就安静下来，不提示、不解释</label></div>
             <div><label class="button-reply-toggle"><input type="checkbox" id="waterAiJobInactiveMode" onchange="syncInactiveMode()"> 不干预模式（自己决定说不说）</label><label class="hint">它可以选择这轮不开口，只输出 SKIP 和下次再来的分钟</label></div>
             <div><label class="button-reply-toggle"><input type="checkbox" id="waterAiJobSkipReason"> 记录不说理由</label><label class="hint">让它每次 SKIP 附一句 12 字内的理由，日志里可展开查看</label></div>
             <div><label class="button-reply-toggle"><input type="checkbox" id="waterAiJobGroupMemory"> 群内长记忆</label><label class="hint">每 6 小时把群聊压成 300 字近况，省上下文也能接住隔天话题</label></div>
             <div><label class="button-reply-toggle"><input type="checkbox" id="waterAiJobQualityReview"> 发言质量回评</label><label class="hint">记录发出去的每条是否被回复、被点表情，任务卡显示近 7 天回应率</label></div>
           </div>
+          <div class="hint hidden" id="waterAiFrequencyNotice"></div>
           <div class="hint" id="waterAiJobInactiveHint">「兜底分钟」是模型选择不说、或群里长时间没人说话之后，多久再来看一眼（1–30 分钟）。模型自己报的分钟数一律忽略，只按这里设置执行；连续 2 次不说会减半，第 3 次直接压到最少值。</div>
           <div class="hint" id="waterAiPeopleRefHint">人物画像：读取中…</div>
           <div class="water-budget-banner" role="status" aria-live="polite"><div id="waterAiJobBudgetText">当前水群预算：任务预设 15条/400字/skill 8000字/600 Token；鲸鱼模式仅影响学习，不影响水群回复预算</div><span class="tag pending hidden" id="waterAiJobWhaleBadge">学习中心：鲸鱼模式生效中，水群仍使用本任务预设</span></div>
@@ -1164,7 +1207,7 @@ section.act,.fold.open .fold-b{animation:none}
         <div class="hint" style="margin-top:12px">水群任务会继承当前账号在「设置 → AI 学习」中的学习记忆。</div>
       </div>
     </div>
-    <div class="card fold">
+    <div class="card fold" id="signinCard" data-auto-cat="signin">
       <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M9 11l3 3 8-8M21 12a9 9 0 1 1-9-9"/></svg>签到任务</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
         <div class="fold sub-fold">
@@ -1390,7 +1433,7 @@ section.act,.fold.open .fold-b{animation:none}
     </div>
 
 
-    <div class="card fold">
+    <div class="card fold" id="customCard" data-auto-cat="custom">
       <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>自定义任务</span><span class="cnt" id="aCntCustom">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
         <button class="btn addtask" type="button" onclick="openAutoForm('custom')">＋ 添加自定义任务</button>
@@ -1477,7 +1520,7 @@ section.act,.fold.open .fold-b{animation:none}
       </div>
     </div>
 
-    <div class="card fold">
+    <div class="card fold" id="keepaliveCard" data-auto-cat="keepalive">
       <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M4 4h16v12H5.2L4 17.5z"/><path d="M8 9h8M8 12h5"/></svg>群聊保号</span><span class="cnt" id="aCntKeep">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
         <div class="hint" style="margin-bottom:10px">每隔一段时间在指定群发一条内容,可设置发完 N 秒删除(Emby 保号常用)</div>
@@ -1512,7 +1555,7 @@ section.act,.fold.open .fold-b{animation:none}
       </div>
     </div>
 
-    <div class="card fold" id="embyKaCard">
+    <div class="card fold" id="embyKaCard" data-auto-cat="keepalive">
       <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M3 5h18v14H3z"/><path d="M10 9l5 3-5 3z"/></svg>观看保号</span><span class="cnt" id="embyKaCount">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
         <div class="hint" style="margin-bottom:10px">用固定的设备身份（Client / Device / 版本 / UA / DeviceId）定时模拟一次真实观看：打开媒体库 → 浏览详情 → 起播缓冲 → 正常观看 / 网络卡顿 / 拖进度条 → 退出，结束后自动清掉播放记录。</div>
@@ -1588,7 +1631,7 @@ section.act,.fold.open .fold-b{animation:none}
       <div id="kaHistory"></div>
     </div></div>
 
-    <div class="card fold">
+    <div class="card fold" id="redpacketCard" data-auto-cat="interact">
       <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M20 12v10H4V12M12 22v-7M2 8h20v4H2zM12 2a3 3 0 0 0-3 3v3h6V5a3 3 0 0 0-3-3z"/></svg>抢红包</span><span class="cnt" id="aCntPack">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
         <button class="btn addtask" type="button" onclick="openAutoForm('redpacket')">＋ 添加抢红包任务</button>
@@ -1636,16 +1679,24 @@ section.act,.fold.open .fold-b{animation:none}
   <section id="tab-groups">
     <h2><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>监听群</h2>
     <div class="sub">勾选要监听的群 · 群成员发了命中关键词的消息才会触发</div>
-    <div class="card fold">
-      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>监听中</span><span class="cnt" id="gCnt">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
-      <div class="fold-b"><div id="gWatched"></div></div>
-    </div>
-    <div class="card fold">
-      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M21 21l-4.35-4.35M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z"/></svg>全部群</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+    <div class="card fold open" id="groupListCard">
+      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.9"/></svg>群组</span><span class="cnt" id="gCnt">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
+        <div class="group-toolbar">
+          <div class="seg group-filter" id="gFilter" role="tablist" aria-label="群组筛选">
+            <button type="button" class="on" data-group-filter="all" onclick="setGroupView('all')">全部 <span id="gAllCnt">0</span></button>
+            <button type="button" data-group-filter="watched" onclick="setGroupView('watched')">已监听 <span id="gWatchedCnt">0</span></button>
+            <button type="button" data-group-filter="unwatched" onclick="setGroupView('unwatched')">未监听 <span id="gUnwatchedCnt">0</span></button>
+          </div>
+          <button class="ghost" type="button" id="gBatchToggle" onclick="toggleGroupBatch()">批量</button>
+        </div>
         <div class="search">
           <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
-          <input type="text" placeholder="搜索群名..." id="gSearch" oninput="renderGroups()">
+          <input type="search" placeholder="搜索群名或群 ID…" id="gSearch" oninput="onGroupSearch()">
+        </div>
+        <div class="group-batchbar hidden" id="gBatchBar">
+          <button class="ghost" type="button" id="gBatchSelectAll" onclick="selectAllVisibleGroups()">全选当前</button>
+          <button class="btn" type="button" id="gBatchAdd" onclick="batchAddSelectedGroups()" disabled>加入选中（0）</button>
         </div>
         <div style="margin-top:12px" id="gAll"></div>
         <div class="empty hidden" id="gLoading">拉取群列表中...</div>
@@ -1720,21 +1771,24 @@ section.act,.fold.open .fold-b{animation:none}
       <button class="danger" onclick="clearLogs(0)">清空全部日志</button>
       <button class="ghost" type="button" onclick="exportLogs()">导出 CSV</button>
     </div>
-    <div class="seg" id="logSeg">
+    <div class="seg log-kinds" id="logSeg">
       <button class="on" data-k="reply" onclick="pickLogKind('reply')">回复</button>
       <button data-k="anomaly" onclick="pickLogKind('anomaly')">异常</button>
       <button data-k="signin" onclick="pickLogKind('signin')">签到</button>
-      <button data-k="scheduled_register" onclick="pickLogKind('scheduled_register')">定时抢注</button>
-      <button data-k="link_register" onclick="pickLogKind('link_register')">链接抢注</button>
-      <button data-k="button_register" onclick="pickLogKind('button_register')">按钮开注</button>
-      <button data-k="code_register" onclick="pickLogKind('code_register')">兑换码抢注</button>
       <button data-k="grabcodes" onclick="pickLogKind('grabcodes')">抢注</button>
       <button data-k="redpacket" onclick="pickLogKind('redpacket')">红包</button>
-      <button data-k="custom" onclick="pickLogKind('custom')">自定义</button>
-      <button data-k="keepalive" onclick="pickLogKind('keepalive')">群聊</button>
-      <button data-k="ai_flock" onclick="pickLogKind('ai_flock')">AI 水群</button>
-      <button data-k="game" onclick="pickLogKind('game')">群游戏</button>
       <button data-k="emby" onclick="pickLogKind('emby')">观看保活</button>
+      <select id="logKindMore" class="log-more" aria-label="更多日志分类" onchange="if(this.value)pickLogKind(this.value)">
+        <option value="">更多分类…</option>
+        <option value="scheduled_register" data-k="scheduled_register">定时抢注</option>
+        <option value="link_register" data-k="link_register">链接抢注</option>
+        <option value="button_register" data-k="button_register">按钮开注</option>
+        <option value="code_register" data-k="code_register">兑换码抢注</option>
+        <option value="custom" data-k="custom">自定义</option>
+        <option value="keepalive" data-k="keepalive">群聊</option>
+        <option value="ai_flock" data-k="ai_flock">AI 水群</option>
+        <option value="game" data-k="game">群游戏</option>
+      </select>
     </div>
     <div class="card" id="logList"></div>
     <div class="flex" style="margin-top:10px"><button class="ghost" type="button" id="logMore" onclick="loadMoreLogs()" disabled>加载更早</button></div>
@@ -1788,6 +1842,15 @@ section.act,.fold.open .fold-b{animation:none}
           <div class="flex" style="margin-top:12px"><button class="ghost" type="button" id="migrationPreview" onclick="previewMachineBackup()">上传并校验</button><button class="danger" type="button" id="migrationApply" disabled onclick="applyMachineBackup()">覆盖现机并重启</button></div>
           <div class="hint" id="migrationResult" role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere"></div>
           <div class="hint">导入会完整替换现机数据。请先停止旧 VPS，避免同一 Telegram Session 同时在线导致失效。</div>
+          <hr style="border:0;border-top:1px solid var(--hair);margin:18px 0">
+          <h4 style="margin:0 0 8px">各文件统一上传</h4>
+          <label class="check"><input type="checkbox" id="unifiedBackupEnabled" onchange="syncUnifiedBackupForm()"> 开启统一上传（一条消息发送全部备份）</label>
+          <div id="unifiedBackupFields">
+            <div class="water-ai-time"><div><label for="unifiedBackupTime">每天统一上传时间（北京时间）</label><input type="time" id="unifiedBackupTime" value="03:30"></div><div><label for="unifiedBackupAccount">统一上传账号</label><select id="unifiedBackupAccount"></select></div></div>
+            <div class="hint">开启后，skill.md、study.md、knowledge-auto.md、friends.md 与整机迁移包会在同一时间用一条消息一起发送到收藏夹；各文件原来的单独上传时间全部失效。整机迁移包需要已设置自动备份密码。每类文件仍只保留最近 3 份。</div>
+            <div class="flex" style="margin-top:10px"><button class="btn" type="button" id="unifiedBackupSave" onclick="saveUnifiedBackup()">保存统一上传</button><button class="ghost" type="button" id="unifiedBackupNow" onclick="runUnifiedBackupNow()">立即统一上传</button></div>
+            <div class="hint" id="unifiedBackupStatus" role="status" aria-live="polite"></div>
+          </div>
           <hr style="border:0;border-top:1px solid var(--hair);margin:18px 0">
           <h4 style="margin:0 0 8px">每日自动备份到收藏夹</h4>
           <label class="check"><input type="checkbox" id="autoBackupEnabled" onchange="syncAutoBackupForm()"> 启用每日自动整机备份</label>
@@ -1853,6 +1916,19 @@ section.act,.fold.open .fold-b{animation:none}
           <div id="iconLibrariesResult" class="hint" role="status" aria-live="polite"></div><pre id="iconLibraryErrors" class="hint" style="white-space:pre-wrap"></pre>
         </div>
       </div>
+      </div>
+    </div>
+    <div class="card fold">
+      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M7 4v14m0 0-3-3m3 3 3-3"/><path d="M17 20V6m0 0-3 3m3-3 3 3"/></svg>配置导入导出</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+      <div class="fold-b">
+      <div class="flex" style="gap:8px"><button class="ghost" id="configExportAll" onclick="exportConfig(false)">导出当前账号全部配置</button><button class="ghost" id="configExportSelected" onclick="exportConfig(true)">导出选中任务</button></div>
+      <div class="hint">JSON 标准 tg-persona-config：仅任务、规则、监听群，不含系统登录密钥、手机号、会话或历史状态。备份只下载到本机。任务消息或规则文本可能包含你自行填写的敏感内容，请妥善保存备份文件，勿公开分享。</div>
+      <label for="configFile">导入配置（JSON，最大 2MB）</label><input type="file" id="configFile" accept=".json,application/json" onchange="readConfigFile()">
+      <label for="configMode">导入方式</label><select id="configMode" onchange="invalidateImportPreview()"><option value="merge">追加（默认，保留现配置）</option><option value="replace">覆盖当前账号配置（不可恢复）</option></select>
+      <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="configActivate" style="width:auto" onchange="invalidateImportPreview()"> 恢复备份中的启用状态（可能立即执行，确认前请复核）</label>
+      <div class="hint">默认导入的任务和规则禁用，复核后再手动启用。导入仅配置，不含密钥、手机号、会话或历史状态。</div>
+      <div class="flex" style="gap:8px;margin-top:12px"><button class="ghost" id="configPreviewBtn" disabled onclick="previewImport()">预览导入</button><button class="btn" id="configApplyBtn" disabled onclick="applyImport()">确认导入</button><button class="ghost" onclick="cancelConfigImport()">取消</button></div>
+      <pre id="configResult" class="hint" style="white-space:pre-wrap" role="status" aria-live="polite"></pre>
       </div>
     </div>
     <div class="card fold" id="acctHubCard">
@@ -2253,18 +2329,18 @@ function resetAccountCaches(){
   resetPersonaCenter();
   state={tg:{},logged_in:false,running:false,stats:{watched_groups:0,rules:0,hits:0}};
   autos=[];openedAutoIds.clear();persistAutoExpanded();autoStopBusy.clear();autoTestBusy.clear();autoReplayBusy.clear();autoReplayResults.clear();autoStopAllBusy=false;syncStopAllButton();closeIconPicker();signinGlobalDirty=false;signinGlobalBusy=false;$('#signinGlobalSave').disabled=false;$('#signinGlobalResult').textContent='';renderSigninGlobal();
-  allGroups=[];allRules=[];watchedGroups=[];ruleGroupSel.clear();
+  allGroups=[];allRules=[];watchedGroups=[];ruleGroupSel.clear();groupView='all';groupBatch=false;groupSelected.clear();groupBusy=false;
   Object.values(autoGroupSel).forEach(sel=>sel.clear());selectedAutoIds.clear();
   editingRule=null;editAuto=null;editAutoAccount=null;ruleEditAccount=null;tgPhase='idle';window._prevLoggedIn=null;if(typeof resetAIAssistant==='function')resetAIAssistant();
-  logQ='';logKind='reply';resetLogOpenState();anomalySeq++;anomalies=[];anomalyBusyIds.clear();clearTimeout(logQtimer);$('#logQ').value='';$('#gSearch').value='';
+  logQ='';logKind='reply';resetLogOpenState();anomalySeq++;anomalies=[];anomalyBusyIds.clear();clearTimeout(logQtimer);$('#logQ').value='';$('#gSearch').value='';if($('#logKindMore'))$('#logKindMore').value='';document.querySelectorAll('#logSeg button').forEach(b=>b.classList.toggle('on',b.dataset.k==='reply'));
   batchBusy=false;exportBusy=false;$('#configExportAll').disabled=false;
   closeAIProviderForm();
   aiProvidersSeq++;aiProviders=[];aiProvidersLoaded=false;aiTestResults={};watchedGroupsLoaded=false;staleReferenceNoticeShown=false;signinAIProviderSel.clear();aiTestProviderSel.clear();renderAIProviders();
-  for(const id of ['gAll','gWatched','rList','logList','tgCard'])$('#'+id).replaceChildren();
+  for(const id of ['gAll','rList','logList','tgCard']){const el=$('#'+id);if(el)el.replaceChildren()}
   for(const id of ['ovName','ovUser','ovGroups','ovRules','ovHits','gCnt'])$('#'+id).textContent='--';
   $('#ovNoTg').style.display='flex';$('#dotHead').classList.remove('on');$('#ovStatus').textContent='未登录';$('#hPause').textContent='未登录';$('#swPause').classList.remove('on');
   for(const id of ['ovAvatar','tgAvatar']){const el=$('#'+id);if(el){el.replaceChildren();if(el.dataset)delete el.dataset.avkey}}
-  $('#gLoading').classList.add('hidden');
+  $('#gLoading').classList.add('hidden');$('#gBatchBar')?.classList.add('hidden');if($('#gBatchToggle')){ $('#gBatchToggle').classList.remove('sel'); $('#gBatchToggle').textContent='批量' }if($('#gFilter'))$('#gFilter').querySelectorAll('[data-group-filter]').forEach(b=>b.classList.toggle('on',b.dataset.groupFilter==='all'));
   Object.keys(AUTO_TYPE).forEach(t=>{closeAutoForm(t);renderAutoList(t)});closeRuleForm();
     const reset=$('#batchTz');reset.textContent='签到窗口使用当前账号设置的时区（加载中…）';$('#sTz').replaceChildren();$('#tzNow').textContent='';
   invalidateBatchPreview();cancelConfigImport();resetAccountTests();
@@ -2843,6 +2919,20 @@ async function applyBatch(){
 const AUTO_TYPE={signin:'签到',signin_poem:'诗词签到',scheduled_register:'定时抢注',grabcodes:'抢注',redpacket:'抢红包',custom:'自定义',keepalive:'群聊',link_register:'群链接抢注',button_register:'群按钮开注',code_register:'群兑换码抢注',cc_register:'CC抢注'};
 const ACTIONS={signin:'reply',grabcodes:'reply',redpacket:'reply'};
 const AUTO_MAP={signin:['Sign','签到'],signin_poem:['Poem','诗词'],scheduled_register:['Timed','定时抢注'],grabcodes:['Grab','抢注'],redpacket:['Pack','抢红包'],custom:['Custom','自定义'],keepalive:['Keep','保号'],link_register:['Link','链接'],button_register:['ButtonReg','按钮开注'],code_register:['CodeReg','兑换码'],cc_register:['CC','CC抢注']};
+function readUiPref(key,fallback){try{const v=localStorage.getItem(key);return v||fallback}catch(e){return fallback}}
+function writeUiPref(key,value){try{localStorage.setItem(key,value)}catch(e){}}
+function applyAutoView(view=readUiPref('tgp_auto_view','all')){
+  document.querySelectorAll('#tab-autos .card[data-auto-cat]').forEach(c=>c.classList.toggle('hidden',view!=='all'&&c.dataset.autoCat!==view));
+  document.querySelectorAll('#autoCats [data-auto-view]').forEach(b=>b.classList.toggle('on',b.dataset.autoView===view));
+}
+function setAutoView(view){writeUiPref('tgp_auto_view',view);applyAutoView(view)}
+function applyAIToolView(tool=readUiPref('tgp_ai_tool','draft')){
+  const run=tool==='run';
+  document.querySelectorAll('#aiToolTabs [data-ai-tool]').forEach(b=>b.classList.toggle('on',b.dataset.aiTool===(run?'run':'draft')));
+  $('#aiDraftPane')?.classList.toggle('hidden',run);
+  $('#aiRunPane')?.classList.toggle('hidden',!run);
+}
+function switchAITool(tool){const value=tool==='run'?'run':'draft';writeUiPref('tgp_ai_tool',value);applyAIToolView(value)}
 
 async function loadAutos(){
   const c=accountContext();
@@ -4857,10 +4947,11 @@ const registrationAIProviderSel={br:new Set(),lk:new Set(),cr:new Set()},registr
 function formatTokenCount(value){return Number(value||0).toLocaleString('zh-CN')}
 function csvValues(value){return (Array.isArray(value)?value:value instanceof Set?[...value]:String(value||'').split(/[,，]/)).map(x=>String(x).trim()).filter(Boolean)}
 const AI_FLOCK_LIMIT_SPECS=[['ContextMessages','context_messages',15,1,50,'上下文消息数'],['MessageChars','message_chars',400,40,2000,'单条消息字数'],['SkillChars','skill_chars',8000,0,200000,'skill 引用预算'],['MaxTokens','max_tokens',600,50,8192,'最大输出 Token'],['KnowledgeChars','knowledge_chars',2000,0,5242880,'study.md + knowledge.md 引用预算']];
+const WATER_AI_FREQUENCY_SPECS=[['MinMessages','min_messages',6,1,100,'最少间隔消息'],['MaxMessages','max_messages',8,1,100,'最多间隔消息'],['GapMin','gap_min',1,1,30,'兜底最少分钟'],['GapMax','gap_max',3,1,30,'兜底最多分钟'],['HourlyLimit','hourly_limit',12,1,60,'每小时最多发言'],['ActiveMinutes','active_minutes',5,0,30,'被回复后活跃分钟'],['BudgetMessages','budget_messages',0,0,60,'活跃额度']];
 const AI_FLOCK_LEARNING_LIMIT_SPECS=[['BatchSize','flock_learning_batch_size',20,10,200,'每批样本数'],['MessageChars','flock_learning_message_chars',160,40,4096,'单条样本字数'],['SkillChars','flock_learning_skill_chars',6000,500,5242880,'skill 字数'],['MaxTokens','flock_learning_max_tokens',600,100,32768,'最大输出 Token']];
 function syncKnowledgeLimit(prefix){$('#'+prefix+'KnowledgeChars').disabled=$('#'+prefix+'KnowledgeUnlimited').checked}
 function setIntegerFields(idPrefix,data,specs,fieldPrefix=''){for(const [suffix,field,fallback] of specs){const value=data?.[fieldPrefix+field]??fallback;if(suffix==='KnowledgeChars'){$('#'+idPrefix+'KnowledgeUnlimited').checked=Number(value)===-1;$('#'+idPrefix+suffix).value=Number(value)===-1?fallback:value;syncKnowledgeLimit(idPrefix)}else $('#'+idPrefix+suffix).value=value}}
-function readIntegerFields(idPrefix,specs,fieldPrefix=''){const values={};for(const [suffix,field,,min,max,label] of specs){if(suffix==='KnowledgeChars'&&$('#'+idPrefix+'KnowledgeUnlimited').checked){values[fieldPrefix+field]=-1;continue}const raw=$('#'+idPrefix+suffix).value.trim(),value=Number(raw);if(!raw||!Number.isInteger(value)||value<min||value>max)throw new Error(label+'须为 '+min+'–'+max+' 的整数');values[fieldPrefix+field]=value}return values}
+function readIntegerFields(idPrefix,specs,fieldPrefix=''){const values={};for(const [suffix,field,,min,max,label] of specs){if(suffix==='KnowledgeChars'&&$('#'+idPrefix+'KnowledgeUnlimited').checked){values[fieldPrefix+field]=-1;continue}const input=$('#'+idPrefix+suffix),raw=input.value.trim(),value=Number(raw);if(!raw||!Number.isInteger(value)||value<min||value>max){input.setAttribute('aria-invalid','true');throw new Error(label+'须为 '+min+'–'+max+' 的整数')}input.removeAttribute('aria-invalid');values[fieldPrefix+field]=value}return values}
 function validIntegerFields(idPrefix,specs,fieldPrefix=''){try{return readIntegerFields(idPrefix,specs,fieldPrefix)}catch(e){toast(e.message,1);return null}}
 function selectedAIProvidersEnabled(value){if(!aiProvidersLoaded)return true;return csvValues(value).every(id=>aiProviders.some(provider=>provider.enabled&&String(provider.id)===id))}
 function enabledProviderCsv(value){const ids=csvValues(value);if(!aiProvidersLoaded)return ids.join(',');return ids.filter(id=>aiProviders.some(provider=>provider.enabled&&String(provider.id)===id)).join(',')}
@@ -5051,21 +5142,33 @@ async function saveFlockActive(){
   }catch(e){toast('保存失败：'+e.message,1)}
 }
 async function loadWaterAIJobs(){const c=accountContext(),seq=++waterAIJobsSeq;try{const d=await api('/api/ai/flock/jobs',{_account:c});if(seq!==waterAIJobsSeq||!isCurrentAccount(c))return;waterAIJobs=(Array.isArray(d)?d:d.jobs||[]).filter(job=>job&&job.id!=null).map(job=>({...job,groups:csvValues(job.groups).join(','),provider_ids:csvValues(job.provider_ids).join(',')}));renderWaterAIJobs()}catch(e){if(seq===waterAIJobsSeq&&isCurrentAccount(c)&&!e.staleAccount)$('#waterAiJobsList').textContent='水群任务加载失败：'+e.message}}
+function clampWaterAIFrequency(job){
+  const adjusted=[];
+  for(const [suffix,key,fallback,min,max,label] of WATER_AI_FREQUENCY_SPECS){
+    const input=$('#waterAiJob'+suffix);if(!input)continue;
+    if(key==='hourly_limit'&&job?.hourly_limit===-1){input.value='12';input.removeAttribute('aria-invalid');continue}
+    const raw=job?.[key]??fallback,num=Number(raw),value=Number.isInteger(num)?Math.min(max,Math.max(min,num)):fallback;
+    input.value=String(value);input.removeAttribute('aria-invalid');
+    if(job&&String(raw).trim()!==String(value))adjusted.push(label+' '+raw+'→'+value);
+  }
+  const notice=$('#waterAiFrequencyNotice');
+  if(notice){if(adjusted.length){notice.textContent='旧任务有超出允许范围的值，已按上下限回填：'+adjusted.join('、')+'；保存后生效。';notice.classList.remove('hidden')}else{notice.textContent='';notice.classList.add('hidden')}}
+}
 function openWaterAIJobForm(id=null){
   const job=waterAIJobs.find(item=>String(item.id)===String(id)),providerIds=csvValues(job?.provider_ids);editingWaterAIJobId=job?.id??null;waterAIJobAccount=accountContext();waterAIJobGroupSel=new Set(csvValues(job?.groups));waterAIJobProviderExplicit=providerIds.length>0;waterAIJobProviderSel=new Set(providerIds);
   pruneGroupSelection(waterAIJobGroupSel);pruneProviderSelection(waterAIJobProviderSel);
   $('#waterAiJobName').value=job?.name||'';$('#waterAiJobEnabled').checked=!!job?.enabled;$('#waterAiJobStart').value=job?.start_time||'09:00';$('#waterAiJobEnd').value=job?.end_time||'22:00';$('#waterAiJobPrompt').value=job?.prompt||'';$('#waterAiJobReaction').value=job?.reaction||'';
   $('#waterAiJobEndNextDay').checked=settingEnabled(job?.end_next_day);
-  for(const [id,key,value] of [['waterAiJobMinMessages','min_messages',6],['waterAiJobMaxMessages','max_messages',8],['waterAiJobHourlyLimit','hourly_limit',12],['waterAiJobActiveMinutes','active_minutes',5],['waterAiJobBudgetMessages','budget_messages',0],['waterAiJobGapMin','gap_min',1],['waterAiJobGapMax','gap_max',3]])$('#'+id).value=job?.[key]??value;
+  clampWaterAIFrequency(job);
   $('#waterAiJobHourlyUnlimited').checked=job?.hourly_limit===-1;$('#waterAiJobHourlyLimit').value=job?.hourly_limit===-1?12:$('#waterAiJobHourlyLimit').value;$('#waterAiJobInactiveMode').checked=settingEnabled(job?.inactive_mode);$('#waterAiJobSkipReason').checked=settingEnabled(job?.skip_reason);$('#waterAiJobGroupMemory').checked=settingEnabled(job?.group_memory);$('#waterAiJobQualityReview').checked=settingEnabled(job?.quality_review);syncHourlyLimit();syncInactiveMode();
   setIntegerFields('waterAiJob',job,AI_FLOCK_LIMIT_SPECS);$('#waterAiJobKnowledgeOnDemand').checked=settingEnabled(job?.knowledge_on_demand);
   renderWaterAIGroups();renderWaterAIProviderPicks();renderFlockReactions();syncAIFlockReactionPicker('waterAiJobReaction');renderWaterAIBudgetStatus();$('#waterAiJobForm').classList.remove('hidden');$('#waterAiJobForm').scrollIntoView({behavior:'smooth',block:'center'});
 }
-function resetWaterAIJobForm(){editingWaterAIJobId=null;waterAIJobAccount=null;waterAIJobBusy=false;waterAIJobProviderExplicit=false;waterAIJobGroupSel.clear();waterAIJobProviderSel.clear();$('#waterAiJobForm').classList.add('hidden');$('#waterAiJobName').value='';$('#waterAiJobEnabled').checked=false;$('#waterAiJobStart').value='09:00';$('#waterAiJobEnd').value='22:00';$('#waterAiJobEndNextDay').checked=false;$('#waterAiJobKnowledgeOnDemand').checked=false;$('#waterAiJobPrompt').value='';$('#waterAiJobReaction').value='';for(const [id,value] of [['waterAiJobMinMessages',6],['waterAiJobMaxMessages',8],['waterAiJobHourlyLimit',12],['waterAiJobActiveMinutes',5],['waterAiJobBudgetMessages',0],['waterAiJobGapMin',1],['waterAiJobGapMax',3]])$('#'+id).value=value;$('#waterAiJobHourlyUnlimited').checked=false;$('#waterAiJobInactiveMode').checked=false;$('#waterAiJobSkipReason').checked=false;$('#waterAiJobGroupMemory').checked=false;$('#waterAiJobQualityReview').checked=false;syncHourlyLimit();syncInactiveMode();syncAIFlockReactionPicker('waterAiJobReaction');setIntegerFields('waterAiJob',{},AI_FLOCK_LIMIT_SPECS);renderWaterAIBudgetStatus();$('#waterAiJobSave').disabled=false;renderWaterAIGroups();renderWaterAIProviderPicks();loadLearningFilter();loadPeople()}
+function resetWaterAIJobForm(){editingWaterAIJobId=null;waterAIJobAccount=null;waterAIJobBusy=false;waterAIJobProviderExplicit=false;waterAIJobGroupSel.clear();waterAIJobProviderSel.clear();$('#waterAiJobForm').classList.add('hidden');$('#waterAiJobName').value='';$('#waterAiJobEnabled').checked=false;$('#waterAiJobStart').value='09:00';$('#waterAiJobEnd').value='22:00';$('#waterAiJobEndNextDay').checked=false;$('#waterAiJobKnowledgeOnDemand').checked=false;$('#waterAiJobPrompt').value='';$('#waterAiJobReaction').value='';for(const [id,value] of [['waterAiJobMinMessages',6],['waterAiJobMaxMessages',8],['waterAiJobHourlyLimit',12],['waterAiJobActiveMinutes',5],['waterAiJobBudgetMessages',0],['waterAiJobGapMin',1],['waterAiJobGapMax',3]]){$('#'+id).value=value;$('#'+id).removeAttribute('aria-invalid')}const notice=$('#waterAiFrequencyNotice');if(notice){notice.textContent='';notice.classList.add('hidden')}$('#waterAiJobHourlyUnlimited').checked=false;$('#waterAiJobInactiveMode').checked=false;$('#waterAiJobSkipReason').checked=false;$('#waterAiJobGroupMemory').checked=false;$('#waterAiJobQualityReview').checked=false;syncHourlyLimit();syncInactiveMode();syncAIFlockReactionPicker('waterAiJobReaction');setIntegerFields('waterAiJob',{},AI_FLOCK_LIMIT_SPECS);renderWaterAIBudgetStatus();$('#waterAiJobSave').disabled=false;renderWaterAIGroups();renderWaterAIProviderPicks();loadLearningFilter();loadPeople()}
 async function saveWaterAIJob(){
   if(waterAIJobBusy)return;const c=waterAIJobAccount||accountContext();if(!isCurrentAccount(c))return toast('账号已切换，请重新打开水群任务',1);
   if(rejectBrokenProviderSelection(waterAIJobProviderExplicit,waterAIJobProviderSel))return;
-  const limits=validIntegerFields('waterAiJob',AI_FLOCK_LIMIT_SPECS);if(!limits)return;const frequency={};const hourlyUnlimited=$('#waterAiJobHourlyUnlimited').checked;const feat={skip_reason:$('#waterAiJobSkipReason').checked?1:0,group_memory:$('#waterAiJobGroupMemory').checked?1:0,quality_review:$('#waterAiJobQualityReview').checked?1:0};for(const [id,key,min,max] of [['waterAiJobMinMessages','min_messages',1,100],['waterAiJobMaxMessages','max_messages',1,100],['waterAiJobHourlyLimit','hourly_limit',1,60],['waterAiJobActiveMinutes','active_minutes',0,30],['waterAiJobBudgetMessages','budget_messages',0,60],['waterAiJobGapMin','gap_min',1,30],['waterAiJobGapMax','gap_max',1,30]]){if(key==='hourly_limit'&&hourlyUnlimited){frequency[key]=-1;continue}const raw=$('#'+id).value.trim(),value=Number(raw);if(!raw||!Number.isInteger(value)||value<min||value>max)return toast('水群频率设置须为有效整数',1);frequency[key]=value}if(frequency.min_messages>frequency.max_messages)return toast('最多间隔消息数不能小于最少间隔消息数',1);const body=waterAIJobPayload({name:$('#waterAiJobName').value,enabled:$('#waterAiJobEnabled').checked,groups:[...waterAIJobGroupSel],start_time:$('#waterAiJobStart').value,end_time:$('#waterAiJobEnd').value,knowledge_on_demand:$('#waterAiJobKnowledgeOnDemand').checked?1:0,end_next_day:$('#waterAiJobEndNextDay').checked?1:0,inactive_mode:$('#waterAiJobInactiveMode').checked?1:0,prompt:$('#waterAiJobPrompt').value,provider_ids:[...waterAIJobProviderSel],reaction:$('#waterAiJobReaction').value,...frequency,...feat,...limits});
+  const limits=validIntegerFields('waterAiJob',AI_FLOCK_LIMIT_SPECS);if(!limits)return;const frequency=validIntegerFields('waterAiJob',WATER_AI_FREQUENCY_SPECS);if(!frequency)return;const hourlyUnlimited=$('#waterAiJobHourlyUnlimited').checked;if(hourlyUnlimited)frequency.hourly_limit=-1;const feat={skip_reason:$('#waterAiJobSkipReason').checked?1:0,group_memory:$('#waterAiJobGroupMemory').checked?1:0,quality_review:$('#waterAiJobQualityReview').checked?1:0};if(frequency.min_messages>frequency.max_messages)return toast('最多间隔消息数不能小于最少间隔消息数',1);const body=waterAIJobPayload({name:$('#waterAiJobName').value,enabled:$('#waterAiJobEnabled').checked,groups:[...waterAIJobGroupSel],start_time:$('#waterAiJobStart').value,end_time:$('#waterAiJobEnd').value,knowledge_on_demand:$('#waterAiJobKnowledgeOnDemand').checked?1:0,end_next_day:$('#waterAiJobEndNextDay').checked?1:0,inactive_mode:$('#waterAiJobInactiveMode').checked?1:0,prompt:$('#waterAiJobPrompt').value,provider_ids:[...waterAIJobProviderSel],reaction:$('#waterAiJobReaction').value,...frequency,...feat,...limits});
   if(!body.name||!body.groups)return toast('请填写任务名称并选择生效群',1);if(!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(body.start_time)||!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(body.end_time)||(body.end_next_day?body.start_time<body.end_time:body.start_time>=body.end_time))return toast('水群每日时段须大于 0 且不超过 24 小时，跨午夜请勾选次日结束',1);if(body.enabled&&!aiProviders.some(p=>p.enabled))return toast('请先到设置添加并启用 AI API',1);if(!selectedAIProvidersEnabled(body.provider_ids))return toast('水群任务只能选择已启用的 AI API',1);
   waterAIJobBusy=true;$('#waterAiJobSave').disabled=true;const id=editingWaterAIJobId;
   try{await api('/api/ai/flock/jobs'+(id!=null?'/'+encodeURIComponent(id):''),{method:id!=null?'PUT':'POST',body:JSON.stringify(body),_account:c});if(!isCurrentAccount(c))return;resetWaterAIJobForm();toast(id!=null?'水群任务已更新':'水群任务已添加');await loadWaterAIJobs();await loadPeople()}catch(e){if(isCurrentAccount(c))toast(e.message,1)}finally{if(isCurrentAccount(c)){waterAIJobBusy=false;$('#waterAiJobSave').disabled=false}}
@@ -5144,15 +5247,30 @@ async function loadAIUsage(){
   finally{if(isCurrentAccount(c)){aiUsageBusy=false;$('#aiUsageReload').disabled=false}}
 }
 // ---------- 自动整机备份 ----------
-let autoBackupBusy=false;
+let autoBackupBusy=false,unifiedBackupBusy=false;
+function fillBackupAccounts(select,items,value){select.replaceChildren();for(const item of items||[]){const option=document.createElement('option');option.value=item.id;option.textContent=String(item.label||item.id)+(item.logged_in?' · 在线':' · 未登录');select.appendChild(option)}select.value=value||'default'}
 function syncAutoBackupForm(){$('#autoBackupFields').classList.toggle('hidden',!$('#autoBackupEnabled').checked)}
+function syncUnifiedBackupForm(){
+  const on=$('#unifiedBackupEnabled').checked;$('#unifiedBackupFields').classList.toggle('hidden',!on);
+  for(const selector of ['#autoBackupTime','#waterAiSkillUploadTime','#knowledgeUploadTime','#friendsUploadTime']){const el=$(selector);if(el)el.disabled=on}
+}
 async function loadAutoBackup(){
   try{const d=await api('/api/migration/auto-backup');if(!isCurrentAccount(accountContext()))return;
     $('#autoBackupEnabled').checked=!!d.enabled;$('#autoBackupTime').value=d.time||'04:30';$('#autoBackupCaptionPassword').checked=!!d.caption_password;$('#autoBackupPassword').value='';$('#autoBackupPassword').placeholder=d.password_present?'已保存，留空不修改':'至少 8 位';
-    const select=$('#autoBackupAccount');select.replaceChildren();for(const item of d.accounts||[]){const option=document.createElement('option');option.value=item.id;option.textContent=String(item.label||item.id)+(item.logged_in?' · 在线':' · 未登录');select.appendChild(option)}select.value=d.account||'default';
+    fillBackupAccounts($('#autoBackupAccount'),d.accounts,d.account);
+    $('#unifiedBackupEnabled').checked=!!d.unified_enabled;$('#unifiedBackupTime').value=d.unified_time||'03:30';fillBackupAccounts($('#unifiedBackupAccount'),d.accounts,d.unified_account);
     const parts=[];if(d.last_run)parts.push('上次运行：'+d.last_run);if(d.last_file)parts.push('文件：'+d.last_file);if(d.last_error)parts.push('错误：'+d.last_error);$('#autoBackupStatus').textContent=parts.join('　')||'尚未运行';
-    syncAutoBackupForm();
+    const uparts=[];if(d.unified_last_run)uparts.push('上次统一上传：'+d.unified_last_run);if(d.unified_last_error)uparts.push('错误：'+d.unified_last_error);$('#unifiedBackupStatus').textContent=uparts.join('　')||'尚未统一上传';
+    syncAutoBackupForm();syncUnifiedBackupForm();
   }catch(e){$('#autoBackupStatus').textContent='自动备份设置加载失败：'+e.message}
+}
+async function saveUnifiedBackup(){
+  if(unifiedBackupBusy)return;unifiedBackupBusy=true;$('#unifiedBackupSave').disabled=true;
+  try{await api('/api/migration/unified-backup',{method:'PUT',body:JSON.stringify({enabled:$('#unifiedBackupEnabled').checked?1:0,time:$('#unifiedBackupTime').value,account:$('#unifiedBackupAccount').value}),_account:accountContext()});$('#unifiedBackupStatus').textContent='统一上传设置已保存';await loadAutoBackup()}catch(e){$('#unifiedBackupStatus').textContent='保存失败：'+e.message;toast(e.message,1)}finally{unifiedBackupBusy=false;$('#unifiedBackupSave').disabled=false}
+}
+async function runUnifiedBackupNow(){
+  if(unifiedBackupBusy)return;if(!window.confirm('立即把全部备份文件用一条消息上传到所选账号收藏夹？'))return;unifiedBackupBusy=true;$('#unifiedBackupNow').disabled=true;$('#unifiedBackupStatus').textContent='正在生成并上传全部备份…';
+  try{const d=await api('/api/migration/unified-backup/run',{method:'POST',_account:accountContext()});$('#unifiedBackupStatus').textContent='统一上传完成：'+String((d.files||[]).join('、')||'无文件');await loadAutoBackup()}catch(e){$('#unifiedBackupStatus').textContent='统一上传失败：'+e.message;toast(e.message,1)}finally{unifiedBackupBusy=false;$('#unifiedBackupNow').disabled=false}
 }
 async function saveAutoBackup(){
   if(autoBackupBusy)return;autoBackupBusy=true;$('#autoBackupSave').disabled=true;
@@ -5734,18 +5852,83 @@ async function btnPanelOut(){
 }
 
 // ---------- 群 ----------
-let allGroups=[];
+let allGroups=[], watchedGroups=[], groupView='all', groupBatch=false, groupSelected=new Set(), groupBusy=false;
+function mergedGroups(){
+  const map=new Map();
+  for(const g of allGroups||[])if(g&&g.chat_id!=null)map.set(String(g.chat_id),{...g,watched:Boolean(g.watched)});
+  for(const g of watchedGroups||[])if(g&&g.chat_id!=null){
+    const key=String(g.chat_id), prev=map.get(key)||{};
+    map.set(key,{...prev,...g,watched:true,name:g.name||prev.name||key});
+  }
+  return [...map.values()];
+}
+function groupVisible(){
+  const q=String($('#gSearch')?.value||'').trim().toLowerCase();
+  return mergedGroups().filter(g=>{
+    if(groupView==='watched'&&!g.watched)return false;
+    if(groupView==='unwatched'&&g.watched)return false;
+    if(!q)return true;
+    return String(g.name||'').toLowerCase().includes(q)||String(g.chat_id||'').includes(q);
+  });
+}
+function groupEmptyText(q){
+  if(q)return '没有匹配的群，换个群名或群 ID 试试';
+  if(groupView==='watched')return '还没有监听任何群';
+  if(groupView==='unwatched')return '所有群都已在监听';
+  return '暂无可管理的群；确认 TG 已登录并完成群列表同步';
+}
+function updateGroupCounts(){
+  const list=mergedGroups(), watched=list.filter(g=>g.watched).length, all=list.length;
+  $('#gCnt').textContent=String(watched);
+  $('#gAllCnt').textContent=String(all);
+  $('#gWatchedCnt').textContent=String(watched);
+  $('#gUnwatchedCnt').textContent=String(all-watched);
+  $('#gFilter')?.querySelectorAll('[data-group-filter]').forEach(b=>b.classList.toggle('on',b.dataset.groupFilter===groupView));
+}
+function renderGroupBatch(){
+  if(!$('#gBatchBar'))return;
+  $('#gBatchBar').classList.toggle('hidden',!groupBatch);
+  $('#gBatchToggle').classList.toggle('sel',groupBatch);
+  $('#gBatchToggle').textContent=groupBatch?'退出批量':'批量';
+  const visible=groupVisible().filter(g=>!g.watched);
+  const selected=[...groupSelected].filter(id=>visible.some(g=>String(g.chat_id)===id));
+  $('#gBatchAdd').disabled=!selected.length||groupBusy;
+  $('#gBatchAdd').textContent=groupBusy?'加入中…':`加入选中（${selected.length}）`;
+  $('#gBatchSelectAll').disabled=!visible.length||groupBusy;
+  $('#gBatchSelectAll').textContent=selected.length===visible.length&&visible.length?'取消全选':'全选当前';
+}
+function renderGroups(){
+  updateGroupCounts();
+  const q=String($('#gSearch')?.value||'').trim(), list=groupVisible();
+  $('#gAll').innerHTML=list.length?list.map(g=>`
+    <div class="item group-row">
+      ${groupBatch&&!g.watched?`<label class="group-check" title="选择这个群"><input type="checkbox" data-select-group="${esc(String(g.chat_id))}" ${groupSelected.has(String(g.chat_id))?'checked':''} aria-label="选择 ${esc(g.name||String(g.chat_id))}"></label>`:''}
+      <div class="grow"><div class="t">${esc(g.name||String(g.chat_id))}</div>
+      <div class="s mono">${esc(String(g.chat_id))}${g.members?' · '+esc(String(g.members))+' 成员':''}</div></div>
+      ${g.watched?'<span class="tag ok group-state">已监听</span><button class="ghost group-btn" data-remove-group="'+esc(String(g.chat_id))+'">取消</button>':'<button class="ghost group-btn" data-add-group="'+esc(String(g.chat_id))+'">加入监听</button>'}
+    </div>`).join(''):'<div class="empty">'+esc(groupEmptyText(q))+'</div>';
+  renderGroupBatch();
+}
+function setGroupView(view){
+  if(!['all','watched','unwatched'].includes(view))return;
+  groupView=view; groupSelected.clear(); renderGroups();
+}
+function onGroupSearch(){groupSelected.clear();renderGroups();}
+function toggleGroupBatch(){
+  groupBatch=!groupBatch; groupSelected.clear(); renderGroups();
+}
+function selectAllVisibleGroups(){
+  const visible=groupVisible().filter(g=>!g.watched).map(g=>String(g.chat_id));
+  const selected=[...groupSelected].filter(id=>visible.includes(id));
+  groupSelected=new Set(selected.length===visible.length?[]:visible);
+  renderGroups();
+}
 async function loadWatched(){
   const c=accountContext();
   try{
     const d=await api('/api/watched',{_account:c});if(!isCurrentAccount(c))return;
-    $('#gCnt').textContent=d.groups.length;
-    $('#gWatched').innerHTML=d.groups.length?d.groups.map(g=>`
-      <div class="item">
-        <div class="grow"><div class="t">${esc(g.name)}</div>
-        <div class="s mono">${esc(String(g.chat_id))}</div></div>
-        <button class="danger" data-remove-group="${esc(String(g.chat_id))}">取消监听</button>
-      </div>`).join(''):'<div class="empty">还没有监听任何群</div>';
+    watchedGroups=(d.groups||[]).filter(g=>g&&g.chat_id!=null);
+    renderGroups();
   }catch(e){toast(e.message,1)}
 }
 async function loadAllGroups(){
@@ -5753,30 +5936,24 @@ async function loadAllGroups(){
   if(allGroups.length){renderGroups();return}
   $('#gLoading').classList.remove('hidden');
   try{
-    const d=await api('/api/dialogs',{_account:c});if(!isCurrentAccount(c))return;allGroups=d.groups||[];
+    const d=await api('/api/dialogs',{_account:c});if(!isCurrentAccount(c))return;allGroups=(d.groups||[]).filter(g=>g&&g.chat_id!=null);
     renderGroups();
   }catch(e){if(isCurrentAccount(c))toast(e.message,1)}
   if(isCurrentAccount(c))$('#gLoading').classList.add('hidden');
 }
-function renderGroups(){
-  const q=$('#gSearch').value.trim().toLowerCase();
-  const list=allGroups.filter(g=>!g.watched&&(!q||String(g.name||'').toLowerCase().includes(q)));
-  $('#gAll').innerHTML=list.length?list.map(g=>`
-    <div class="item">
-      <div class="grow"><div class="t">${esc(g.name)}</div>
-      <div class="s mono">${esc(String(g.chat_id))}${g.members?' · '+esc(String(g.members))+' 成员':''}</div></div>
-      <button class="ghost" data-add-group="${esc(String(g.chat_id))}">加入监听</button>
-    </div>`).join(''):'<div class="empty">没有更多群'+(q?'(换个关键词)':'')+'</div>';
-}
 $('#gAll').addEventListener('click',e=>{
-  const btn=e.target.closest('button[data-add-group]');
-  if(!btn||!$('#gAll').contains(btn))return;
-  const g=allGroups.find(x=>String(x.chat_id)===btn.dataset.addGroup);
-  if(g)addGroup(String(g.chat_id),g.name);
+  const addBtn=e.target.closest('button[data-add-group]'), removeBtn=e.target.closest('button[data-remove-group]');
+  if(!addBtn&&!removeBtn)return;
+  if(addBtn&&$('#gAll').contains(addBtn)){
+    const id=String(addBtn.dataset.addGroup), g=mergedGroups().find(x=>String(x.chat_id)===id);
+    addGroup(id,g?.name);
+  }
+  if(removeBtn&&$('#gAll').contains(removeBtn))removeGroup(removeBtn.dataset.removeGroup);
 });
-$('#gWatched').addEventListener('click',e=>{
-  const btn=e.target.closest('button[data-remove-group]');
-  if(btn&&$('#gWatched').contains(btn))removeGroup(btn.dataset.removeGroup);
+$('#gAll').addEventListener('change',e=>{
+  const box=e.target.closest('input[data-select-group]');if(!box||!$('#gAll').contains(box))return;
+  const id=String(box.dataset.selectGroup); if(box.checked)groupSelected.add(id); else groupSelected.delete(id);
+  renderGroupBatch();
 });
 async function loadDialogs(){loadWatched();loadAllGroups()}
 async function addGroup(id,name){
@@ -5785,7 +5962,8 @@ async function addGroup(id,name){
     await api('/api/groups',{method:'POST',body:JSON.stringify({chat_id:id,name}),_account:c});
     if(!isCurrentAccount(c))return;toast('已加入监听');
     const g=allGroups.find(x=>String(x.chat_id)===String(id));if(g)g.watched=true;
-    loadWatched();renderGroups();await loadRuleGroups();await loadPeople();
+    groupSelected.delete(String(id));
+    await loadWatched(); renderGroups(); await loadRuleGroups(); await loadPeople();
   }catch(e){if(isCurrentAccount(c))toast(e.message,1)}
 }
 async function removeGroup(id){
@@ -5794,10 +5972,28 @@ async function removeGroup(id){
     await api('/api/groups/'+encodeURIComponent(id),{method:'DELETE',_account:c});
     if(!isCurrentAccount(c))return;toast('已取消监听');
     const g=allGroups.find(x=>String(x.chat_id)===String(id));if(g)g.watched=false;
-    loadWatched();renderGroups();await loadRuleGroups();
+    watchedGroups=watchedGroups.filter(x=>String(x.chat_id)!==String(id));
+    groupSelected.delete(String(id));
+    renderGroups(); await loadRuleGroups(); await loadPeople();
   }catch(e){if(isCurrentAccount(c))toast(e.message,1)}
 }
-
+async function batchAddSelectedGroups(){
+  if(groupBusy)return;
+  const visible=groupVisible(), ids=[...groupSelected].filter(id=>visible.some(g=>String(g.chat_id)===id&&!g.watched));
+  if(!ids.length)return toast('先选择要加入的未监听群',1);
+  const c=accountContext(), names=new Map(visible.map(g=>[String(g.chat_id),g.name]));
+  groupBusy=true; renderGroupBatch();
+  try{
+    const results=await Promise.allSettled(ids.map(id=>api('/api/groups',{method:'POST',body:JSON.stringify({chat_id:id,name:names.get(id)||id}),_account:c})));
+    if(!isCurrentAccount(c))return;
+    let ok=0;
+    results.forEach((r,i)=>{if(r.status==='fulfilled'){ok++;const g=allGroups.find(x=>String(x.chat_id)===ids[i]);if(g)g.watched=true;}});
+    groupSelected.clear(); groupBatch=false;
+    await loadWatched(); renderGroups(); await loadRuleGroups(); await loadPeople();
+    toast(ok===ids.length?`已加入 ${ok} 个群`:`已加入 ${ok} 个群，${ids.length-ok} 个失败`,ok===ids.length?0:1);
+  }catch(e){if(isCurrentAccount(c))toast(e.message,1)}
+  finally{groupBusy=false; if(isCurrentAccount(c))renderGroupBatch()}
+}
 // ---------- 规则 ----------
 let editingRule=null, ruleEditAccount=null, actType='reply';
 function pickAction(a){
@@ -5841,7 +6037,7 @@ async function loadRules(){
 }
 let ruleGroupSel=new Set();
 $('#rGroups').addEventListener('click',e=>{const b=e.target.closest('[data-rule-group]');if(b&&$('#rGroups').contains(b))toggleRuleGroup(b.dataset.ruleGroup)});
-let watchedGroups=[],watchedGroupsLoaded=false;
+let watchedGroupsLoaded=false;
 async function loadRuleGroups(){
   const c=accountContext();
   try{
@@ -5916,11 +6112,19 @@ async function delRule(id){if(!confirm('删除规则 #'+id+'?'))return;try{await
 // ---------- 日志 ----------
 let logKind='reply';
 const LOG_KINDS={reply:'回复',anomaly:'异常',game:'群游戏',emby:'观看保活',signin:'签到',scheduled_register:'定时抢注',link_register:'链接抢注',button_register:'按钮开注',code_register:'兑换码抢注',grabcodes:'抢注',redpacket:'红包',custom:'自定义',keepalive:'群聊',ai_flock:'AI 水群'};
+function syncLogKindUI(){
+  const buttons=[...document.querySelectorAll('#logSeg button')];
+  buttons.forEach(b=>b.classList.toggle('on',b.dataset.k===logKind));
+  const more=$('#logKindMore');
+  if(!more)return;
+  const inMore=[...more.options].some(o=>o.value===logKind);
+  more.value=inMore?logKind:'';
+}
 function pickLogKind(k){
   if(k!==logKind)resetLogOpenState();
   logKind=k;
   if(k!=='anomaly')anomalySeq++;
-  document.querySelectorAll('#logSeg button').forEach(b=>b.classList.toggle('on',b.dataset.k===k));
+  syncLogKindUI();
   loadLogs();
 }
 let anomalies=[], anomalySeq=0, anomalyBusyIds=new Set();
@@ -5933,6 +6137,18 @@ function anomalyTime(value){
 }
 function setAnomalyCount(count){
   document.querySelectorAll('#logSeg button').forEach(b=>{if(b.dataset.k==='anomaly')b.textContent='异常'+(count?' '+count:'')});
+}
+function updateLogKindCounts(counts){
+  counts=counts||{};
+  document.querySelectorAll('#logSeg button').forEach(b=>{
+    if(b.dataset.k==='anomaly')return;
+    const n=Number(counts[b.dataset.k]||0);
+    b.textContent=(LOG_KINDS[b.dataset.k]||b.dataset.k)+(n?' '+n:'');
+  });
+  document.querySelectorAll('#logMore option[data-k]').forEach(o=>{
+    const n=Number(counts[o.dataset.k]||0);
+    o.textContent=(LOG_KINDS[o.dataset.k]||o.dataset.k)+(n?' '+n:'');
+  });
 }
 function renderAnomalies(c=accountContext()){
   const box=$('#logList');
@@ -6165,11 +6381,8 @@ async function loadLogs(){
     const url='/api/logs?n=80&kind='+encodeURIComponent(kind)+(q?('&q='+encodeURIComponent(q)):'');
     const d=await api(url,{_account:c});if(!isCurrentAccount(c)||kind!==logKind||q!==logQ)return;
     const counts=d.counts||{};
-    if(!logQ)document.querySelectorAll('#logSeg button').forEach(b=>{
-      if(b.dataset.k==='anomaly')return;
-      const n=counts[b.dataset.k]||0;
-      b.textContent=LOG_KINDS[b.dataset.k]+(n?' '+n:'');
-    });
+    if(!logQ)updateLogKindCounts(counts);
+    syncLogKindUI();
     const hits=Array.isArray(d.hits)?d.hits:[];
     logHasMore=!!d.has_more;logBefore=hits.length?(Number(hits[hits.length-1].id)||0):0;
     if($('#logMore'))$('#logMore').disabled=!logHasMore||!logBefore;
@@ -6361,7 +6574,7 @@ async function bootstrap(){
   if(bootstrapTimer)clearInterval(bootstrapTimer);
   bootstrapTimer=setInterval(pollVisibleState,5000);
 }
-bootstrap();
+applyAutoView();applyAIToolView();bootstrap();
 </script>
 </body>
 </html>

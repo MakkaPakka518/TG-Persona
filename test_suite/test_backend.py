@@ -97,13 +97,13 @@ def load_backend():
                          'AI_FLOCK_LEARNING_MESSAGE_CHARS', 'AI_FLOCK_LEARNING_SKILL_CHARS',
                          'AI_FLOCK_LEARNING_MAX_TOKENS', 'AI_FLOCK_LEARNING_UNLIMITED_MAX_TOKENS',
                           'AI_FLOCK_LEARNING_RANGES', 'SKILL_MAX_BYTES', 'KNOWLEDGE_MAX_BYTES', 'AI_FLOCK_KNOWLEDGE_CHARS',
-                          'AI_FLOCK_MEMORY_BLOCK_MAX_BYTES', 'AI_FLOCK_DISTILL_MAX_TOKENS', '_KNOWLEDGE_INTENT', 'AUTO_BACKUP_PREFIX', 'AI_REASONING_EFFORTS', 'AI_CLIENT_PROFILES', 'AI_API_MODES', '_OWNER_AI_DEFAULTS',
+                          'AI_FLOCK_MEMORY_BLOCK_MAX_BYTES', 'AI_FLOCK_DISTILL_MAX_TOKENS', '_KNOWLEDGE_INTENT', 'AUTO_BACKUP_PREFIX', 'KNOWLEDGE_UPLOAD_PREFIX', 'FRIENDS_UPLOAD_PREFIX', 'KNOWLEDGE_UPLOAD_NAME', 'FRIENDS_UPLOAD_NAME', 'SKILL_STUDY_NAMES', 'AI_REASONING_EFFORTS', 'AI_CLIENT_PROFILES', 'AI_API_MODES', '_OWNER_AI_DEFAULTS',
                           'AI_FLOCK_PROVIDER_TIMEOUT', 'AI_FLOCK_TOTAL_TIMEOUT', 'AI_FLOCK_QUEUE_TIMEOUT', 'AI_FLOCK_PROVIDER_RETRY_AFTER',
                           'MEMORY_ENTRY_MAX_CHARS', 'MEMORY_HARD_CAP_CHARS', 'MEMORY_POOL_MAX', 'SKILL_PINNED_BONUS',
                           'SKILL_FIXED_RATIO', 'SKILL_RECENT_MAX', 'SKILL_DETAIL_MAX', 'SKILL_SUMMARY_MAX',
                           'SKILL_FADING_MAX_COUNT', 'SKILL_FADING_IDLE_DAYS', 'STUDY_PER_GROUP_MAX', 'STUDY_TOTAL_MAX',
                           'TOPIC_STOP_TERMS', '_MEMORY_ID_PREFIX', '_MEMORY_STAGE_WEIGHT', '_button_ai_result',
-                        '_CODE_USED_NOTICE_RE', '_CODE_MASK_CHARS', 'KNOWLEDGE_AUTO_MAX_BYTES',
+                        '_CODE_USED_NOTICE_RE', '_CODE_MASK_CHARS', 'KNOWLEDGE_AUTO_MAX_BYTES', 'FRIENDS_MAX_BYTES',
                         'KNOWLEDGE_MAX_BYTES', 'SKILL_MAX_BYTES',
                         '_LE_REPEAT', '_LE_CATEGORY_WORDS', '_LE_NEUTRAL', '_LE_SIGNAL', '_LE_CHARS',
                         '_LE_REPLAY', '_LE_STATS', '_LE_SAMPLES', '_LE_FLUSH_AT', "PEOPLE_LINES", "PEOPLE_WHITE_LINES", "PEOPLE_BUDGET", "PEOPLE_SAMPLE_STEP", "_PEOPLE_RUNNING", "_PEOPLE_TRACE", "PEOPLE_PERSONA_SECTIONS", "PEOPLE_PERSONA_MAX_CHARS", "PEOPLE_MBTI_OK", "PEOPLE_ZODIAC_OK", "STUDY_LAYER_DETAIL_MAX", "STUDY_LAYER_SUMMARY_MAX", "STUDY_LAYER_MAX_WORK", "STUDY_LAYER_PAGE_MERGED", "RECALL_FLOOR", "RECALL_DUP_RATIO", "RECALL_STABLE_RATIO", "PEOPLE_PROFILE_PROMPT", "_POEM_PUNCT", "POEM_MASK_CHARS", "POEM_FILL_MASK_CHARS", "_poem_lines", "_poem_lock",
@@ -226,7 +226,8 @@ class BackendBase(unittest.IsolatedAsyncioTestCase):
         self.b['now_local'] = lambda: datetime.fromtimestamp(time.time(), timezone.utc)
         self.b['client'] = SimpleNamespace(get_entity=AsyncMock(return_value='entity'),
             send_message=AsyncMock(return_value=message(100, out=True)), get_messages=AsyncMock(return_value=[]),
-            download_media=AsyncMock(return_value=b'image'), is_user_authorized=AsyncMock(return_value=True))
+            download_media=AsyncMock(return_value=b'image'), is_user_authorized=AsyncMock(return_value=True),
+            get_me=AsyncMock(return_value=SimpleNamespace(id=1, first_name='测试')))
         self.b['conn'].execute("INSERT INTO settings VALUES ('panel_pw_hash', ?)",
                                (self.b['hash_password']('test-password-123'),))
         self.b['conn'].commit()
@@ -348,29 +349,44 @@ class BackendBase(unittest.IsolatedAsyncioTestCase):
             self.b['client'].get_entity.assert_awaited_with(expected)
 
     async def test_health_temporary_failure_not_session_revoked(self):
-        self.b['client'].is_user_authorized.side_effect = TimeoutError()
+        self.b['client'].get_me.side_effect = TimeoutError()
         await self.b['_health_check_once']()
         self.assertEqual(self.b['tg_state']['phase'], 'ready')
         self.assertIsNotNone(self.b['tg_state']['health_error'])
         self.b['send_notify'].assert_not_called()
 
-    async def test_health_explicit_unauthorized_error_rechecks_and_recovers(self):
-        self.b['client'].is_user_authorized.return_value = False
+    async def test_health_rpc_error_not_cached_as_revoked(self):
+        # 回归 Telethon is_user_authorized 把任意 RPCError 缓存成 False 的误判。
+        self.b['client'].get_me.side_effect = RPCError('gateway')
         await self.b['_health_check_once']()
+        self.assertEqual(self.b['tg_state']['phase'], 'ready')
+        self.assertEqual(self.b['send_notify'].call_count, 0)
+        self.b['client'].get_me.side_effect = None
+        self.b['client'].get_me.return_value = SimpleNamespace(id=1, first_name='测试')
+        await self.b['_health_check_once']()
+        self.assertEqual(self.b['tg_state']['phase'], 'ready')
+        self.assertEqual(self.b['session_fail_streak'], 0)
+
+    async def test_health_explicit_unauthorized_error_rechecks_and_recovers(self):
+        self.b['client'].get_me.return_value = None
+        await self.b['_health_check_once']()
+        self.assertEqual(self.b['tg_state']['phase'], 'ready')
+        self.assertEqual(self.b['send_notify'].call_count, 0)
         await self.b['_health_check_once']()
         self.assertEqual(self.b['tg_state']['phase'], 'error')
         self.assertEqual(self.b['send_notify'].call_count, 1)
-        self.b['client'].is_user_authorized.return_value = True
+        self.b['client'].get_me.return_value = SimpleNamespace(id=1, first_name='测试')
         await self.b['_health_check_once']()
         self.assertEqual(self.b['tg_state']['phase'], 'ready')
         self.assertIsNone(self.b['tg_state']['err'])
         self.assertFalse(self.b['_session_alerted'])
 
     async def test_health_known_revoked_exception_vs_rpc_failure(self):
-        self.b['client'].is_user_authorized.side_effect = Unauthorized()
+        self.b['client'].get_me.side_effect = Unauthorized()
+        await self.b['_health_check_once']()
         await self.b['_health_check_once']()
         self.assertEqual(self.b['tg_state']['phase'], 'error')
-        self.b['client'].is_user_authorized.side_effect = RuntimeError('network')
+        self.b['client'].get_me.side_effect = RuntimeError('network')
         await self.b['_health_check_once']()
         self.assertEqual(self.b['send_notify'].call_count, 1)
 
@@ -378,8 +394,8 @@ class BackendBase(unittest.IsolatedAsyncioTestCase):
         async def logout_during_check():
             self.b['client'] = None
             self.b['tg_state']['phase'] = 'idle'
-            return False
-        self.b['client'].is_user_authorized.side_effect = logout_during_check
+            return None
+        self.b['client'].get_me.side_effect = logout_during_check
         await self.b['_health_check_once']()
         self.assertEqual(self.b['tg_state']['phase'], 'idle')
         self.b['send_notify'].assert_not_called()

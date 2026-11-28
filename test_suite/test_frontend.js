@@ -70,7 +70,7 @@ run(slice('// ---------- AI API 池 ----------','// ---------- 状态 ----------
 run(slice('// ---------- 账号请求范围 ----------','async function api('));
 run(slice('// ---------- 安全图标与共享图标库 ----------','let autos=[], editAuto=null, editAutoAccount=null;'));
 run(slice('// ---------- 可视化步骤编辑器 ----------','const autoGroupSel='));
-run(slice('let allGroups=[];','async function loadDialogs'));
+run(slice('let allGroups=[], watchedGroups=[]','async function addGroup(id,name)'));
 run(slice('function signinRecognitionMode(a){','function dupAuto'));
 run('let autos=[],editAuto=null,editAutoAccount=null;');
 run(slice('function editAutoItem(id){','function pickGrabAct(v){'));
@@ -114,15 +114,76 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert.deepStrictEqual(calls.filter(x=>x[0]==='addGroup').at(-1),['addGroup','-100123',name]);
     assert.strictEqual(run('globalThis.__injected'),0);
   });
-  await test('数字群ID和空群名正常渲染',async()=>{
-    context.groupInput=[{chat_id:-10012,name:null,watched:false}];run('allGroups=groupInput;renderGroups()');
+  await test('数字群ID和空群名正常渲染，ID可搜索',async()=>{
+    context.groupInput=[{chat_id:-10012,name:null,watched:false}];run('allGroups=groupInput;watchedGroups=[];renderGroups()');
+    assert(element('#gAll').innerHTML.includes('data-add-group="-10012"'));
+    element('#gSearch').value='-10012';run('renderGroups()');
     assert(element('#gAll').innerHTML.includes('data-add-group="-10012"'));
     element('#gSearch').value='hello';run('renderGroups()');
-    assert(element('#gAll').innerHTML.includes('没有更多群'));element('#gSearch').value='';
+    assert(element('#gAll').innerHTML.includes('没有匹配的群'));element('#gSearch').value='';
   });
-  await test('取消监听通过事件委托传递ID',async()=>{
-    element('#gWatched').listeners.click({target:{closest:()=>({dataset:{removeGroup:'-10012'}})}});
+  await test('已监听/未监听筛选与搜索覆盖全部群',async()=>{
+    context.groupInput=[{chat_id:-1,name:'已监听群',watched:true},{chat_id:-2,name:'未监听群',watched:false}];
+    context.watchedInput=[{chat_id:-1,name:'已监听群'},{chat_id:-3,name:'只在监听列表里的群'}];
+    run('allGroups=groupInput;watchedGroups=watchedInput;groupView="watched";renderGroups()');
+    let markup=element('#gAll').innerHTML;
+    assert(markup.includes('已监听群')&&markup.includes('只在监听列表里的群')&&!markup.includes('未监听群'));
+    assert.strictEqual(element('#gCnt').textContent,'2');
+    run('groupView="unwatched";renderGroups()');
+    assert(element('#gAll').innerHTML.includes('未监听群')&&!element('#gAll').innerHTML.includes('已监听群'));
+  });
+  await test('取消监听通过统一列表事件委托传递ID',async()=>{
+    run('groupView="all";renderGroups()');
+    element('#gAll').listeners.click({target:{closest:()=>({dataset:{removeGroup:'-10012'}})}});
     assert.deepStrictEqual(calls.at(-1),['removeGroup','-10012']);
+  });
+  await test('日志常用分类包含观看保活，其余走下拉',async()=>{
+    const area=html.slice(html.indexOf('<div class="seg log-kinds" id="logSeg">'),html.indexOf('<div class="card" id="logList">'));
+    assert(area.includes('data-k="emby"')&&area.includes('观看保活'));
+    assert(area.includes('id="logKindMore"')&&area.includes('<option value="scheduled_register"'));
+    assert(!area.includes('<button data-k="scheduled_register"'));
+    assert.strictEqual((html.match(/id="logMore"/g)||[]).length,1);
+  });
+  await test('群组统一列表筛选、ID搜索和批量入口存在',async()=>{
+    const area=html.slice(html.indexOf('id="groupListCard"'),html.indexOf('<section id="tab-rules"'));
+    for(const v of ['all','watched','unwatched'])assert(area.includes('data-group-filter="'+v+'"'));
+    assert(area.includes('id="gBatchToggle"')&&area.includes('id="gBatchAdd"'));
+    assert(area.includes('搜索群名或群 ID'));
+    assert(html.includes('.search input{width:100%;padding-left:12px;padding-right:40px}'));
+  });
+  await test('深色顶部减重与底部托底样式存在',async()=>{
+    assert(html.includes('--acc-line:#8fa957'));
+    assert(html.includes('html[data-theme="light"]{--acc-line:#527923}'));
+    assert(html.includes('border-left-width:2px;border-left-color:var(--acc-line)'));
+    assert(html.includes('html[data-theme="dark"] .seg button.on{background:rgba(209,248,121,.10)'));
+    assert(html.includes('html[data-theme="dark"] .tabbar{background:rgba(6,22,18,.97)'));
+    assert(html.includes('.tabbar .tb{padding:7px 0 9px;gap:3px;font-size:11px}'));
+    assert(html.includes('.tb-ic{width:32px;height:28px}.tb-ic svg{width:22px;height:22px}'));
+  });
+  await test('自动化分类筛选与AI试跑合并，导出入移到设置',async()=>{
+    const autos=html.slice(html.indexOf('<section id="tab-autos">'),html.indexOf('<section id="tab-groups">'));
+    const settings=html.slice(html.indexOf('<section id="tab-settings">'),html.indexOf('</main>'));
+    for(const v of ['all','signin','register','interact','keepalive','custom'])assert(autos.includes('data-auto-view="'+v+'"'));
+    assert(autos.includes('id="aiToolTabs"')&&autos.includes('id="aiRunPane"')&&!autos.includes('id="aiRunCard"'));
+    assert(!autos.includes('id="configExportAll"')&&settings.includes('id="configExportAll"'));
+  });
+  await test('统一备份上传控件包含开关时间账号与手动入口',async()=>{
+    const settings=html.slice(html.indexOf('<section id="tab-settings">'),html.indexOf('</main>'));
+    for(const id of ['unifiedBackupEnabled','unifiedBackupTime','unifiedBackupAccount','unifiedBackupSave','unifiedBackupNow','unifiedBackupStatus'])assert(settings.includes('id="'+id+'"'));
+    assert(settings.includes('一条消息发送全部备份'));
+    assert(settings.includes('各文件原来的单独上传时间全部失效'));
+    assert(js.includes('function syncUnifiedBackupForm')&&js.includes('/api/migration/unified-backup'));
+  });
+  await test('移动端字号与触控放大已回滚，保留原紧凑尺寸',async()=>{
+    const css=html.slice(0,html.indexOf('</style>'));
+    const mobile=css.slice(css.indexOf('@media(max-width:560px)'));
+    assert(!mobile.includes('font-size:16px;min-height:44px'));
+    assert(!mobile.includes('.auto-cats button{flex:1 1 calc(33.33% - 6px);min-height:44px'));
+    assert(!mobile.includes('.icon{width:44px;height:44px}'));
+    assert(!mobile.includes('.fold .fold-h{min-height:44px}'));
+    assert(mobile.includes('.card{padding:10px;border-radius:13px;margin-bottom:8px}'));
+    assert(mobile.includes('.auto-cats button{min-height:30px;padding:5px 9px}'));
+    assert(mobile.includes('.stat-v{font-size:22.5px}'));
   });
   await test('位图验证码直接显示且不泄露答案',async()=>{
     context.api=async()=>({image:'data:image/png;base64,aGVsbG8=',required:true});
@@ -1400,11 +1461,26 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(html.includes('peopleAutoDistill'));
     assert(html.includes('每攒够 10 条'));
   });
+  await test('旧水群频率超出上限时回填到边界并标明具体字段',async()=>{
+    app.legacyFreqJob={id:90,name:'旧频率任务',enabled:1,groups:'-1001',start_time:'09:00',end_time:'22:00',prompt:'旧人格',provider_ids:'',reaction:'',gap_min:1,gap_max:60,active_minutes:60,budget_messages:0};
+    ex("selectedAccount='legacy-freq';accountEpoch++;watchedGroups=[{chat_id:'-1001',name:'群'}];waterAIJobs=[legacyFreqJob];openWaterAIJobForm(90)");
+    assert.strictEqual(q('#waterAiJobGapMax').value,'30');
+    assert.strictEqual(q('#waterAiJobActiveMinutes').value,'30');
+    assert(!q('#waterAiFrequencyNotice').classList.contains('hidden'));
+    assert(q('#waterAiFrequencyNotice').textContent.includes('60→30'));
+    q('#waterAiJobGapMax').value='60';q('#waterAiJobActiveMinutes').value='30';q('#waterAiJobName').value='旧频率任务';ex("waterAIJobGroupSel=new Set(['-1001'])");
+    const requests=[];app.api=async(p,o)=>{requests.push([p,o]);return {ok:true}};
+    await ex('saveWaterAIJob()');
+    assert.strictEqual(requests.length,0);
+    assert(q('#toast').textContent.includes('兜底最多分钟须为 1–30 的整数'));
+    assert.strictEqual(q('#waterAiJobGapMax').getAttribute('aria-invalid'),'true');
+    ex('resetWaterAIJobForm()');
+  });
   await test('共享库修改后旧图标选择失效，重新加载再选择',async()=>{
     ex('openIconPicker();acceptIcons(iconsFixture)');const old=q('#iconGrid').children[0];const before=q('#sIconUrl').value;app.api=async()=>({libraries:[{id:'l',enabled:false}],ok:true});await ex("updateIconLibrary('l',{enabled:false})");old.listeners.click();assert.strictEqual(q('#sIconUrl').value,before);assert.strictEqual(ex('iconsLoaded'),false);assert.strictEqual(q('#iconGrid').children.length,0);
   });
   await test('统一设置保存响应晚于切换账号，不覆写新表单状态',async()=>{
-    ex("signinGlobalBusy=false;signinGlobalDirty=true;signinGlobal={enabled:false,start:'00:05',end:'00:41'}");q('#signinGlobalEnabled').checked=true;q('#signinGlobalStart').value='02:00';q('#signinGlobalEnd').value='02:30';let resolve;app.api=()=>new Promise(r=>resolve=r);const pending=ex('saveSigninGlobal()');
+    app.loadAutos=async()=>{};app.loadState=app.loadSettings=app.loadWebSignins=app.loadRules=app.loadRuleGroups=app.loadDialogs=app.loadLogs=app.renderTgCard=app.loadEmbyTemplates=app.loadEmbyAccounts=()=>{};ex("signinGlobalBusy=false;signinGlobalDirty=true;signinGlobal={enabled:false,start:'00:05',end:'00:41'}");q('#signinGlobalEnabled').checked=true;q('#signinGlobalStart').value='02:00';q('#signinGlobalEnd').value='02:30';let resolve;app.api=()=>new Promise(r=>resolve=r);const pending=ex('saveSigninGlobal()');
     ex("switchAccount('d')");q('#signinGlobalStart').value='04:00';const result=q('#signinGlobalResult').textContent;resolve({ok:true});await pending;assert.strictEqual(q('#signinGlobalStart').value,'04:00');assert.strictEqual(q('#signinGlobalResult').textContent,result);assert.strictEqual(ex('signinGlobal.enabled'),false);assert(!q('#signinGlobalSave').disabled);
   });
   await test('页面刷新按账号恢复展开状态，缓存中的恶意或非整数ID过滤，换账号清空',async()=>{
@@ -1542,7 +1618,7 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     for(let i=1;i<=5;i++)assert(control[1].includes('value="'+i+'"'));assert(html.includes('按任务列表顺序，每批两个；整轮结束再排失败重试'));
   });
   await test('设置并发按账号载入保存且迟到响应不覆盖新账号',async()=>{
-    app.loadTz=app.loadSessions=app.loadAIProviders=()=>{};ex("selectedAccount='settings-a';accountEpoch++");let resolves=[];app.api=()=>new Promise(r=>resolves.push(r));
+    app.loadTz=app.loadSessions=app.loadAIProviders=()=>{};app.loadAutos=async()=>{};ex("selectedAccount='settings-a';accountEpoch++");let resolves=[];app.api=()=>new Promise(r=>resolves.push(r));
     const old=ex('loadSettings()');ex("selectedAccount='settings-b';accountEpoch++");const fresh=ex('loadSettings()');
     resolves[1]({task_concurrency:'5'});await fresh;assert.strictEqual(q('#sTaskConcurrency').value,'5');
     resolves[0]({task_concurrency:'1'});await old;assert.strictEqual(q('#sTaskConcurrency').value,'5');

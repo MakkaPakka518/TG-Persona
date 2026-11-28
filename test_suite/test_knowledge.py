@@ -1,5 +1,6 @@
 """Account-local knowledge documents and read-only AI reference; no network."""
 from pathlib import Path
+from datetime import datetime, timezone
 import tempfile
 from types import SimpleNamespace
 import asyncio
@@ -401,6 +402,85 @@ class KnowledgeTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(self.b['_start_registration_ai_flock'](task, '-1'))
             source = self.b['_ai_flock_source']('-1')
             self.assertEqual((source['knowledge_chars'], source['knowledge_on_demand']), (-1, 1))
+
+    async def test_skill_study_prune_keeps_only_three_latest_batches(self):
+        runtime = self.runtime
+        runtime.tg_state = {'phase': 'ready'}
+        newest = []
+        for batch in range(4, 0, -1):
+            for name in ('skill.md', 'study.md'):
+                message = SimpleNamespace(
+                    id=batch * 10 + (1 if name == 'skill.md' else 2),
+                    date='2026-01-0%d 03:00' % batch,
+                    document=SimpleNamespace(attributes=[SimpleNamespace(file_name=name)]),
+                    delete=AsyncMock())
+                newest.append(message)
+        runtime.client = SimpleNamespace(get_messages=AsyncMock(return_value=newest))
+        removed = await self.b['_prune_skill_study_uploads'](runtime, keep=3)
+        self.assertEqual(removed, 2)
+        deleted = sorted(message.id for message in newest if message.delete.await_count)
+        self.assertEqual(deleted, [11, 12])
+
+    async def test_unified_backup_sends_all_files_in_one_album(self):
+        self.b['set_setting']('unified_backup_enabled', '1')
+        self.b['set_setting']('auto_backup_password', 'longenough')
+        self.b['set_setting']('auto_backup_caption_password', '1')
+        self.b['_write_skill']('- 短句')
+        self.b['_write_study']('- 群聊氛围轻松')
+        self.b['_write_knowledge_auto']('一条自动知识')
+        (self.base / 'friends.md').write_text('friends 内容', encoding='utf-8')
+        runtime = self.runtime
+        runtime.tg_state = {'phase': 'ready'}
+        package = self.base / 'tg-persona-migration-20260101-030000.tgp'
+        package.write_bytes(b'package')
+        work = self.base / '.unified-work'
+        work.mkdir()
+        self.b['data_migration'].create_package = lambda *args: (package, work)
+        runtime.client = SimpleNamespace(get_messages=AsyncMock(return_value=[]), send_file=AsyncMock())
+        result = await self.b['_run_unified_backup']('manual')
+        self.assertTrue(result['ok'])
+        self.assertEqual(result['files'], ['skill.md', 'study.md', 'knowledge-auto.md', 'friends.md', '整机迁移包'])
+        call = runtime.client.send_file.await_args
+        self.assertEqual(call.args[0], 'me')
+        self.assertEqual(len(call.args[1]), 5)
+        names = [getattr(item, 'name', None) or Path(item).name for item in call.args[1]]
+        self.assertEqual(names, ['skill.md', 'study.md', 'knowledge.md', 'friends.md', package.name])
+        self.assertEqual(len(call.kwargs['caption']), 5)
+        self.assertTrue(call.kwargs['force_document'])
+        self.assertIn('迁移包密码：longenough', call.kwargs['caption'][-1])
+        self.assertFalse(work.exists())
+
+    async def test_unified_backup_schedule_ignores_manual_before_target(self):
+        now = datetime(2026, 11, 29, 3, 0, tzinfo=timezone.utc)
+        due = self.b['_unified_backup_due']
+        self.assertTrue(due(now, '03:00', '2026-11-29 02:30'))
+        self.assertFalse(due(now, '03:00', '2026-11-29 03:00'))
+        self.assertFalse(due(now, '03:00', '2026-11-29 03:30'))
+        self.assertTrue(due(now, '03:00', '2026-11-28 03:10'))
+        self.assertFalse(due(datetime(2026, 11, 29, 2, 59, tzinfo=timezone.utc), '03:00', '2026-11-29 02:30'))
+
+    async def test_unified_backup_settings_validate_and_switch_individual_schedules(self):
+        runtime = self.runtime
+        runtime.label = '默认'
+        model = self.b['UnifiedBackupInput']
+        with self.assertRaises(HTTPException):
+            await self.b['update_unified_backup'](model(enabled=1, time='25:00', account='default'))
+        with self.assertRaises(HTTPException):
+            await self.b['update_unified_backup'](model(enabled=1, time='03:30', account='missing'))
+        with self.assertRaises(HTTPException):
+            await self.b['update_unified_backup'](model(enabled=1, time='03:30', account='default'))
+        self.b['set_setting']('auto_backup_password', 'longenough')
+        await self.b['update_unified_backup'](model(enabled=1, time='03:30', account='default'))
+        state = await self.b['get_auto_backup']()
+        self.assertEqual((state['unified_enabled'], state['unified_time'], state['unified_account']),
+                         (True, '03:30', 'default'))
+        self.b['set_setting']('auto_backup_enabled', '1')
+        self.b['set_setting']('knowledge_upload_enabled', '1')
+        self.b['set_setting']('friends_upload_enabled', '1')
+        self.assertEqual((await self.b['_run_auto_backup']('schedule'))['skipped'], True)
+        self.assertEqual((await self.b['_run_knowledge_auto_upload']('schedule'))['skipped'], True)
+        self.assertEqual((await self.b['_run_friends_upload']('schedule'))['skipped'], True)
+
 
 
 if __name__ == '__main__':
