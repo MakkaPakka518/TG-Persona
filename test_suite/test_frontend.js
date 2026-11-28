@@ -175,6 +175,7 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     for(const v of ['all','signin','register','interact','keepalive','custom'])assert(autos.includes('data-auto-view="'+v+'"'));
     assert(autos.includes('id="aiToolTabs"')&&autos.includes('id="aiRunPane"')&&!autos.includes('id="aiRunCard"'));
     assert(!autos.includes('id="configExportAll"')&&settings.includes('id="configExportAll"'));
+    assert(settings.includes('</svg>系统与设置</span>')&&settings.includes('</svg>导入与导出</span>')&&settings.includes('</svg>AI学习拓展</span>'));
   });
   await test('统一备份上传控件包含开关时间账号与手动入口',async()=>{
     const settings=html.slice(html.indexOf('<section id="tab-settings">'),html.indexOf('</main>'));
