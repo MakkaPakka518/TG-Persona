@@ -77,6 +77,37 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(signin, [item['id'] for item in data['upcoming']])
         self.assertIn(scheduled, [item['id'] for item in data['upcoming']])
 
+    async def test_ack_hides_until_new_attempt_and_marks_pending_failed(self):
+        signin = await self.create(name='已阅签到')
+        self.update(signin, last_status='failed', retry_count=2, last_attempt=self.now_ts - 600)
+        self.hit(signin, 0, reply='按钮未找到', detail={'error': '按钮未找到'})
+        first = await self.b['dashboard']()
+        self.assertIn(signin, [item['id'] for item in first['health']['issues']])
+
+        await self.b['resolve_anomaly'](signin, {'action': 'ack'})
+        hidden = await self.b['dashboard']()
+        self.assertNotIn(signin, [item['id'] for item in hidden['health']['issues']])
+        same = await self.b['dashboard']()
+        self.assertNotIn(signin, [item['id'] for item in same['health']['issues']])
+
+        self.update(signin, retry_count=3, last_attempt=self.now_ts)
+        again = await self.b['dashboard']()
+        item = next(x for x in again['health']['issues'] if x['id'] == signin)
+        self.assertEqual(item['status'], 'failed')
+
+        pending = await self.create(name='待确认任务', type='custom', custom_steps='[{"t":"wait","ms":0}]')
+        self.update(pending, last_status='unconfirmed', retry_count=0, last_attempt=self.now_ts - 120)
+        self.hit(pending, None, action='custom', reply='等待最终回复超时',
+                 detail={'status': 'unconfirmed', 'error': '等待最终回复超时'})
+        before = await self.b['dashboard']()
+        pending_item = next(x for x in before['health']['issues'] if x['id'] == pending)
+        self.assertTrue(pending_item['can_mark_failed'])
+        await self.b['resolve_anomaly'](pending, {'action': 'mark_failed'})
+        after = await self.b['dashboard']()
+        failed_item = next(x for x in after['health']['issues'] if x['id'] == pending)
+        self.assertEqual(failed_item['status'], 'failed')
+        self.assertFalse(failed_item['can_mark_failed'])
+
     async def test_today_counts_task_actions_only_and_skips_old_rows(self):
         signin = await self.create(name='今日签到')
         self.hit(signin, 1, ts=self.now_ts)

@@ -163,6 +163,7 @@ class AIFlockTests(unittest.IsolatedAsyncioTestCase):
         await self.b['create_ai_flock_job'](self.b['AIFlockJobInput'](name='任务',groups='-1',start_time='09:00',end_time='11:00',prompt='短聊',provider_ids=provider,context_messages=3,message_chars=50,skill_chars=70,max_tokens=333))
         runtime=self.b['get_runtime']();runtime.client.get_messages=AsyncMock(return_value=[message(i,'消息'+str(i)+'-'+('长'*300)) for i in range(20,0,-1)])
         runtime.client.send_message=AsyncMock(return_value=message(30,out=True));self.b['_call_ai_any']=AsyncMock(return_value='短回复')
+        self.b['_friends_reference']=lambda limit=1600:''  # 本用例只校验 skill 预算，隔离本地个人画像文件
         original=type(runtime).skill_file
         with tempfile.TemporaryDirectory() as directory:
             path=__import__('pathlib').Path(directory)/'skill.md';path.write_text('S'*5000+'TAIL_MARKER');type(runtime).skill_file=path

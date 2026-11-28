@@ -5792,7 +5792,9 @@ function renderDashboard(){
   setDashClass(healthBadge,health.open?'pending':'ok');
   $('#healthSub').textContent=health.open
     ? '最近 '+(health.days||7)+' 天有 '+health.failed_events+' 次失败记录'
-    : '最近 '+(health.days||7)+' 天没有未处理的失败';
+    : health.failed_events
+      ? '最近 '+(health.days||7)+' 天有 '+health.failed_events+' 次失败记录，均已处理'
+      : '最近 '+(health.days||7)+' 天没有未处理的失败';
   renderHealth();
   const session=d.session||{},backup=d.backup||{};
   const tgEl=$('#sysTg');
@@ -5831,6 +5833,8 @@ function renderHealth(){
     const actions=[];
     if(item.can_retry)actions.push('<button class="ghost" type="button" data-health-action="retry_once" data-health-id="'+item.id+'" '+(active?'disabled':'')+'>重试</button>');
     if(item.can_confirm)actions.push('<button class="ghost" type="button" data-health-action="confirm_success" data-health-id="'+item.id+'" '+(active?'disabled':'')+'>确认成功</button>');
+    if(item.can_mark_failed)actions.push('<button class="danger" type="button" data-health-action="mark_failed" data-health-id="'+item.id+'" '+(active?'disabled':'')+'>标记失败</button>');
+    actions.push('<button class="ghost" type="button" data-health-action="ack" data-health-id="'+item.id+'">已阅</button>');
     actions.push('<button class="danger" type="button" data-health-action="disable" data-health-id="'+item.id+'">停用</button>');
     actions.push('<button class="ghost" type="button" data-health-action="logs" data-health-id="'+item.id+'">去日志</button>');
     return '<div class="health-issue" data-health-id="'+item.id+'"><div class="health-head"><span class="tag pending">'+esc(status)+'</span><b>'+esc(item.name||'未命名任务')+
@@ -5864,13 +5868,13 @@ async function healthAction(id,action){
     if(LOG_KINDS[kind])pickLogKind(kind);
     return;
   }
-  const labels={retry_once:'重试',confirm_success:'确认成功',disable:'停用'};
+  const labels={retry_once:'重试',confirm_success:'确认成功',mark_failed:'标记失败',disable:'停用',ack:'已阅'};
   if(!labels[action])return;
-  if(!window.confirm('对任务「'+String(item.name||id)+'」执行“'+labels[action]+'”？')||!isCurrentAccount(c))return;
+  if(action!=='ack'&&(!window.confirm('对任务「'+String(item.name||id)+'」执行“'+labels[action]+'”？')||!isCurrentAccount(c)))return;
   try{
     await api('/api/anomalies/'+encodeURIComponent(id)+'/resolve',{method:'POST',body:JSON.stringify({action}),_account:c});
     if(!isCurrentAccount(c))return;
-    toast(labels[action]+'成功');loadDashboard(true);loadAutos();loadState();
+    toast(action==='ack'?'已标记已阅':labels[action]+'成功');loadDashboard(true);loadAutos();loadState();
   }catch(e){if(isCurrentAccount(c))toast(e.message,1)}
 }
 $('#healthCats').addEventListener('click',e=>{

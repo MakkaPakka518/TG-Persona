@@ -307,6 +307,11 @@ def db_init(database=None):
             last_at TEXT DEFAULT '',            -- 最近执行(签到存日期 YYYY-MM-DD,防当日重复)
             created_at INTEGER
         );
+        CREATE TABLE IF NOT EXISTS health_acks (
+            task_id INTEGER PRIMARY KEY,
+            ack_key TEXT NOT NULL DEFAULT '',
+            ack_at INTEGER NOT NULL DEFAULT 0
+        );
         CREATE TABLE IF NOT EXISTS web_signins (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT DEFAULT '',
@@ -13545,13 +13550,21 @@ async def list_anomalies():
 @app.post("/api/anomalies/{aid}/resolve")
 async def resolve_anomaly(aid: int, body: dict):
     action = body.get("action") if isinstance(body, dict) else None
-    allowed = ("confirm_success", "mark_failed", "retry_once", "disable")
+    allowed = ("confirm_success", "mark_failed", "retry_once", "disable", "ack")
     if action not in allowed:
         raise HTTPException(400, "异常处理动作无效")
     db = get_account_db()
     row = db.execute("SELECT * FROM automations WHERE id=?", (aid,)).fetchone()
     if row is None:
         raise HTTPException(404, "任务不存在")
+    if action == "ack":
+        status = row["last_status"] or ("failed" if row["retry_count"] else "")
+        db.execute("CREATE TABLE IF NOT EXISTS health_acks(task_id INTEGER PRIMARY KEY,"
+                   "ack_key TEXT NOT NULL DEFAULT '',ack_at INTEGER NOT NULL DEFAULT 0)")
+        db.execute("INSERT OR REPLACE INTO health_acks(task_id,ack_key,ack_at) VALUES(?,?,?)",
+                   (aid, _health_ack_key(row, status), int(time.time())))
+        db.commit()
+        return {"ok": True, "action": action}
     runtime = _auto_runtime_state()
     active = aid in runtime.auto_tasks or aid in runtime.auto_queued or aid in runtime.auto_workers
     if active and action != "disable":
@@ -15414,6 +15427,13 @@ def _dashboard_category(error, status=""):
     return "unknown", "其他失败", "查看日志里的最后回复和失败原因，再决定重试或停用。"
 
 
+def _health_ack_key(row, status=None):
+    """任务健康已阅指纹；同一失败保持隐藏，任务再次执行后重新出现。"""
+    if status is None:
+        status = row["last_status"] or ("failed" if row["retry_count"] else "")
+    return "%s|%s|%s" % (status, int(row["last_attempt"] or 0), int(row["retry_count"] or 0))
+
+
 def _dashboard_type_label(task_type):
     labels = {"signin": "签到", "signin_poem": "古诗签到", "scheduled_register": "定时抢注",
               "link_register": "链接抢注", "button_register": "按钮开注", "code_register": "兑换码",
@@ -15493,6 +15513,12 @@ async def dashboard(days: int = 7):
     for row in db.execute("SELECT -rule_id tid,COUNT(*) c,MAX(ts) last_ts FROM hits "
                           "WHERE rule_id<0 AND ok=0 AND ts>=? GROUP BY rule_id", (window_start,)).fetchall():
         fail_agg[row["tid"]] = {"count": int(row["c"] or 0), "last_ts": row["last_ts"]}
+    acks = {}
+    try:
+        for row in db.execute("SELECT task_id,ack_key FROM health_acks").fetchall():
+            acks[int(row["task_id"])] = row["ack_key"]
+    except sqlite3.OperationalError:
+        pass
     issues = []
     for row in issue_rows:
         aid = row["id"]
@@ -15503,6 +15529,8 @@ async def dashboard(days: int = 7):
         error = _dashboard_text(detail.get("error") or (result or {}).get("reply") or
                                 (result or {}).get("content"))
         category, category_label, hint = _dashboard_category(error, status)
+        if acks.get(aid) == _health_ack_key(row, status):
+            continue
         history = fail_agg.get(aid, {})
         last_ts = (result or {}).get("ts") or history.get("last_ts") or row["last_attempt"] or 0
         issues.append({"id": aid, "name": row["name"], "type": row["type"],
@@ -15516,7 +15544,8 @@ async def dashboard(days: int = 7):
                        "bot": _dashboard_text(detail.get("bot"), 80),
                        "can_retry": row["type"] not in ("scheduled_register", "link_register",
                                                         "button_register", "code_register"),
-                       "can_confirm": row["type"] in ("signin", "signin_poem", "keepalive")})
+                       "can_confirm": row["type"] in ("signin", "signin_poem", "keepalive"),
+                       "can_mark_failed": status == "unconfirmed"})
     issues.sort(key=lambda item: (-(item["last_failure_ts"] or 0), -int(item["retry_count"] or 0), -int(item["id"])))
     categories = []
     if issues:
