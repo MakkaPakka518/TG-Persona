@@ -151,6 +151,50 @@ h2{display:none}
 .stat-cell:not(:last-child)::after{content:"";position:absolute;right:0;top:18%;height:64%;width:1px;background:var(--hair)}
 .stat-v{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.5px}
 .stat-k{font-size:11.5px;color:var(--dim);margin-top:2px}
+
+/* ---------- 总览驾驶舱 ---------- */
+.dash-stats{margin-top:12px;padding:4px 0 0;border:0;background:transparent;box-shadow:none}
+.dash-stats .stat-v{font-size:22px}
+.dash-last{display:flex;align-items:flex-start;gap:8px;margin-top:12px;padding:9px 10px;border:1px solid var(--hair);
+  border-radius:10px;background:var(--panel2);font-size:12px;color:var(--sub);line-height:1.5}
+.dash-last b{color:var(--txt);font-weight:600}
+.dash-last .grow{min-width:0;overflow-wrap:anywhere}
+.dash-subhead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:14px 0 2px;
+  font-size:12px;color:var(--dim)}
+.dash-subhead b{font-size:12.5px;color:var(--sub);font-weight:600}
+.dash-next-row{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--hair)}
+.dash-next-row:last-child{border-bottom:0}
+.dash-next-time{flex:none;width:48px;font-family:ui-monospace,monospace;font-size:12px;color:var(--txt);
+  font-variant-numeric:tabular-nums}
+.dash-next-main{min-width:0;flex:1}
+.dash-next-main b{display:block;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dash-next-main span{display:block;font-size:11px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dash-next .empty{padding:10px 0}
+.health-cats{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.health-cat{padding:5px 9px;min-height:0;font-size:11.5px;border-radius:8px}
+.health-cat.on{border-color:var(--acc);color:var(--acc);background:var(--acc-soft)}
+.health-cat span{margin-left:3px;font-family:ui-monospace,monospace;font-size:10.5px;color:var(--dim)}
+.health-cat.on span{color:inherit}
+.health-issue{padding:11px 0;border-bottom:1px solid var(--hair)}
+.health-issue:last-child{border-bottom:0;padding-bottom:0}
+.health-head{display:flex;align-items:center;gap:7px;min-width:0}
+.health-head b{font-size:13px;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.health-head .tag{flex:none;font-size:10px;padding:2px 6px}
+.health-error{margin-top:7px;font-size:12px;line-height:1.55;color:var(--sub);overflow-wrap:anywhere}
+.health-meta{margin-top:3px;font-size:10.5px;color:var(--dim)}
+.health-hint{margin-top:6px;font-size:11.5px;line-height:1.5;color:var(--dim)}
+.health-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.health-actions .ghost,.health-actions .danger{padding:6px 10px;min-height:0;font-size:11.5px}
+.health-empty{display:flex;align-items:center;gap:8px;padding:12px 0 3px;color:var(--sub);font-size:12px}
+.health-empty::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--ok);flex:none}
+.sys-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--hair);font-size:12px}
+.sys-row:last-child{border-bottom:0}
+.sys-k{color:var(--sub)}
+.sys-v{color:var(--txt);font-weight:600;text-align:right;overflow-wrap:anywhere}
+.sys-v.ok{color:var(--ok)}.sys-v.warn{color:var(--warn)}.sys-v.err{color:var(--err)}
+.sys-meter{height:5px;border-radius:99px;background:var(--hair);overflow:hidden;margin:-2px 0 8px}
+.sys-meter i{display:block;height:100%;background:linear-gradient(90deg,var(--acc),var(--acc-deep));border-radius:99px}
+@media(max-width:400px){.dash-stats .stat-v{font-size:21px}.health-actions .ghost,.health-actions .danger{padding:6px 8px}}
 .ctl-row{display:flex;align-items:center;justify-content:space-between}
 .ctl-t{font-size:14.5px;font-weight:600}
 .ctl-s{font-size:12px;color:var(--dim);margin-top:1px}
@@ -653,7 +697,7 @@ input[aria-invalid="true"]{border-color:var(--err)!important;box-shadow:0 0 0 3p
   <section id="tab-overview" class="act">
     <div class="page-head">
       <h1>总览</h1>
-      <p>账号监听状态与命中统计</p>
+      <p>账号状态、任务健康与今日执行</p>
     </div>
     <div class="card" id="ovNoTg" style="display:none;border-color:var(--warn);background:var(--warn-soft)">
       <div class="flex" style="gap:12px;align-items:center;flex-wrap:nowrap">
@@ -677,6 +721,49 @@ input[aria-invalid="true"]{border-color:var(--err)!important;box-shadow:0 0 0 3p
       <div class="stat-cell"><div class="stat-v" id="ovGroups">0</div><div class="stat-k">监听群</div></div>
       <div class="stat-cell"><div class="stat-v" id="ovRules">0</div><div class="stat-k">启用规则</div></div>
       <div class="stat-cell"><div class="stat-v" id="ovHits">0</div><div class="stat-k">累计命中</div></div>
+    </div>
+
+    <!-- 今日驾驶舱 -->
+    <div class="card">
+      <div class="ctl-row">
+        <div class="grow">
+          <div class="ctl-t">今日执行</div>
+          <div class="ctl-s" id="dashTodaySub">正在载入…</div>
+        </div>
+        <span class="tag" id="dashTodayBadge">—</span>
+      </div>
+      <div class="stat-card dash-stats">
+        <div class="stat-cell"><div class="stat-v" id="dashOk">0</div><div class="stat-k">成功</div></div>
+        <div class="stat-cell"><div class="stat-v" id="dashFail">0</div><div class="stat-k">失败</div></div>
+        <div class="stat-cell"><div class="stat-v" id="dashPending">0</div><div class="stat-k">待确认</div></div>
+        <div class="stat-cell"><div class="stat-v" id="dashRunning">0</div><div class="stat-k">执行中</div></div>
+      </div>
+      <div class="dash-last hidden" id="dashLastFail"></div>
+      <div class="dash-subhead"><b>接下来</b><span id="dashNextMeta"></span></div>
+      <div class="dash-next" id="dashNext"><div class="empty">正在载入…</div></div>
+    </div>
+
+    <!-- 任务健康 -->
+    <div class="card">
+      <div class="ctl-row">
+        <div class="grow">
+          <div class="ctl-t">任务健康</div>
+          <div class="ctl-s" id="healthSub">正在载入…</div>
+        </div>
+        <span class="tag" id="healthBadge">—</span>
+      </div>
+      <div class="health-cats" id="healthCats"></div>
+      <div id="healthList"><div class="empty">正在载入…</div></div>
+      <button class="ghost hidden" type="button" id="healthMore">查看全部</button>
+    </div>
+
+    <!-- 系统状态 -->
+    <div class="card">
+      <h3><span class="lbl"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>系统状态</span></h3>
+      <div class="sys-row"><span class="sys-k">Telegram</span><span class="sys-v" id="sysTg">—</span></div>
+      <div class="sys-row"><span class="sys-k">今日 Token</span><span class="sys-v" id="sysTokens">—</span></div>
+      <div class="sys-meter hidden" id="sysMeter"><i id="sysMeterBar" style="width:0"></i></div>
+      <div class="sys-row"><span class="sys-k">自动备份</span><span class="sys-v" id="sysBackup">—</span></div>
     </div>
 
     <!-- 监听控制 + 快捷入口 -->
@@ -2501,6 +2588,7 @@ function goTab(t){
   if(t==='autos'){loadAutos();loadEmbyAccounts();}
   if(t==='groups')loadDialogs();
   if(t==='logs')loadLogs();
+  if(t==='overview')maybeLoadDashboard(true);
   if(t==='settings'){renderTgCard();loadUpd(false);loadGithubToken();loadPeople()}
 }
 function foldToggle(el){
@@ -5628,6 +5716,7 @@ async function loadState(){
     else if(state.paused){sp.className='status-pill pause';sp.innerHTML='<span class="pdot"></span>已暂停'}
     else{sp.className='status-pill';sp.innerHTML='<span class="pdot"></span>运行中'}
   }catch(e){}
+  if(activeTab==='overview')maybeLoadDashboard();
 }
 async function togglePause(){
   const c=accountContext();
@@ -5636,6 +5725,165 @@ async function togglePause(){
     if(!isCurrentAccount(c))return;state.paused=d.paused;loadState();
   }catch(e){if(isCurrentAccount(c))toast(e.message,1)}
 }
+
+// ---------- 总览驾驶舱 ----------
+let dashboardData=null,dashboardSeq=0,dashboardAt=0,healthFilter='all',healthExpanded=false;
+const HEALTH_STATUS={failed:'失败',unconfirmed:'待确认',interrupted:'中断'};
+function dashNum(value){
+  const number=Number(value||0);
+  if(number>=1000000)return (number/1000000).toFixed(1).replace(/\.0$/,'')+'m';
+  if(number>=1000)return (number/1000).toFixed(1).replace(/\.0$/,'')+'k';
+  return String(number);
+}
+function dashDay(ts){
+  const date=new Date(Number(ts)*1000),today=new Date(),tomorrow=new Date(today);
+  tomorrow.setDate(today.getDate()+1);
+  if(date.toDateString()===today.toDateString())return '今天';
+  if(date.toDateString()===tomorrow.toDateString())return '明天';
+  return (date.getMonth()+1)+'/'+date.getDate();
+}
+function dashClock(ts){
+  const date=new Date(Number(ts)*1000);
+  return String(date.getHours()).padStart(2,'0')+':'+String(date.getMinutes()).padStart(2,'0');
+}
+function dashRelative(ts){
+  const diff=Math.round(Number(ts||0)-Date.now()/1000);
+  if(diff<=60)return '即将';
+  if(diff<3600)return Math.round(diff/60)+' 分钟后';
+  if(diff<86400)return Math.round(diff/3600)+' 小时后';
+  return Math.round(diff/86400)+' 天后';
+}
+function setDashClass(el,kind){if(el)el.className='tag'+(kind?' '+kind:'')}
+function renderDashboard(){
+  const d=dashboardData;if(!d)return;
+  const today=d.today||{},health=d.health||{},ai=d.ai||{};
+  $('#dashOk').textContent=dashNum(today.success);
+  $('#dashFail').textContent=dashNum(today.failed);
+  $('#dashPending').textContent=dashNum(today.pending);
+  $('#dashRunning').textContent=dashNum((today.running||0)+(today.queued||0));
+  $('#dashTodaySub').textContent=today.total
+    ? '成功率 '+today.success_rate+'% · 共 '+today.total+' 次'+(today.running?' · '+(today.running+(today.queued||0))+' 个执行中':'')
+    : '今天还没有执行记录';
+  const badgeText=today.total?today.total+' 次':'暂无';
+  $('#dashTodayBadge').textContent=badgeText;
+  setDashClass($('#dashTodayBadge'),today.total?'':'off');
+  if(today.failed)$('#dashTodayBadge').classList.add('pending');
+  const fail=today.last_failure,$last=$('#dashLastFail');
+  if(fail){
+    $last.classList.remove('hidden');
+    $last.innerHTML='<span class="tag pending">最近失败</span><div class="grow"><b>'+esc(fail.name||'任务')+'</b> · '+esc(fail.category_label||'失败')+
+      '<div style="margin-top:2px">'+esc(fail.error||'没有错误详情')+' · '+fmt(fail.ts)+'</div></div>';
+  }else $last.classList.add('hidden');
+  const upcoming=d.upcoming||[],next=$('#dashNext');
+  $('#dashNextMeta').textContent=upcoming.length?upcoming.length+' 个已排期':'';
+  next.innerHTML=upcoming.length?upcoming.map(item=>{
+    const tag=item.running?'执行中':item.queued?'排队':dashRelative(item.next_run_at);
+    return '<div class="dash-next-row"><div class="dash-next-time">'+dashClock(item.next_run_at)+'</div>'+
+      '<div class="dash-next-main"><b>'+esc(item.name||'未命名任务')+'</b><span>'+esc(item.type_label||item.type||'任务')+
+      ' · '+esc(dashDay(item.next_run_at))+(item.target?' · '+esc(item.target):'')+'</span></div>'+
+      '<span class="tag'+(item.running||item.queued?' pending':'')+'">'+esc(tag)+'</span></div>';
+  }).join(''):'<div class="empty">没有可预测的已排期任务</div>';
+  const categories=health.categories||[];
+  if(healthFilter!=='all'&&!categories.some(item=>item.key===healthFilter))healthFilter='all';
+  $('#healthCats').innerHTML=categories.length?'<button type="button" class="ghost health-cat'+(healthFilter==='all'?' on':'')+'" data-health-cat="all">全部 <span>'+health.open+'</span></button>'+
+    categories.map(item=>'<button type="button" class="ghost health-cat'+(healthFilter===item.key?' on':'')+'" data-health-cat="'+esc(item.key)+'">'+esc(item.label)+' <span>'+item.count+'</span></button>').join(''):'';
+  const healthBadge=$('#healthBadge');
+  healthBadge.textContent=health.open?health.open+' 待处理':'正常';
+  setDashClass(healthBadge,health.open?'pending':'ok');
+  $('#healthSub').textContent=health.open
+    ? '最近 '+(health.days||7)+' 天有 '+health.failed_events+' 次失败记录'
+    : '最近 '+(health.days||7)+' 天没有未处理的失败';
+  renderHealth();
+  const session=d.session||{},backup=d.backup||{};
+  const tgEl=$('#sysTg');
+  if(session.logged_in){tgEl.textContent='已登录 · 运行中';tgEl.className='sys-v ok'}
+  else if(session.phase==='error'){tgEl.textContent='会话失效';tgEl.className='sys-v err'}
+  else{tgEl.textContent='未登录';tgEl.className='sys-v warn'}
+  tgEl.title=session.error||'';
+  const tokenEl=$('#sysTokens'),meter=$('#sysMeter'),bar=$('#sysMeterBar');
+  tokenEl.textContent=ai.used+' Token'+(ai.limit?' / '+ai.limit:'');
+  tokenEl.className='sys-v'+(ai.paused?' err':ai.warning?' warn':'');
+  meter.classList.toggle('hidden',!ai.limit);
+  bar.style.width=ai.limit?Math.min(100,Math.round(ai.used*100/ai.limit))+'%':'0';
+  const backupEl=$('#sysBackup');
+  if(backup.enabled){
+    backupEl.textContent=backup.mode+' '+backup.time+(backup.last_run?' · 上次 '+backup.last_run:'');
+    backupEl.className='sys-v'+(backup.last_error?' err':' ok');
+    backupEl.title=backup.last_error||'';
+  }else{
+    backupEl.textContent=backup.last_run?'未开启 · 上次 '+backup.last_run:'未开启';
+    backupEl.className='sys-v warn';
+  }
+}
+function renderHealth(){
+  const d=dashboardData;if(!d)return;
+  const health=d.health||{},all=health.issues||[];
+  const filtered=healthFilter==='all'?all:all.filter(item=>item.category===healthFilter);
+  const box=$('#healthList'),more=$('#healthMore');
+  if(!filtered.length){
+    box.innerHTML='<div class="health-empty">'+(health.open?'这个分类没有待处理任务':'所有任务运行正常')+'</div>';
+    more.classList.add('hidden');return;
+  }
+  const visible=healthExpanded?filtered:filtered.slice(0,3);
+  box.innerHTML=visible.map(item=>{
+    const active=item.running||item.queued;
+    const status=item.running?'执行中':item.queued?'排队中':(HEALTH_STATUS[item.status]||item.status||'异常');
+    const actions=[];
+    if(item.can_retry)actions.push('<button class="ghost" type="button" data-health-action="retry_once" data-health-id="'+item.id+'" '+(active?'disabled':'')+'>重试</button>');
+    if(item.can_confirm)actions.push('<button class="ghost" type="button" data-health-action="confirm_success" data-health-id="'+item.id+'" '+(active?'disabled':'')+'>确认成功</button>');
+    actions.push('<button class="danger" type="button" data-health-action="disable" data-health-id="'+item.id+'">停用</button>');
+    actions.push('<button class="ghost" type="button" data-health-action="logs" data-health-id="'+item.id+'">去日志</button>');
+    return '<div class="health-issue" data-health-id="'+item.id+'"><div class="health-head"><span class="tag pending">'+esc(status)+'</span><b>'+esc(item.name||'未命名任务')+
+      '</b><span class="hint" style="margin-left:auto;flex:none">'+esc(item.type_label||item.type||'')+'</span></div>'+
+      '<div class="health-error">'+esc(item.error||'没有错误详情')+'</div>'+
+      '<div class="health-meta">'+esc(item.category_label||'其他失败')+' · 近'+(health.days||7)+'天 '+item.fail_count+' 次 · 重试 '+item.retry_count+'/'+item.retry_limit+
+      ' · 上次 '+fmt(item.last_failure_ts||item.last_attempt)+'</div>'+
+      '<div class="health-hint">'+esc(item.hint||'')+'</div><div class="health-actions">'+actions.join('')+'</div></div>';
+  }).join('');
+  more.classList.toggle('hidden',filtered.length<=3);
+  more.textContent=healthExpanded?'收起':'查看全部 '+filtered.length+' 条';
+}
+async function loadDashboard(force=false){
+  const now=Date.now();
+  if(!force&&dashboardAt&&now-dashboardAt<30000)return;
+  dashboardAt=now;
+  const c=accountContext(),seq=++dashboardSeq;
+  try{
+    const data=await api('/api/dashboard?days=7',{_account:c});
+    if(!isCurrentAccount(c)||seq!==dashboardSeq)return;
+    dashboardData=data;renderDashboard();
+  }catch(e){if(isCurrentAccount(c)&&!e.staleAccount){$('#dashTodaySub').textContent='读取失败：'+e.message;$('#healthSub').textContent='读取失败：'+e.message}}
+}
+function maybeLoadDashboard(force=false){loadDashboard(force)}
+async function healthAction(id,action){
+  const c=accountContext(),item=(dashboardData?.health?.issues||[]).find(x=>String(x.id)===String(id));
+  if(!item||!isCurrentAccount(c))return;
+  if(action==='logs'){
+    goTab('logs');
+    const kind=item.type==='signin_poem'?'signin':item.type;
+    if(LOG_KINDS[kind])pickLogKind(kind);
+    return;
+  }
+  const labels={retry_once:'重试',confirm_success:'确认成功',disable:'停用'};
+  if(!labels[action])return;
+  if(!window.confirm('对任务「'+String(item.name||id)+'」执行“'+labels[action]+'”？')||!isCurrentAccount(c))return;
+  try{
+    await api('/api/anomalies/'+encodeURIComponent(id)+'/resolve',{method:'POST',body:JSON.stringify({action}),_account:c});
+    if(!isCurrentAccount(c))return;
+    toast(labels[action]+'成功');loadDashboard(true);loadAutos();loadState();
+  }catch(e){if(isCurrentAccount(c))toast(e.message,1)}
+}
+$('#healthCats').addEventListener('click',e=>{
+  const button=e.target.closest('[data-health-cat]');if(!button)return;
+  healthFilter=button.dataset.healthCat||'all';healthExpanded=false;renderHealth();
+  document.querySelectorAll('#healthCats [data-health-cat]').forEach(b=>b.classList.toggle('on',b.dataset.healthCat===healthFilter));
+});
+$('#healthList').addEventListener('click',e=>{
+  const button=e.target.closest('[data-health-action]');if(!button)return;
+  healthAction(button.dataset.healthId,button.dataset.healthAction);
+});
+$('#healthMore').addEventListener('click',()=>{healthExpanded=!healthExpanded;renderHealth()});
+
 async function loadSettings(){
   const c=accountContext(),globalRevision=signinGlobalRevision;
   try{

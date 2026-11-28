@@ -15378,6 +15378,196 @@ async def get_state():
     }
 
 
+def _dashboard_text(value, limit=220):
+    """Display-safe one-line failure text; never expands dicts or file paths."""
+    if value is None:
+        return ""
+    if isinstance(value, dict):
+        value = value.get("error") or value.get("message") or value.get("detail") or ""
+    text = re.sub(r"\s+", " ", str(value)).strip()
+    return text[:limit]
+
+
+def _dashboard_category(error, status=""):
+    """Map an automation error to a stable category, Chinese label and next step."""
+    text = (str(status or "") + " " + str(error or "")).lower()
+    if status == "unconfirmed" or "待确认" in text or "unconfirmed" in text:
+        return "pending", "待确认", "执行结果不明确；查看日志里的最后回复，确认成功或重试。"
+    if status == "interrupted" or "中断" in text or "interrupted" in text:
+        return "interrupted", "执行中断", "上次执行被重启或停止打断；重试一次确认当前状态。"
+    if any(word in text for word in ("会话失效", "authkey", "unauthorized", "未登录", "登录失效", "session revoked")):
+        return "auth", "登录失效", "到设置页重新登录该账号，再重试任务。"
+    if any(word in text for word in ("无权限", "权限", "禁言", "被封", "踢出", "not admin", "chatadminrequired", "禁止")):
+        return "permission", "权限不足", "确认账号仍在目标群、未被禁言，且 Bot 仍可用。"
+    if any(word in text for word in ("按钮", "button", "callback", "弹窗", "popup")):
+        return "button", "按钮不匹配", "按钮文字或顺序可能变了；核对按钮匹配，或改用表情/AI 兜底。"
+    if any(word in text for word in ("验证码", "captcha", "ocr", "识别失败", "候选项")):
+        return "captcha", "验证码/图片识别", "检查图片质量、候选项和 AI 线路；可先在自动化页做识别测试。"
+    if any(word in text for word in ("ai ", "模型", "model", "provider", "openai", "429", "额度", "线路", "token")):
+        return "ai", "AI 线路", "到设置检查 AI 线路、额度和模型，先单条测试再重试。"
+    if any(word in text for word in ("超时", "timeout", "未收到", "未出现", "未响应", "没有回复", "timed out")):
+        return "timeout", "等待超时", "Bot 没在等待时间内回复；确认 Bot 在线，适当加大等待时间后重试。"
+    if any(word in text for word in ("网络", "连接", "connection", "proxy", "代理", "flood", "rpc", "eof", "断开")):
+        return "network", "网络/连接", "检查 VPS 到 Telegram 的网络或代理，恢复后重试。"
+    if any(word in text for word in ("配置", "缺少", "未设置", "格式", "参数", "无效", "为空", "请先")):
+        return "config", "配置问题", "任务字段不完整或格式不符；打开任务补齐配置后再启用。"
+    return "unknown", "其他失败", "查看日志里的最后回复和失败原因，再决定重试或停用。"
+
+
+def _dashboard_type_label(task_type):
+    labels = {"signin": "签到", "signin_poem": "古诗签到", "scheduled_register": "定时抢注",
+              "link_register": "链接抢注", "button_register": "按钮开注", "code_register": "兑换码",
+              "grabcodes": "抢注监控", "redpacket": "红包", "custom": "自定义",
+              "keepalive": "群聊保号", "emby": "观看保活", "web_signin": "网页签到",
+              "ai_flock": "AI 水群", "game": "群游戏"}
+    return labels.get(str(task_type or ""), str(task_type or "任务"))
+
+
+@app.get("/api/dashboard")
+async def dashboard(days: int = 7):
+    """总览驾驶舱 + 任务健康聚合；单次查询供总览页使用。"""
+    days = max(1, min(int(days or 7), 30))
+    db = get_account_db()
+    runtime = get_runtime()
+    workers = getattr(runtime, "auto_workers", {}) or {}
+    queued_set = getattr(runtime, "auto_queued", {}) or {}
+    now_ts = int(time.time())
+    today_start = int(now_local().replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
+    window_start = today_start - (days - 1) * 86400
+    auto_actions = ("signin", "signin_poem", "scheduled_register", "link_register", "button_register",
+                    "code_register", "grabcodes", "redpacket", "custom", "keepalive", "emby",
+                    "web_signin", "ai_flock", "game")
+    tasks = {row["id"]: dict(row) for row in db.execute("SELECT * FROM automations").fetchall()}
+    latest = _latest_auto_results()
+
+    today_success = today_failed = today_pending = 0
+    for row in db.execute("SELECT action,ok,COUNT(*) c FROM hits WHERE ts>=? GROUP BY action,ok",
+                          (today_start,)).fetchall():
+        if row["action"] not in auto_actions:
+            continue
+        count = int(row["c"] or 0)
+        if row["ok"] == 1:
+            today_success += count
+        elif row["ok"] == 0:
+            today_failed += count
+        else:
+            today_pending += count
+
+    recent_fail = db.execute(
+        "SELECT ts,action,rule_id,content,reply,grp_name,detail FROM hits "
+        "WHERE ok=0 AND ts>=? AND action IN (" + ",".join("?" * len(auto_actions)) + ") "
+        "ORDER BY id DESC LIMIT 1", (today_start, *auto_actions)).fetchone()
+    last_failure = None
+    if recent_fail:
+        try:
+            fail_detail = json.loads(recent_fail["detail"] or "{}")
+        except (TypeError, ValueError):
+            fail_detail = {}
+        if not isinstance(fail_detail, dict):
+            fail_detail = {}
+        try:
+            rule_id = int(recent_fail["rule_id"] or 0)
+        except (TypeError, ValueError):
+            rule_id = 0
+        task_id = -rule_id if rule_id < 0 else 0
+        error = _dashboard_text(fail_detail.get("error") or recent_fail["reply"] or recent_fail["content"])
+        category, category_label, _ = _dashboard_category(error, fail_detail.get("status", ""))
+        last_failure = {"task_id": task_id, "name": tasks.get(task_id, {}).get("name") or
+                        fail_detail.get("task") or recent_fail["grp_name"] or "任务",
+                        "type": recent_fail["action"], "ts": recent_fail["ts"], "error": error,
+                        "category": category, "category_label": category_label}
+
+    next_rows = db.execute(
+        "SELECT id,name,type,target,next_run_at,last_status FROM automations "
+        "WHERE enabled=1 AND next_run_at>? ORDER BY next_run_at LIMIT 6", (now_ts,)).fetchall()
+    upcoming = [{"id": row["id"], "name": row["name"], "type": row["type"],
+                 "type_label": _dashboard_type_label(row["type"]), "target": row["target"],
+                 "next_run_at": row["next_run_at"], "last_status": row["last_status"],
+                 "running": row["id"] in workers, "queued": row["id"] in queued_set}
+                for row in next_rows]
+
+    issue_rows = db.execute(
+        "SELECT * FROM automations WHERE enabled=1 AND (last_status IN ('failed','unconfirmed','interrupted') "
+        "OR (retry_count>0 AND last_status NOT IN ('success','stopped','running'))) ORDER BY id DESC").fetchall()
+    fail_agg = {}
+    for row in db.execute("SELECT -rule_id tid,COUNT(*) c,MAX(ts) last_ts FROM hits "
+                          "WHERE rule_id<0 AND ok=0 AND ts>=? GROUP BY rule_id", (window_start,)).fetchall():
+        fail_agg[row["tid"]] = {"count": int(row["c"] or 0), "last_ts": row["last_ts"]}
+    issues = []
+    for row in issue_rows:
+        aid = row["id"]
+        result = latest.get(aid)
+        detail = result.get("detail") if isinstance(result, dict) else {}
+        detail = detail if isinstance(detail, dict) else {}
+        status = row["last_status"] or ("failed" if row["retry_count"] else "")
+        error = _dashboard_text(detail.get("error") or (result or {}).get("reply") or
+                                (result or {}).get("content"))
+        category, category_label, hint = _dashboard_category(error, status)
+        history = fail_agg.get(aid, {})
+        last_ts = (result or {}).get("ts") or history.get("last_ts") or row["last_attempt"] or 0
+        issues.append({"id": aid, "name": row["name"], "type": row["type"],
+                       "type_label": _dashboard_type_label(row["type"]), "status": status,
+                       "enabled": bool(row["enabled"]), "running": aid in workers,
+                       "queued": aid in queued_set, "retry_count": row["retry_count"] or 0,
+                       "retry_limit": _retry_limit(row), "last_attempt": row["last_attempt"] or 0,
+                       "next_run_at": row["next_run_at"] or 0, "last_failure_ts": last_ts,
+                       "fail_count": history.get("count", 0), "error": error,
+                       "category": category, "category_label": category_label, "hint": hint,
+                       "bot": _dashboard_text(detail.get("bot"), 80),
+                       "can_retry": row["type"] not in ("scheduled_register", "link_register",
+                                                        "button_register", "code_register"),
+                       "can_confirm": row["type"] in ("signin", "signin_poem", "keepalive")})
+    issues.sort(key=lambda item: (-(item["last_failure_ts"] or 0), -int(item["retry_count"] or 0), -int(item["id"])))
+    categories = []
+    if issues:
+        counts = {}
+        labels = {}
+        for item in issues:
+            counts[item["category"]] = counts.get(item["category"], 0) + 1
+            labels[item["category"]] = item["category_label"]
+        for key, count in sorted(counts.items(), key=lambda pair: (-pair[1], pair[0])):
+            categories.append({"key": key, "label": labels[key], "count": count})
+
+    budgets = _ai_daily_budgets()
+    total_budget = next((item for item in budgets if item["key"] == "total"),
+                        {"used": 0, "limit": 0, "paused": False, "warning": False})
+    tg = runtime.tg_state or {}
+    me = tg.get("me") or {}
+    unified = get_setting("unified_backup_enabled", "0") == "1"
+    auto = get_setting("auto_backup_enabled", "0") == "1"
+    if unified:
+        backup = {"enabled": True, "mode": "统一上传", "time": get_setting("unified_backup_time", "03:30"),
+                  "last_run": get_setting("unified_last_run", ""),
+                  "last_error": get_setting("unified_last_error", "")}
+    elif auto:
+        backup = {"enabled": True, "mode": "账号备份", "time": get_setting("auto_backup_time", "04:30"),
+                  "last_run": get_setting("auto_backup_last_run", ""),
+                  "last_error": get_setting("auto_backup_last_error", "")}
+    else:
+        backup = {"enabled": False, "mode": "", "time": "",
+                  "last_run": get_setting("unified_last_run", "") or get_setting("auto_backup_last_run", ""),
+                  "last_error": ""}
+
+    return {
+        "today": {"success": today_success, "failed": today_failed, "pending": today_pending,
+                  "total": today_success + today_failed + today_pending,
+                  "success_rate": round(today_success * 100 / (today_success + today_failed), 1)
+                  if today_success + today_failed else 0,
+                  "running": len(workers), "queued": len(queued_set),
+                  "last_failure": last_failure},
+        "upcoming": upcoming,
+        "health": {"open": len(issues), "failed_events": sum(item["count"] for item in fail_agg.values()),
+                   "days": days, "categories": categories, "issues": issues},
+        "ai": {"used": int(total_budget.get("used") or 0), "limit": int(total_budget.get("limit") or 0),
+               "warning": bool(total_budget.get("warning")), "paused": bool(total_budget.get("paused"))},
+        "session": {"logged_in": tg.get("phase") == "ready", "phase": tg.get("phase") or "idle",
+                    "error": _dashboard_text(tg.get("err") or tg.get("health_error")),
+                    "name": me.get("name") or "", "username": me.get("username") or ""},
+        "backup": backup,
+        "now": now_local().strftime("%Y-%m-%d %H:%M"),
+    }
+
+
 @app.get("/api/ai/usage")
 async def ai_usage_summary(days: int = 14):
     days = max(1, min(int(days or 14), 90))
