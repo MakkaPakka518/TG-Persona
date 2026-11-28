@@ -36,6 +36,17 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
              json.dumps(detail or {}, ensure_ascii=False)))
         self.b['conn'].commit()
 
+    async def test_overview_hits_are_persistent_rule_hits(self):
+        for ts, rule_id, ok in ((self.now_ts, 7, 1), (self.now_ts, 8, 0),
+                                (self.now_ts, -1, 1), (self.now_ts, 0, 1)):
+            self.b['conn'].execute(
+                'INSERT INTO hits(ts,chat_id,rule_id,msg_id,action,content,reply,grp_name,ok,sender,detail) '
+                'VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+                (ts, '', rule_id, 0, 'reply', 'mock', '', '测试群', ok, 'tester', '{}'))
+        self.b['conn'].commit()
+        data = await self.b['get_state']()
+        self.assertEqual(data['stats']['hits'], 1)
+
     async def test_health_groups_tasks_and_classifies_errors(self):
         signin = await self.create(name='主号签到')
         custom = await self.create(name='自定义等待', type='custom',

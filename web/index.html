@@ -135,6 +135,7 @@ h2{display:none}
 
 /* ---------- 总览 ---------- */
 .id-card{display:flex;align-items:center;gap:14px}
+.id-card .grow{flex:1;min-width:0}
 .avatar{width:48px;height:48px;border-radius:15px;flex-shrink:0;
   background:linear-gradient(150deg,var(--acc),var(--acc-deep));
   display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:700;color:#fff;overflow:hidden}
@@ -366,7 +367,9 @@ input[type=time],input[type=date],input[type=datetime-local]{max-width:100%;min-
 /* ---------- 折叠 ---------- */
 .fold .fold-h{display:flex;align-items:center;gap:9px;cursor:pointer;user-select:none;padding:0;-webkit-touch-callout:none}
 .card.fold{transition:transform .14s ease,box-shadow .14s ease}
-.card.fold.reordering{position:relative;z-index:30;transform:scale(.985);box-shadow:var(--sh-lg);opacity:.9}
+.card.fold.reordering{visibility:hidden;pointer-events:none}
+.reorder-ghost{position:fixed!important;left:0!important;top:0!important;z-index:1000!important;margin:0!important;pointer-events:none!important;visibility:visible!important;transform-origin:center;transition:transform .1s ease-out;border-color:var(--acc)!important;box-shadow:0 18px 42px -14px rgba(0,0,0,.55),0 0 0 2px var(--acc-soft)!important;opacity:.97}
+#tab-autos>.card.fold>.fold-h .cnt,#tab-settings>.card.fold>.fold-h .cnt{display:none}
 body.reorder-active{user-select:none;-webkit-user-select:none}
 body.reorder-active .card.fold>.fold-h{cursor:grabbing}
 .fold .arrow{margin-left:auto;width:17px;height:17px;flex:none;color:var(--dim);transition:transform .2s}
@@ -2629,6 +2632,7 @@ function reorderCleanup(state,save){
   if(!state)return;
   clearTimeout(state.timer);
   if(state.active){
+    if(state.ghost){try{state.ghost.remove()}catch(e){} state.ghost=null}
     state.card.classList.remove('reordering');
     document.body.classList.remove('reorder-active');
     reorderSuppressClickUntil=Date.now()+350;
@@ -2636,6 +2640,33 @@ function reorderCleanup(state,save){
     try{state.header.releasePointerCapture&&state.header.releasePointerCapture(state.pointerId)}catch(e){}
   }
   if(reorderState===state)reorderState=null;
+}
+function reorderFlip(section,dragged,change){
+  const cards=outerFoldCards(section).filter(c=>c!==dragged&&c.getBoundingClientRect().height>0);
+  const before=new Map(cards.map(c=>[c,c.getBoundingClientRect().top]));
+  change();
+  const after=new Map(cards.map(c=>[c,c.getBoundingClientRect().top]));
+  for(const card of cards){
+    const delta=before.get(card)-after.get(card);
+    if(!delta)continue;
+    card.style.transition='none';card.style.transform='translateY('+delta+'px)';card.style.willChange='transform';
+    card.getBoundingClientRect();
+    card.style.transition='transform .18s cubic-bezier(.2,.7,.2,1)';card.style.transform='';
+    setTimeout(()=>{card.style.transition='';card.style.transform='';card.style.willChange=''},240);
+  }
+}
+function makeReorderGhost(state){
+  const rect=state.card.getBoundingClientRect();
+  const ghost=state.card.cloneNode(true);
+  ghost.removeAttribute('id');ghost.querySelectorAll('[id]').forEach(el=>el.removeAttribute('id'));
+  ghost.querySelectorAll('.fold-b').forEach(el=>el.remove());
+  ghost.classList.remove('open','reordering');ghost.classList.add('reorder-ghost');
+  ghost.style.width=rect.width+'px';
+  state.offsetX=state.x-rect.left;state.offsetY=state.y-rect.top;
+  ghost.style.transform='translate3d('+rect.left+'px,'+rect.top+'px,0) scale(.97)';
+  document.body.appendChild(ghost);
+  state.ghost=ghost;
+  requestAnimationFrame(()=>{if(state.ghost===ghost&&ghost.parentNode)ghost.style.transform='translate3d('+rect.left+'px,'+rect.top+'px,0) scale(1.03)'});
 }
 function bindReorderGlobals(){
   if(reorderGlobalBound)return;reorderGlobalBound=true;
@@ -2646,12 +2677,13 @@ function bindReorderGlobals(){
       return;
     }
     e.preventDefault();
+    if(state.ghost)state.ghost.style.transform='translate3d('+(e.clientX-state.offsetX)+'px,'+(e.clientY-state.offsetY)+'px,0) scale(1.03)';
     const node=document.elementFromPoint(e.clientX,e.clientY);
     const target=node&&node.closest&&node.closest('.card.fold');
     if(target&&target!==state.card&&target.parentElement===state.section){
       const rect=target.getBoundingClientRect();
       const before=e.clientY<rect.top+rect.height/2;
-      state.section.insertBefore(state.card,before?target:target.nextSibling);
+      reorderFlip(state.section,state.card,()=>state.section.insertBefore(state.card,before?target:target.nextSibling));
     }
     const height=(window.innerHeight||document.documentElement.clientHeight||0);
     if(e.clientY<72)window.scrollBy(0,-10);
@@ -2675,7 +2707,7 @@ function setupLongPressReorder(section,key){
     reorderState=state;
     state.timer=setTimeout(()=>{
       if(reorderState!==state)return;
-      state.active=true;state.card.classList.add('reordering');document.body.classList.add('reorder-active');
+      state.active=true;state.card.classList.add('reordering');document.body.classList.add('reorder-active');makeReorderGhost(state);
       try{state.header.setPointerCapture&&state.header.setPointerCapture(state.pointerId)}catch(e){}
       try{navigator.vibrate&&navigator.vibrate(15)}catch(e){}
     },420);

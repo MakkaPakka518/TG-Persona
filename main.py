@@ -526,6 +526,10 @@ def db_init(database=None):
             conn.execute(f"ALTER TABLE hits ADD COLUMN {col} {ddl}")
         except sqlite3.OperationalError:
             pass
+    try:
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_hits_rule_ok ON hits(rule_id, ok)")
+    except sqlite3.OperationalError:
+        pass
     # 重启时不把未完成的执行误记为成功;已有 next_run_at 保留退避保护。
     conn.execute("UPDATE automations SET last_status='interrupted' WHERE last_status='running'")
     # 删除任务或覆盖导入后清理孤立的群链接抢注凭据。
@@ -15369,6 +15373,16 @@ async def get_time():
             ]}
 
 
+def _rule_hit_total():
+    """累计关键词规则命中数；持久化在 hits，重启不归零。"""
+    try:
+        row = get_account_db().execute(
+            "SELECT COUNT(*) c FROM hits WHERE rule_id>0 AND ok=1").fetchone()
+        return int(row["c"] or 0)
+    except Exception:
+        return get_runtime().hits_count["total"]
+
+
 @app.get("/api/state")
 async def get_state():
     rules = get_account_db().execute("SELECT COUNT(*) c FROM rules WHERE enabled=1").fetchone()["c"]
@@ -15381,7 +15395,7 @@ async def get_state():
         "stats": {
             "watched_groups": groups,
             "rules": rules,
-            "hits": get_runtime().hits_count["total"],
+            "hits": _rule_hit_total(),
             "uptime_since": get_setting("uptime_since", str(int(time.time()))),
         },
         "panel_need_change": False,

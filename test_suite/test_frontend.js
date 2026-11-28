@@ -1528,6 +1528,9 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(html.includes("setupLongPressReorder(document.querySelector('#tab-autos'),REORDER_KEYS.autos)"));
     assert(html.includes("setupLongPressReorder(document.querySelector('#tab-settings'),REORDER_KEYS.settings)"));
     assert(html.includes('id="configIoCard"'));
+    assert(html.includes("ghost.classList.remove('open','reordering')")&&html.includes('.reorder-ghost{position:fixed!important'));
+    assert(html.includes('#tab-autos>.card.fold>.fold-h .cnt')&&html.includes('#tab-settings>.card.fold>.fold-h .cnt'));
+    assert(html.includes('.id-card .grow{flex:1;min-width:0}'));
     assert(html.includes("document.addEventListener('touchmove'")&&html.includes('{passive:false}'));
   });
   await test('共享库修改后旧图标选择失效，重新加载再选择',async()=>{
