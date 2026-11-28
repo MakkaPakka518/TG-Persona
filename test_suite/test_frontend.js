@@ -159,6 +159,8 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(html.includes('html[data-theme="dark"] .tabbar{background:rgba(6,22,18,.97)'));
     assert(html.includes('.tabbar .tb{padding:7px 0 9px;gap:3px;font-size:11px}'));
     assert(html.includes('.tb-ic{width:32px;height:28px}.tb-ic svg{width:22px;height:22px}'));
+    assert(html.includes('.tabbar{padding-bottom:max(24px,env(safe-area-inset-bottom))}'));
+    assert(html.includes('padding:20px 16px calc(92px + max(24px,env(safe-area-inset-bottom)))'));
   });
   await test('自动化分类筛选与AI试跑合并，导出入移到设置',async()=>{
     const autos=html.slice(html.indexOf('<section id="tab-autos">'),html.indexOf('<section id="tab-groups">'));

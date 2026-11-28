@@ -445,7 +445,7 @@ html[data-theme="light"] header{background:rgba(243,242,233,.9)}
 .logo .dot.on{background:var(--ok);box-shadow:0 0 0 4px var(--ok-soft)}
 #accountTop{background-color:var(--panel);border-color:var(--hair2);font-weight:600}
 .icon,.pill{background:transparent;border-color:var(--hair2);border-radius:10px}.icon:hover,.pill:hover{background:var(--acc-soft);border-color:rgba(209,248,121,.45);color:var(--acc)}
-main{width:min(100%,680px);max-width:none;padding:20px 16px calc(92px + env(safe-area-inset-bottom));margin-inline:auto}
+main{width:min(100%,680px);max-width:none;padding:20px 16px calc(92px + max(24px,env(safe-area-inset-bottom)));margin-inline:auto}
 .tabbar{padding-bottom:env(safe-area-inset-bottom);background:rgba(11,33,30,.92);border-color:var(--hair);backdrop-filter:saturate(130%) blur(18px)}
 html[data-theme="light"] .tabbar{background:rgba(243,242,233,.94)}
 .tabbar .tb{min-width:0;padding:8px 2px 9px;color:var(--dim)}.tabbar .tb.act{color:var(--acc)}
@@ -592,6 +592,7 @@ html[data-theme="dark"] .page-head h1,html[data-theme="dark"] section>h2{font-we
 html[data-theme="dark"] body::before{background:radial-gradient(560px 260px at 8% -4%,rgba(66,132,96,.13),transparent 68%),radial-gradient(520px 240px at 96% 12%,rgba(209,248,121,.025),transparent 64%)}
 html[data-theme="dark"] .seg button.on{background:rgba(209,248,121,.10);border-color:rgba(209,248,121,.45);color:var(--acc)}
 @media(max-width:759px){
+  .tabbar{padding-bottom:max(24px,env(safe-area-inset-bottom))}
   html[data-theme="dark"] .tabbar{background:rgba(6,22,18,.97);border-top-color:rgba(164,185,172,.22);box-shadow:0 -10px 26px -16px rgba(0,0,0,.75)}
   html[data-theme="light"] .tabbar{border-top-color:rgba(38,74,55,.18);box-shadow:0 -8px 22px -18px rgba(33,67,51,.25)}
 }
