@@ -16,7 +16,7 @@ function formOf(id){
   return html.slice(start,next<0?html.length:next);
 }
 
-const js=html.match(/<script>([\s\S]*?)<\/script>/)[1];
+const js=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]).sort((a,b)=>b.length-a.length)[0];
 const elements=new Map(),calls=[],intervals=new Map(),readers=[];let intervalId=0,nodeId=0;
 class MockFileReader{
   constructor(){readers.push(this)}
@@ -906,7 +906,7 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
   // 整份真实前端脚本在独立离线 VM 中运行，避免仅测试复制实现。
   const fullCalls=[],downloaded=[],timers=[],store=new Map(),sessionStore=new Map();
   const q=id=>element('#full-'+id);
-  const fullDocument={visibilityState:'visible',listeners:{},addEventListener(t,fn){this.listeners[t]=fn},querySelector:q,querySelectorAll:()=>[],getElementById:id=>q('#'+id),documentElement:{dataset:{}},body:{style:{},appendChild(n){downloaded.push(n);return n}},createElement(){const node=q('node-'+(++nodeId));Object.defineProperty(node,'innerHTML',{get(){return ''},set(){throw new Error('新功能禁止不可信 HTML sink')}});return node}};
+  const fullDocument={visibilityState:'visible',listeners:{},addEventListener(t,fn){this.listeners[t]=fn},querySelector:q,querySelectorAll:()=>[],getElementById:id=>q('#'+id),documentElement:{dataset:{},style:{}},body:{style:{},appendChild(n){downloaded.push(n);return n}},createElement(){const node=q('node-'+(++nodeId));Object.defineProperty(node,'innerHTML',{get(){return ''},set(){throw new Error('新功能禁止不可信 HTML sink')}});return node}};
   const app=vm.createContext({console,FileReader:MockFileReader,Blob,URL:Object.assign(class extends URL {},{createObjectURL(blob){fullCalls.push(['blob',blob]);return 'blob:mock-config'},revokeObjectURL(url){fullCalls.push(['revoke',url])}}),document:fullDocument,window:{confirm(message){fullCalls.push(['confirm',message]);return false}},confirm:()=>false,sessionStorage:{getItem:k=>sessionStore.get(k)||null,setItem:(k,v)=>sessionStore.set(k,String(v))},localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,String(v))},fetch(){throw new Error('离线测试禁止真实网络')},setTimeout(fn){timers.push(fn);return timers.length},clearTimeout(){},setInterval(){return 1},clearInterval(){},btoa:s=>Buffer.from(s,'binary').toString('base64'),unescape,encodeURIComponent});
   const ex=s=>vm.runInContext(s,app),copy=x=>JSON.parse(JSON.stringify(x));
   ex(js.replace(/\nbootstrap\(\);\s*$/,''));
@@ -914,6 +914,14 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
   const mockConfig=(name='纯配置')=>({format:'tg-persona-config',schema_version:1,account:{id:'default',label:'默认'},automations:[{type:'custom',name,target:'@dummy',custom_trigger:'{"mode":"manual"}',custom_steps:'[{"t":"send","to":"target","text":"/start","reply":false}]',enabled:1}],rules:[],watched_groups:[]});
   function useConfig(data=mockConfig()){q('#configFile').files=[{name:'backup.json',type:'application/json',size:1024}];ex('readConfigFile()');readers.at(-1).complete(JSON.stringify(data))}
   function resetBatch(kind='window'){ex('batchBusy=false;selectedAutoIds=new Set([1,2]);invalidateBatchPreview()');q('#batchKind').value=kind;q('#batchStart').value='08:00';q('#batchEnd').value='12:00';q('#batchEvery').value='1';q('#batchUnit').value='60'}
+  await test('浅色主题同步 iOS Safari 系统栏取色与 html 背景',async()=>{
+    const meta=q('meta[name="theme-color"]');
+    ex("applyTheme('light')");
+    assert.strictEqual(meta.getAttribute('content'),'#f3f2e9');assert.strictEqual(app.document.documentElement.style.backgroundColor,'#f3f2e9');assert.strictEqual(app.document.documentElement.style.colorScheme,'light');assert.strictEqual(app.document.documentElement.dataset.theme,'light');
+    ex("applyTheme('dark')");
+    assert.strictEqual(meta.getAttribute('content'),'#0b211e');assert.strictEqual(app.document.documentElement.style.backgroundColor,'#0b211e');assert.strictEqual(app.document.documentElement.dataset.theme,'dark');
+    assert(html.includes('<meta name="theme-color" id="themeColor"'));assert(html.includes("localStorage.getItem('tgp_theme')"));
+  });
   await test('自定义表单只提供最新六类步骤、严格JSON和移动触控约束',async()=>{
     const form=formOf('custom');
     for(const type of ['send','wait','click','wait_reply','extract','captcha'])assert(form.includes("fillStep('"+type+"')"));
