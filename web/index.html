@@ -1118,7 +1118,8 @@ html[data-component="focus"] #btnPanelOut::before{content:"";position:absolute;l
 /* ---------- 组件：纸油（油画笔触 + 纸张不规则描边，源自 uiverse cuddly-warthog-66 的 sketchy 滤镜做法） ---------- */
 .sk-defs{position:absolute;width:0;height:0;overflow:hidden}
 html[data-component="sketch"] .hdr-set{gap:9px}
-html[data-component="sketch"] #btnTheme{width:84px;height:42px;border:0;border-radius:14px;background:none;overflow:visible;padding:0}
+html[data-component="sketch"] #btnTheme{width:84px;height:var(--sk-chip);border:0;border-radius:14px;background:none;overflow:visible;padding:0}
+html[data-component="sketch"] #btnTheme .sk-switch{font-size:14.4px}
 html[data-component="sketch"] #btnTheme>canvas{display:none}
 html[data-component="sketch"] #skMountTop{display:flex}
 .sk-mount{position:absolute;inset:0;display:none;align-items:center;justify-content:center;pointer-events:none}
@@ -1128,7 +1129,7 @@ html[data-component="sketch"] #skMountTop{display:flex}
 .sk-switch .tick{display:none!important}
 .sk-box{position:relative;width:5.6em;height:2.5em;border:2px solid #1a1a1a;border-radius:.42em;overflow:hidden;
   background-image:linear-gradient(to bottom,#63b0d8 0%,#4a92bd 100%);
-  box-shadow:3px 4px 0 2px rgba(26,26,26,.22);
+  box-shadow:3px 4px 0 1px rgba(26,26,26,.22);
   transform:rotate(-.7deg);filter:url(#sketchy-md);transition:background-color .5s cubic-bezier(0,-.02,.4,1.25)}
 .sk-box::before{content:"";position:absolute;z-index:1;inset:0;border-radius:inherit;pointer-events:none;
   background-image:repeating-linear-gradient(-50deg,transparent 0 7px,rgba(255,255,255,.07) 7px 8px)}
@@ -1190,7 +1191,7 @@ html[data-component="sketch"] #btnPanelOut{--sk-ink:#221d16;height:var(--sk-chip
   background:repeating-linear-gradient(103deg,rgba(34,29,22,.05) 0 1px,transparent 1px 4px),
     radial-gradient(130% 130% at 28% 8%,#fdf8ea 0%,#f1e7d0 100%);
   color:var(--sk-ink);font-weight:650;font-size:12px;padding:0 11px;
-  box-shadow:3px 3px 0 -1px rgba(34,29,22,.26);transform:rotate(-.6deg);filter:url(#sketchy-sm)}
+  box-shadow:3px 4px 0 1px rgba(34,29,22,.22);transform:rotate(-.6deg);filter:url(#sketchy-sm)}
 html[data-component="sketch"] #accountTop:focus-visible,
 html[data-component="sketch"] #btnPanelOut:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
 html[data-component="sketch"] #accountTop option{background:#f7f0dd;color:#221d16}
@@ -1198,10 +1199,10 @@ html[data-theme="dark"][data-component="sketch"] #accountTop,
 html[data-theme="dark"][data-component="sketch"] #btnPanelOut{--sk-ink:#e9dfc7;
   background:repeating-linear-gradient(103deg,rgba(255,255,255,.05) 0 1px,transparent 1px 4px),
     radial-gradient(130% 130% at 28% 8%,#333842 0%,#21252d 100%);
-  color:#f2ead8;box-shadow:3px 3px 0 -1px rgba(0,0,0,.55)}
+  color:#f2ead8;box-shadow:3px 4px 0 1px rgba(0,0,0,.5)}
 html[data-theme="dark"][data-component="sketch"] #accountTop option{background:#21252d;color:#f2ead8}
 html[data-theme="dark"][data-component="sketch"] #btnPanelOut::before{background:#e8853f;box-shadow:0 0 0 2px rgba(232,133,63,.25)}
-html[data-theme="dark"] .sk-switch .sk-box{border-color:#0f1319;box-shadow:0 0 0 1px rgba(228,216,188,.4),3px 4px 0 1.5px rgba(0,0,0,.5)}
+html[data-theme="dark"] .sk-switch .sk-box{border-color:#0f1319;box-shadow:0 0 0 1px rgba(228,216,188,.4),3px 4px 0 1px rgba(0,0,0,.5)}
 
 html[data-component="sketch"] #btnPanelOut{padding:0 12px 0 24px;white-space:nowrap;flex:none}
 html[data-component="sketch"] #btnPanelOut::before{content:"";position:absolute;left:8px;top:50%;width:7px;height:7px;margin-top:-3.5px;border-radius:50%;background:#c8622f;box-shadow:0 0 0 2px rgba(200,98,47,.25)}
@@ -1212,8 +1213,8 @@ html[data-component="sketch"] #btnPanelOut::before{content:"";position:absolute;
 
 @media(max-width:560px){
   .hdr-set{gap:6px}
-  html[data-component="sketch"] #btnTheme{width:76px;height:38px}
-  html[data-component="sketch"] .sk-switch{font-size:13.5px}
+  html[data-component="sketch"] #btnTheme{width:76px}
+  html[data-component="sketch"] #btnTheme .sk-switch{font-size:13.2px}
   html[data-component="sketch"] .hdr-set{--sk-chip:33px}
   html[data-component="sketch"] #accountTop{padding:6px 8px;font-size:11px}
   .comp-sketch-wrap{width:118px;height:60px}
@@ -1230,8 +1231,8 @@ html[data-component="sketch"] #btnPanelOut::before{content:"";position:absolute;
 @media(max-width:389px){
   html[data-component="focus"] #btnTheme{width:64px;height:46px}
   html[data-component="focus"] .hdr-set{--focus-cap:35px}
-  html[data-component="sketch"] #btnTheme{width:68px;height:34px}
-  html[data-component="sketch"] .sk-switch{font-size:12px}
+  html[data-component="sketch"] #btnTheme{width:68px}
+  html[data-component="sketch"] #btnTheme .sk-switch{font-size:11.6px}
   html[data-component="sketch"] .hdr-set{--sk-chip:29px}
   html[data-component="sketch"] #accountTop{padding:6px 7px;font-size:10.5px}
   html[data-component="focus"] #accountTop{max-width:104px!important;padding:7px 7px;font-size:10.5px}
