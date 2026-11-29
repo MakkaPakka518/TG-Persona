@@ -10,3 +10,8 @@ __pycache__/
 dist/
 .pytest_cache/
 .playwright-cli/
+
+# 运行时生成的群友画像/学习资料
+friends.md
+study.md
+skill.md
