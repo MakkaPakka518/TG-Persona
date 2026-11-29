@@ -99,7 +99,7 @@ button{font-family:inherit}
 .pill:hover{border-color:var(--acc);color:var(--acc)}
 
 /* ---------- 主体 ---------- */
-main{position:relative;z-index:1;max-width:640px;margin:0 auto;padding:20px 16px 100px;overflow-x:clip}
+main{position:relative;z-index:1;max-width:640px;margin:0 auto;padding:20px 16px 100px;overflow-x:clip;display:flex;flex-direction:column;min-height:calc(100dvh - var(--hdr-h,78px))}
 .tabbar{position:fixed;bottom:0;left:0;right:0;z-index:50;display:flex;max-width:640px;margin:0 auto;
   background:rgba(11,13,19,.86);border-top:1px solid var(--hair);backdrop-filter:saturate(160%) blur(14px)}
 .tabbar .tb{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;padding:9px 0 11px;
@@ -546,7 +546,8 @@ body.reorder-active .card.fold>.fold-h{cursor:grabbing}
 .pv-ico:hover{color:var(--txt);border-color:var(--hair2);transform:translateY(-1px)}
 .pv-ico:active{transform:scale(.94)}
 /* ---------- 面板页脚 ---------- */
-.app-foot{display:flex;flex-direction:column;align-items:center;gap:14px;margin-top:44px;padding:34px 0 10px;border-top:1px solid var(--hair)}
+.af-spacer{flex:1 1 auto;min-height:44px}
+.app-foot{display:flex;flex-direction:column;align-items:center;gap:14px;padding:34px 0 10px;border-top:1px solid var(--hair)}
 .af-links{display:flex;align-items:center;justify-content:center;gap:12px}
 .af-links .lg-ico{width:36px;height:36px;background:var(--panel)}
 .af-links .af-star:hover{color:#e3b341;border-color:rgba(227,179,65,.45)}
@@ -3204,6 +3205,7 @@ html[data-component="sketch"] #btnPanelOut::before{content:"";position:absolute;
     </div>
   </section>
 
+  <div class="af-spacer" aria-hidden="true"></div>
   <footer class="app-foot" id="appFoot">
     <div class="af-links">
       <a class="lg-ico af-tg" id="footTg" href="https://t.me/MakkaPakkaOvO" target="_blank" rel="noopener noreferrer"
@@ -10192,6 +10194,25 @@ function mountFeatureDemo(card){
   mountFeatureDemo(host);
 })();
 
+(function(){
+  try{
+    const header=document.querySelector('header');
+    if(!header)return;
+    const sync=()=>{
+      try{
+        if(!header||typeof header.getBoundingClientRect!=='function')return;
+        const h=header.getBoundingClientRect().height;
+        if(h)document.documentElement.style.setProperty('--hdr-h',h+'px');
+      }catch(e){}
+    };
+    sync();
+    if(typeof window.addEventListener==='function'){
+      window.addEventListener('resize',sync);
+      window.addEventListener('load',sync);
+    }
+    try{if(window.ResizeObserver)new ResizeObserver(sync).observe(header)}catch(e){}
+  }catch(e){}
+})();
 applyAutoView();applyAIToolView();
 setupLongPressReorder(document.querySelector('#tab-autos'),REORDER_KEYS.autos);
 setupLongPressReorder(document.querySelector('#tab-settings'),REORDER_KEYS.settings);

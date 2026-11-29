@@ -1762,6 +1762,11 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(html.includes('id="footGh" href="https://github.com/MakkaPakka518"'));
     assert(html.includes('id="footStar" href="https://github.com/MakkaPakka518/TG-Persona"')&&html.includes('onclick="starRepoHint()"'));
     assert(html.includes('.app-foot{display:flex;flex-direction:column;align-items:center'));
+    // 内容少的页面页脚也要贴底：main 纵向 flex + 弹性空档
+    assert(html.includes('display:flex;flex-direction:column;min-height:calc(100dvh - var(--hdr-h,78px))'));
+    assert(html.includes('.af-spacer{flex:1 1 auto;min-height:44px}'));
+    assert(html.includes('<div class="af-spacer" aria-hidden="true"></div>'));
+    assert(html.includes("document.documentElement.style.setProperty('--hdr-h'"));
     assert(html.includes('.af-links{display:flex;align-items:center;justify-content:center'));
     // 页脚必须挂在 main 里、tabbar 之前，登录后的每个页面底部都能看到
     assert(html.indexOf('id="appFoot"')>html.indexOf('id="tab-settings"')&&html.indexOf('id="appFoot"')<html.indexOf('<div class="tabbar">'));
