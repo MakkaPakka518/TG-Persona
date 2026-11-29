@@ -1785,6 +1785,8 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(html.includes('@media(min-width:901px) and (hover:hover)'));
     assert(html.includes('class="empty empty-wf"'));
     assert(html.includes('canvas.wf-empty'));
+    assert((html.match(/class="ctl-ico"/g)||[]).length===2);
+    assert(html.includes('.ctl-t .ctl-ico{width:17px;height:17px'));
     assert(html.includes('ctx.moveTo(cx,top)'));
     // uiverse 批次二：滑动分段 / 圆形勾选 / 胶囊提示 / 细进度 / 3D 统计卡
     assert(html.includes('.seg.segx .segx-hl{position:absolute'));

@@ -302,7 +302,8 @@ h2{display:none}
 .sys-meter i{display:block;height:100%;background:linear-gradient(90deg,var(--acc),var(--acc-deep));border-radius:99px}
 @media(max-width:400px){.dash-stats .stat-v{font-size:21px}.health-actions .ghost,.health-actions .danger{padding:6px 8px}}
 .ctl-row{display:flex;align-items:center;justify-content:space-between}
-.ctl-t{font-size:14.5px;font-weight:600}
+.ctl-t{font-size:14.5px;font-weight:600;display:flex;align-items:center;gap:8px}
+.ctl-t .ctl-ico{width:17px;height:17px;flex:none;stroke:var(--acc);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .ctl-s{font-size:12px;color:var(--dim);margin-top:1px}
 .ctl-div{height:1px;background:var(--hair);margin:14px -16px}
 .quick-row{display:flex;gap:10px}
@@ -1667,7 +1668,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
     <div class="card">
       <div class="ctl-row">
         <div class="grow">
-          <div class="ctl-t">今日执行</div>
+          <div class="ctl-t"><svg class="ctl-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/><path d="M7.5 14h3M7.5 17.5h7.5"/></svg>今日执行</div>
           <div class="ctl-s" id="dashTodaySub">正在载入…</div>
         </div>
         <span class="tag" id="dashTodayBadge">—</span>
@@ -1687,7 +1688,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
     <div class="card">
       <div class="ctl-row">
         <div class="grow">
-          <div class="ctl-t">任务健康</div>
+          <div class="ctl-t"><svg class="ctl-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12h4l2-5.5 3.5 11 2.8-8 1.7 2.5h5"/></svg>任务健康</div>
           <div class="ctl-s" id="healthSub">正在载入…</div>
         </div>
         <span class="tag" id="healthBadge">—</span>
