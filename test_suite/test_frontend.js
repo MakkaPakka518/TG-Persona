@@ -961,6 +961,8 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(markup.includes('命令后等待'));assert(markup.includes('0 秒'));assert(markup.includes('复用同一按钮'));
     assert(markup.includes('&lt;img'));assert(!markup.includes('<img'));
     assert(markup.includes('AI 选按钮')&&markup.includes('AI 未返回可映射'));assert(!markup.includes('脚本按钮'));
+    assert(markup.includes('class="log-steps st-no"'));assert(markup.includes('class="lstep end"'));
+    assert((markup.match(/class="dot"/g)||[]).length>=6);assert(!markup.includes('<div class="line"><span class="k">'));
   });
   await test('定时抢注日志区分历史按钮和真实发送指令',async()=>{
     context.logFixture={action:'scheduled_register',ok:0,ts:1,chat_id:'@dummy',content:'/start',detail:{task:'抢注',status:'unconfirmed',button_source:'history',test_only:true,command:'/start',error:'未收到指定内容'}};
@@ -971,7 +973,7 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
   await test('签到日志展示结果等待零边界且兼容缺少新字段',async()=>{
     for(const values of [{result_delay:0,result_timeout:1},{result_delay:120,result_timeout:300}]){
       context.logFixture={action:'signin',ok:1,ts:1,detail:{...values}};const markup=run('logRow(logFixture)');
-      for(const [label,value] of [['结果判断前延迟',values.result_delay],['等待最终回复上限',values.result_timeout]])assert(markup.includes('<span class="k">'+label+'</span>'+value+' 秒'));
+      for(const [label,value] of [['结果判断前延迟',values.result_delay],['等待最终回复上限',values.result_timeout]])assert(markup.includes('<span class="lstep-k">'+label+'</span><span class="lstep-v">'+value+' 秒</span>'));
     }
     context.logFixture={action:'signin',ok:1,ts:1,detail:{}};const old=run('logRow(logFixture)');assert(!old.includes('结果判断前延迟')&&!old.includes('等待最终回复上限'));assert(old.includes('成功'));
     context.logFixture.detail={result_delay:'<img src=x>',result_timeout:'<script>bad()</script>'};const safe=run('logRow(logFixture)');assert(safe.includes('&lt;img')&&safe.includes('&lt;script'));assert(!safe.includes('<img')&&!safe.includes('<script'));
@@ -1663,9 +1665,9 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
   });
   await test('总览驾驶舱渲染今日执行、接下来任务和系统状态',async()=>{
     ex("selectedAccount='dash-a';accountEpoch++");
-    const dashboardMock={today:{success:12,failed:2,pending:1,total:15,success_rate:85.7,running:1,queued:0,last_failure:{task_id:7,name:'主号签到',ts:1795902000,error:'按钮未找到',category:'button',category_label:'按钮不匹配'}},upcoming:[{id:1,name:'主号签到',type:'signin',type_label:'签到',target:'@SignBot',next_run_at:1795905600,running:false,queued:false},{id:2,name:'群聊保号',type:'keepalive',type_label:'群聊保号',target:'Emby 群',next_run_at:1795912800,running:false,queued:false}],health:{open:2,failed_events:5,days:7,categories:[{key:'button',label:'按钮不匹配',count:1},{key:'timeout',label:'等待超时',count:1}],issues:[{id:7,name:'主号签到',type:'signin',type_label:'签到',status:'failed',running:false,queued:false,retry_count:2,retry_limit:3,last_attempt:1795902000,last_failure_ts:1795902000,fail_count:4,error:'按钮未找到',category:'button',category_label:'按钮不匹配',hint:'核对按钮匹配',can_retry:true,can_confirm:true},{id:8,name:'晚间红包',type:'redpacket',type_label:'红包',status:'unconfirmed',running:false,queued:false,retry_count:1,retry_limit:2,last_attempt:1795901800,last_failure_ts:1795901800,fail_count:1,error:'等待超时',category:'timeout',category_label:'等待超时',hint:'检查机器人',can_retry:true,can_confirm:false}]},ai:{used:900,limit:1000,warning:true,paused:false},session:{logged_in:true,phase:'ready',error:''},backup:{enabled:true,mode:'统一上传',time:'03:30',last_run:'2026-11-29 03:30',last_error:''},now:'2026-11-29 09:00'};
+    const dashboardMock={today:{success:12,failed:2,pending:1,total:15,success_rate:85.7,running:1,queued:0,prev:{success:7,failed:3,total:10,success_rate:70},last_failure:{task_id:7,name:'主号签到',ts:1795902000,error:'按钮未找到',category:'button',category_label:'按钮不匹配'}},upcoming:[{id:1,name:'主号签到',type:'signin',type_label:'签到',target:'@SignBot',next_run_at:1795905600,running:false,queued:false},{id:2,name:'群聊保号',type:'keepalive',type_label:'群聊保号',target:'Emby 群',next_run_at:1795912800,running:false,queued:false}],health:{open:2,failed_events:5,days:7,categories:[{key:'button',label:'按钮不匹配',count:1},{key:'timeout',label:'等待超时',count:1}],issues:[{id:7,name:'主号签到',type:'signin',type_label:'签到',status:'failed',running:false,queued:false,retry_count:2,retry_limit:3,last_attempt:1795902000,last_failure_ts:1795902000,fail_count:4,error:'按钮未找到',category:'button',category_label:'按钮不匹配',hint:'核对按钮匹配',can_retry:true,can_confirm:true},{id:8,name:'晚间红包',type:'redpacket',type_label:'红包',status:'unconfirmed',running:false,queued:false,retry_count:1,retry_limit:2,last_attempt:1795901800,last_failure_ts:1795901800,fail_count:1,error:'等待超时',category:'timeout',category_label:'等待超时',hint:'检查机器人',can_retry:true,can_confirm:false}]},ai:{used:900,limit:1000,warning:true,paused:false},session:{logged_in:true,phase:'ready',error:''},backup:{enabled:true,mode:'统一上传',time:'03:30',last_run:'2026-11-29 03:30',last_error:''},now:'2026-11-29 09:00'};
     const requests=[];app.api=async(p,o)=>{requests.push([p,o]);assert.strictEqual(p,'/api/dashboard?days=7');assert.strictEqual(o._account.id,'dash-a');return copy(dashboardMock)};
-    await ex('loadDashboard(true)');assert.strictEqual(q('#dashOk').textContent,'12');assert.strictEqual(q('#dashFail').textContent,'2');assert(q('#dashTodaySub').textContent.includes('85.7%'));assert(q('#dashNext').innerHTML.includes('主号签到'));assert(q('#healthList').innerHTML.includes('按钮不匹配'));assert(q('#healthList').innerHTML.includes('晚间红包'));assert(q('#sysTokens').textContent.includes('900'));assert(q('#sysBackup').textContent.includes('统一上传'));assert.strictEqual(requests.length,1);
+    await ex('loadDashboard(true)');assert.strictEqual(q('#dashOk').textContent,'12');assert.strictEqual(q('#dashFail').textContent,'2');assert(q('#dashTodaySub').textContent.includes('85.7%'));assert(q('#dashTodaySub').innerHTML.includes('dash-trend up'));assert(q('#tbLogBadge').textContent==='2');assert(q('#dashNext').innerHTML.includes('主号签到'));assert(q('#healthList').innerHTML.includes('按钮不匹配'));assert(q('#healthList').innerHTML.includes('晚间红包'));assert(q('#sysTokens').textContent.includes('900'));assert(q('#sysBackup').textContent.includes('统一上传'));assert.strictEqual(requests.length,1);
   });
   await test('任务健康分类筛选和重试提交只带任务与动作',async()=>{
     ex("selectedAccount='dash-b';accountEpoch++");
@@ -1787,6 +1789,9 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(html.includes('canvas.wf-empty'));
     assert((html.match(/class="ctl-ico"/g)||[]).length===2);
     assert(html.includes('.ctl-t .ctl-ico{width:17px;height:17px'));
+    assert(html.includes('id="tbLogBadge"'));
+    assert(html.includes('class="skl"'));
+    assert(html.includes('@keyframes sklsh'));
     assert(html.includes('ctx.moveTo(cx,top)'));
     // uiverse 批次二：滑动分段 / 圆形勾选 / 胶囊提示 / 细进度 / 3D 统计卡
     assert(html.includes('.seg.segx .segx-hl{position:absolute'));

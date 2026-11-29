@@ -103,6 +103,13 @@ def probe():
         check(len(tasks)==1 and tasks[0]['signed_today'] is False, '新任务不误显示今日已签')
         main.conn.execute('UPDATE automations SET last_at=? WHERE id=?',('2000-01-01',tasks[0]['id']));main.conn.commit()
         check(https_client.get('/api/autos').json()['autos'][0]['signed_today'] is False, '旧成功日期不显示今日已签')
+        now_ts = int(time.time())
+        for ts, ok in ((now_ts, 1), (now_ts - 86400, 1), (now_ts - 86400, 0)):
+            main.conn.execute("INSERT INTO hits(ts,action,ok,detail) VALUES(?,?,?,?)", (ts, 'signin', ok, '{}'))
+        main.conn.commit()
+        dash_today = https_client.get('/api/dashboard?days=7').json()['today']
+        check(dash_today['success'] >= 1, '驾驶舱统计今日成功')
+        check(dash_today['prev']['success'] >= 1 and dash_today['prev']['failed'] >= 1, '驾驶舱返回昨日对比数据')
         # 新增测试端点必须经过真实 middleware/Pydantic，外部调用全部 mock。
         from unittest.mock import AsyncMock, patch
         from fastapi.testclient import TestClient

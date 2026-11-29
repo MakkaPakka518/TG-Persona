@@ -15606,6 +15606,18 @@ async def dashboard(days: int = 7):
         else:
             today_pending += count
 
+    y_start = today_start - 86400
+    prev_success = prev_failed = 0
+    for row in db.execute("SELECT action,ok,COUNT(*) c FROM hits WHERE ts>=? AND ts<? GROUP BY action,ok",
+                          (y_start, today_start)).fetchall():
+        if row["action"] not in auto_actions:
+            continue
+        count = int(row["c"] or 0)
+        if row["ok"] == 1:
+            prev_success += count
+        elif row["ok"] == 0:
+            prev_failed += count
+
     recent_fail = db.execute(
         "SELECT ts,action,rule_id,content,reply,grp_name,detail FROM hits "
         "WHERE ok=0 AND ts>=? AND action IN (" + ",".join("?" * len(auto_actions)) + ") "
@@ -15716,6 +15728,10 @@ async def dashboard(days: int = 7):
                   "success_rate": round(today_success * 100 / (today_success + today_failed), 1)
                   if today_success + today_failed else 0,
                   "running": len(workers), "queued": len(queued_set),
+                  "prev": {"success": prev_success, "failed": prev_failed,
+                           "total": prev_success + prev_failed,
+                           "success_rate": round(prev_success * 100 / (prev_success + prev_failed), 1)
+                           if prev_success + prev_failed else 0},
                   "last_failure": last_failure},
         "upcoming": upcoming,
         "health": {"open": len(issues), "failed_events": sum(item["count"] for item in fail_agg.values()),
