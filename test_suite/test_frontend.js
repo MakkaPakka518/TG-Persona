@@ -1479,6 +1479,17 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(html.includes('peopleAutoDistill'));
     assert(html.includes('每攒够 10 条'));
   });
+  await test('AI 水群星星形象在总览与水群共用一套状态',async()=>{
+    assert(html.includes('id="overviewBotAvatar"')&&html.includes('id="waterBotAvatar"'));
+    assert(html.includes('id="overviewBotCanvas"')&&html.includes('id="waterBotCanvas"'));
+    assert.strictEqual((html.match(/data-ai-bot data-state="sleeping"/g)||[]).length,2);
+    assert(js.includes("const AI_BOT_LABELS=Object.freeze({default:'待命',working:'工作中',sleeping:'休眠'})"));
+    assert(js.includes("api('/api/ai/flock/avatar'"));
+    assert(js.includes("document.querySelectorAll('[data-ai-bot]')")&&js.includes('view.root.update({...view.options,state})'));
+    assert(html.includes('<script data-bot-avatar-engine>')&&html.includes('window.__LeiBoxBotAvatar='));
+    assert(html.includes('class="water-ai-active flock-memory-row"')&&html.includes('.flock-memory-row{display:flex'));
+    assert(js.includes('mountAiBotAvatars();refreshAiBotState();'));
+  });
   await test('旧水群频率超出上限时回填到边界并标明具体字段',async()=>{
     app.legacyFreqJob={id:90,name:'旧频率任务',enabled:1,groups:'-1001',start_time:'09:00',end_time:'22:00',prompt:'旧人格',provider_ids:'',reaction:'',gap_min:1,gap_max:60,active_minutes:60,budget_messages:0};
     ex("selectedAccount='legacy-freq';accountEpoch++;watchedGroups=[{chat_id:'-1001',name:'群'}];waterAIJobs=[legacyFreqJob];openWaterAIJobForm(90)");

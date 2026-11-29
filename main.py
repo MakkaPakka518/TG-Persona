@@ -3441,6 +3441,44 @@ def _flock_active_now():
     return any(low <= minute < high for low, high in spans)
 
 
+def _flock_job_active_now(job):
+    """水群任务当前是否落在它自己的每日生效时段内（按面板时区）。"""
+    try:
+        end_next_day = int(job["end_next_day"] or 0)
+    except (KeyError, TypeError, ValueError):
+        end_next_day = 0
+    spans = _flock_time_spans(job["start_time"], job["end_time"], end_next_day)
+    local = now_local()
+    minute = local.hour * 60 + local.minute
+    return any(start <= minute < end for start, end in spans)
+
+
+def _flock_job_last_reply_ts(job_id):
+    """最近一次成功发送的秒级时间；旧记录没有 ts 时回退为 0。"""
+    raw = get_setting("flock_job_last_%s" % job_id, "")
+    try:
+        last = json.loads(raw) if raw else {}
+        return max(0, int(last.get("ts") or 0)) if isinstance(last, dict) else 0
+    except (TypeError, ValueError):
+        return 0
+
+
+def _flock_avatar_snapshot():
+    """两处 AI 形象共用的状态：休眠 / 待命 / 工作中。"""
+    rows = get_account_db().execute(
+        "SELECT * FROM ai_flock_jobs WHERE enabled=1 ORDER BY id").fetchall()
+    enabled_jobs = len(rows)
+    active_jobs = sum(1 for row in rows if _flock_job_active_now(row))
+    latest_ts = max((_flock_job_last_reply_ts(row["id"]) for row in rows), default=0)
+    now_ts = int(time.time())
+    state = "sleeping"
+    if active_jobs:
+        state = "working" if latest_ts and now_ts - latest_ts < 60 else "default"
+    expires_in = max(0, 60 - (now_ts - latest_ts)) if state == "working" else 0
+    return {"state": state, "enabled_jobs": enabled_jobs, "active_jobs": active_jobs,
+            "last_reply_ts": latest_ts, "expires_in": expires_in, "now": now_ts}
+
+
 def _flock_apply_active(src):
     """积极时段：放宽节奏与上限，并关掉「自己决定说不说」。"""
     if not src:
@@ -4095,9 +4133,10 @@ async def _run_ai_flock_body(chat_id, trigger_text, direct_to_self=False, *, tes
             db.commit()
         runtime.ai_flock_last[key] = time.monotonic()
         if source.get("job_id"):
+            replied_at = int(time.time())
             set_setting("flock_job_last_%s" % source["job_id"],
-                        json.dumps({"at": _beijing_now().strftime("%Y-%m-%d %H:%M"), "reply": reply[:120]},
-                                   ensure_ascii=False))
+                        json.dumps({"at": _beijing_now().strftime("%Y-%m-%d %H:%M"), "reply": reply[:120],
+                                    "ts": replied_at}, ensure_ascii=False))
         hit_id = add_hit("ai_flock", True, chat_id=key, rule_id=-source["task_id"] if source["task_id"] else 0,
                 msg_id=getattr(sent, "id", 0), content=trigger[:120], reply=reply,
                 detail={"kind": "ai_flock", "source": source["kind"], "task_id": source["task_id"],
@@ -12191,6 +12230,8 @@ async def list_ai_flock_jobs():
             last = {}
         job["last_reply_at"] = last.get("at", "") if isinstance(last, dict) else ""
         job["last_reply"] = last.get("reply", "") if isinstance(last, dict) else ""
+        job["last_reply_ts"] = max(0, int(last.get("ts") or 0)) if isinstance(last, dict) else 0
+        job["active_now"] = _flock_job_active_now(row)
         statuses = [value for value in get_runtime().ai_flock_status.values() if value.get("job_id") == row["id"]]
         job["last_status"] = _public_flock_progress(max(statuses, key=lambda value: value.get("updated_at", 0))) if statuses else None
         job["quality"] = _flock_quality(row["id"]) if row["quality_review"] else None
@@ -12198,6 +12239,12 @@ async def list_ai_flock_jobs():
         job["last_test"] = _public_flock_progress(test) if test else None
         jobs.append(job)
     return {"jobs": jobs}
+
+
+@app.get("/api/ai/flock/avatar")
+async def ai_flock_avatar():
+    """供总览与水群卡片共用的头像状态；轻量轮询，不读取任务详情。"""
+    return _flock_avatar_snapshot()
 
 
 @app.get("/api/ai/flock/group-memory")
