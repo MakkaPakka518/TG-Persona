@@ -1553,6 +1553,12 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(html.includes('4500')&&html.includes('%tabs.length'));
     assert(html.includes("card.addEventListener('mouseenter',stop)")&&html.includes("document.addEventListener('visibilitychange'"));
   });
+  await test('观看保号最近执行与账号详情左对齐',async()=>{
+    const code=slice('function renderEmbyAccounts(){','box.onclick=e=>');
+    assert(code.indexOf('最近执行')<code.indexOf('auto-actions'));
+    assert(code.includes('margin-top:2px'));
+    assert(code.lastIndexOf('auto-actions')>code.indexOf('最近执行'));
+  });
   await test('共享库修改后旧图标选择失效，重新加载再选择',async()=>{
     ex('openIconPicker();acceptIcons(iconsFixture)');const old=q('#iconGrid').children[0];const before=q('#sIconUrl').value;app.api=async()=>({libraries:[{id:'l',enabled:false}],ok:true});await ex("updateIconLibrary('l',{enabled:false})");old.listeners.click();assert.strictEqual(q('#sIconUrl').value,before);assert.strictEqual(ex('iconsLoaded'),false);assert.strictEqual(q('#iconGrid').children.length,0);
   });

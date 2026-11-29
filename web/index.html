@@ -3505,6 +3505,7 @@ function renderEmbyAccounts(){
           <div class="s" style="font-size:10px">间隔上限 ${esc(String(a.interval_days))} 天（实际 ${esc(String(a.interval_days/2))}~${esc(String(a.interval_days))} 天随机） · 上限 ${esc(String(a.stream_cap_mb))}MB · ${a.clean_userdata?'清记录':'保留记录'}${a.mode==='probe'?' · 仅探测':''}</div>
           <div class="s" style="font-size:10px">${a.enabled&&a.next_run_at?'下次观看 '+embyFmt(a.next_run_at)+'（'+embyRel(a.next_run_at)+'）':'未排期'}</div>
           ${a.last_detail?`<div class="s" style="font-size:10px">${esc(a.last_detail)}</div>`:''}
+          <div class="s" style="font-size:10px;margin-top:2px">${a.last_run_at?('最近执行 '+embyFmt(a.last_run_at)):'尚未执行'}</div>
         </div>
         <div class="auto-tail"><span class="tag ${tone}">${esc(label)}</span></div>
       </div>
@@ -3515,7 +3516,6 @@ function renderEmbyAccounts(){
         <button type="button" class="ghost" data-emby-action="edit" data-emby-id="${a.id}">编辑</button>
         <button type="button" class="danger" data-emby-action="delete" data-emby-id="${a.id}">删除</button>
       </div>
-      <div class="s" style="font-size:10px">${a.last_run_at?('最近执行 '+embyFmt(a.last_run_at)):'尚未执行'}</div>
     </div>`;
   }).join('');
   box.onclick=e=>{
