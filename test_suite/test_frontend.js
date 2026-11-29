@@ -155,9 +155,13 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(html.includes('--acc-line:#8fa957'));
     assert(html.includes('html[data-theme="light"]{--acc-line:#527923}'));
     assert(html.includes('border-left-width:2px;border-left-color:var(--acc-line)'));
-    assert(html.includes('html[data-theme="dark"] .seg button.on{background:rgba(209,248,121,.10)'));
-    assert(html.includes('html[data-theme="dark"] .tabbar{background:linear-gradient(180deg,rgba(31,72,60,.98)'));
-    assert(html.includes('html[data-theme="light"] .tabbar{background:linear-gradient(180deg,#edf2e0'));
+    assert(html.includes('html[data-theme="dark"] .seg button.on{background:var(--acc-soft)'));
+    assert(html.includes('--tabbar-solid:linear-gradient(180deg,rgba(31,72,60,.98),rgba(24,58,48,.98))'));
+    assert(html.includes('--tabbar-bg:linear-gradient(180deg,#e9efd8,#d7e4c2)'));
+    for(const v of ['#fcfbf8','#f6efdd','#fbf9f6'])assert(html.includes(`--tabbar-bg:linear-gradient(180deg,${v}`));
+    assert(html.includes('html[data-theme="light"] .tabbar{background:var(--tabbar-bg)}'));
+    assert(!html.includes('html[data-theme="light"] .tabbar{background:rgba(255,255,255,.9)}'));
+    assert(html.includes('.tabbar{background:var(--tabbar-solid)'));
     assert(html.includes('.tabbar .tb{padding:7px 0 9px;gap:3px;font-size:11px}'));
     assert(html.includes('.tb-ic{width:32px;height:28px}.tb-ic svg{width:22px;height:22px}'));
     assert(!html.includes('padding-bottom:max(24px,env(safe-area-inset-bottom))'));
@@ -194,6 +198,18 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(mobile.includes('.card{padding:10px;border-radius:13px;margin-bottom:8px}'));
     assert(mobile.includes('.auto-cats button{min-height:30px;padding:5px 9px}'));
     assert(mobile.includes('.stat-v{font-size:22.5px}'));
+  });
+  await test('登录页期间停止轮询且不重建登录框',async()=>{
+    assert(html.includes('function stopPanelTimers()'));
+    assert(html.includes('if(!force&&!gate.classList.contains(\'hidden\'))return'));
+    assert(html.includes('if(panelLocked||pageIsHidden())return'));
+    assert(html.includes("if(msg==='未登录面板'){const g=document.querySelector('#loginGate')"));
+    assert(html.includes('panelLocked=true;stopPanelTimers()'));
+  });
+  await test('登录必须填写验证码，退出按钮有真实绑定',async()=>{
+    assert(html.includes('id="btnPanelOut" onclick="btnPanelOut()"'));
+    assert(html.includes("el.textContent='请输入图形验证码'"));
+    assert(html.includes("fetch('/api/settings',{headers:{'Accept':'application/json'}}"));
   });
   await test('位图验证码直接显示且不泄露答案',async()=>{
     context.api=async()=>({image:'data:image/png;base64,aGVsbG8=',required:true});
@@ -918,11 +934,81 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
   function resetBatch(kind='window'){ex('batchBusy=false;selectedAutoIds=new Set([1,2]);invalidateBatchPreview()');q('#batchKind').value=kind;q('#batchStart').value='08:00';q('#batchEnd').value='12:00';q('#batchEvery').value='1';q('#batchUnit').value='60'}
   await test('浅色主题同步 iOS Safari 系统栏取色与 html 背景',async()=>{
     const meta=q('meta[name="theme-color"]');
+    ex("applyThemeColor('forest',false)");
     ex("applyTheme('light')");
     assert.strictEqual(meta.getAttribute('content'),'#f3f2e9');assert.strictEqual(app.document.documentElement.style.backgroundColor,'#f3f2e9');assert.strictEqual(app.document.documentElement.style.colorScheme,'light');assert.strictEqual(app.document.documentElement.dataset.theme,'light');
     ex("applyTheme('dark')");
     assert.strictEqual(meta.getAttribute('content'),'#0b211e');assert.strictEqual(app.document.documentElement.style.backgroundColor,'#0b211e');assert.strictEqual(app.document.documentElement.dataset.theme,'dark');
     assert(html.includes('<meta name="theme-color" id="themeColor"'));assert(html.includes("localStorage.getItem('tgp_theme')"));
+  });
+  await test('外观配色支持苍绿、墨纸、罐景与昼夜并同步服务器',async()=>{
+    for(const c of ['forest','paper','capsule','daynight'])assert(html.includes(`data-theme-color="${c}"`));
+    assert(html.includes('苍绿')&&html.includes('墨纸')&&html.includes('宣纸暖白')&&html.includes('罐景')&&html.includes('深蓝罐窗')&&html.includes('昼夜')&&html.includes('夜紫微光'));
+    for(const s of ['深林绿底 · 青柠高亮','宣纸暖白 · 墨黑高亮','深蓝罐窗 · 暖橘灯光','夜紫微光 · 日间暖阳'])assert(html.includes(s));
+    assert(html.includes('html[data-palette="paper"][data-theme="light"]')&&html.includes('--bg:#f6f4f0'));
+    assert(html.includes('html[data-palette="capsule"][data-theme="dark"]')&&html.includes('--bg:#0a0d1c'));
+    assert(html.includes('html[data-palette="capsule"][data-theme="light"]')&&html.includes('--bg:#f2ecdc'));
+    assert(html.includes('--acc:#ffbd66')&&html.includes('--acc:#a9631a'));
+    assert(html.includes('html[data-palette="daynight"][data-theme="dark"]')&&html.includes('--bg:#08080c'));
+    assert(html.includes('html[data-palette="daynight"][data-theme="light"]')&&html.includes('--bg:#f1efea'));
+    assert(html.includes('--acc:#8f7dff')&&html.includes('--acc:#b3740f'));
+    assert(html.includes('--header-bg:rgba(10,13,28,.86)')&&html.includes('--header-bg:rgba(242,236,220,.9)'));
+    assert(html.includes('var(--tabbar-solid)')&&html.includes('var(--input-bg)')&&html.includes('var(--glow-a)'));
+    assert(!html.includes('background:rgba(11,33,30,.86)'));
+    assert(html.includes("localStorage.getItem('tgp_theme_color')")&&html.includes("theme_color:currentThemeColor()"));
+    assert(html.includes("if(!B[c])c='daynight'"));
+    assert(html.includes("THEME_COLORS[value]?value:'daynight'"));
+    assert(html.includes("L.getItem('tgp_theme_v2')")&&html.includes("L.setItem('tgp_theme_color','daynight')"));
+    assert(html.includes('background:var(--sw-off)')&&html.includes('.switch.on::after{background:var(--on-acc)}'));
+    assert(!html.includes('.switch.on{background:#22c55e'));
+    assert(html.includes('--sw-off:rgba(35,35,31,.19)')&&html.includes('--sw-off:rgba(244,241,232,.24)'));
+    ex("applyThemeColor('paper',false);applyTheme('light')");
+    const meta=q('meta[name="theme-color"]');
+    assert.strictEqual(app.document.documentElement.dataset.palette,'paper');assert.strictEqual(meta.getAttribute('content'),'#f6f4f0');
+    assert.strictEqual(store.get('tgp_theme_color'),'paper');
+    ex("applyThemeColor('capsule',false);applyTheme('light')");
+    assert.strictEqual(app.document.documentElement.dataset.palette,'capsule');assert.strictEqual(meta.getAttribute('content'),'#f2ecdc');
+    ex("applyThemeColor('capsule',false);applyTheme('dark')");
+    assert.strictEqual(meta.getAttribute('content'),'#0a0d1c');
+    ex("applyThemeColor('daynight',false);applyTheme('dark')");
+    assert.strictEqual(app.document.documentElement.dataset.palette,'daynight');assert.strictEqual(meta.getAttribute('content'),'#08080c');
+    ex("applyThemeColor('daynight',false);applyTheme('light')");
+    assert.strictEqual(meta.getAttribute('content'),'#f1efea');
+    ex("applyThemeColor('forest',false);applyTheme('dark')");
+    assert.strictEqual(app.document.documentElement.dataset.palette,'forest');assert.strictEqual(meta.getAttribute('content'),'#0b211e');
+  });
+  await test('日夜切换为像素开关：随主题取色、带音效、可无障碍切换',async()=>{
+    assert(html.includes('id="themeToggleCanvas"')&&html.includes('role="switch"')&&html.includes('aria-checked="false"'));
+    assert(!html.includes('id="icMoon"')&&!html.includes('id="icSun"'));
+    assert(html.includes('const PixelSwitch=')&&html.includes("PixelSwitch.set(t)")&&html.includes("PixelSwitch.sound(cur==='light')"));
+    assert(html.includes("const AC=window.AudioContext||window.webkitAudioContext"));
+    assert(html.includes("ctx.createBiquadFilter()")&&html.includes("o.type='triangle'"));
+    assert(html.includes("prefers-reduced-motion: reduce"));
+    assert(html.includes("btn.setAttribute('aria-checked'"));
+    assert((html.match(/--tg-track:/g)||[]).length===8);
+    for(const v of ['#0e2b26','#dbe4cf','#171714','#e6e3da','#0b0f22','#e7dcc6','#101018','#e7e3da'])assert(html.includes('--tg-track:'+v));
+    assert(html.includes('#btnTheme{width:64px;height:34px')&&html.includes('#btnTheme{width:52px;height:28px'));
+  });
+  await test('顶部账号、日夜开关、退出统一为同款玻璃胶囊',async()=>{
+    assert(html.includes('#accountTop,#btnPanelOut{')&&html.includes('height:34px;border-radius:999px'));
+    assert(html.includes('background-color:var(--tg-track)'));
+    assert(html.includes('#accountTop:hover,#btnPanelOut:hover{border-color:var(--acc)'));
+    assert(html.includes('#accountTop,#btnPanelOut{height:31px}')&&html.includes('#accountTop,#btnPanelOut{height:28px}'));
+    assert(html.includes('#accountTop,#btnPanelOut{height:33px}'));
+    assert(html.includes("#btnPanelOut{padding-inline:10px;font-size:0}")&&html.includes('#btnPanelOut::before{font-size:10.5px}'));
+    assert(html.includes('@media(max-width:390px)'));
+  });
+  await test('底部导航整条胶囊液态：任意位置拉出液团、断开液滴，不改按钮样式',async()=>{
+    assert(html.includes('const LiquidNav=')&&html.includes('tabbar-liquid'));
+    assert(html.includes("matchMedia('(max-width:759px)').matches"));
+    assert(html.includes("matchMedia('(prefers-reduced-motion: reduce)').matches"));
+    assert(html.includes(".tabbar-liquid{position:absolute;left:0;right:0;bottom:0;height:calc(100% + 154px);width:100%;pointer-events:none;z-index:55"));
+    assert(html.includes('.tabbar .tb{position:relative;z-index:56}'));
+    assert(html.includes('function liqEdge(px,py)')&&html.includes('let k=\'top\';for(const e of [\'left\',\'right\'])'));
+    assert(html.includes('function liqGuard(e)')&&html.includes('function liqUp()'));
+    assert(html.includes('S.drop={x:tx,y:ty'));
+    assert(html.includes("bar.classList.add('liquid-paint')")&&html.includes('uBlob2'));
+    assert(!html.includes('.tabbar.liquid-on .tb{')&&!html.includes('.tb.liquid'));
   });
   await test('自定义表单只提供最新六类步骤、严格JSON和移动触控约束',async()=>{
     const form=formOf('custom');

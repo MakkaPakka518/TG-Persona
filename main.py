@@ -591,7 +591,7 @@ def purge_hits(days=None):
     return n
 
 
-GLOBAL_SETTING_KEYS = {"tz", "theme", "log_keep_days", "uptime_since", "ocr_enabled", "icon_libraries",
+GLOBAL_SETTING_KEYS = {"tz", "theme", "theme_color", "theme_default_v", "log_keep_days", "uptime_since", "ocr_enabled", "icon_libraries",
                        "default_account_hidden", "ui_order_autos", "ui_order_settings",
                        "api_id", "api_hash",
                        "signin_global_enabled", "signin_global_start", "signin_global_end",
@@ -6204,7 +6204,7 @@ def gen_captcha(ip: str) -> str:
     """返回完整 PNG data URL;答案绑定 IP,严格 3 分钟,任何验证均消耗一次。"""
     now = time.time()
     st = rl_state(ip)
-    if now - st.get("captcha_at", 0) < 1:
+    if now - st.get("captcha_at", 0) < 0.5:
         raise HTTPException(429, "验证码刷新过快")
     if ip not in _captcha and len(_captcha) >= CAPTCHA_CACHE_MAX:
         raise HTTPException(429, "验证码请求过多,请稍后重试")
@@ -10905,6 +10905,10 @@ async def cleanup_pending_accounts():
 @asynccontextmanager
 async def lifespan(app):
     set_setting("uptime_since", get_setting("uptime_since", str(int(time.time()))))
+    try:
+        migrate_theme_default()
+    except Exception:
+        log.warning("默认主题迁移失败", exc_info=True)
 
     async def restore(runtime):
         # Uninitialized profiles never connect at startup; only existing sessions.
@@ -11114,7 +11118,7 @@ class PanelLogin(BaseModel):
 @app.get("/api/panel/captcha")
 async def panel_captcha(request: Request):
     ip = client_ip(request)
-    return {"image": gen_captcha(ip), "required": rl_need_captcha(ip)}
+    return {"image": gen_captcha(ip), "required": True}
 
 
 @app.post("/api/panel/login")
@@ -11123,12 +11127,10 @@ async def panel_login(body: PanelLogin, request: Request):
     left = rl_blocked(ip)
     if left:
         raise HTTPException(429, f"尝试次数过多,请 {left // 60 + 1} 分钟后再试")
-    if rl_need_captcha(ip):
-        if not check_captcha(ip, body.captcha):
-            rl_fail(ip)
-            raise HTTPException(400, "验证码错误或已过期,点图片刷新后重试")
-    else:
-        _captcha.pop(ip, None)
+    # 验证码每次登录都必须校验：前端始终展示验证码，不能留出“留空即通过”的口子。
+    if not check_captcha(ip, body.captcha):
+        # 验证码本身一次性且强随机，输错只提示重填，不计入密码失败次数，避免打错图就被锁号
+        raise HTTPException(400, "验证码错误或已过期,点图片刷新后重试")
     if not verify_password(body.password):
         n = rl_fail(ip)
         msg = "密码错误" if n < CAPTCHA_AFTER else f"密码错误(连续 {n} 次,之后需要验证码)"
@@ -11146,7 +11148,9 @@ async def panel_login(body: PanelLogin, request: Request):
 async def panel_logout(request: Request):
     drop_session(request.cookies.get("panel_token", ""))
     resp = JSONResponse({"ok": True})
-    resp.delete_cookie("panel_token")
+    # 必须与 set_panel_cookie 的属性一致（path/secure），否则浏览器可能保留旧 cookie
+    resp.delete_cookie("panel_token", path="/", secure=request_https(request),
+                       httponly=True, samesite="lax")
     return resp
 
 
@@ -13676,7 +13680,7 @@ async def delete_rule(rid: int):
 
 
 # ---------- 设置 ----------
-SETTING_KEYS = ["tz", "log_keep_days", "cooldown", "delay", "ignore_bots", "api_id", "api_hash", "theme", "avatar",
+SETTING_KEYS = ["tz", "log_keep_days", "cooldown", "delay", "ignore_bots", "api_id", "api_hash", "theme", "theme_color", "avatar",
                 "tg_api_mode", "tg_api_id", "tg_api_hash",
                 "notify_bark", "notify_bt", "notify_bc", "notify_on_success", "notify_on_fail",
                 "ai_base", "ai_key", "ai_model", "ai_enabled", "ocr_enabled",
@@ -13686,7 +13690,7 @@ SETTING_KEYS = ["tz", "log_keep_days", "cooldown", "delay", "ignore_bots", "api_
                 "auto_backup_enabled", "auto_backup_time", "auto_backup_account",
                 "auto_backup_caption_password", "auto_backup_last_run", "auto_backup_last_error",
                 "auto_backup_last_file"]
-DEFAULTS = {"cooldown": "20", "delay": "1.0 3.0", "ignore_bots": "1", "theme": "dark",
+DEFAULTS = {"cooldown": "20", "delay": "1.0 3.0", "ignore_bots": "1", "theme": "dark", "theme_color": "daynight",
             "flock_count": "5", "flock_minutes": "5", "task_concurrency": "2", "ocr_enabled": "1", "log_keep_days": "30",
             "water_ai_enabled": "0", "water_ai_groups": "", "water_ai_start": "09:00", "water_ai_end": "22:00",
             "water_ai_prompt": DEFAULT_AI_FLOCK_PROMPT,
@@ -13694,6 +13698,16 @@ DEFAULTS = {"cooldown": "20", "delay": "1.0 3.0", "ignore_bots": "1", "theme": "
             "auto_backup_enabled": "0", "auto_backup_time": "04:30", "auto_backup_account": "default",
             "auto_backup_caption_password": "0", "auto_backup_last_run": "", "auto_backup_last_error": "",
             "auto_backup_last_file": ""}
+
+
+def migrate_theme_default():
+    """1.29.97：默认主题改为「昼夜」深色。旧默认 forest 只迁移一次，用户后来手动选的其它主题不动。"""
+    if get_setting("theme_default_v", "") == "2":
+        return
+    if (get_setting("theme_color", DEFAULTS["theme_color"]) or "forest") in ("forest", ""):
+        set_setting("theme_color", "daynight")
+        set_setting("theme", "dark")
+    set_setting("theme_default_v", "2")
 
 
 @app.get("/api/ui-order")
@@ -13761,6 +13775,12 @@ async def update_settings(body: dict):
             raise HTTPException(400, "API_ID 或 API_HASH 无效(在 my.telegram.org 获取)")
         body = dict(body)
         body.update(api_id=api_id, api_hash=api_hash)
+    if "theme_color" in body:
+        value = str(body.get("theme_color") or "").strip()
+        if value not in ("forest", "paper", "capsule", "daynight"):
+            raise HTTPException(400, "主题色只能为 forest / paper / capsule / daynight")
+        body = dict(body)
+        body["theme_color"] = value
     if "task_concurrency" in body:
         value = body["task_concurrency"]
         if isinstance(value, bool) or not (isinstance(value, int) or

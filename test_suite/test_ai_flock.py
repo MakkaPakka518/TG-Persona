@@ -73,6 +73,16 @@ class AIFlockTests(unittest.IsolatedAsyncioTestCase):
         await self.b['update_ai_flock_job'](job,model(name='白天',groups='-1',start_time='09:00',end_time='11:00',prompt='聊天',provider_ids=provider))
         self.assertEqual((await self.b['list_ai_flock_jobs']())['jobs'][0]['end_next_day'],0)
 
+    async def test_theme_color_defaults_and_rejects_unknown_palette(self):
+        self.assertEqual((await self.b['get_settings']())['theme_color'],'daynight')
+        for good in ('paper','capsule','daynight','forest'):
+            await self.b['update_settings']({'theme_color':good})
+            self.assertEqual((await self.b['get_settings']())['theme_color'],good)
+        for bad in ('', 'blue', 'capsule2', 42, None):
+            with self.subTest(value=bad),self.assertRaises(HTTPException):
+                await self.b['update_settings']({'theme_color':bad})
+
+
     async def test_avatar_state_sleeping_idle_working_and_window_priority(self):
         db=self.b['conn'];db.execute("INSERT INTO watched_groups VALUES('-1','群',0)");db.commit();model=self.b['AIFlockJobInput']
         self.b['now_local']=lambda:datetime(2026,10,30,10,0,tzinfo=timezone.utc)

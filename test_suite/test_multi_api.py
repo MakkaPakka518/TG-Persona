@@ -93,7 +93,8 @@ def probe():
             stack.enter_context(patch('urllib.request.urlopen',side_effect=no_network))
             with TestClient(main.app) as panel:
                 check(panel.get('/api/accounts').status_code==401,'多账号管理未登录必须拒绝')
-                body(panel.post('/api/panel/login',json={'password':'Panel-fixture-password-123'}))
+                main._captcha['testclient']=('EF56',time.time())
+                body(panel.post('/api/panel/login',json={'password':'Panel-fixture-password-123','captcha':'EF56'}))
                 initial=body(panel.get('/api/accounts'))
                 check(any(a['id']=='default' for a in initial['accounts']),'旧账号必须作为default保留')
                 a=body(panel.post('/api/accounts',json={'label':'账号甲'}))['id']
