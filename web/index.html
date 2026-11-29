@@ -1205,8 +1205,8 @@ html[data-theme="dark"] .sk-switch .sk-box{border-color:#0f1319;box-shadow:0 0 0
 
 html[data-component="sketch"] #btnPanelOut{padding:0 12px 0 24px;white-space:nowrap;flex:none}
 html[data-component="sketch"] #btnPanelOut::before{content:"";position:absolute;left:8px;top:50%;width:7px;height:7px;margin-top:-3.5px;border-radius:50%;background:#c8622f;box-shadow:0 0 0 2px rgba(200,98,47,.25)}
-.comp-sketch-wrap{width:126px;height:56px;display:flex;align-items:center;justify-content:center;overflow:visible}
-.comp-sketch-wrap .sk-switch{font-size:13px;display:block}
+.comp-sketch-wrap{width:150px;height:78px;display:flex;align-items:center;justify-content:center;overflow:visible}
+.comp-sketch-wrap .sk-switch{font-size:25px;display:block}
 .sk-switch .sk-box,.sk-switch .sk-moon,.sk-switch .sk-sunmoon{display:block}
 .comp-stage .sk-switch,.comp-stage .sk-switch *{pointer-events:none}
 
@@ -1216,8 +1216,8 @@ html[data-component="sketch"] #btnPanelOut::before{content:"";position:absolute;
   html[data-component="sketch"] .sk-switch{font-size:13.5px}
   html[data-component="sketch"] .hdr-set{--sk-chip:33px}
   html[data-component="sketch"] #accountTop{padding:6px 8px;font-size:11px}
-  .comp-sketch-wrap{width:106px;height:50px}
-  .comp-sketch-wrap .sk-switch{font-size:11px}
+  .comp-sketch-wrap{width:126px;height:66px}
+  .comp-sketch-wrap .sk-switch{font-size:20px}
   html[data-component="focus"] #btnTheme{width:76px;height:54px}
   html[data-component="focus"] .hdr-set{--focus-cap:41px}
   html[data-component="focus"] #accountTop{max-width:112px!important;padding:7px 8px}
@@ -2689,7 +2689,7 @@ html[data-component="sketch"] #btnPanelOut::before{content:"";position:absolute;
             </div>
             <button type="button" class="comp-card" data-component-card="sketch" role="radio" aria-checked="false" onclick="setComponent('sketch')">
                 <span class="comp-stage"><span class="comp-sketch-wrap"><span class="sk-switch" data-sk-preview aria-hidden="true"><input type="checkbox" tabindex="-1" disabled><span class="sk-box"><span class="sk-clouds"></span><span class="sk-circle"><span class="sk-sunmoon"><span class="sk-moon"><span class="sk-spot"></span><span class="sk-spot"></span><span class="sk-spot"></span></span></span></span><span class="sk-stars"><i></i><i></i><i></i><i></i><i></i></span><span class="sk-aurora"></span><span class="sk-comets"><i></i><i></i></span></span></span></span></span>
-                <span class="comp-card-copy"><b>手绘</b><small>油画笔触 + 纸张抖动描边，开关是手绘的日月、云层与夜空，账号与退出同款墨线纸片。</small><span class="comp-tags"><span><i></i>日夜</span><span><i></i>账号</span><span><i></i>退出</span></span></span>
+                <span class="comp-card-copy"><b>手绘</b><small>油画笔触 + 纸张抖动描边，开关是手绘的日月、云层与夜空。</small><span class="comp-tags"><span><i></i>日夜</span><span><i></i>账号</span><span><i></i>退出</span></span></span>
               </button>
               <div class="hint" id="componentStatus" role="status" aria-live="polite">当前：像素</div>
           </div>
@@ -7564,7 +7564,7 @@ const PixelSwitch=(function(){
 const UI_COMPONENTS=Object.freeze({
   pixel:{name:'像素',desc:'经典胶囊按钮，日夜开关是像素日月装盘。'},
   focus:{name:'专注',desc:'玻璃胶囊 + 滑动镜头，日夜开关里是亮着灯的像素房间，账号与退出同款收边。'},
-  sketch:{name:'手绘',desc:'油画笔触 + 纸张抖动描边，开关是手绘的日月、云层与夜空，账号与退出同款墨线纸片。'}
+  sketch:{name:'手绘',desc:'油画笔触 + 纸张抖动描边，开关是手绘的日月、云层与夜空。'}
 });
 function normalizeComponentName(v){return UI_COMPONENTS[v]?v:'pixel'}
 function currentComponentName(){return normalizeComponentName(document.documentElement.dataset.component)}
