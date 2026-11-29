@@ -15691,6 +15691,26 @@ async def dashboard(days: int = 7):
                                                         "button_register", "code_register"),
                        "can_confirm": row["type"] in ("signin", "signin_poem", "keepalive"),
                        "can_mark_failed": status == "unconfirmed"})
+    for item in issues:
+        history = []
+        try:
+            rows = db.execute("SELECT ts,reply,content,detail FROM hits WHERE rule_id=? AND ok=0 AND ts>=? "
+                              "ORDER BY id DESC LIMIT 6", (-int(item["id"]), window_start)).fetchall()
+        except sqlite3.OperationalError:
+            rows = []
+        for row in rows:
+            try:
+                row_detail = json.loads(row["detail"] or "{}")
+            except (TypeError, ValueError):
+                row_detail = {}
+            if not isinstance(row_detail, dict):
+                row_detail = {}
+            err = _dashboard_text(row_detail.get("error") or row["reply"] or row["content"], 120)
+            cat, cat_label, _hint = _dashboard_category(err, row_detail.get("status", ""))
+            history.append({"ts": row["ts"], "error": err or "没有错误详情",
+                            "category": cat, "category_label": cat_label})
+        item["history"] = history
+
     issues.sort(key=lambda item: (-(item["last_failure_ts"] or 0), -int(item["retry_count"] or 0), -int(item["id"])))
     categories = []
     if issues:

@@ -43,7 +43,10 @@ function element(id){
   }
   return elements.get(id);
 }
+let pcAnswer=true;
 const context=vm.createContext({console,Buffer,Date,JSON,String,Error,Promise,URL,FileReader:MockFileReader,
+  pcConfirm:async opts=>{calls.push(['pcConfirm',opts&&opts.title]);return pcAnswer},
+  __setPc:v=>{pcAnswer=v},
   fetch(){throw new Error('测试禁止真实网络请求')},
   window:{confirm(message){calls.push(['confirm',message]);return false}},
   document:{querySelector:element,getElementById:id=>element('#'+id),body:{style:{}},createElement(){
@@ -961,6 +964,7 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(markup.includes('命令后等待'));assert(markup.includes('0 秒'));assert(markup.includes('复用同一按钮'));
     assert(markup.includes('&lt;img'));assert(!markup.includes('<img'));
     assert(markup.includes('AI 选按钮')&&markup.includes('AI 未返回可映射'));assert(!markup.includes('脚本按钮'));
+    assert(markup.includes('class="desc"'));assert(markup.includes('<div>类型<b>'));assert(markup.includes('结果<b>失败</b>'));
     assert(markup.includes('class="log-steps st-no"'));assert(markup.includes('class="lstep end"'));
     assert((markup.match(/class="dot"/g)||[]).length>=6);assert(!markup.includes('<div class="line"><span class="k">'));
   });
@@ -990,7 +994,8 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
   const fullCalls=[],downloaded=[],timers=[],store=new Map(),sessionStore=new Map();
   const q=id=>element('#full-'+id);
   const fullDocument={visibilityState:'visible',listeners:{},addEventListener(t,fn){this.listeners[t]=fn},querySelector:q,querySelectorAll:()=>[],getElementById:id=>q('#'+id),documentElement:{dataset:{},style:{}},body:{style:{},appendChild(n){downloaded.push(n);return n}},createElement(){const node=q('node-'+(++nodeId));Object.defineProperty(node,'innerHTML',{get(){return ''},set(){throw new Error('新功能禁止不可信 HTML sink')}});return node}};
-  const app=vm.createContext({console,FileReader:MockFileReader,Blob,URL:Object.assign(class extends URL {},{createObjectURL(blob){fullCalls.push(['blob',blob]);return 'blob:mock-config'},revokeObjectURL(url){fullCalls.push(['revoke',url])}}),document:fullDocument,window:{confirm(message){fullCalls.push(['confirm',message]);return false}},confirm:()=>false,sessionStorage:{getItem:k=>sessionStore.get(k)||null,setItem:(k,v)=>sessionStore.set(k,String(v))},localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,String(v))},fetch(){throw new Error('离线测试禁止真实网络')},setTimeout(fn){timers.push(fn);return timers.length},clearTimeout(){},setInterval(){return 1},clearInterval(){},btoa:s=>Buffer.from(s,'binary').toString('base64'),unescape,encodeURIComponent});
+  const pcBox={v:true};
+  const app=vm.createContext({pcConfirm:async o=>{fullCalls.push(['pcConfirm',o&&o.title]);return pcBox.v},__setPc:v=>{pcBox.v=v},console,FileReader:MockFileReader,Blob,URL:Object.assign(class extends URL {},{createObjectURL(blob){fullCalls.push(['blob',blob]);return 'blob:mock-config'},revokeObjectURL(url){fullCalls.push(['revoke',url])}}),document:fullDocument,window:{confirm(message){fullCalls.push(['confirm',message]);return false}},confirm:()=>false,sessionStorage:{getItem:k=>sessionStore.get(k)||null,setItem:(k,v)=>sessionStore.set(k,String(v))},localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,String(v))},fetch(){throw new Error('离线测试禁止真实网络')},setTimeout(fn){timers.push(fn);return timers.length},clearTimeout(){},setInterval(){return 1},clearInterval(){},btoa:s=>Buffer.from(s,'binary').toString('base64'),unescape,encodeURIComponent});
   const ex=s=>vm.runInContext(s,app),copy=x=>JSON.parse(JSON.stringify(x));
   ex(js.replace(/\nbootstrap\(\);\s*$/,''));
   const realApi=app.api, realLogLoader=app.loadLogs;
@@ -1490,7 +1495,7 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     let requests=[];app.api=async(p,o)=>{requests.push([p,o]);return !o?{libraries:[{id:'external /id',enabled:true,builtin:false},{id:'builtin',name:'TFEL',enabled:true,builtin:true}]}:{ok:true}};
     await ex("updateIconLibrary('external /id',{enabled:false,name:'新名称',unsafe:'ignored'})");assert.strictEqual(requests[0][0],'/api/icon-libraries/external%20%2Fid');assert.strictEqual(requests[0][1].method,'PUT');assert.deepStrictEqual(JSON.parse(requests[0][1].body),{enabled:false,name:'新名称'});
     const before=requests.length;await ex("deleteIconLibrary('builtin')");assert.strictEqual(requests.length,before);const builtin=q('#iconLibrariesList').children[1];assert.strictEqual(builtin.children[2].children.length,2);
-    app.window.confirm=()=>true;await ex("deleteIconLibrary('external /id')");assert.strictEqual(requests[before][1].method,'DELETE');assert.strictEqual(requests[before][0],'/api/icon-libraries/external%20%2Fid');assert(!('body' in requests[before][1]));
+    ex("__setPc(true)");await ex("deleteIconLibrary('external /id')");assert.strictEqual(requests[before][1].method,'DELETE');assert.strictEqual(requests[before][0],'/api/icon-libraries/external%20%2Fid');assert(!('body' in requests[before][1]));
   });
   await test('图标刷新可按id或全部，返回错误保留来源，失败按钮恢复',async()=>{
     let requests=[];app.api=async(p,o)=>{requests.push([p,o]);return {libraries:[{id:'l',name:'失败来源',enabled:true}],icons:[],errors:[{library_id:'l',message:'<script>timeout</script>'}]}};
@@ -1665,9 +1670,9 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
   });
   await test('总览驾驶舱渲染今日执行、接下来任务和系统状态',async()=>{
     ex("selectedAccount='dash-a';accountEpoch++");
-    const dashboardMock={today:{success:12,failed:2,pending:1,total:15,success_rate:85.7,running:1,queued:0,prev:{success:7,failed:3,total:10,success_rate:70},last_failure:{task_id:7,name:'主号签到',ts:1795902000,error:'按钮未找到',category:'button',category_label:'按钮不匹配'}},upcoming:[{id:1,name:'主号签到',type:'signin',type_label:'签到',target:'@SignBot',next_run_at:1795905600,running:false,queued:false},{id:2,name:'群聊保号',type:'keepalive',type_label:'群聊保号',target:'Emby 群',next_run_at:1795912800,running:false,queued:false}],health:{open:2,failed_events:5,days:7,categories:[{key:'button',label:'按钮不匹配',count:1},{key:'timeout',label:'等待超时',count:1}],issues:[{id:7,name:'主号签到',type:'signin',type_label:'签到',status:'failed',running:false,queued:false,retry_count:2,retry_limit:3,last_attempt:1795902000,last_failure_ts:1795902000,fail_count:4,error:'按钮未找到',category:'button',category_label:'按钮不匹配',hint:'核对按钮匹配',can_retry:true,can_confirm:true},{id:8,name:'晚间红包',type:'redpacket',type_label:'红包',status:'unconfirmed',running:false,queued:false,retry_count:1,retry_limit:2,last_attempt:1795901800,last_failure_ts:1795901800,fail_count:1,error:'等待超时',category:'timeout',category_label:'等待超时',hint:'检查机器人',can_retry:true,can_confirm:false}]},ai:{used:900,limit:1000,warning:true,paused:false},session:{logged_in:true,phase:'ready',error:''},backup:{enabled:true,mode:'统一上传',time:'03:30',last_run:'2026-11-29 03:30',last_error:''},now:'2026-11-29 09:00'};
+    const dashboardMock={today:{success:12,failed:2,pending:1,total:15,success_rate:85.7,running:1,queued:0,prev:{success:7,failed:3,total:10,success_rate:70},last_failure:{task_id:7,name:'主号签到',ts:1795902000,error:'按钮未找到',category:'button',category_label:'按钮不匹配'}},upcoming:[{id:1,name:'主号签到',type:'signin',type_label:'签到',target:'@SignBot',next_run_at:1795905600,running:false,queued:false},{id:2,name:'群聊保号',type:'keepalive',type_label:'群聊保号',target:'Emby 群',next_run_at:1795912800,running:false,queued:false}],health:{open:2,failed_events:5,days:7,categories:[{key:'button',label:'按钮不匹配',count:1},{key:'timeout',label:'等待超时',count:1}],issues:[{id:7,name:'主号签到',type:'signin',type_label:'签到',status:'failed',running:false,queued:false,retry_count:2,retry_limit:3,last_attempt:1795902000,last_failure_ts:1795902000,fail_count:4,error:'按钮未找到',category:'button',category_label:'按钮不匹配',hint:'核对按钮匹配',can_retry:true,can_confirm:true,history:[{ts:1795902000,error:'按钮未找到',category:'button',category_label:'按钮不匹配'},{ts:1795898400,error:'等待超时',category:'timeout',category_label:'等待超时'}]},{id:8,name:'晚间红包',type:'redpacket',type_label:'红包',status:'unconfirmed',running:false,queued:false,retry_count:1,retry_limit:2,last_attempt:1795901800,last_failure_ts:1795901800,fail_count:1,error:'等待超时',category:'timeout',category_label:'等待超时',hint:'检查机器人',can_retry:true,can_confirm:false}]},ai:{used:900,limit:1000,warning:true,paused:false},session:{logged_in:true,phase:'ready',error:''},backup:{enabled:true,mode:'统一上传',time:'03:30',last_run:'2026-11-29 03:30',last_error:''},now:'2026-11-29 09:00'};
     const requests=[];app.api=async(p,o)=>{requests.push([p,o]);assert.strictEqual(p,'/api/dashboard?days=7');assert.strictEqual(o._account.id,'dash-a');return copy(dashboardMock)};
-    await ex('loadDashboard(true)');assert.strictEqual(q('#dashOk').textContent,'12');assert.strictEqual(q('#dashFail').textContent,'2');assert(q('#dashTodaySub').textContent.includes('85.7%'));assert(q('#dashTodaySub').innerHTML.includes('dash-trend up'));assert(q('#tbLogBadge').textContent==='2');assert(q('#dashNext').innerHTML.includes('主号签到'));assert(q('#healthList').innerHTML.includes('按钮不匹配'));assert(q('#healthList').innerHTML.includes('晚间红包'));assert(q('#sysTokens').textContent.includes('900'));assert(q('#sysBackup').textContent.includes('统一上传'));assert.strictEqual(requests.length,1);
+    await ex('loadDashboard(true)');assert.strictEqual(q('#dashOk').textContent,'12');assert.strictEqual(q('#dashFail').textContent,'2');assert(q('#dashTodaySub').textContent.includes('85.7%'));assert(q('#dashTodaySub').innerHTML.includes('dash-trend up'));assert(q('#tbLogBadge').textContent==='2');assert(q('#dashNext').innerHTML.includes('主号签到'));assert(q('#dashNext').innerHTML.includes('data-cd="'));assert(q('#dashNext').innerHTML.includes('dash-cd'));assert(q('#healthList').innerHTML.includes('按钮不匹配'));assert(q('#healthList').innerHTML.includes('晚间红包'));assert(q('#healthList').innerHTML.includes('data-health-history'));assert(q('#healthList').innerHTML.includes('data-health-history-box'));assert(q('#sysTokens').textContent.includes('900'));assert(q('#sysBackup').textContent.includes('统一上传'));assert.strictEqual(requests.length,1);
   });
   await test('任务健康分类筛选和重试提交只带任务与动作',async()=>{
     ex("selectedAccount='dash-b';accountEpoch++");
@@ -1792,6 +1797,9 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(html.includes('id="tbLogBadge"'));
     assert(html.includes('class="skl"'));
     assert(html.includes('@keyframes sklsh'));
+    assert(html.includes('onclick="restartTour()"'));
+    assert(html.includes('window.pcConfirm')&&html.includes('.tour-hole')&&html.includes('float-top'));
+    assert(html.includes('function tickCountdowns')&&html.includes('tgp_tour_done_v1'));
     assert(html.includes('ctx.moveTo(cx,top)'));
     // uiverse 批次二：滑动分段 / 圆形勾选 / 胶囊提示 / 细进度 / 3D 统计卡
     assert(html.includes('.seg.segx .segx-hl{position:absolute'));

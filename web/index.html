@@ -1450,6 +1450,58 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 .skl-lines{display:flex;flex-direction:column;gap:9px;padding:6px 0 4px}
 @media(prefers-reduced-motion:reduce){.skl::after{animation:none}}
 @keyframes sklsh{100%{transform:translateX(100%)}}
+
+/* ===== AntD 借鉴第二批：确认气泡 / 引导 / 回顶 / 倒计时 / 时间轴 / 只读字段表 ===== */
+.pc-mask{position:fixed;inset:0;z-index:1200;background:rgba(0,0,0,.18)}
+.pc{position:fixed;z-index:1201;width:min(300px,calc(100vw - 32px));background:var(--bg);border:1px solid var(--hair2);
+  border-radius:14px;padding:14px 14px 12px;box-shadow:0 18px 46px rgba(0,0,0,.42);animation:pcIn .16s ease-out}
+@keyframes pcIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.pc-t{font-size:14px;font-weight:650;line-height:1.4}
+.pc-d{font-size:12.5px;color:var(--dim);line-height:1.55;margin-top:5px}
+.pc-a{display:flex;gap:8px;justify-content:flex-end;margin-top:13px}
+.pc-a button{padding:6px 12px;font-size:12.5px;border-radius:9px}
+.pc.pc-danger .pc-t{color:#ff8080}
+.tour-hole{position:fixed;z-index:1301;border-radius:14px;box-shadow:0 0 0 9999px rgba(0,0,0,.62);
+  border:1px solid var(--acc);pointer-events:none;transition:all .2s ease}
+.tour-card{position:fixed;z-index:1302;width:min(310px,calc(100vw - 28px));background:var(--bg);border:1px solid var(--hair2);
+  border-radius:16px;padding:15px 16px 13px;box-shadow:0 20px 50px rgba(0,0,0,.5);animation:pcIn .18s ease-out}
+.tour-k{font-size:11px;color:var(--dim);letter-spacing:.02em}
+.tour-t{font-size:15px;font-weight:650;margin:3px 0 6px}
+.tour-d{font-size:12.5px;color:var(--dim);line-height:1.6}
+.tour-a{display:flex;align-items:center;gap:8px;margin-top:14px}
+.tour-a .grow{flex:1}
+.tour-a button{padding:6px 12px;font-size:12.5px;border-radius:9px}
+.tour-dots{display:flex;gap:5px;align-items:center}
+.tour-dots i{width:5px;height:5px;border-radius:3px;background:var(--hair2);display:block}
+.tour-dots i.on{width:14px;background:var(--acc)}
+.float-top{position:fixed;right:14px;bottom:86px;z-index:60;width:40px;height:40px;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;background:var(--card);border:1px solid var(--hair2);
+  color:var(--acc);box-shadow:0 10px 26px rgba(0,0,0,.34);opacity:0;transform:translateY(8px);pointer-events:none;
+  transition:opacity .18s ease,transform .18s ease}
+.float-top.show{opacity:1;transform:none;pointer-events:auto}
+.float-top svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.float-top .ft-b{position:absolute;top:-4px;right:-4px;min-width:16px;height:16px;padding:0 4px;border-radius:9px;
+  background:#ff5f57;color:#fff;font-size:10px;font-weight:700;line-height:16px;text-align:center}
+.dash-cd{font-variant-numeric:tabular-nums}
+.dash-cd.soon{color:#ff8080;border-color:rgba(255,107,107,.5)}
+.tl{margin:10px 0 0;padding:2px 0 0}
+.tl-item{position:relative;display:flex;gap:10px;padding:0 0 11px}
+.tl-item:last-child{padding-bottom:2px}
+.tl-item:not(:last-child)::after{content:"";position:absolute;left:5.5px;top:15px;bottom:0;width:1px;background:var(--hair2)}
+.tl-i{flex:none;width:12px;height:12px;border-radius:50%;margin-top:3px;border:1px solid currentColor;color:var(--dim)}
+.tl-item[data-c="bad"] .tl-i{color:#ff6b6b}
+.tl-item[data-c="good"] .tl-i{color:#3ecf8e}
+.tl-item[data-c="pending"] .tl-i{color:var(--acc);box-shadow:0 0 0 3px var(--acc-soft)}
+.tl-b{min-width:0;flex:1}
+.tl-t{font-size:11px;color:var(--dim);line-height:1.5}
+.tl-c{font-size:12.5px;line-height:1.5;word-break:break-word}
+.desc{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--hair);border-radius:10px;overflow:hidden;margin:0 0 10px}
+.desc>div{padding:6px 9px;border-bottom:1px solid var(--hair);font-size:11px;color:var(--dim)}
+.desc>div:nth-child(odd){border-right:1px solid var(--hair)}
+.desc>div:nth-last-child(-n+2){border-bottom:0}
+.desc b{display:block;margin-top:2px;font-size:12.5px;font-weight:600;color:inherit;word-break:break-word}
+.desc > div.desc-ok b{color:#3ecf8e}
+.desc > div.desc-no b{color:#ff8080}
 </style>
 </head>
 <body>
@@ -3033,6 +3085,13 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         <div class="hint" style="margin-top:14px" id="sessInfo">登录设备:-</div>
         <button class="ghost" style="margin-top:8px" onclick="logoutAll()">退出所有设备</button>
         <div class="hint">面板对外暴露时建议只监听 127.0.0.1 并用反向代理 + HTTPS</div>
+        </div>
+      </div>
+      <div class="fold sub-fold">
+        <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg>使用引导</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+        <div class="fold-b">
+        <button class="ghost" onclick="restartTour()">重新认识</button>
+        <div class="hint">重新走一遍四步引导：底栏、今日执行、任务健康、日志。全程可以点「跳过」，结束后不再自动弹出。</div>
         </div>
       </div>
       <div class="fold sub-fold">
@@ -5111,7 +5170,11 @@ async function mutateIconLibrary(path,method,body){
 }
 async function addIconLibrary(){const url=safeHttpUrl($('#iconLibraryUrl').value);if(!url)return toast('请输入安全的 HTTP / HTTPS 图标库 URL',1);await mutateIconLibrary('/api/icon-libraries','POST',{name:$('#iconLibraryName').value.trim(),url,enabled:true})}
 async function updateIconLibrary(id,patch){const body={enabled:patch.enabled===true};if(typeof patch.name==='string')body.name=patch.name;await mutateIconLibrary('/api/icon-libraries/'+encodeURIComponent(String(id)),'PUT',body)}
-async function deleteIconLibrary(id){const lib=iconLibraries.find(l=>String(l.id)===String(id));if(!lib||lib.builtin)return;if(!window.confirm('删除共享图标库「'+String(lib.name||id)+'」？已保存任务的图标 URL 不受影响。'))return;await mutateIconLibrary('/api/icon-libraries/'+encodeURIComponent(String(id)),'DELETE')}
+async function deleteIconLibrary(id){
+  const lib=iconLibraries.find(l=>String(l.id)===String(id));if(!lib||lib.builtin)return;
+  if(!await pcConfirm({title:'删除共享图标库「'+String(lib.name||id)+'」？',desc:'已保存任务的图标 URL 不受影响，只是之后不能再从这里挑图标。',okText:'删除',danger:true}))return;
+  await mutateIconLibrary('/api/icon-libraries/'+encodeURIComponent(String(id)),'DELETE')
+}
 async function refreshIcons(id){
   if(iconLibrariesBusy||iconsBusy)return;iconLibrariesBusy=true;iconsBusy=true;const revision=++iconsRevision;syncIconLibraryButtons();$('#iconsLoad').disabled=true;$('#iconLibrariesResult').textContent='正在刷新图标…';
   try{const d=await api('/api/icons/refresh',{method:'POST',body:JSON.stringify(id==null?{}:{id})});if(revision===iconsRevision){acceptIcons(d);$('#iconLibrariesResult').textContent='图标刷新完成'+(iconErrors.length?'，部分图标库失败，请查看错误来源':'')}}catch(e){$('#iconLibrariesResult').textContent='刷新失败：'+e.message}
@@ -5497,7 +5560,7 @@ async function toggleEmbyAccount(id){
   catch(e){toast(e.message||'操作失败',1)}
 }
 async function delEmbyAccount(id){
-  if(!confirm('删除这个保号账号？'))return;
+  if(!await pcConfirm({title:'删除这个保号账号？',desc:'账号与观看保号配置会被移除，已产生的播放记录不受影响。',okText:'删除',danger:true}))return;
   try{await api('/api/emby/accounts/'+id,{method:'DELETE'});toast('已删除');await loadEmbyAccounts();
     if($('#kaCenter').classList.contains('show'))refreshKaCenter()}
   catch(e){toast(e.message||'删除失败',1)}
@@ -6502,7 +6565,8 @@ function syncRegistrationAIFlock(prefix){const box=$('#'+prefix+'AiFlock'),on=bo
 for(const prefix of ['br','lk','cr'])$('#'+prefix+'AiFlock').addEventListener('change',()=>syncRegistrationAIFlock(prefix));
 async function delAuto(id){
   const a=autos.find(x=>x.id===id);
-  if(!a||!confirm('删除任务「'+a.name+'」?'))return;
+  if(!a)return;
+  if(!await pcConfirm({title:'删除任务「'+String(a.name||id)+'」？',desc:'任务配置会被移除，历史日志与统计仍然保留。',okText:'删除',danger:true}))return;
   try{await api('/api/autos/'+id,{method:'DELETE'});loadAutos();toast('已删除')}catch(e){toast(e.message,1)}
 }
 async function runAuto(id){
@@ -9188,11 +9252,14 @@ function renderDashboard(){
   const upcoming=d.upcoming||[],next=$('#dashNext');
   $('#dashNextMeta').textContent=upcoming.length?upcoming.length+' 个已排期':'';
   next.innerHTML=upcoming.length?upcoming.map(item=>{
-    const tag=item.running?'执行中':item.queued?'排队':dashRelative(item.next_run_at);
+    const live=item.running||item.queued;
+    const tagHtml=live
+      ? '<span class="tag pending">'+(item.running?'执行中':'排队')+'</span>'
+      : '<span class="tag dash-cd" data-cd="'+Number(item.next_run_at||0)+'">'+esc(dashRelative(item.next_run_at))+'</span>';
     return '<div class="dash-next-row"><div class="dash-next-time">'+dashClock(item.next_run_at)+'</div>'+
       '<div class="dash-next-main"><b>'+esc(item.name||'未命名任务')+'</b><span>'+esc(item.type_label||item.type||'任务')+
       ' · '+esc(dashDay(item.next_run_at))+(item.target?' · '+esc(item.target):'')+'</span></div>'+
-      '<span class="tag'+(item.running||item.queued?' pending':'')+'">'+esc(tag)+'</span></div>';
+      tagHtml+'</div>';
   }).join(''):'<div class="empty">没有可预测的已排期任务</div>';
   const categories=health.categories||[];
   if(healthFilter!=='all'&&!categories.some(item=>item.key===healthFilter))healthFilter='all';
@@ -9227,6 +9294,23 @@ function renderDashboard(){
     backupEl.textContent=backup.last_run?'未开启 · 上次 '+backup.last_run:'未开启';
     backupEl.className='sys-v warn';
   }
+  try{if(window.maybeStartTour)window.maybeStartTour()}catch(e){}
+}
+function healthTimeline(item){
+  const history=Array.isArray(item.history)?item.history:[];
+  if(!history.length)return '';
+  const rows=history.slice(0,6).map((h,i)=>{
+    const last=i===0;
+    return '<div class="tl-item" data-c="'+(last?'bad':'bad')+'"><i class="tl-i"></i><div class="tl-b">'+
+      '<div class="tl-t">'+esc(fmt(h.ts))+(h.category_label?' · '+esc(h.category_label):'')+'</div>'+
+      '<div class="tl-c">'+esc(h.error||'没有错误详情')+'</div></div></div>';
+  }).join('');
+  const ghost=item.running||item.queued
+    ? '<div class="tl-item" data-c="pending"><i class="tl-i"></i><div class="tl-b"><div class="tl-c">'+(item.running?'正在重试执行中':'已排队等待重试')+'</div></div></div>'
+    : (item.retry_count<item.retry_limit&&item.enabled!==false
+        ? '<div class="tl-item" data-c="pending"><i class="tl-i"></i><div class="tl-b"><div class="tl-c">还会继续重试（'+item.retry_count+'/'+item.retry_limit+'）</div></div></div>'
+        : '');
+  return '<div class="tl hidden" data-health-history-box="'+item.id+'">'+rows+ghost+'</div>';
 }
 function renderHealth(){
   const d=dashboardData;if(!d)return;
@@ -9253,7 +9337,10 @@ function renderHealth(){
       '<div class="health-error">'+esc(item.error||'没有错误详情')+'</div>'+
       '<div class="health-meta">'+esc(item.category_label||'其他失败')+' · 近'+(health.days||7)+'天 '+item.fail_count+' 次 · 重试 '+item.retry_count+'/'+item.retry_limit+
       ' · 上次 '+fmt(item.last_failure_ts||item.last_attempt)+'</div>'+
-      '<div class="health-hint">'+esc(item.hint||'')+'</div><div class="health-actions">'+actions.join('')+'</div></div>';
+      '<div class="health-hint">'+esc(item.hint||'')+'</div>'+
+      '<div class="health-actions">'+(Array.isArray(item.history)&&item.history.length
+        ? '<button class="ghost" type="button" data-health-history="'+item.id+'" data-count="'+item.history.length+'">失败历史 '+item.history.length+'</button>':'')+
+      actions.join('')+'</div>'+healthTimeline(item)+'</div>';
   }).join('');
   more.classList.toggle('hidden',filtered.length<=3);
   more.textContent=healthExpanded?'收起':'查看全部 '+filtered.length+' 条';
@@ -9294,6 +9381,13 @@ $('#healthCats').addEventListener('click',e=>{
   document.querySelectorAll('#healthCats [data-health-cat]').forEach(b=>b.classList.toggle('on',b.dataset.healthCat===healthFilter));
 });
 $('#healthList').addEventListener('click',e=>{
+  const hist=e.target.closest('[data-health-history]');
+  if(hist){
+    const box=document.querySelector('[data-health-history-box="'+hist.dataset.healthHistory+'"]');
+    if(box){const open=box.classList.toggle('hidden');hist.textContent=(open?'失败历史':'收起历史')+
+      ' '+(hist.dataset.count||'')}
+    return;
+  }
   const button=e.target.closest('[data-health-action]');if(!button)return;
   healthAction(button.dataset.healthId,button.dataset.healthAction);
 });
@@ -9591,7 +9685,7 @@ async function changePw(){
   catch(e){toast(e.message,1)}
 }
 async function logoutAll(){
-  if(!confirm('退出所有设备?包括当前这台,需要重新登录'))return;
+  if(!await pcConfirm({title:'退出所有设备？',desc:'包括当前这台，退出后需要重新输入面板密码。',okText:'全部退出',danger:true}))return;
   try{await api('/api/panel/logout-all',{method:'POST'});toast('已退出全部设备');showAuthLanding()}
   catch(e){toast(e.message,1)}
 }
@@ -9986,6 +10080,21 @@ function logStableId(h){
   return [h?.ts??'',h?.action??'',h?.rule_id??'',h?.chat_id??''].join('|');
 }
 function resetLogOpenState(){logOpenIds.clear();logTraceCache.clear();if(typeof logBefore!=='undefined'){logBefore=0;logHasMore=false;if($('#logMore'))$('#logMore').disabled=true}}
+function logSummary(h,ok){
+  try{
+    const d=h.detail||{};
+    const kind=(typeof LOG_KINDS!=='undefined'&&LOG_KINDS[h.action])||h.action||'记录';
+    const res=ok==='ok'?'成功':ok==='no'?'失败':'待确认';
+    const target=d.bot||d.account||d.group||h.grp_name||h.chat_id||'—';
+    const cls=ok==='ok'?' desc-ok':ok==='no'?' desc-no':'';
+    return '<div class="desc">'+
+      '<div>类型<b>'+esc(String(kind))+'</b></div>'+
+      '<div class="'+cls.trim()+'">结果<b>'+res+'</b></div>'+
+      '<div>时间<b>'+fmt(h.ts)+'</b></div>'+
+      '<div>对象<b>'+esc(String(target).slice(0,60))+'</b></div>'+
+    '</div>';
+  }catch(e){return ''}
+}
 function logSteps(steps,ok){
   const items=(Array.isArray(steps)?steps:[]).filter(Boolean);
   if(!items.length)return '<div class="line">无详情</div>';
@@ -10109,7 +10218,7 @@ function logRow(h){
   return '<div class="logitem'+open+'" data-log-id="'+esc(logId)+'">'+
     '<div class="logrow"><span class="st '+ok+'">'+(pending?'待确认':ok==='ok'?'成功':(ok==='no'?'失败':'记录'))+'</span>'+
     '<span class="t">'+esc(title)+'</span><span class="tm">'+fmt(h.ts)+'</span></div>'+
-    '<div class="logdetail">'+logSteps(steps,ok)+'</div></div>';
+    '<div class="logdetail">'+logSummary(h,ok)+logSteps(steps,ok)+'</div></div>';
 }
 let logQ='', logQtimer=null;
 function onLogSearch(){
@@ -10117,8 +10226,10 @@ function onLogSearch(){
   logQtimer=setTimeout(()=>{const next=(document.querySelector('#logQ')||{}).value||'';if(next!==logQ)resetLogOpenState();logQ=next;loadLogs()},350);
 }
 async function clearLogs(days){
-  const tip=days?('删除 '+days+' 天前的日志?'):'清空全部日志?此操作不可恢复';
-  if(!confirm(tip))return;
+  const ok=await pcConfirm({title:days?('删除 '+days+' 天前的日志？'):'清空全部日志？',
+    desc:days?'更早的记录会从数据库移除，最近的执行记录不受影响。':'所有执行记录都会被删除，此操作不可恢复。',
+    okText:days?'删除':'清空',danger:true});
+  if(!ok)return;
   const c=accountContext();
   try{
     const d=await api('/api/logs/clear',{method:'POST',body:JSON.stringify(days?{days:days}:{}),_account:c});
@@ -10670,6 +10781,202 @@ function kaHudSync(live){
     try{new MutationObserver(paintAll).observe(document.documentElement,{attributes:true,attributeFilter:['data-palette','data-theme','data-component']})}catch(e){}
     window.addEventListener('resize',function(){setTimeout(paintAll,120)});
   }catch(e){}
+})();
+</script>
+<script>
+/* ===== AntD 借鉴第二批：气泡确认 / 四步引导 / 回到顶部 / 倒计时 ===== */
+(function(){
+  'use strict';
+
+  /* ---------- 气泡确认 ---------- */
+  window.pcConfirm=function(opts){
+    return new Promise(function(resolve){
+      var o=(typeof opts==='string')?{title:opts}:(opts||{});
+      var mask=document.createElement('div');mask.className='pc-mask';
+      var card=document.createElement('div');card.className='pc'+(o.danger?' pc-danger':'');
+      card.setAttribute('role','dialog');card.setAttribute('aria-modal','true');
+      card.innerHTML='<div class="pc-t">'+esc(o.title||'确认操作')+'</div>'+
+        (o.desc?'<div class="pc-d">'+esc(o.desc)+'</div>':'')+
+        '<div class="pc-a"><button type="button" class="ghost pc-no">'+esc(o.cancelText||'取消')+'</button>'+
+        '<button type="button" class="'+(o.danger?'danger':'btn')+' pc-ok">'+esc(o.okText||'确定')+'</button></div>';
+      document.body.appendChild(mask);document.body.appendChild(card);
+      var anchor=o.el;
+      if(!anchor){
+        var ev=window.event,t=ev&&ev.target;
+        anchor=(t&&t.closest)?(t.closest('button,[data-pc-anchor]')||t):null;
+      }
+      function place(){
+        var w=card.offsetWidth,h=card.offsetHeight,left,top;
+        if(anchor&&anchor.getBoundingClientRect){
+          var r=anchor.getBoundingClientRect();
+          left=Math.min(Math.max(10,r.left+r.width/2-w/2),window.innerWidth-w-10);
+          var above=r.top-h-10;
+          top=above>10?above:Math.min(r.bottom+10,window.innerHeight-h-10);
+        }else{left=(window.innerWidth-w)/2;top=Math.max(60,(window.innerHeight-h)/2-40)}
+        card.style.left=left+'px';card.style.top=Math.max(10,top)+'px';
+      }
+      place();
+      function close(v){
+        try{mask.remove();card.remove();document.removeEventListener('keydown',key)}catch(e){}
+        resolve(v);
+      }
+      function key(e){if(e.key==='Escape')close(false)}
+      card.querySelector('.pc-ok').onclick=function(){close(true)};
+      card.querySelector('.pc-no').onclick=function(){close(false)};
+      mask.onclick=function(){close(false)};
+      document.addEventListener('keydown',key);
+      try{card.querySelector('.pc-ok').focus()}catch(e){}
+      window.addEventListener('resize',place,{once:true});
+    });
+  };
+
+  /* ---------- 回到顶部 ---------- */
+  try{
+    var ft=document.createElement('button');
+    ft.type='button';ft.id='backTop';ft.className='float-top';ft.setAttribute('aria-label','回到顶部');
+    ft.innerHTML='<svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg><b class="ft-b hidden"></b>';
+    document.body.appendChild(ft);
+    ft.onclick=function(){try{window.scrollTo({top:0,behavior:'smooth'})}catch(e){window.scrollTo(0,0)}};
+    var syncTop=function(){
+      try{
+        var y=window.scrollY||document.documentElement.scrollTop||0;
+        ft.classList.toggle('show',y>400);
+        var badge=ft.querySelector('.ft-b');
+        var dd=(typeof dashboardData!=='undefined'&&dashboardData)||null;
+        var open=Number((dd&&dd.health&&dd.health.open)||0);
+        if(badge){badge.textContent=open>9?'9+':String(open);badge.classList.toggle('hidden',!open)}
+      }catch(e){}
+    };
+    window.addEventListener('scroll',syncTop,{passive:true});
+    window.syncBackTop=syncTop;syncTop();
+  }catch(e){}
+
+  /* ---------- 倒计时 ---------- */
+  function cdText(sec){
+    if(sec<=0)return '即将执行';
+    if(sec<60)return sec+' 秒';
+    var d=Math.floor(sec/86400),h=Math.floor(sec%86400/3600),m=Math.floor(sec%3600/60),x=sec%60;
+    var p=function(n){return (n<10?'0':'')+n};
+    return (d?d+' 天 ':'')+p(h)+':'+p(m)+':'+p(x);
+  }
+  function tickCountdowns(){
+    try{
+      var list=document.querySelectorAll('[data-cd]');
+      if(!list.length)return;
+      var now=Math.floor(Date.now()/1000);
+      for(var i=0;i<list.length;i++){
+        var el=list[i],ts=Number(el.getAttribute('data-cd')||0);
+        if(!ts)continue;
+        var left=ts-now;
+        el.textContent=cdText(left);
+        el.classList.toggle('soon',left>0&&left<=60);
+      }
+    }catch(e){}
+  }
+  window.cdText=cdText;window.tickCountdowns=tickCountdowns;
+  try{setInterval(tickCountdowns,1000);tickCountdowns()}catch(e){}
+
+  /* ---------- 四步引导 ---------- */
+  var TOUR_KEY='tgp_tour_done_v1';
+  var tourIdx=0,tourSteps=[],holeEl=null,cardEl=null,tourRunning=false;
+
+  function steps(){
+    return [
+      {sel:'#t-overview',pos:'top',title:'底栏六个页签',
+       desc:'总览看全局，自动管任务，群组管监听范围，规则配关键词，日志查执行，设置调主题与账号。'},
+      {sel:'#dashTodaySub',pos:'bottom',title:'今日执行',
+       desc:'这一行是成功率和「较昨日」涨跌，下面是成功 / 失败 / 待确认 / 执行中四个数。'},
+      {sel:'#healthBadge',pos:'top',title:'任务健康',
+       desc:'有任务卡住会在这里亮起。点开能看失败历史，也能直接重试、确认成功或标记失败。'},
+      {sel:'#t-logs',pos:'top',title:'日志',
+       desc:'每条日志点开是一个竖向步骤条，失败链断在第几步一眼就能看到。'}
+    ];
+  }
+  function teardown(){
+    try{if(holeEl)holeEl.remove();if(cardEl)cardEl.remove()}catch(e){}
+    holeEl=null;cardEl=null;tourRunning=false;
+  }
+  function finish(mark){
+    teardown();
+    if(mark){try{localStorage.setItem(TOUR_KEY,'1')}catch(e){}}
+  }
+  function draw(i){
+    var step=tourSteps[i];
+    var target=document.querySelector(step.sel);
+    if(!target||!holeEl||!cardEl)return;
+    var r=target.getBoundingClientRect();
+    var pad=7;
+    holeEl.style.left=(r.left-pad)+'px';holeEl.style.top=(r.top-pad)+'px';
+    holeEl.style.width=(r.width+pad*2)+'px';holeEl.style.height=(r.height+pad*2)+'px';
+    var dots='';for(var d=0;d<tourSteps.length;d++)dots+='<i class="'+(d===i?'on':'')+'"></i>';
+    cardEl.innerHTML='<div class="tour-k">第 '+(i+1)+' / '+tourSteps.length+' 步</div>'+
+      '<div class="tour-t">'+esc(step.title)+'</div>'+
+      '<div class="tour-d">'+esc(step.desc)+'</div>'+
+      '<div class="tour-a"><span class="tour-dots">'+dots+'</span><span class="grow"></span>'+
+      '<button type="button" class="ghost tour-skip">跳过</button>'+
+      (i>0?'<button type="button" class="ghost tour-prev">上一步</button>':'')+
+      '<button type="button" class="btn tour-next">'+(i===tourSteps.length-1?'知道了':'下一步')+'</button></div>';
+    var cw=cardEl.offsetWidth,ch=cardEl.offsetHeight;
+    var left=Math.min(Math.max(12,r.left+r.width/2-cw/2),window.innerWidth-cw-12);
+    var below=r.bottom+16,above=r.top-ch-16;
+    var top=(step.pos==='bottom')?(below+ch<window.innerHeight-12?below:Math.max(12,above))
+                                  :(above>12?above:Math.min(below,window.innerHeight-ch-12));
+    cardEl.style.left=left+'px';cardEl.style.top=Math.max(12,top)+'px';
+    cardEl.querySelector('.tour-skip').onclick=function(){finish(true)};
+    cardEl.querySelector('.tour-next').onclick=function(){tourGoto(i+1)};
+    var prev=cardEl.querySelector('.tour-prev');
+    if(prev)prev.onclick=function(){tourGoto(i-1)};
+  }
+  function place(i){
+    var step=tourSteps[i];
+    var target=document.querySelector(step.sel);
+    if(!target){tourGoto(i+1);return}
+    if(!holeEl){holeEl=document.createElement('div');holeEl.className='tour-hole';document.body.appendChild(holeEl)}
+    if(!cardEl){cardEl=document.createElement('div');cardEl.className='tour-card';document.body.appendChild(cardEl)}
+    try{target.scrollIntoView({block:'center',behavior:'auto'})}catch(e){}
+    draw(i);
+    requestAnimationFrame(function(){draw(i)});
+    setTimeout(function(){draw(i)},120);
+  }
+  function tourGoto(i){
+    if(i<0)return;
+    if(i>=tourSteps.length){finish(true);return}
+    tourIdx=i;place(i);
+  }
+  window.startTour=function(){
+    try{
+      teardown();
+      tourSteps=steps().filter(function(step){return !!document.querySelector(step.sel)});
+      if(!tourSteps.length)return;
+      tourRunning=true;tourGoto(0);
+    }catch(e){}
+  };
+  window.restartTour=function(){
+    window.pcConfirm({title:'重新认识一遍？',desc:'会用四步引导再带你看一遍底栏、今日执行、任务健康和日志。随时可以点「跳过」。',okText:'开始'})
+      .then(function(ok){
+        if(!ok)return;
+        try{localStorage.removeItem(TOUR_KEY)}catch(e){}
+        setTimeout(function(){window.startTour()},160);
+      });
+  };
+  window.maybeStartTour=function(){
+    try{
+      if(tourRunning)return;
+      if(localStorage.getItem(TOUR_KEY))return;
+      var d=(typeof dashboardData!=='undefined'&&dashboardData)||null;
+      if(!d||!d.session||!d.session.logged_in)return;
+      setTimeout(function(){if(!tourRunning)window.startTour()},700);
+    }catch(e){}
+  };
+  var reflowing=false;
+  function onTourScroll(){
+    if(!tourRunning||reflowing)return;
+    reflowing=true;
+    requestAnimationFrame(function(){reflowing=false;try{draw(tourIdx)}catch(e){}});
+  }
+  window.addEventListener('scroll',onTourScroll,{passive:true});
+  window.addEventListener('resize',function(){if(tourRunning)place(tourIdx)});
+  window.addEventListener('keydown',function(e){if(tourRunning&&e.key==='Escape')finish(true)});
 })();
 </script>
 </body>
