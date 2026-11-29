@@ -1537,6 +1537,22 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     const autos=['registerHubCard','redpacketCard','gameCard','waterAiCard','signinCard','aiTestCard','keepaliveCard','embyKaCard','customCard','aiAssistantCard'];
     let last=-1;for(const id of autos){const pos=html.indexOf('id="'+id+'"');assert(pos>last);last=pos;}
   });
+  await test('总览功能演示四场景轮播与互动辩解',async()=>{
+    assert(html.includes('id="featureDemo"'));
+    const demos=['signin','water','keep','interact'];
+    for(const key of demos){
+      assert(html.includes('data-demo="'+key+'"'));
+      assert(html.includes('data-scene="'+key+'"'));
+    }
+    assert(html.includes('验证码已识别'));
+    assert(html.includes('群聊水群')&&html.includes('class="demo-typing"'));
+    assert(html.includes('浏览详情页 · 自动起播')&&html.includes('模拟拖动进度'));
+    assert(html.includes('群友：抢这么快，是脚本吧？')&&html.includes('手速快而已，真人在线'));
+    assert(html.includes("interact:['AUTO / INTERACT','互动']"));
+    assert(html.includes("water:['AUTO / CHAT','水群']"));
+    assert(html.includes('4500')&&html.includes('%tabs.length'));
+    assert(html.includes("card.addEventListener('mouseenter',stop)")&&html.includes("document.addEventListener('visibilitychange'"));
+  });
   await test('共享库修改后旧图标选择失效，重新加载再选择',async()=>{
     ex('openIconPicker();acceptIcons(iconsFixture)');const old=q('#iconGrid').children[0];const before=q('#sIconUrl').value;app.api=async()=>({libraries:[{id:'l',enabled:false}],ok:true});await ex("updateIconLibrary('l',{enabled:false})");old.listeners.click();assert.strictEqual(q('#sIconUrl').value,before);assert.strictEqual(ex('iconsLoaded'),false);assert.strictEqual(q('#iconGrid').children.length,0);
   });
