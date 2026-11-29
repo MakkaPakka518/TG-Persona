@@ -211,6 +211,14 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(html.includes("el.textContent='请输入图形验证码'"));
     assert(html.includes("fetch('/api/settings',{headers:{'Accept':'application/json'}}"));
   });
+  await test('勾选按钮改为翻转打勾并自动补块',async()=>{
+    assert(html.includes('input[type="checkbox"]+.tick{'));
+    assert(html.includes('rotateZ(360deg) rotateY(360deg)'));
+    assert(html.includes('color:var(--on-acc,#0b0d12)'));
+    assert(html.includes('cb.insertAdjacentElement(\'afterend\',t)'));
+    assert(html.includes("new MutationObserver(function(ms)"));
+    assert(html.includes('input[type="checkbox"]:focus-visible+.tick'));
+  });
   await test('退出改为长按3秒确认并走燃烧转场，登录同样走燃烧',async()=>{
     assert(html.includes('id="burnConfirm"')&&html.includes('id="bcHold"')&&html.includes('id="burnFx"'));
     assert(html.includes('const DURATION=3000'));

@@ -393,6 +393,22 @@ label:first-child{margin-top:0}
 label.check{display:flex;align-items:center;gap:9px;font-size:13px;font-weight:400;color:var(--sub);
   margin-top:13px;user-select:none;cursor:pointer}
 label.check input{width:18px;height:18px;flex-shrink:0;accent-color:var(--acc)}
+
+/* ---------- 勾选按钮：打勾翻转（结构按源码还原，配色随主题） ---------- */
+input[type="checkbox"]{position:absolute!important;width:1px!important;height:1px!important;margin:0!important;
+  opacity:0!important;pointer-events:none!important;clip-path:inset(50%)}
+input[type="checkbox"]+.tick{flex:0 0 auto;width:21px;height:21px;border:2px solid var(--hair2);border-radius:6px;
+  display:inline-flex;align-items:center;justify-content:center;background:transparent;color:transparent;
+  font-size:14px;font-weight:700;line-height:1;transform-style:preserve-3d;
+  transition:background-color 1.15s,border-color 1.15s,color 1.15s,transform .32s cubic-bezier(.34,1.45,.64,1),box-shadow .25s}
+input[type="checkbox"]+.tick::before{content:"\2713";transform:scale(.55);transition:transform .28s}
+input[type="checkbox"]:checked+.tick{background:var(--acc);border-color:var(--acc);color:var(--on-acc,#0b0d12);
+  transform:scale(1.08) rotateZ(360deg) rotateY(360deg)}
+input[type="checkbox"]:checked+.tick::before{transform:scale(1)}
+label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{border-color:var(--acc);background:var(--acc-soft);transform:scale(1.04)}
+input[type="checkbox"]:focus-visible+.tick{outline:none;border-color:var(--acc);box-shadow:0 0 0 3px var(--acc-soft2)}
+input[type="checkbox"]:disabled+.tick{opacity:.45;cursor:not-allowed}
+@media(prefers-reduced-motion:reduce){input[type="checkbox"]+.tick,input[type="checkbox"]+.tick::before{transition:none}}
 input[type=text],input[type=password],input[type=number],input[type=email],input[type=date],input[type=time],select,textarea{
   width:100%;background:var(--panel2);border:1px solid var(--hair);border-radius:var(--r-sm);
   color:var(--txt);padding:11px 13px;font-size:14px;font-family:inherit;outline:none;transition:border .15s,box-shadow .15s}
@@ -9504,6 +9520,38 @@ applyAutoView();applyAIToolView();
 setupLongPressReorder(document.querySelector('#tab-autos'),REORDER_KEYS.autos);
 setupLongPressReorder(document.querySelector('#tab-settings'),REORDER_KEYS.settings);
 bootstrap();
+</script>
+<script>
+/* 勾选按钮：为每个复选框补一个可见的勾选块（原生 input 仍保留焦点与键盘） */
+(function(){
+  try{
+    function skin(cb){
+      try{
+        if(!cb||cb.type!=='checkbox'||cb.__tick)return;
+        var t=document.createElement('span');
+        t.className='tick';t.setAttribute('aria-hidden','true');
+        cb.insertAdjacentElement('afterend',t);cb.__tick=t;
+      }catch(e){}
+    }
+    function scan(root){
+      try{
+        if(!root)return;
+        if(root.nodeType===1&&root.matches&&root.matches('input[type="checkbox"]'))skin(root);
+        var list=root.querySelectorAll?root.querySelectorAll('input[type="checkbox"]'):[];
+        for(var i=0;i<list.length;i++)skin(list[i]);
+      }catch(e){}
+    }
+    function boot(){
+      scan(document);
+      try{
+        new MutationObserver(function(ms){
+          for(var i=0;i<ms.length;i++){var an=ms[i].addedNodes;for(var j=0;j<an.length;j++)scan(an[j])}
+        }).observe(document.body,{childList:true,subtree:true});
+      }catch(e){}
+    }
+    if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
+  }catch(e){}
+})();
 </script>
 </body>
 </html>
