@@ -1310,6 +1310,65 @@ html[data-component="sketch"] #btnPanelOut::before{content:"";position:absolute;
   html[data-component="focus"] #accountTop{max-width:104px!important;padding:7px 7px;font-size:10.5px}
   html[data-component="focus"] #btnPanelOut{padding:7px 9px 7px 18px;font-size:10.5px}
 }
+
+/* ---------- 移植批次二：uiverse 组件（滑动分段 / 圆形勾选 / 胶囊提示 / 细进度 / 3D 统计卡） ---------- */
+
+/* 1. 分段控件：滑动高亮胶囊（令牌驱动，随 8 套配色自动走） */
+.seg.segx{position:relative}
+.seg.segx .segx-hl{position:absolute;left:0;top:0;width:0;height:0;border-radius:999px;opacity:0;
+  background:var(--acc-soft);border:1px solid var(--acc-border-strong,var(--acc));
+  box-shadow:0 0 18px -7px var(--tg-glow),inset 0 1px 0 rgba(255,255,255,.08);
+  transition:left .3s cubic-bezier(.32,.72,0,1),width .3s cubic-bezier(.32,.72,0,1),top .18s ease,height .18s ease,opacity .22s ease;
+  pointer-events:none;z-index:0}
+.seg.segx .segx-hl.ready{opacity:1}
+.seg.segx button{position:relative;z-index:1;background:transparent!important;border-color:transparent!important;box-shadow:none!important;transition:color .2s ease,transform .2s ease}
+.seg.segx button.on{background:transparent!important;border-color:transparent!important;color:var(--acc)!important}
+.seg.segx button.on:active{transform:none}
+.seg.segx button:not(.on){color:var(--dim)!important}
+.seg.segx button:not(.on):hover{color:var(--txt)!important}
+html[data-theme="light"] .seg.segx .segx-hl{background:var(--acc-soft2,var(--acc-soft));border-color:var(--acc-border,var(--acc));
+  box-shadow:0 2px 7px -4px var(--acc-shadow,rgba(0,0,0,.3)),0 0 0 1px var(--acc-border-soft)}
+
+/* 2. 圆形发光勾选（覆盖方形翻转块，保留打勾动画） */
+input[type="checkbox"]+.tick{width:22px;height:22px;border-radius:50%;border-color:var(--acc-border,var(--hair2));
+  transition:background-color .3s,border-color .3s,color .22s,transform .3s cubic-bezier(.34,1.45,.64,1),box-shadow .3s}
+input[type="checkbox"]:checked+.tick{transform:scale(1.06);border-color:var(--acc);
+  background:radial-gradient(circle at 32% 26%,var(--acc) 0%,var(--acc-deep,var(--acc)) 82%);
+  color:var(--on-acc,#0b0d12);
+  box-shadow:0 0 0 1px var(--acc-border-strong,var(--acc)),0 0 14px -3px var(--tg-glow),0 0 30px -10px var(--tg-glow),inset 0 1px 0 rgba(255,255,255,.35)}
+label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background:var(--acc-soft);
+  box-shadow:0 0 0 1px var(--acc-border),0 0 12px -5px var(--tg-glow)}
+
+/* 3. 胶囊提示：深色小药丸 + 勾选徽标 */
+.toast{display:flex;align-items:center;gap:8px;padding:10px 14px;border-radius:999px;
+  background:linear-gradient(180deg,var(--panel2),var(--panel));
+  border:1px solid var(--acc-border,var(--hair2));color:var(--txt);font-size:12.5px;font-weight:500;
+  box-shadow:0 12px 30px -18px rgba(0,0,0,.85),0 0 22px -12px var(--tg-glow)}
+.toast::before{content:"\2713";flex:none;display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;
+  background:var(--acc);color:var(--on-acc,#0b0d12);font-size:10px;font-weight:800;line-height:1}
+.toast.err{border-color:var(--err);box-shadow:0 12px 30px -18px rgba(0,0,0,.85)}
+.toast.err::before{content:"!";background:var(--err);color:#fff}
+
+/* 4. 细进度条（AI 试跑进行中） */
+.slim-prog{position:relative;height:4px;margin:12px 0 6px;border-radius:999px;background:var(--acc-soft);overflow:hidden}
+.slim-prog>i{position:absolute;top:0;bottom:0;left:-42%;width:42%;border-radius:999px;
+  background:linear-gradient(90deg,transparent,var(--acc),transparent);
+  box-shadow:0 0 12px -1px var(--tg-glow);animation:slimSlide 1.3s cubic-bezier(.45,0,.55,1) infinite}
+@keyframes slimSlide{0%{left:-42%}100%{left:100%}}
+@media(prefers-reduced-motion:reduce){.slim-prog>i{animation:none;left:0;width:100%;opacity:.55}}
+
+/* 5. 3D 悬停统计卡（四角括号，移动端自动降级为静态括号） */
+.card.stat-card{position:relative;transition:transform .45s cubic-bezier(.32,.72,0,1),box-shadow .45s ease;transform-style:preserve-3d}
+.card.stat-card::before,.card.stat-card::after{content:"";position:absolute;width:13px;height:13px;pointer-events:none;
+  border:1.5px solid var(--acc);opacity:.26;transition:opacity .3s ease,transform .3s ease}
+.card.stat-card::before{top:9px;left:9px;border-right:0;border-bottom:0;border-top-left-radius:6px}
+.card.stat-card::after{bottom:9px;right:9px;border-left:0;border-top:0;border-bottom-right-radius:6px}
+@media(hover:hover){
+  .card.stat-card:hover{transform:perspective(760px) rotateX(3.5deg) rotateY(-3.5deg) translateY(-2px);
+    box-shadow:0 18px 40px -28px var(--acc-shadow),0 0 0 1px var(--acc-border)}
+  .card.stat-card:hover::before,.card.stat-card:hover::after{opacity:.95;transform:scale(1.1)}
+}
+@media(prefers-reduced-motion:reduce){.card.stat-card{transition:none}.card.stat-card:hover{transform:none}}
 </style>
 </head>
 <body>
@@ -2625,6 +2684,7 @@ html[data-component="sketch"] #btnPanelOut::before{content:"";position:absolute;
             <button class="ghost" type="button" id="aiRunSave" disabled onclick="saveAIRunScript()">保存为停用任务</button>
             <button class="ghost" type="button" id="aiRunEdit" disabled onclick="editAIRunScript()">填入表单核对</button>
           </div>
+          <div class="slim-prog hidden" id="aiRunProg" aria-hidden="true"><i></i></div>
           <div class="ai-orb-wrap hidden" id="aiRunOrb"><span class="ai-orb" aria-hidden="true">生成中</span><span class="ai-orb-t">AI 正在逐步试跑，每一步的观察与判断都会写进下方轨迹</span></div>
           <pre id="aiRunTrace" class="hint" role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto"></pre>
         </div>
@@ -6572,6 +6632,7 @@ function renderAIRunText(data){
   if(data.final_note)rows.push('\n结束：'+data.final_note);
   $('#aiRunTrace').textContent=rows.join('\n');
   const orb=$('#aiRunOrb');if(orb)orb.classList.toggle('hidden',data.status!=='running');
+  const prog=$('#aiRunProg');if(prog)prog.classList.toggle('hidden',data.status!=='running');
 }
 async function startAIRun(){
   const c=accountContext(),target=$('#aiRunTarget').value.trim(),goal=$('#aiRunGoal').value.trim();
@@ -10309,6 +10370,73 @@ bootstrap();
           for(var i=0;i<ms.length;i++){var an=ms[i].addedNodes;for(var j=0;j<an.length;j++)scan(an[j])}
         }).observe(document.body,{childList:true,subtree:true});
       }catch(e){}
+    }
+    if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
+  }catch(e){}
+})();
+</script>
+<script>
+/* 分段控件：滑动高亮胶囊（uiverse 移植，纯增强；失败时保留原按钮样式） */
+(function(){
+  try{
+    var segs=[];
+    function paint(seg,animate){
+      try{
+        var hl=seg.__segxHl;if(!hl)return;
+        var on=seg.querySelector('button.on');
+        if(!on){if(hl.classList.contains('ready'))hl.classList.remove('ready');return}
+        var w=on.offsetWidth,h=on.offsetHeight;
+        if(!w||!h)return;
+        if(!animate)hl.style.transition='none';
+        hl.style.left=on.offsetLeft+'px';hl.style.top=on.offsetTop+'px';
+        hl.style.width=w+'px';hl.style.height=h+'px';
+        if(!hl.classList.contains('ready'))hl.classList.add('ready');
+        if(!animate){void hl.offsetWidth;hl.style.transition='';}
+      }catch(e){}
+    }
+    function init(seg){
+      try{
+        if(!seg||seg.__segxHl)return;
+        if(!seg.querySelectorAll||seg.querySelectorAll('button').length<2)return;
+        seg.classList.add('segx');
+        var hl=document.createElement('span');
+        hl.className='segx-hl';hl.setAttribute('aria-hidden','true');
+        seg.insertBefore(hl,seg.firstChild);
+        seg.__segxHl=hl;segs.push(seg);
+        paint(seg,false);
+        try{
+          new MutationObserver(function(){paint(seg,true)}).observe(seg,{childList:true,subtree:true,attributes:true,attributeFilter:['class']});
+        }catch(e){}
+        setTimeout(function(){paint(seg,false)},260);
+      }catch(e){}
+    }
+    function scan(root){
+      try{
+        if(!root||root.nodeType!==1)return;
+        if(root.matches&&root.matches('.seg'))init(root);
+        var list=root.querySelectorAll?root.querySelectorAll('.seg'):[];
+        for(var i=0;i<list.length;i++)init(list[i]);
+      }catch(e){}
+    }
+    document.addEventListener('click',function(e){
+      try{
+        var t=e.target;
+        while(t&&t!==document&&!(t.classList&&t.classList.contains('seg')))t=t.parentNode;
+        if(t&&t.classList&&t.classList.contains('seg'))paint(t,true);
+      }catch(e){}
+      setTimeout(function(){for(var i=0;i<segs.length;i++)paint(segs[i],true)},140);
+    },true);
+    document.addEventListener('visibilitychange',function(){for(var i=0;i<segs.length;i++)paint(segs[i],false)});
+    window.addEventListener('resize',function(){for(var i=0;i<segs.length;i++)paint(segs[i],false)});
+    function boot(){
+      scan(document.body);
+      try{
+        new MutationObserver(function(ms){
+          for(var i=0;i<ms.length;i++){var an=ms[i].addedNodes;for(var j=0;j<an.length;j++)scan(an[j])}
+        }).observe(document.body,{childList:true,subtree:true});
+      }catch(e){}
+      setTimeout(function(){for(var i=0;i<segs.length;i++)paint(segs[i],false)},320);
+      setTimeout(function(){for(var i=0;i<segs.length;i++)paint(segs[i],false)},1200);
     }
     if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
   }catch(e){}

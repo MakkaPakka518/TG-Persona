@@ -1772,10 +1772,19 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(html.includes('<span class="lg-wm" id="pvWm">TG PERSONA</span>'));
     assert(html.includes("chromaticAssemble($('#pvWm'),$('#pvDot'))"));
     // uiverse 组件移植：开关发光 / 按钮霓虹 / 聚焦环 / ghost 扫光 / AI 试跑光球
-    assert(html.includes('0 0 12px -3px var(--tg-glow)'));
+    assert(html.includes('0 0 16px -1px var(--tg-glow)'));
     assert(html.includes('html[data-theme="dark"] .btn{box-shadow'));
     assert(html.includes('inset 0 0 14px var(--acc-soft)'));
     assert(html.includes('.ghost::before{content:""'));
+    // uiverse 批次二：滑动分段 / 圆形勾选 / 胶囊提示 / 细进度 / 3D 统计卡
+    assert(html.includes('.seg.segx .segx-hl{position:absolute'));
+    assert(html.includes("seg.classList.add('segx')"));
+    assert(html.includes('input[type="checkbox"]+.tick{width:22px;height:22px;border-radius:50%'));
+    assert(html.includes('input[type="checkbox"]:checked+.tick{transform:scale(1.06)'));
+    assert(html.includes('.toast::before{content:"\\2713"'));
+    assert(html.includes('.slim-prog>i{position:absolute'));
+    assert(html.includes('class="slim-prog hidden" id="aiRunProg"'));
+    assert(html.includes('.card.stat-card::before'));
     assert(html.includes('class="ai-orb-wrap hidden" id="aiRunOrb"'));
     assert(html.includes("orb.classList.toggle('hidden',data.status!=='running')"));
     assert(html.includes('<div class="af-spacer" aria-hidden="true"></div>'));
