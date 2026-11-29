@@ -1328,7 +1328,7 @@ html[data-component="sketch"] #btnPanelOut::before{content:"";position:absolute;
   </div>
   <div class="pv-wrap">
     <div class="pv-head">
-      <div class="pv-brand"><span class="pv-dot"></span>TG PERSONA <em>人形分身</em></div>
+      <div class="pv-brand"><span class="pv-dot" id="pvDot"></span><span class="lg-wm" id="pvWm">TG PERSONA</span> <em>人形分身</em></div>
       <div class="pv-slogan">登录你自己的 Telegram 账号，在群里以你的身份接话、签到、抢注、保号</div>
     </div>
     <div class="pv-win">
@@ -7102,9 +7102,11 @@ function previewGateVisible(){
 }
 function showAuthLanding(){
   const pv=$('#previewGate');if(!pv)return;
+  const wasHidden=pv.classList.contains('hidden');
   panelLocked=true;stopPanelTimers();
   const g=$('#loginGate');if(g)g.classList.add('hidden');
   pv.classList.remove('hidden');
+  if(wasHidden)chromaticAssemble($('#pvWm'),$('#pvDot'));
 }
 let panelAuthed=false;
 function requireAuth(){

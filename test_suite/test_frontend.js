@@ -1769,6 +1769,8 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(html.includes('<span class="lg-wm" id="lgWm">'));
     assert(html.includes('function chromaticAssemble('));
     assert(html.includes("chromaticAssemble($('#lgWm'),$('#lgDot'))"));
+    assert(html.includes('<span class="lg-wm" id="pvWm">TG PERSONA</span>'));
+    assert(html.includes("chromaticAssemble($('#pvWm'),$('#pvDot'))"));
     assert(html.includes('<div class="af-spacer" aria-hidden="true"></div>'));
     assert(html.includes("document.documentElement.style.setProperty('--hdr-h'"));
     assert(html.includes('.af-links{display:flex;align-items:center;justify-content:center'));
