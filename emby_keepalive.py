@@ -721,7 +721,7 @@ async def _run_job(db, key: str, job_id: int, notify=None) -> None:
         db.commit()
         return
     cfg = get_config(db)
-    _set_live(key, running=True, job_id=job_id, account=account["name"],
+    _set_live(key, running=True, job_id=job_id, account=account["name"], mode=row["kind"],
               current="准备开始", progress=3, steps=[], item="", bytes=0, started_at=_now())
     try:
         result = await run_keepalive(db, account, job_id, manual=(row["kind"] == "manual"),
@@ -738,7 +738,7 @@ async def _run_job(db, key: str, job_id: int, notify=None) -> None:
     finally:
         # 完成后清空实时快照：历史在 emby_runs，保活中心不该一直挂着上一次任务的步骤
         _set_live(key, running=False, current="", progress=0, steps=[], item="",
-                  bytes=0, job_id=0, started_at=0)
+                  bytes=0, job_id=0, started_at=0, mode="")
 
 
 def _finish(db, key: str, account: dict, job_id: int, result: dict, cfg: dict, notify) -> None:

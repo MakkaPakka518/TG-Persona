@@ -1776,6 +1776,15 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(html.includes('html[data-theme="dark"] .btn{box-shadow'));
     assert(html.includes('inset 0 0 14px var(--acc-soft)'));
     assert(html.includes('.ghost::before{content:""'));
+    // ThreeUI 批次三：账号检测 HUD / 桌面邻近 Dock / 任务健康线框插图
+    assert(html.includes('.hud{position:relative;margin:10px 0 12px'));
+    assert(html.includes('id="kaHud"'));
+    assert(html.includes('function kaHudSync(live)'));
+    assert(html.includes('kaHudSync(live);'));
+    assert(html.includes("live.mode==='probe'"));
+    assert(html.includes('@media(min-width:901px) and (hover:hover)'));
+    assert(html.includes('id="wfHealth"'));
+    assert(html.includes('ctx.moveTo(cx,top)'));
     // uiverse 批次二：滑动分段 / 圆形勾选 / 胶囊提示 / 细进度 / 3D 统计卡
     assert(html.includes('.seg.segx .segx-hl{position:absolute'));
     assert(html.includes("seg.classList.add('segx')"));
