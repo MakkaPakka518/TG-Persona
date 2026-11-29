@@ -1765,6 +1765,10 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     // 内容少的页面页脚也要贴底：main 纵向 flex + 弹性空档
     assert(html.includes('display:flex;flex-direction:column;min-height:calc(100dvh - var(--hdr-h,78px))'));
     assert(html.includes('.af-spacer{flex:1 1 auto;min-height:44px}'));
+    // 登录页项目名：色散拼合动画
+    assert(html.includes('<span class="lg-wm" id="lgWm">'));
+    assert(html.includes('function chromaticAssemble('));
+    assert(html.includes("chromaticAssemble($('#lgWm'),$('#lgDot'))"));
     assert(html.includes('<div class="af-spacer" aria-hidden="true"></div>'));
     assert(html.includes("document.documentElement.style.setProperty('--hdr-h'"));
     assert(html.includes('.af-links{display:flex;align-items:center;justify-content:center'));

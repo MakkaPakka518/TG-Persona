@@ -559,6 +559,9 @@ body.reorder-active .card.fold>.fold-h{cursor:grabbing}
 .pv-star svg{width:17px;height:17px}
 .lg-logo{display:flex;align-items:center;justify-content:center;gap:10px;font-size:20px;font-weight:800;letter-spacing:.4px}
 .lg-logo .dot{width:10px;height:10px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 4px var(--acc-soft)}
+.lg-wm{display:inline-flex;align-items:baseline;white-space:nowrap}
+.lg-wm span{display:inline-block;will-change:transform,opacity,filter}
+@media (prefers-reduced-motion:reduce){.lg-wm span{transform:none!important;opacity:1!important;filter:none!important;text-shadow:none!important}}
 .lg-logo .tagline{font-size:11px;color:var(--dim);font-weight:400;letter-spacing:1px}
 .lg-sub{text-align:center;color:var(--sub);font-size:12.5px;margin:8px 0 22px}
 .steps{display:flex;gap:6px;margin-bottom:20px}
@@ -1354,7 +1357,7 @@ html[data-component="sketch"] #btnPanelOut::before{content:"";position:absolute;
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.6l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8L3.5 9.8l5.9-.9z"/></svg>
         </a>
       </div>
-      <div class="lg-logo"><span class="dot"></span>TG PERSONA <span style="font-size:11px;color:var(--dim);font-weight:400">人形分身</span></div>
+      <div class="lg-logo"><span class="dot" id="lgDot"></span><span class="lg-wm" id="lgWm">TG PERSONA</span> <span style="font-size:11px;color:var(--dim);font-weight:400">人形分身</span></div>
       <div class="lg-sub">输入面板密码进入控制台</div>
       <div id="lgBody"></div>
       <div class="tgerr" id="lgErr"></div>
@@ -7119,6 +7122,46 @@ function starRepoHint(){
 }
 
 // ---------- 面板登录 ----------
+function chromaticAssemble(node,dot){
+  if(!node)return;
+  let chars=[...node.querySelectorAll('span')];
+  if(!chars.length){
+    const str=node.textContent;node.textContent='';
+    for(const ch of str){const sp=document.createElement('span');sp.textContent=ch===' '?'\u00a0':ch;node.appendChild(sp);}
+    chars=[...node.querySelectorAll('span')];
+  }
+  const reset=()=>{
+    chars.forEach(el=>{el.style.transform='';el.style.opacity='';el.style.filter='';el.style.textShadow=''});
+    if(dot){dot.style.transform='';dot.style.opacity=''}
+  };
+  if(node._raf){cancelAnimationFrame(node._raf);node._raf=0}
+  reset();
+  if(window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches)return;
+  let seed=7719;
+  const R=()=>{seed+=0x6D2B79F5;let t=seed;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296};
+  const jit=chars.map(()=>[R()*2-1,R()*2-1,R()]);
+  const DUR=820,t0=performance.now(),easeOut=t=>1-Math.pow(1-t,3);
+  if(dot){dot.style.transform='scale(.55)';dot.style.opacity='0'}
+  const frame=now=>{
+    const p=Math.min(1,(now-t0)/DUR);
+    for(let i=0;i<chars.length;i++){
+      const j=jit[i],a=easeOut(Math.min(1,Math.max(0,p*1.5-j[2]*0.5))),el=chars[i];
+      el.style.transform=`translate(${(j[0]*26*(1-a)).toFixed(1)}px,${(j[1]*15*(1-a)).toFixed(1)}px) scale(${(1.16-0.16*a).toFixed(3)})`;
+      el.style.opacity=Math.min(1,a*1.6).toFixed(3);
+      const sep=(1-a)*8;
+      el.style.textShadow=sep>0.4?`${(-sep).toFixed(1)}px 0 rgba(255,64,72,.85),${sep.toFixed(1)}px 0 rgba(64,255,190,.8),0 ${(sep*0.55).toFixed(1)}px rgba(96,124,255,.8)`:'none';
+      el.style.filter=sep>0.7?`blur(${(sep*0.3).toFixed(2)}px)`:'none';
+    }
+    if(dot){
+      const d=Math.min(1,Math.max(0,(p-0.26)/0.3));
+      dot.style.opacity=Math.min(1,d*1.6).toFixed(3);
+      dot.style.transform=`scale(${(0.55+0.45*easeOut(d)).toFixed(3)})`;
+    }
+    if(p<1)node._raf=requestAnimationFrame(frame);
+    else{node._raf=0;reset();}
+  };
+  node._raf=requestAnimationFrame(frame);
+}
 function showLoginGate(force){
   const gate=$('#loginGate');if(!gate)return;
   const pv=$('#previewGate');if(pv)pv.classList.add('hidden');
@@ -7126,6 +7169,7 @@ function showLoginGate(force){
   if(!force&&!gate.classList.contains('hidden'))return;
   panelLocked=true;stopPanelTimers();
   gate.classList.remove('hidden');
+  chromaticAssemble($('#lgWm'),$('#lgDot'));
   $('#lgErr').style.display='none';
   $('#lgBody').innerHTML=`
     <label>面板访问密码</label>
