@@ -241,8 +241,8 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(html.includes('function sketchSync(')&&html.includes('FocusSwitchSet.adoptTheme(chk.checked?'));
     assert(html.includes('skMount.setAttribute(\'aria-hidden\',c===\'sketch\''));
     assert(!html.includes('input:checked+.sk-box'));
-    assert(html.includes('.comp-sketch-wrap .sk-switch{font-size:25px'));
-    assert(html.includes('  .comp-sketch-wrap .sk-switch{font-size:20px}'));
+    assert(html.includes('.comp-sketch-wrap .sk-switch{font-size:23px'));
+    assert(html.includes('  .comp-sketch-wrap .sk-switch{font-size:19px}'));
     assert(html.includes('开关是手绘的日月、云层与夜空。')&&!html.includes('同款墨线纸片'));
   });
   await test('勾选按钮改为翻转打勾并自动补块',async()=>{
