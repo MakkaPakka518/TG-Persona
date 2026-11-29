@@ -268,7 +268,7 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(html.includes('window.openBurnConfirm();'));
     assert(!html.includes('async function btnPanelOut(){'));
     assert(html.includes("AccountBurn.play({originEl:btn,dest:gate,mode:'consume'})"));
-    assert(html.includes("AccountBurn.play({originEl:hold,dest:gate,mode:'reveal'})"));
+    assert(html.includes("AccountBurn.play({originEl:hold,dest:landing,mode:'reveal'})"));
     assert(html.includes("if(!played)await BurnFX.run({glow:.92,label:'正在验证…'")===false);
     assert(html.includes("await BurnFX.run({glow:1,label:'正在退出…'"));
     assert(html.indexOf("await api('/api/panel/login'")<html.indexOf("mode:'consume'"));
@@ -1711,6 +1711,7 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
       assert(html.includes('data-demo="'+key+'"'));
       assert(html.includes('data-scene="'+key+'"'));
     }
+    assert(html.includes('人形分身能干什么？'));
     assert(html.includes('验证码已识别'));
     assert(html.includes('群聊水群')&&html.includes('class="demo-typing"'));
     assert(html.includes('浏览详情页 · 自动起播')&&html.includes('模拟拖动进度'));
@@ -1735,6 +1736,8 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(html.includes('if(main&&!host.dataset.built)')||html.includes('if(host&&main&&!host.dataset.built)'));
     const logout=slice('async function doBurnLogout(){','toast(\'已退出面板\');');
     assert(logout.includes('showAuthLanding()')&&!logout.includes('showLoginGate(true)'));
+    assert(logout.includes("const landing=$('#previewGate')")&&logout.includes('dest:landing'));
+    assert(html.includes('.ab-dest>#previewGate{'));
     assert(html.includes("toast('已退出全部设备');showAuthLanding()"));
     assert(html.includes('.pv-login{')&&html.includes('.pv-foot{'));
   });

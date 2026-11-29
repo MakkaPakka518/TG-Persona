@@ -953,6 +953,7 @@ html[data-theme="dark"] .seg button.on{background:var(--acc-soft);border-color:v
 .ab-stage canvas{visibility:visible!important}
 .ab-dest{position:absolute;inset:0;z-index:1;pointer-events:none}
 .ab-dest>#loginGate{position:absolute!important;inset:0!important;z-index:1!important;pointer-events:none!important}
+.ab-dest>#previewGate{position:absolute!important;inset:0!important;z-index:1!important;pointer-events:none!important}
 .ab-stage .delete-content,.ab-stage .signin-content,.ab-stage .hold-btn-wrap{display:none!important}
 .ab-stage .hold-btn-wrap{position:absolute;left:0;top:0;width:2px;height:2px;opacity:0}
 .ab-stage #hold-btn{position:fixed;width:2px;height:2px;min-width:0;padding:0;border:0;background:transparent;opacity:0;pointer-events:none;overflow:visible}
@@ -1387,7 +1388,7 @@ html[data-component="sketch"] #btnPanelOut::before{content:"";position:absolute;
       <div class="demo-head">
         <div>
           <span class="demo-kicker">功能演示</span>
-          <div class="demo-title">人形分身自动跑</div>
+          <div class="demo-title">人形分身能干什么？</div>
         </div>
         <div class="demo-tabs" role="tablist" aria-label="功能演示">
           <button class="demo-tab on" type="button" role="tab" aria-selected="true" data-demo="signin">签到</button>
@@ -7010,7 +7011,10 @@ async function doBurnLogout(){
   window.__bcBusy&&window.__bcBusy(true);
   const hold=$('#bcHold');
   const gate=$('#loginGate');
-  gate.classList.remove('hidden');
+  // 火焰下面直接铺未登录首页：烧完就留在演示界面，不再先露出登录框
+  gate.classList.add('hidden');
+  showAuthLanding();
+  const landing=$('#previewGate');
   const le=$('#lgErr');if(le)le.style.display='none';
   try{if(typeof reloadCaptcha==='function')reloadCaptcha()}catch(e){}
   const finish=async()=>{
@@ -7021,7 +7025,7 @@ async function doBurnLogout(){
     showAuthLanding();
   };
   let played=false;
-  try{played=await AccountBurn.play({originEl:hold,dest:gate,mode:'reveal'})}catch(e){}
+  try{played=await AccountBurn.play({originEl:hold,dest:landing,mode:'reveal'})}catch(e){}
   closeBurnConfirm(true);
   if(played){await finish()}
   else{await BurnFX.run({glow:1,label:'正在退出…',onBlack:finish})}
