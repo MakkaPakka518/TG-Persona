@@ -244,6 +244,9 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(html.includes('.comp-sketch-wrap .sk-switch{font-size:23px'));
     assert(html.includes('  .comp-sketch-wrap .sk-switch{font-size:19px}'));
     assert(html.includes('html[data-component="sketch"] #btnTheme{width:84px;height:var(--sk-chip)'));
+    assert(html.includes('border:2px solid #221d16'));
+    assert(html.includes('html[data-theme="dark"] .sk-switch .sk-box{border-color:#e9dfc7;'));
+    assert(!html.includes('border-color:#0f1319'));
     assert(html.includes('html[data-component="sketch"] #btnTheme .sk-switch{font-size:14.4px}'));
     assert(html.includes('box-shadow:3px 4px 0 1px rgba(26,26,26,.22)')&&!html.includes('rgba(34,29,22,.22)'));
     assert(html.includes('.sk-switch{position:relative;display:block;margin:0;'));
