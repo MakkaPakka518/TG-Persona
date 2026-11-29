@@ -2369,7 +2369,7 @@ let tgUseCustomApi=false, tgQrId='', tgQrImage='', tgQrStatus='', tgQrError='', 
 try{selectedAccount=localStorage.getItem('tgp_selected_id')||'default'}catch(e){}
 function accountContext(){return {id:selectedAccount,epoch:accountEpoch}}
 function isCurrentAccount(c){return c.id===selectedAccount&&c.epoch===accountEpoch}
-function accountScoped(path){return !/^\/api\/(?:panel(?:\/|$)|accounts(?:\/|$)|backups(?:\/|$)|migration(?:\/|$)|icon-libraries(?:\/|$|\?)|icons(?:\/|$|\?)|version(?:\?|$)|update(?:\/|$|\?))/.test(path)}
+function accountScoped(path){return !/^\/api\/(?:panel(?:\/|$)|accounts(?:\/|$)|backups(?:\/|$)|migration(?:\/|$)|icon-libraries(?:\/|$|\?)|icons(?:\/|$|\?)|version(?:\?|$)|update(?:\/|$|\?)|ui-order(?:\/|$|\?))/.test(path)}
 function staleAccountError(){const e=new Error('');e.staleAccount=true;return e}
 function apiErrorMessage(data,status){
   for(const value of [data?.error,data?.detail,data?.message]){
@@ -2632,11 +2632,29 @@ function reorderCards(section,ids){
   for(const card of ordered)anchor.parentNode.insertBefore(card,anchor);
   anchor.remove();
 }
-function saveReorder(section,key){
-  try{localStorage.setItem(key,JSON.stringify(outerFoldCards(section).map(c=>c.id).filter(Boolean)))}catch(e){}
+let uiOrderCache=null,uiOrderPromise=null;
+function uiOrderName(key){return key===REORDER_KEYS.settings?'settings':'autos'}
+function loadUiOrder(){
+  if(uiOrderCache)return Promise.resolve(uiOrderCache);
+  if(!uiOrderPromise)uiOrderPromise=api('/api/ui-order').then(d=>{uiOrderCache=d||{};return uiOrderCache}).catch(e=>{uiOrderPromise=null;throw e});
+  return uiOrderPromise;
 }
-function restoreReorder(section,key){
-  try{const ids=JSON.parse(localStorage.getItem(key)||'[]');if(Array.isArray(ids)&&ids.length)reorderCards(section,ids)}catch(e){}
+function saveReorder(section,key){
+  const ids=outerFoldCards(section).map(c=>c.id).filter(Boolean);
+  try{localStorage.setItem(key,JSON.stringify(ids))}catch(e){}
+  const name=uiOrderName(key);
+  if(uiOrderCache)uiOrderCache[name]=ids;
+  api('/api/ui-order',{method:'PUT',body:JSON.stringify({section:name,order:ids})})
+    .then(d=>{if(uiOrderCache)uiOrderCache[name]=Array.isArray(d.order)?d.order:ids})
+    .catch(e=>toast('排序已保存在本机，服务器同步失败：'+e.message,true));
+}
+async function restoreReorder(section,key){
+  let ids=[];
+  try{const d=await loadUiOrder();ids=Array.isArray(d[uiOrderName(key)])?d[uiOrderName(key)]:[]}catch(e){}
+  if(!ids.length){
+    try{const local=JSON.parse(localStorage.getItem(key)||'[]');if(Array.isArray(local))ids=local}catch(e){}
+  }
+  if(ids.length)reorderCards(section,ids);
 }
 function reorderCleanup(state,save){
   if(!state)return;

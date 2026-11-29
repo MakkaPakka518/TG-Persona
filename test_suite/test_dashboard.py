@@ -36,6 +36,19 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
              json.dumps(detail or {}, ensure_ascii=False)))
         self.b['conn'].commit()
 
+    async def test_ui_order_is_stored_on_server(self):
+        empty = await self.b['get_ui_order']()
+        self.assertEqual(empty['autos'], [])
+        order = ['registerHubCard', 'redpacketCard', 'gameCard', 'waterAiCard', 'signinCard',
+                 'aiTestCard', 'keepaliveCard', 'embyKaCard', 'customCard', 'aiAssistantCard']
+        saved = await self.b['put_ui_order']({'section': 'autos', 'order': order})
+        self.assertTrue(saved['ok'])
+        loaded = await self.b['get_ui_order']()
+        self.assertEqual(loaded['autos'], order)
+        settings = ['configIoCard', 'sysHubCard']
+        await self.b['put_ui_order']({'section': 'settings', 'order': settings})
+        self.assertEqual((await self.b['get_ui_order']())['settings'], settings)
+
     async def test_overview_hits_are_persistent_rule_hits(self):
         for ts, rule_id, ok in ((self.now_ts, 7, 1), (self.now_ts, 8, 0),
                                 (self.now_ts, -1, 1), (self.now_ts, 0, 1)):

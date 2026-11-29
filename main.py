@@ -592,7 +592,7 @@ def purge_hits(days=None):
 
 
 GLOBAL_SETTING_KEYS = {"tz", "theme", "log_keep_days", "uptime_since", "ocr_enabled", "icon_libraries",
-                       "default_account_hidden",
+                       "default_account_hidden", "ui_order_autos", "ui_order_settings",
                        "api_id", "api_hash",
                        "signin_global_enabled", "signin_global_start", "signin_global_end",
                        "auto_backup_enabled", "auto_backup_time", "auto_backup_account",
@@ -13647,6 +13647,52 @@ DEFAULTS = {"cooldown": "20", "delay": "1.0 3.0", "ignore_bots": "1", "theme": "
             "auto_backup_enabled": "0", "auto_backup_time": "04:30", "auto_backup_account": "default",
             "auto_backup_caption_password": "0", "auto_backup_last_run": "", "auto_backup_last_error": "",
             "auto_backup_last_file": ""}
+
+
+@app.get("/api/ui-order")
+async def get_ui_order():
+    """全局面板卡片顺序；存根库 settings，所有账号和设备共用。"""
+    allowed = {
+        "autos": ["registerHubCard", "redpacketCard", "gameCard", "waterAiCard", "signinCard",
+                  "aiTestCard", "keepaliveCard", "embyKaCard", "customCard", "aiAssistantCard"],
+        "settings": ["sysHubCard", "configIoCard", "acctHubCard", "apiHubCard", "learnHubCard"],
+    }
+    out = {}
+    for name, ids in allowed.items():
+        raw = get_setting("ui_order_" + name, "")
+        saved = []
+        try:
+            value = json.loads(raw) if raw else []
+        except Exception:
+            value = []
+        if isinstance(value, list):
+            saved = [x for x in value if isinstance(x, str) and x in ids]
+        out[name] = saved
+    return out
+
+
+@app.put("/api/ui-order")
+async def put_ui_order(body: dict):
+    allowed = {
+        "autos": {"registerHubCard", "redpacketCard", "gameCard", "waterAiCard", "signinCard",
+                  "aiTestCard", "keepaliveCard", "embyKaCard", "customCard", "aiAssistantCard"},
+        "settings": {"sysHubCard", "configIoCard", "acctHubCard", "apiHubCard", "learnHubCard"},
+    }
+    section = str(body.get("section") or "")
+    if section not in allowed:
+        raise HTTPException(400, "排序分区无效")
+    order = body.get("order")
+    if not isinstance(order, list):
+        raise HTTPException(400, "排序数据无效")
+    cleaned = []
+    for item in order:
+        if not isinstance(item, str) or item not in allowed[section]:
+            raise HTTPException(400, "排序包含未知卡片")
+        if item in cleaned:
+            raise HTTPException(400, "排序包含重复卡片")
+        cleaned.append(item)
+    set_setting("ui_order_" + section, json.dumps(cleaned))
+    return {"ok": True, "section": section, "order": cleaned}
 
 
 @app.get("/api/settings")

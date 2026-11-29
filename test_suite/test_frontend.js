@@ -1532,6 +1532,7 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(html.includes('#tab-autos>.card.fold>.fold-h .cnt')&&html.includes('#tab-settings>.card.fold>.fold-h .cnt'));
     assert(html.includes('.id-card .grow{flex:1;min-width:0}'));
     assert(html.includes('.reorder-ghost .cnt{display:none}')&&html.includes('function reorderLayoutTop'));
+    assert(html.includes("api('/api/ui-order'")&&html.includes("method:'PUT'")&&html.includes('ui-order(?:'));
     assert(html.includes("document.addEventListener('touchmove'")&&html.includes('{passive:false}'));
     const autos=['registerHubCard','redpacketCard','gameCard','waterAiCard','signinCard','aiTestCard','keepaliveCard','embyKaCard','customCard','aiAssistantCard'];
     let last=-1;for(const id of autos){const pos=html.indexOf('id="'+id+'"');assert(pos>last);last=pos;}
