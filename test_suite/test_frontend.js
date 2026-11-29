@@ -211,6 +211,37 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(html.includes("el.textContent='请输入图形验证码'"));
     assert(html.includes("fetch('/api/settings',{headers:{'Accept':'application/json'}}"));
   });
+  await test('主题组件：主题/组件两栏，右上角三件套成套切换',async()=>{
+    assert(html.includes('主题组件</span>'));
+    assert(html.includes('data-ap-tab="theme"')&&html.includes('data-ap-tab="component"'));
+    assert(html.includes('data-ap-pane="theme"')&&html.includes('data-ap-pane="component"'));
+    assert(html.includes('data-component-card="pixel"')&&html.includes('data-component-card="focus"')&&html.includes('data-component-card="sketch"'));
+    assert(html.includes('data-pixel-mirror')&&html.includes('data-fs-preview'));
+    assert(html.includes('id="fsMountTop"'));
+    assert(html.includes('customElements.define("focus-switch"'));
+    assert(html.includes('html[data-component="focus"] #btnTheme{'));
+    assert(html.includes('function applyComponent(')&&html.includes('ui_component:c'));
+    assert(html.includes("applyComponent(localStorage.getItem('tgp_component')||'pixel',false)"));
+    assert(html.includes("FocusSwitchSet.syncTheme(t)"));
+    assert(html.includes('.fs-mount .sr{'));
+  });
+  await test('专注去外框、三件套铁边收边，手绘组件用 sketchy 纸张描边',async()=>{
+    assert(html.includes('f=a*.008'));
+    assert(!html.includes('f=a*.046'));
+    assert(html.includes('html[data-component="focus"] #btnTheme::after'));
+    assert(html.includes('0 0 0 1.5px rgba(12,15,20,.62),inset 0 0 0 1px rgba(255,255,255,.45)'));
+    assert(html.includes('--focus-cap:45px')&&html.includes('height:var(--focus-cap)'));
+    assert(html.includes('--sk-chip:36px')&&html.includes('html[data-theme="dark"][data-component="sketch"] #accountTop'));
+    assert(html.includes('filter id="sketchy"')&&html.includes('feTurbulence')&&html.includes('feDisplacementMap'));
+    assert(html.includes('filter id="sketchy-sm"')&&html.includes('filter id="sketchy-md"'));
+    assert(html.includes('html[data-component="sketch"] #accountTop')&&html.includes('html[data-component="sketch"] #btnPanelOut'));
+    assert(html.includes('id="skMountTop"')&&html.includes('id="skChk"'));
+    assert(html.includes('sketch:{name:\'手绘\''));
+    assert(html.includes("input:checked~.sk-box"));
+    assert(html.includes('function sketchSync(')&&html.includes('FocusSwitchSet.adoptTheme(chk.checked?'));
+    assert(html.includes('skMount.setAttribute(\'aria-hidden\',c===\'sketch\''));
+    assert(!html.includes('input:checked+.sk-box'));
+  });
   await test('勾选按钮改为翻转打勾并自动补块',async()=>{
     assert(html.includes('input[type="checkbox"]+.tick{'));
     assert(html.includes('rotateZ(360deg) rotateY(360deg)'));
@@ -1000,7 +1031,10 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
   await test('日夜切换为像素开关：随主题取色、带音效、可无障碍切换',async()=>{
     assert(html.includes('id="themeToggleCanvas"')&&html.includes('role="switch"')&&html.includes('aria-checked="false"'));
     assert(!html.includes('id="icMoon"')&&!html.includes('id="icSun"'));
-    assert(html.includes('const PixelSwitch=')&&html.includes("PixelSwitch.set(t)")&&html.includes("PixelSwitch.sound(cur==='light')"));
+    assert(html.includes('const PixelSwitch=')&&html.includes("PixelSwitch.set(t)"));
+    assert(html.includes("PixelSwitch.sound(t==='light')")&&html.includes('const prevTheme=document.documentElement.dataset.theme'));
+    assert(!html.includes("PixelSwitch.sound(cur==='light')"));
+    assert(html.includes('paint(SUN,outA,t*1.2)')&&html.includes('paint(MOON,inA,(1-t)*1.2+0.02)'));
     assert(html.includes("const AC=window.AudioContext||window.webkitAudioContext"));
     assert(html.includes("ctx.createBiquadFilter()")&&html.includes("o.type='triangle'"));
     assert(html.includes("prefers-reduced-motion: reduce"));
@@ -1015,7 +1049,11 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(html.includes('#accountTop:hover,#btnPanelOut:hover{border-color:var(--acc)'));
     assert(html.includes('#accountTop,#btnPanelOut{height:31px}')&&html.includes('#accountTop,#btnPanelOut{height:28px}'));
     assert(html.includes('#accountTop,#btnPanelOut{height:33px}'));
-    assert(html.includes("#btnPanelOut{padding-inline:10px;font-size:0}")&&html.includes('#btnPanelOut::before{font-size:10.5px}'));
+    assert(html.includes('#btnPanelOut{padding-inline:20px 9px}')&&html.includes('#btnPanelOut::before{font-size:10.5px}'));
+    assert(!html.includes('content:"退出"'));
+    assert(html.includes('#btnPanelOut::before{content:"";position:absolute;left:10px'));
+    const accRule=(html.match(/#accountTop\{[^}]*appearance:none[^}]*\}/)||[''])[0];
+    assert(accRule.length>0&&!accRule.includes('svg+xml'));
     assert(html.includes('@media(max-width:390px)'));
   });
   await test('底部导航整条胶囊液态：任意位置拉出液团、断开液滴，不改按钮样式',async()=>{
