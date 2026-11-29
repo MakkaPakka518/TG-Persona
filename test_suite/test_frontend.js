@@ -1771,6 +1771,13 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(html.includes("chromaticAssemble($('#lgWm'),$('#lgDot'))"));
     assert(html.includes('<span class="lg-wm" id="pvWm">TG PERSONA</span>'));
     assert(html.includes("chromaticAssemble($('#pvWm'),$('#pvDot'))"));
+    // uiverse 组件移植：开关发光 / 按钮霓虹 / 聚焦环 / ghost 扫光 / AI 试跑光球
+    assert(html.includes('0 0 12px -3px var(--tg-glow)'));
+    assert(html.includes('html[data-theme="dark"] .btn{box-shadow'));
+    assert(html.includes('inset 0 0 14px var(--acc-soft)'));
+    assert(html.includes('.ghost::before{content:""'));
+    assert(html.includes('class="ai-orb-wrap hidden" id="aiRunOrb"'));
+    assert(html.includes("orb.classList.toggle('hidden',data.status!=='running')"));
     assert(html.includes('<div class="af-spacer" aria-hidden="true"></div>'));
     assert(html.includes("document.documentElement.style.setProperty('--hdr-h'"));
     assert(html.includes('.af-links{display:flex;align-items:center;justify-content:center'));
