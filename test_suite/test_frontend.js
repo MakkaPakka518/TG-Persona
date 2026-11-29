@@ -1745,8 +1745,8 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     const link='href="https://github.com/MakkaPakka518/TG-Persona" target="_blank" rel="noopener noreferrer"';
     assert(html.includes('class="lg-ico lg-star" id="lgStar"'));
     assert(!html.includes('>Star'));
-    assert.strictEqual(html.split(link).length-1,2);
-    assert.strictEqual(html.split('onclick="starRepoHint()"').length-1,2);
+    assert.strictEqual(html.split(link).length-1,3);
+    assert.strictEqual(html.split('onclick="starRepoHint()"').length-1,3);
     assert(html.includes('function starRepoHint(){')&&html.includes('点右上角 Star 就能点亮'));
     assert(html.includes('.lg-star:hover{color:#e3b341')&&html.includes('.pv-actions{position:fixed'));
     assert(html.includes('class="lg-ico lg-gh" id="lgGh" href="https://github.com/MakkaPakka518"'));
@@ -1755,6 +1755,16 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(html.includes('class="pv-ico pv-tg" id="previewTg" href="https://t.me/MakkaPakkaOvO"'));
     assert(html.includes('class="pv-ico pv-star" id="previewStar"')&&html.includes('.pv-star svg{width:17px;height:17px}'));
     assert(html.includes('border-radius:999px'));
+  });
+  await test('面板页脚居中放 Telegram、GitHub 与点星入口',async()=>{
+    assert(html.includes('<footer class="app-foot" id="appFoot">'));
+    assert(html.includes('id="footTg" href="https://t.me/MakkaPakkaOvO"'));
+    assert(html.includes('id="footGh" href="https://github.com/MakkaPakka518"'));
+    assert(html.includes('id="footStar" href="https://github.com/MakkaPakka518/TG-Persona"')&&html.includes('onclick="starRepoHint()"'));
+    assert(html.includes('.app-foot{display:flex;flex-direction:column;align-items:center'));
+    assert(html.includes('.af-links{display:flex;align-items:center;justify-content:center'));
+    // 页脚必须挂在 main 里、tabbar 之前，登录后的每个页面底部都能看到
+    assert(html.indexOf('id="appFoot"')>html.indexOf('id="tab-settings"')&&html.indexOf('id="appFoot"')<html.indexOf('<div class="tabbar">'));
   });
   await test('观看保号最近执行与账号详情左对齐',async()=>{
     const code=slice('function renderEmbyAccounts(){','box.onclick=e=>');

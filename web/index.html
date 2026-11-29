@@ -545,6 +545,13 @@ body.reorder-active .card.fold>.fold-h{cursor:grabbing}
   border:1px solid var(--hair);background:var(--panel);box-shadow:var(--sh);transition:color .16s ease,border-color .16s ease,transform .16s ease}
 .pv-ico:hover{color:var(--txt);border-color:var(--hair2);transform:translateY(-1px)}
 .pv-ico:active{transform:scale(.94)}
+/* ---------- 面板页脚 ---------- */
+.app-foot{display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:26px;padding:22px 0 4px;border-top:1px solid var(--hair)}
+.af-links{display:flex;align-items:center;justify-content:center;gap:9px}
+.af-links .lg-ico{width:36px;height:36px;background:var(--panel)}
+.af-links .af-star:hover{color:#e3b341;border-color:rgba(227,179,65,.45)}
+.af-star svg{width:17px;height:17px}
+.af-note{font-size:10px;color:var(--dim);letter-spacing:.4px}
 .pv-ico svg{width:16px;height:16px}
 .pv-actions{position:fixed;top:max(14px,env(safe-area-inset-top));right:14px;z-index:2;display:flex;align-items:center;gap:8px}
 .pv-star:hover{color:#e3b341;border-color:rgba(227,179,65,.45)}
@@ -3196,6 +3203,18 @@ html[data-component="sketch"] #btnPanelOut::before{content:"";position:absolute;
       </div>
     </div>
   </section>
+
+  <footer class="app-foot" id="appFoot">
+    <div class="af-links">
+      <a class="lg-ico af-tg" id="footTg" href="https://t.me/MakkaPakkaOvO" target="_blank" rel="noopener noreferrer"
+         title="Telegram：@MakkaPakkaOvO" aria-label="Telegram：@MakkaPakkaOvO"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9.04 15.3l-.36 4.13c.5 0 .72-.22.98-.48l2.35-2.25 4.87 3.56c.9.5 1.53.24 1.77-.82l3.2-14.96c.3-1.37-.5-1.9-1.4-1.57L1.5 10.7c-1.33.52-1.31 1.26-.23 1.6l4.98 1.55L17.8 6.4c.54-.36 1.04-.16.63.2z"/></svg></a>
+      <a class="lg-ico af-gh" id="footGh" href="https://github.com/MakkaPakka518" target="_blank" rel="noopener noreferrer"
+         title="打开我的 GitHub 主页" aria-label="打开我的 GitHub 主页"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>
+      <a class="lg-ico af-star" id="footStar" href="https://github.com/MakkaPakka518/TG-Persona" target="_blank" rel="noopener noreferrer"
+         title="在 GitHub 上给 TG Persona 点颗星" aria-label="在 GitHub 上给 TG Persona 点颗星" onclick="starRepoHint()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.6l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8L3.5 9.8l5.9-.9z"/></svg></a>
+    </div>
+    <div class="af-note">TG PERSONA · 人形分身</div>
+  </footer>
 </main>
 
 <div class="tabbar">
