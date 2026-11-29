@@ -1418,8 +1418,9 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 }
 
 /* 3. 线框插图（Diagnostics Panel 复刻） */
-.wf{flex:none;width:44px;height:44px;display:block;opacity:.92}
-@media(max-width:360px){.wf{width:38px;height:38px}}
+.empty.empty-wf{display:flex;flex-direction:column;align-items:center;gap:10px;padding:20px 12px}
+.wf-empty{width:64px;height:64px;display:block;opacity:.9}
+@media(max-width:360px){.wf-empty{width:54px;height:54px}}
 </style>
 </head>
 <body>
@@ -1685,7 +1686,6 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
     <!-- 任务健康 -->
     <div class="card">
       <div class="ctl-row">
-        <canvas class="wf" id="wfHealth" aria-hidden="true"></canvas>
         <div class="grow">
           <div class="ctl-t">任务健康</div>
           <div class="ctl-s" id="healthSub">正在载入…</div>
@@ -9644,7 +9644,7 @@ function renderGroups(){
       <div class="grow"><div class="t">${esc(g.name||String(g.chat_id))}</div>
       <div class="s mono">${esc(String(g.chat_id))}${g.members?' · '+esc(String(g.members))+' 成员':''}</div></div>
       ${g.watched?'<span class="tag ok group-state">已监听</span><button class="ghost group-btn" data-remove-group="'+esc(String(g.chat_id))+'">取消</button>':'<button class="ghost group-btn" data-add-group="'+esc(String(g.chat_id))+'">加入监听</button>'}
-    </div>`).join(''):'<div class="empty">'+esc(groupEmptyText(q))+'</div>';
+    </div>`).join(''):'<div class="empty empty-wf"><canvas class="wf-empty" aria-hidden="true"></canvas><span>'+esc(groupEmptyText(q))+'</span></div>';
   renderGroupBatch();
 }
 function setGroupView(view){
@@ -10131,7 +10131,7 @@ async function loadLogs(){
     for(const id of [...logOpenIds])if(!visible.has(id))logOpenIds.delete(id);
     for(const id of logTraceCache.keys())if(!visible.has(id))logTraceCache.delete(id);
     rememberFlockTraceScroll();
-    box.innerHTML=hits.length||retained.length?hits.map(logRow).join('')+retained.map(item=>item.outerHTML).join(''):('<div class="empty">'+(logQ?'没有匹配「'+esc(logQ)+'」的记录':'这一类还没有记录')+'</div>');
+    box.innerHTML=hits.length||retained.length?hits.map(logRow).join('')+retained.map(item=>item.outerHTML).join(''):('<div class="empty empty-wf"><canvas class="wf-empty" aria-hidden="true"></canvas><span>'+(logQ?'没有匹配「'+esc(logQ)+'」的记录':'这一类还没有记录')+'</span></div>');
     restoreFlockTraceScroll();
     box.onclick=e=>{
       if(e.target.closest('.flock-trace'))return;
@@ -10565,35 +10565,47 @@ function kaHudSync(live){
 })();
 (function(){
   try{
-    var cv=document.getElementById('wfHealth');
-    if(!cv||!cv.getContext)return;
     var dpr=Math.min(2,window.devicePixelRatio||1);
-    function paint(){
+    function paint(cv){
       try{
-        var w=44,h=44;
-        cv.width=w*dpr;cv.height=h*dpr;cv.style.width=w+'px';cv.style.height=h+'px';
+        if(!cv||!cv.getContext)return;
+        var w=parseInt(cv.dataset.wfSize||'')||64,h=w;
+        if(cv.width!==w*dpr||cv.height!==h*dpr){cv.width=w*dpr;cv.height=h*dpr}
+        cv.style.width=w+'px';cv.style.height=h+'px';
         var ctx=cv.getContext('2d');if(!ctx)return;
         ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
         var cs=getComputedStyle(document.documentElement);
         var acc=(cs.getPropertyValue('--acc')||'#8f7dff').trim()||'#8f7dff';
         var glow=(cs.getPropertyValue('--tg-glow')||'rgba(143,125,255,.5)').trim();
-        var cx=w/2;ctx.lineWidth=1;ctx.shadowBlur=5;ctx.shadowColor=glow;
+        var k=w/44,cx=w/2;
+        ctx.lineWidth=1;ctx.shadowBlur=5*k;ctx.shadowColor=glow;
         for(var i=4;i>=0;i--){
-          var top=6+i*7.2,hh=7.6,hw=15-i*0.8;
+          var top=(6+i*7.2)*k,hh=7.6*k,hw=(15-i*0.8)*k;
           ctx.beginPath();
           ctx.moveTo(cx,top);ctx.lineTo(cx+hw,top+hh);ctx.lineTo(cx,top+hh*2);ctx.lineTo(cx-hw,top+hh);
           ctx.closePath();
           ctx.strokeStyle=acc;ctx.globalAlpha=(i===0?0.95:0.55-i*0.07);ctx.stroke();
           if(i===0){ctx.globalAlpha=0.16;ctx.fillStyle=acc;ctx.fill()}
         }
-        ctx.globalAlpha=0.9;ctx.shadowBlur=8;
-        ctx.strokeStyle=acc;ctx.strokeRect(cx-7.5,14.4,15,6.2);
+        ctx.globalAlpha=0.9;ctx.shadowBlur=8*k;
+        ctx.strokeStyle=acc;ctx.strokeRect(cx-7.5*k,14.4*k,15*k,6.2*k);
         ctx.globalAlpha=1;ctx.shadowBlur=0;
       }catch(e){}
     }
-    paint();
-    try{new MutationObserver(paint).observe(document.documentElement,{attributes:true,attributeFilter:['data-palette','data-theme','data-component']})}catch(e){}
-    window.addEventListener('resize',function(){setTimeout(paint,120)});
+    function paintAll(){
+      try{
+        var list=document.querySelectorAll('canvas.wf-empty');
+        for(var i=0;i<list.length;i++)paint(list[i]);
+      }catch(e){}
+    }
+    paintAll();
+    try{
+      new MutationObserver(function(ms){
+        for(var i=0;i<ms.length;i++){if(ms[i].addedNodes.length){paintAll();return}}
+      }).observe(document.body,{childList:true,subtree:true});
+    }catch(e){}
+    try{new MutationObserver(paintAll).observe(document.documentElement,{attributes:true,attributeFilter:['data-palette','data-theme','data-component']})}catch(e){}
+    window.addEventListener('resize',function(){setTimeout(paintAll,120)});
   }catch(e){}
 })();
 </script>
