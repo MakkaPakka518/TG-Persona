@@ -667,7 +667,7 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
   });
   await test('备份真实 api 包装通过 mock fetch 展示 409 活动冲突与 401 登录错误',async()=>{
     let gated=0;const requests=[];
-    const apiContext=vm.createContext({fetch:async(p,o)=>{requests.push([p,o]);return {status:409,ok:false,json:async()=>({detail:'mock 活动任务中，禁止清理'})}},showLoginGate(){gated++}});
+    const apiContext=vm.createContext({fetch:async(p,o)=>{requests.push([p,o]);return {status:409,ok:false,json:async()=>({detail:'mock 活动任务中，禁止清理'})}},showLoginGate(){gated++},requireAuth(){gated++}});
     vm.runInContext(slice('// ---------- 账号请求范围 ----------','const esc='),apiContext);
     await loadMockBackups();context.api=apiContext.api;context.window.confirm=()=>true;await run("cleanupBackups('keep_latest')");
     assert.strictEqual(requests.length,1);assert.strictEqual(requests[0][0],'/api/backups/cleanup');
@@ -945,7 +945,7 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
   });
   await test('真实 api 函数的 HTTP 错误使用模拟 fetch 显示原因与登录提示',async()=>{
     let gated=0;
-    const apiContext=vm.createContext({fetch:async()=>({status:400,ok:false,json:async()=>({error:'mock HTTP 参数错误'})}),showLoginGate(){gated++}});
+    const apiContext=vm.createContext({fetch:async()=>({status:400,ok:false,json:async()=>({error:'mock HTTP 参数错误'})}),showLoginGate(){gated++},requireAuth(){gated++}});
     vm.runInContext(slice('// ---------- 账号请求范围 ----------','const esc='),apiContext);
     context.api=apiContext.api;selectImage();await run('testCaptchaRecognition()');
     assert(element('#captchaTestResult').textContent.includes('mock HTTP 参数错误'));assert(!element('#captchaTestBtn').disabled);
@@ -1719,6 +1719,24 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(html.includes("water:['AUTO / CHAT','水群']"));
     assert(html.includes('4500')&&html.includes('%tabs.length'));
     assert(html.includes("card.addEventListener('mouseenter',stop)")&&html.includes("document.addEventListener('visibilitychange'"));
+  });
+  await test('未登录首页先看功能演示，右下角再点登录',async()=>{
+    assert(html.includes('id="previewGate"')&&html.includes('id="previewDemo"'));
+    assert(html.includes('id="pvLogin"')&&html.includes('onclick="openLoginGateFromPreview()"'));
+    assert(html.includes('function openLoginGateFromPreview(){'));
+    const gate=slice('function showLoginGate(force){','panelLocked=true;');
+    assert(gate.includes("const pv=$('#previewGate');if(pv)pv.classList.add('hidden');"));
+    assert(html.includes('function showAuthLanding(){')&&html.includes('function requireAuth(){'));
+    assert(html.includes('if(!panelAuthed){showAuthLanding();return}'));
+    assert(html.includes('{requireAuth();throw'));
+    assert(!html.includes('{showLoginGate();throw'));
+    assert(html.includes('function mountFeatureDemo(card){')&&html.includes('mountFeatureDemo(host)'));
+    assert(html.includes('host.innerHTML=main.innerHTML'));
+    assert(html.includes('if(main&&!host.dataset.built)')||html.includes('if(host&&main&&!host.dataset.built)'));
+    const logout=slice('async function doBurnLogout(){','toast(\'已退出面板\');');
+    assert(logout.includes('showAuthLanding()')&&!logout.includes('showLoginGate(true)'));
+    assert(html.includes("toast('已退出全部设备');showAuthLanding()"));
+    assert(html.includes('.pv-login{')&&html.includes('.pv-foot{'));
   });
   await test('观看保号最近执行与账号详情左对齐',async()=>{
     const code=slice('function renderEmbyAccounts(){','box.onclick=e=>');

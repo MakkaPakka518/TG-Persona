@@ -542,6 +542,32 @@ body.reorder-active .card.fold>.fold-h{cursor:grabbing}
 .tgerr{background:var(--err-soft);border:1px solid transparent;color:var(--err);
   padding:10px 13px;border-radius:var(--r-sm);font-size:12px;margin-top:12px;display:none}
 
+/* ---------- 未登录首页：功能演示 + 右下角登录 ---------- */
+#previewGate{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;
+  padding:20px 16px;overflow:auto;background:radial-gradient(820px 460px at 50% 0,var(--gate-glow),transparent 68%),var(--bg)}
+.pv-wrap{width:100%;max-width:470px;margin:auto}
+.pv-head{text-align:center;margin:0 0 14px}
+.pv-brand{display:flex;align-items:center;justify-content:center;gap:9px;font-size:19px;font-weight:800;letter-spacing:.4px}
+.pv-brand .pv-dot{width:9px;height:9px;flex:none;border-radius:50%;background:var(--acc);box-shadow:0 0 0 4px var(--acc-soft)}
+.pv-brand em{font-style:normal;font-size:11px;font-weight:400;letter-spacing:1px;color:var(--dim)}
+.pv-slogan{margin-top:7px;padding:0 14px;font-size:12px;line-height:1.5;color:var(--sub)}
+.pv-win{position:relative;background:var(--panel);border:1px solid var(--hair2);border-top:2px solid var(--acc);border-radius:20px;box-shadow:var(--sh-lg);overflow:hidden}
+.pv-win .demo-head{padding:13px 14px 9px}
+.pv-foot{display:flex;align-items:center;gap:10px;padding:0 12px 12px}
+.pv-note{flex:1;min-width:0;font-size:10px;line-height:1.4;color:var(--dim)}
+.pv-login{flex:none;display:inline-flex;align-items:center;gap:6px;border:0;cursor:pointer;
+  background:var(--acc);color:var(--on-acc);font-size:13px;font-weight:700;padding:10px 16px;border-radius:999;
+  box-shadow:0 10px 24px -12px var(--acc);transition:transform .16s ease,filter .16s ease}
+.pv-login:hover{filter:brightness(1.06)}
+.pv-login:active{transform:scale(.96)}
+.pv-login svg{width:14px;height:14px;flex:none}
+@media(max-width:420px){
+  .pv-brand{font-size:17px}
+  .pv-slogan{font-size:11.5px;padding:0 8px}
+  .pv-note{font-size:9.5px}
+  .pv-login{font-size:12.5px;padding:9px 14px}
+}
+
 /* ---------- 提示 ---------- */
 .toast{position:fixed;top:74px;left:50%;transform:translateX(-50%) translateY(-6px);z-index:200;
   background:var(--panel);border:1px solid var(--hair2);color:var(--txt);padding:12px 20px;
@@ -1257,6 +1283,25 @@ html[data-component="sketch"] #btnPanelOut::before{content:"";position:absolute;
     <feDisplacementMap in="SourceGraphic" in2="noise" scale="2.5" xChannelSelector="R" yChannelSelector="G"></feDisplacementMap>
   </filter>
 </defs></svg>
+
+<!-- 未登录首页：功能演示 + 右下角登录入口 -->
+<div id="previewGate" class="hidden">
+  <div class="pv-wrap">
+    <div class="pv-head">
+      <div class="pv-brand"><span class="pv-dot"></span>TG PERSONA <em>人形分身</em></div>
+      <div class="pv-slogan">登录你自己的 Telegram 账号，在群里以你的身份接话、签到、抢注、保号</div>
+    </div>
+    <div class="pv-win">
+      <div class="demo-card" id="previewDemo"></div>
+      <div class="pv-foot">
+        <span class="pv-note">面板数据只保存在你自己的服务器上</span>
+        <button class="pv-login" type="button" id="pvLogin" onclick="openLoginGateFromPreview()">登录面板
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h13M12 5l7 7-7 7"/></svg>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
 
 <!-- 面板登录 -->
 <div id="loginGate" class="hidden">
@@ -4186,7 +4231,7 @@ async function api(path,opts={}){
   try{
     const r=await fetch(path,options);
     if(scoped&&!isCurrentAccount(c))throw staleAccountError();
-    if(r.status===401){showLoginGate();throw new Error('未登录面板')}
+    if(r.status===401){requireAuth();throw new Error('未登录面板')}
     const d=await r.json().catch(()=>({}));
     if(scoped&&!isCurrentAccount(c))throw staleAccountError();
     if(!r.ok)throw new Error(apiErrorMessage(d,r.status));
@@ -4639,7 +4684,7 @@ let migrationBusy=false,migrationStage=null;
 function migrationPasswords(){return {panel:$('#migrationPanelPassword').value,backup:$('#migrationBackupPassword').value}}
 function migrationPasswordHeader(value){return btoa(unescape(encodeURIComponent(value)))}
 function syncMigrationButtons(){$('#migrationExport').disabled=migrationBusy;$('#migrationPreview').disabled=migrationBusy;$('#migrationApply').disabled=migrationBusy||!migrationStage}
-async function migrationResponse(response){const data=await response.json().catch(()=>({}));if(response.status===401){showLoginGate();throw new Error('未登录面板')}if(!response.ok)throw new Error(apiErrorMessage(data,response.status));return data}
+async function migrationResponse(response){const data=await response.json().catch(()=>({}));if(response.status===401){requireAuth();throw new Error('未登录面板')}if(!response.ok)throw new Error(apiErrorMessage(data,response.status));return data}
 async function exportMachineBackup(){
   if(migrationBusy)return;const pw=migrationPasswords();if(!pw.panel||pw.backup.length<8)return toast('请填写当前面板密码和至少 8 位迁移包密码',1);
   if(pw.backup!==$('#migrationBackupPasswordConfirm').value)return toast('两次输入的迁移包密码不一致',1);
@@ -6973,7 +7018,7 @@ async function doBurnLogout(){
     let alive=false;
     try{const r=await fetch('/api/settings',{headers:{'Accept':'application/json'}});alive=r.status!==401}catch(e){alive=false}
     if(alive){location.href='/';return}
-    showLoginGate(true);
+    showAuthLanding();
   };
   let played=false;
   try{played=await AccountBurn.play({originEl:hold,dest:gate,mode:'reveal'})}catch(e){}
@@ -6984,9 +7029,32 @@ async function doBurnLogout(){
   window.__bcBusy&&window.__bcBusy(false);
 }
 
+// ---------- 未登录首页（功能演示） ----------
+function previewGateVisible(){
+  const pv=$('#previewGate');
+  return !!(pv&&!pv.classList.contains('hidden'));
+}
+function showAuthLanding(){
+  const pv=$('#previewGate');if(!pv)return;
+  panelLocked=true;stopPanelTimers();
+  const g=$('#loginGate');if(g)g.classList.add('hidden');
+  pv.classList.remove('hidden');
+}
+let panelAuthed=false;
+function requireAuth(){
+  if(previewGateVisible()){showAuthLanding();return}
+  // 本次打开还没进过面板：401 时留在功能演示首页，由用户自己点登录
+  if(!panelAuthed){showAuthLanding();return}
+  showLoginGate();
+}
+function openLoginGateFromPreview(){
+  showLoginGate(true);
+}
+
 // ---------- 面板登录 ----------
 function showLoginGate(force){
   const gate=$('#loginGate');if(!gate)return;
+  const pv=$('#previewGate');if(pv)pv.classList.add('hidden');
   // 已经停在登录页时不再重建：重建会清空已输入的密码并重新拉验证码
   if(!force&&!gate.classList.contains('hidden'))return;
   panelLocked=true;stopPanelTimers();
@@ -7041,6 +7109,7 @@ async function panelLogin(){
   try{played=await AccountBurn.play({originEl:btn,dest:gate,mode:'consume'})}catch(e){}
   gate.style.visibility='';
   gate.classList.add('hidden');
+  const pv=$('#previewGate');if(pv)pv.classList.add('hidden');
   panelLoginBusy=false;
   toast('已进入面板');
 }
@@ -8616,7 +8685,7 @@ async function saveKnowledge(){if(knowledgeBusy||!knowledgeLoaded)return;const c
 function clearKnowledgeFile(){knowledgeFileVersion++;knowledgeDraft=null;if(knowledgeReader){knowledgeReader.abort();knowledgeReader=null}$('#knowledgeFile').value='';syncKnowledgeButtons()}
 function readKnowledgeFile(){if(knowledgeBusy||!knowledgeLoaded)return;const c=accountContext(),file=$('#knowledgeFile').files?.[0],version=++knowledgeFileVersion,status=$('#knowledgeStatus');knowledgeDraft=null;if(knowledgeReader){knowledgeReader.abort();knowledgeReader=null}syncKnowledgeButtons();if(!file)return;if(!/\.(md|markdown)$/i.test(file.name)||!Number.isFinite(file.size)||file.size<=0||file.size>5*1024*1024){status.textContent='请选择非空 UTF-8 Markdown 文件，最大 5 MiB';return}status.textContent='正在读取知识文件…';try{const reader=new FileReader();knowledgeReader=reader;const fail=message=>{if(version!==knowledgeFileVersion||!isCurrentAccount(c))return;knowledgeReader=null;status.textContent=message;syncKnowledgeButtons()};reader.onload=()=>{if(version!==knowledgeFileVersion||!isCurrentAccount(c))return;knowledgeReader=null;if(typeof reader.result!=='string'||reader.result.includes('\uFFFD'))return fail('知识文件必须是有效的 UTF-8 Markdown');knowledgeDraft={content:reader.result,account:c,version};status.textContent='文件已读取，确认导入后才会替换知识';syncKnowledgeButtons()};reader.onerror=()=>fail('文件读取失败，请重新选择');reader.onabort=()=>fail('文件读取已取消');reader.readAsText(file,'UTF-8')}catch(e){knowledgeReader=null;status.textContent='文件读取失败：'+e.message}}
 async function importKnowledge(){const draft=knowledgeDraft;if(knowledgeBusy||!draft||!isCurrentAccount(draft.account)||draft.version!==knowledgeFileVersion)return;if(!window.confirm('导入会替换已保存知识和当前未保存修改，确定继续？'))return;const revision=knowledgeRevision;knowledgeBusy=true;syncKnowledgeButtons();try{const d=await api('/api/ai/flock/knowledge/import',{method:'POST',headers:{'Content-Type':'text/markdown; charset=utf-8'},body:draft.content,_account:draft.account});if(!isCurrentAccount(draft.account)||draft!==knowledgeDraft)return;if(revision===knowledgeRevision){$('#knowledgeEditor').value=draft.content;knowledgeDirty=false;knowledgeRevision++;renderKnowledgeMeta(d.bytes??new Blob([draft.content]).size)}clearKnowledgeFile();$('#knowledgeStatus').textContent=knowledgeDirty?'知识已导入，当前新修改尚未保存':'knowledge.md 已导入'}catch(e){if(isCurrentAccount(draft.account))$('#knowledgeStatus').textContent='导入失败：'+e.message}finally{if(isCurrentAccount(draft.account)){knowledgeBusy=false;syncKnowledgeButtons()}}}
-async function exportKnowledge(){if(knowledgeBusy||!knowledgeLoaded)return;if(knowledgeDirty)return toast('请先保存新知识再导出',1);const c=accountContext();knowledgeBusy=true;syncKnowledgeButtons();try{const r=await fetch('/api/ai/flock/knowledge/export',{headers:{'X-Account-ID':c.id||'default'}});if(!isCurrentAccount(c))return;if(r.status===401){showLoginGate();throw new Error('未登录面板')}if(!r.ok)throw new Error(apiErrorMessage(await r.json().catch(()=>({})),r.status));const blob=await r.blob();if(!isCurrentAccount(c))return;const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='knowledge.md';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);$('#knowledgeStatus').textContent='knowledge.md 已导出'}catch(e){if(isCurrentAccount(c))$('#knowledgeStatus').textContent='导出失败：'+e.message}finally{if(isCurrentAccount(c)){knowledgeBusy=false;syncKnowledgeButtons()}}}
+async function exportKnowledge(){if(knowledgeBusy||!knowledgeLoaded)return;if(knowledgeDirty)return toast('请先保存新知识再导出',1);const c=accountContext();knowledgeBusy=true;syncKnowledgeButtons();try{const r=await fetch('/api/ai/flock/knowledge/export',{headers:{'X-Account-ID':c.id||'default'}});if(!isCurrentAccount(c))return;if(r.status===401){requireAuth();throw new Error('未登录面板')}if(!r.ok)throw new Error(apiErrorMessage(await r.json().catch(()=>({})),r.status));const blob=await r.blob();if(!isCurrentAccount(c))return;const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='knowledge.md';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);$('#knowledgeStatus').textContent='knowledge.md 已导出'}catch(e){if(isCurrentAccount(c))$('#knowledgeStatus').textContent='导出失败：'+e.message}finally{if(isCurrentAccount(c)){knowledgeBusy=false;syncKnowledgeButtons()}}}
 async function uploadKnowledge(){if(knowledgeBusy||!knowledgeLoaded)return;if(knowledgeDirty)return toast('请先保存新知识再上传',1);const c=accountContext();knowledgeBusy=true;syncKnowledgeButtons();$('#knowledgeStatus').textContent='正在上传知识…';try{const d=await api('/api/ai/flock/knowledge/upload-now',{method:'POST',_account:c});if(!isCurrentAccount(c))return;knowledgeLastUpload=String(d.date||'');renderKnowledgeMeta(new Blob([$('#knowledgeEditor').value]).size);$('#knowledgeStatus').textContent='知识已上传 TG 收藏夹'}catch(e){if(isCurrentAccount(c))$('#knowledgeStatus').textContent='上传失败：'+e.message}finally{if(isCurrentAccount(c)){knowledgeBusy=false;syncKnowledgeButtons()}}}
 async function previewKnowledge(){const c=accountContext(),button=$('#knowledgePreviewBtn'),result=$('#knowledgePreviewResult');button.disabled=true;result.textContent='正在生成预览…';try{const chars=Number($('#knowledgePreviewChars').value),data=await api('/api/ai/flock/knowledge/preview',{method:'POST',body:JSON.stringify({text:$('#knowledgePreviewText').value,knowledge_chars:Number.isInteger(chars)?chars:2000,knowledge_on_demand:$('#knowledgePreviewOnDemand').value==='1'?1:0}),_account:c});if(!isCurrentAccount(c))return;const body=String(data.preview||'');const auto=data.knowledge_auto||{},autoLine=auto.enabled?('自动知识：'+(auto.items||0)+' 条，已验证 '+(auto.verified||0)+'，本次实际引用 '+(auto.used||0)+' 条'):'自动知识：已关闭，不会被引用';result.textContent=(data.reason||'不会引用知识')+'　·　'+autoLine+(body?'\n\n'+body.slice(0,1500)+(body.length>1500?'\n…（仅预览前 1500 字）':''):'')}catch(e){if(isCurrentAccount(c))result.textContent='预览失败：'+e.message}finally{if(isCurrentAccount(c))button.disabled=false}}
 let knowledgeAutoBusy=false;let knowledgeAutoEntries=[];
@@ -8710,12 +8779,12 @@ function readFlockSkillFile(){
 }
 async function importFlockSkill(){if(waterAISkillBusy||!waterAISkillDraft||!isCurrentAccount(waterAISkillDraft.account)||waterAISkillDraft.version!==waterAISkillFileVersion)return;const draft=waterAISkillDraft;if(!window.confirm('导入会替换当前 skill.md，确定继续？'))return;waterAISkillBusy=true;$('#waterAiSkillImport').disabled=true;try{await api('/api/ai/flock/skill/import',{method:'POST',headers:{'Content-Type':'text/markdown; charset=utf-8'},body:draft.content,_account:draft.account});if(!isCurrentAccount(draft.account)||draft!==waterAISkillDraft)return;clearFlockSkillFile();$('#waterAiSkillStatus').textContent='skill.md 已导入';await loadFlockSkill()}catch(e){if(isCurrentAccount(draft.account)){$('#waterAiSkillStatus').textContent='导入失败：'+e.message;$('#waterAiSkillImport').disabled=false}}finally{if(isCurrentAccount(draft.account))waterAISkillBusy=false}}
 async function exportFlockSkill(){
-  if(waterAISkillBusy)return;const c=accountContext();waterAISkillBusy=true;$('#waterAiSkillExport').disabled=true;$('#waterAiSkillStatus').textContent='正在导出…';try{const response=await fetch('/api/ai/flock/skill/export',{headers:{'X-Account-ID':c.id||'default'}});if(!isCurrentAccount(c))return;if(response.status===401){showLoginGate();throw new Error('未登录面板')}if(!response.ok){const data=await response.json().catch(()=>({}));throw new Error(apiErrorMessage(data,response.status))}const blob=await response.blob();if(!isCurrentAccount(c))return;const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='skill.md';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);$('#waterAiSkillStatus').textContent='skill.md 已导出'}catch(e){if(isCurrentAccount(c))$('#waterAiSkillStatus').textContent='导出失败：'+e.message}finally{if(isCurrentAccount(c)){waterAISkillBusy=false;$('#waterAiSkillExport').disabled=false}}
+  if(waterAISkillBusy)return;const c=accountContext();waterAISkillBusy=true;$('#waterAiSkillExport').disabled=true;$('#waterAiSkillStatus').textContent='正在导出…';try{const response=await fetch('/api/ai/flock/skill/export',{headers:{'X-Account-ID':c.id||'default'}});if(!isCurrentAccount(c))return;if(response.status===401){requireAuth();throw new Error('未登录面板')}if(!response.ok){const data=await response.json().catch(()=>({}));throw new Error(apiErrorMessage(data,response.status))}const blob=await response.blob();if(!isCurrentAccount(c))return;const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='skill.md';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);$('#waterAiSkillStatus').textContent='skill.md 已导出'}catch(e){if(isCurrentAccount(c))$('#waterAiSkillStatus').textContent='导出失败：'+e.message}finally{if(isCurrentAccount(c)){waterAISkillBusy=false;$('#waterAiSkillExport').disabled=false}}
 }
 function clearStudyFile(){waterAIStudyFileVersion++;waterAIStudyDraft=null;if(waterAIStudyReader){const reader=waterAIStudyReader;waterAIStudyReader=null;try{reader.abort()}catch(e){}}$('#waterAiStudyFile').value='';$('#waterAiStudyImport').disabled=true}
 function readStudyFile(){const c=accountContext(),version=++waterAIStudyFileVersion,file=$('#waterAiStudyFile').files?.[0],status=$('#waterAiSkillStatus');waterAIStudyDraft=null;$('#waterAiStudyImport').disabled=true;if(waterAIStudyReader){waterAIStudyReader.abort();waterAIStudyReader=null}if(!file)return;if(!/\.(?:md|markdown)$/i.test(String(file.name||''))||!Number.isFinite(file.size)||file.size<=0||file.size>5*1024*1024){status.textContent='请选择非空 UTF-8 Markdown 文件，最大 5 MiB';return}status.textContent='正在读取 study.md…';const reader=new FileReader();waterAIStudyReader=reader;const fail=message=>{if(version!==waterAIStudyFileVersion||!isCurrentAccount(c))return;waterAIStudyReader=null;status.textContent=message};reader.onload=()=>{if(version!==waterAIStudyFileVersion||!isCurrentAccount(c))return;waterAIStudyReader=null;if(typeof reader.result!=='string'||reader.result.includes('\uFFFD'))return fail('study.md 必须是有效的 UTF-8 Markdown');waterAIStudyDraft={content:reader.result,account:c,version};status.textContent='study.md 已读取，确认导入后才会替换';$('#waterAiStudyImport').disabled=false};reader.onerror=()=>fail('study.md 读取失败，请重新选择');reader.onabort=()=>fail('study.md 读取已取消');reader.readAsText(file,'UTF-8')}
 async function importStudy(){const draft=waterAIStudyDraft;if(waterAISkillBusy||!draft||!isCurrentAccount(draft.account)||draft.version!==waterAIStudyFileVersion)return;if(!window.confirm('导入会替换当前 study.md，确定继续？'))return;waterAISkillBusy=true;$('#waterAiStudyImport').disabled=true;try{await api('/api/ai/flock/study/import',{method:'POST',headers:{'Content-Type':'text/markdown; charset=utf-8'},body:draft.content,_account:draft.account});if(!isCurrentAccount(draft.account)||draft!==waterAIStudyDraft)return;clearStudyFile();$('#waterAiSkillStatus').textContent='study.md 已导入';await loadFlockSkill()}catch(e){if(isCurrentAccount(draft.account)){$('#waterAiSkillStatus').textContent='导入失败：'+e.message;$('#waterAiStudyImport').disabled=false}}finally{if(isCurrentAccount(draft.account))waterAISkillBusy=false}}
-async function exportStudy(){if(waterAISkillBusy)return;const c=accountContext();waterAISkillBusy=true;$('#waterAiStudyExport').disabled=true;$('#waterAiSkillStatus').textContent='正在导出 study.md…';try{const response=await fetch('/api/ai/flock/study/export',{headers:{'X-Account-ID':c.id||'default'}});if(!isCurrentAccount(c))return;if(response.status===401){showLoginGate();throw new Error('未登录面板')}if(!response.ok)throw new Error(apiErrorMessage(await response.json().catch(()=>({})),response.status));const blob=await response.blob();if(!isCurrentAccount(c))return;const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='study.md';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);$('#waterAiSkillStatus').textContent='study.md 已导出'}catch(e){if(isCurrentAccount(c))$('#waterAiSkillStatus').textContent='导出失败：'+e.message}finally{if(isCurrentAccount(c)){waterAISkillBusy=false;$('#waterAiStudyExport').disabled=false}}}
+async function exportStudy(){if(waterAISkillBusy)return;const c=accountContext();waterAISkillBusy=true;$('#waterAiStudyExport').disabled=true;$('#waterAiSkillStatus').textContent='正在导出 study.md…';try{const response=await fetch('/api/ai/flock/study/export',{headers:{'X-Account-ID':c.id||'default'}});if(!isCurrentAccount(c))return;if(response.status===401){requireAuth();throw new Error('未登录面板')}if(!response.ok)throw new Error(apiErrorMessage(await response.json().catch(()=>({})),response.status));const blob=await response.blob();if(!isCurrentAccount(c))return;const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='study.md';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);$('#waterAiSkillStatus').textContent='study.md 已导出'}catch(e){if(isCurrentAccount(c))$('#waterAiSkillStatus').textContent='导出失败：'+e.message}finally{if(isCurrentAccount(c)){waterAISkillBusy=false;$('#waterAiStudyExport').disabled=false}}}
 async function loadStudyLayers(){const c=accountContext();try{const data=await api('/api/ai/flock/study/layers',{_account:c});if(!isCurrentAccount(c))return;const box=$('#studyLayerEnabled');if(box)box.checked=!!data.enabled;const s=$('#studyLayerStatus');if(s)s.textContent='原始 '+Number(data.detail||0)+' 条 · 主题摘要 '+Number(data.summary||0)+' 条 · 知识页 '+Number(data.page||0)+' 页 · 纠正 '+Number(data.correction||0)+' 条'}catch(e){const s=$('#studyLayerStatus');if(s)s.textContent='分层状态读取失败：'+e.message}}
 async function toggleStudyLayers(){const c=accountContext(),on=$('#studyLayerEnabled').checked?1:0;try{await api('/api/ai/flock/study/layers',{method:'POST',body:JSON.stringify({enabled:on,run:false}),_account:c});const s=$('#studyLayerStatus');if(s&&isCurrentAccount(c))s.textContent=on?'已开启：学习后自动分层':'已关闭自动分层'}catch(e){if(isCurrentAccount(c))toast('切换失败：'+e.message,1)}}
 async function runStudyLayers(){const c=accountContext(),btn=$('#studyLayerRun');if(!btn||btn.disabled)return;btn.disabled=true;$('#studyLayerStatus').textContent='正在分层整理…';try{const data=await api('/api/ai/flock/study/layers',{method:'POST',body:'{}',_account:c});if(!isCurrentAccount(c))return;$('#studyLayerStatus').textContent='整理完成：新摘要 '+Number(data.summary||0)+' 条、知识页 '+Number(data.page||0)+' 页（原始 '+Number(data.detail||0)+' · 摘要 '+Number(data.summary||0)+' · 知识页 '+Number(data.page||0)+'）'}catch(e){if(isCurrentAccount(c))$('#studyLayerStatus').textContent='整理失败：'+e.message}finally{btn.disabled=false}}
@@ -9221,7 +9290,7 @@ async function changePw(){
 }
 async function logoutAll(){
   if(!confirm('退出所有设备?包括当前这台,需要重新登录'))return;
-  try{await api('/api/panel/logout-all',{method:'POST'});toast('已退出全部设备');showLoginGate()}
+  try{await api('/api/panel/logout-all',{method:'POST'});toast('已退出全部设备');showAuthLanding()}
   catch(e){toast(e.message,1)}
 }
 async function loadSessions(){
@@ -9993,6 +10062,7 @@ async function bootstrap(){
   // 统一走账号冻结的请求包装；不再使用未带账号头的直接 fetch。
   try{await api('/api/state',{_account:c})}catch(e){if(e.message==='未登录面板')return}
   if(!isCurrentAccount(c))return;
+  panelAuthed=true;
   renderEmojis();renderAIFlockReactionPickers();pickAction('reply');pickGrabAct('reply');
   renderAccounts();loadAccounts();loadState();loadSettings();loadRules();loadAutos();loadWebSignins();loadGameTasks();loadRuleGroups();
   applyTheme((localStorage.getItem('tgp_theme'))||'dark');
@@ -10005,12 +10075,14 @@ async function bootstrap(){
   if(bootstrapTimer)clearInterval(bootstrapTimer);
   bootstrapTimer=setInterval(pollVisibleState,5000);
 }
-/* ---------- 总览功能演示轮播 ---------- */
-(function(){
-  const card=document.getElementById('featureDemo');
-  if(!card)return;
+/* ---------- 功能演示轮播（总览卡 + 未登录首页共用） ---------- */
+function mountFeatureDemo(card){
+  if(!card||card.__demoMounted)return;
   const tabs=Array.from(card.querySelectorAll('.demo-tab'));
   const scenes=Array.from(card.querySelectorAll('.demo-scene'));
+  if(!tabs.length||!scenes.length)return;
+  card.__demoMounted=true;
+  const cmdEl=card.querySelector('.demo-cmd'), tagEl=card.querySelector('.demo-tag');
   const meta={signin:['POST /sign','定时签到'],water:['AUTO / CHAT','水群'],keep:['AUTO / WATCH','观看'],interact:['AUTO / INTERACT','互动']};
   let current=0, timer=null, onScreen=true;
   function stop(){if(timer){clearInterval(timer);timer=null}}
@@ -10024,9 +10096,8 @@ async function bootstrap(){
     const key=tabs[index]&&tabs[index].dataset.demo;
     tabs.forEach((tab,i)=>{const on=i===index;tab.classList.toggle('on',on);tab.setAttribute('aria-selected',on?'true':'false')});
     scenes.forEach(scene=>scene.classList.toggle('on',scene.dataset.scene===key));
-    const cmd=document.getElementById('demoCmd'), tag=document.getElementById('demoTag');
-    if(cmd&&meta[key])cmd.textContent=meta[key][0];
-    if(tag&&meta[key])tag.textContent=meta[key][1];
+    if(cmdEl&&meta[key])cmdEl.textContent=meta[key][0];
+    if(tagEl&&meta[key])tagEl.textContent=meta[key][1];
     if(restart)start();
   }
   tabs.forEach((tab,i)=>tab.addEventListener('click',()=>setStep(i,true)));
@@ -10043,6 +10114,17 @@ async function bootstrap(){
   });
   setStep(0,false);
   start();
+}
+(function(){
+  const main=document.getElementById('featureDemo');
+  const host=document.getElementById('previewDemo');
+  if(host&&main&&!host.dataset.built){
+    host.innerHTML=main.innerHTML;
+    Array.from(host.querySelectorAll('[id]')).forEach(el=>el.removeAttribute('id'));
+    host.dataset.built='1';
+  }
+  mountFeatureDemo(main);
+  mountFeatureDemo(host);
 })();
 
 applyAutoView();applyAIToolView();
