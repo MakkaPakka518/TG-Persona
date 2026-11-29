@@ -531,6 +531,27 @@ body.reorder-active .card.fold>.fold-h{cursor:grabbing}
   background:radial-gradient(1000px 500px at 50% 0%,var(--panel),var(--bg))}
 .lg-wrap{width:100%;max-width:390px}
 .lg-card{background:var(--panel);border:1px solid var(--hair);border-radius:22px;padding:30px 26px;box-shadow:var(--sh-lg)}
+.lg-card{position:relative}
+.lg-links{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin:-12px -8px 2px 0}
+.lg-ico{width:34px;height:34px;display:grid;place-items:center;border-radius:50%;flex:none;
+  color:var(--sub);border:1px solid var(--hair);background:var(--panel2);cursor:pointer;text-decoration:none;
+  transition:color .16s ease,border-color .16s ease,background .16s ease,transform .16s ease}
+.lg-ico:hover{color:var(--txt);border-color:var(--hair2);background:var(--acc-soft);transform:translateY(-1px)}
+.lg-ico:active{transform:scale(.94)}
+.lg-ico svg{width:16px;height:16px}
+.lg-star svg{width:17px;height:17px}
+.lg-star:hover{color:#e3b341;border-color:rgba(227,179,65,.45)}
+.pv-ico{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;text-decoration:none;color:var(--sub);flex:none;
+  border:1px solid var(--hair);background:var(--panel);box-shadow:var(--sh);transition:color .16s ease,border-color .16s ease,transform .16s ease}
+.pv-ico:hover{color:var(--txt);border-color:var(--hair2);transform:translateY(-1px)}
+.pv-ico:active{transform:scale(.94)}
+.pv-ico svg{width:16px;height:16px}
+.pv-actions{position:fixed;top:max(14px,env(safe-area-inset-top));right:14px;z-index:2;display:flex;align-items:center;gap:8px}
+.pv-star{display:inline-flex;align-items:center;gap:5px;
+  padding:7px 11px;border-radius:999px;font-size:12px;font-weight:600;text-decoration:none;color:var(--sub);
+  border:1px solid var(--hair);background:var(--panel);box-shadow:var(--sh);transition:color .16s ease,border-color .16s ease,transform .16s ease}
+.pv-star:hover{color:#e3b341;border-color:rgba(227,179,65,.45);transform:translateY(-1px)}
+.pv-star svg{width:14px;height:14px}
 .lg-logo{display:flex;align-items:center;justify-content:center;gap:10px;font-size:20px;font-weight:800;letter-spacing:.4px}
 .lg-logo .dot{width:10px;height:10px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 4px var(--acc-soft)}
 .lg-logo .tagline{font-size:11px;color:var(--dim);font-weight:400;letter-spacing:1px}
@@ -556,7 +577,7 @@ body.reorder-active .card.fold>.fold-h{cursor:grabbing}
 .pv-foot{display:flex;align-items:center;gap:10px;padding:0 12px 12px}
 .pv-note{flex:1;min-width:0;font-size:10px;line-height:1.4;color:var(--dim)}
 .pv-login{flex:none;display:inline-flex;align-items:center;gap:6px;border:0;cursor:pointer;
-  background:var(--acc);color:var(--on-acc);font-size:13px;font-weight:700;padding:10px 16px;border-radius:999;
+  background:var(--acc);color:var(--on-acc);font-size:13px;font-weight:700;padding:10px 16px;border-radius:999px;
   box-shadow:0 10px 24px -12px var(--acc);transition:transform .16s ease,filter .16s ease}
 .pv-login:hover{filter:brightness(1.06)}
 .pv-login:active{transform:scale(.96)}
@@ -1287,6 +1308,16 @@ html[data-component="sketch"] #btnPanelOut::before{content:"";position:absolute;
 
 <!-- 未登录首页：功能演示 + 右下角登录入口 -->
 <div id="previewGate" class="hidden">
+  <div class="pv-actions">
+    <a class="pv-ico pv-tg" id="previewTg" href="https://t.me/MakkaPakkaOvO" target="_blank" rel="noopener noreferrer"
+       title="Telegram：@MakkaPakkaOvO" aria-label="Telegram：@MakkaPakkaOvO"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9.04 15.3l-.36 4.13c.5 0 .72-.22.98-.48l2.35-2.25 4.87 3.56c.9.5 1.53.24 1.77-.82l3.2-14.96c.3-1.37-.5-1.9-1.4-1.57L1.5 10.7c-1.33.52-1.31 1.26-.23 1.6l4.98 1.55L17.8 6.4c.54-.36 1.04-.16.63.2z"/></svg></a>
+    <a class="pv-ico pv-gh" id="previewGh" href="https://github.com/MakkaPakka518" target="_blank" rel="noopener noreferrer"
+       title="打开我的 GitHub 主页" aria-label="打开我的 GitHub 主页"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>
+    <a class="pv-star" id="previewStar" href="https://github.com/MakkaPakka518/TG-Persona" target="_blank" rel="noopener noreferrer"
+       title="在 GitHub 上给 TG Persona 点颗星" aria-label="在 GitHub 上给 TG Persona 点颗星" onclick="starRepoHint()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.6l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8L3.5 9.8l5.9-.9z"/></svg>Star
+    </a>
+  </div>
   <div class="pv-wrap">
     <div class="pv-head">
       <div class="pv-brand"><span class="pv-dot"></span>TG PERSONA <em>人形分身</em></div>
@@ -1308,6 +1339,16 @@ html[data-component="sketch"] #btnPanelOut::before{content:"";position:absolute;
 <div id="loginGate" class="hidden">
   <div class="lg-wrap">
     <div class="lg-card">
+      <div class="lg-links">
+        <a class="lg-ico lg-tg" id="lgTg" href="https://t.me/MakkaPakkaOvO" target="_blank" rel="noopener noreferrer"
+           title="Telegram：@MakkaPakkaOvO" aria-label="Telegram：@MakkaPakkaOvO"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9.04 15.3l-.36 4.13c.5 0 .72-.22.98-.48l2.35-2.25 4.87 3.56c.9.5 1.53.24 1.77-.82l3.2-14.96c.3-1.37-.5-1.9-1.4-1.57L1.5 10.7c-1.33.52-1.31 1.26-.23 1.6l4.98 1.55L17.8 6.4c.54-.36 1.04-.16.63.2z"/></svg></a>
+        <a class="lg-ico lg-gh" id="lgGh" href="https://github.com/MakkaPakka518" target="_blank" rel="noopener noreferrer"
+           title="打开我的 GitHub 主页" aria-label="打开我的 GitHub 主页"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>
+        <a class="lg-ico lg-star" id="lgStar" href="https://github.com/MakkaPakka518/TG-Persona" target="_blank" rel="noopener noreferrer"
+           title="在 GitHub 上给 TG Persona 点颗星" aria-label="在 GitHub 上给 TG Persona 点颗星" onclick="starRepoHint()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.6l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8L3.5 9.8l5.9-.9z"/></svg>
+        </a>
+      </div>
       <div class="lg-logo"><span class="dot"></span>TG PERSONA <span style="font-size:11px;color:var(--dim);font-weight:400">人形分身</span></div>
       <div class="lg-sub">输入面板密码进入控制台</div>
       <div id="lgBody"></div>
@@ -7053,6 +7094,10 @@ function requireAuth(){
 }
 function openLoginGateFromPreview(){
   showLoginGate(true);
+}
+function starRepoHint(){
+  // 跨站没法替你在 GitHub 上点星：新标签打开项目页，星星由你在那边点亮
+  setTimeout(()=>{try{toast('已在 GitHub 打开项目，点右上角 Star 就能点亮')}catch(e){}},240);
 }
 
 // ---------- 面板登录 ----------

@@ -1741,6 +1741,21 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(html.includes("toast('已退出全部设备');showAuthLanding()"));
     assert(html.includes('.pv-login{')&&html.includes('.pv-foot{'));
   });
+  await test('登录页与未登录首页都有 GitHub 点星入口',async()=>{
+    const link='href="https://github.com/MakkaPakka518/TG-Persona" target="_blank" rel="noopener noreferrer"';
+    assert(html.includes('class="lg-ico lg-star" id="lgStar"'));
+    assert(html.includes('class="pv-star" id="previewStar"'));
+    assert.strictEqual(html.split(link).length-1,2);
+    assert.strictEqual(html.split('onclick="starRepoHint()"').length-1,2);
+    assert(html.includes('function starRepoHint(){')&&html.includes('点右上角 Star 就能点亮'));
+    assert(html.includes('.lg-star:hover{color:#e3b341')&&html.includes('.pv-actions{position:fixed'));
+    assert(html.includes('class="lg-ico lg-gh" id="lgGh" href="https://github.com/MakkaPakka518"'));
+    assert(html.includes('class="pv-ico pv-gh" id="previewGh" href="https://github.com/MakkaPakka518"'));
+    assert(html.includes('class="lg-ico lg-tg" id="lgTg" href="https://t.me/MakkaPakkaOvO"'));
+    assert(html.includes('class="pv-ico pv-tg" id="previewTg" href="https://t.me/MakkaPakkaOvO"'));
+    assert(html.includes('.pv-star{display:inline-flex;align-items:center;gap:5px;'));
+    assert(html.includes('border-radius:999px'));
+  });
   await test('观看保号最近执行与账号详情左对齐',async()=>{
     const code=slice('function renderEmbyAccounts(){','box.onclick=e=>');
     assert(code.indexOf('最近执行')<code.indexOf('auto-actions'));
