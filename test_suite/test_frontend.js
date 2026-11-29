@@ -211,6 +211,18 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(html.includes("el.textContent='请输入图形验证码'"));
     assert(html.includes("fetch('/api/settings',{headers:{'Accept':'application/json'}}"));
   });
+  await test('退出改为长按3秒确认并走燃烧转场，登录同样走燃烧',async()=>{
+    assert(html.includes('id="burnConfirm"')&&html.includes('id="bcHold"')&&html.includes('id="burnFx"'));
+    assert(html.includes('const DURATION=3000'));
+    assert(html.includes('window.openBurnConfirm();'));
+    assert(!html.includes('async function btnPanelOut(){'));
+    assert(html.includes("AccountBurn.play({originEl:btn,dest:gate,mode:'consume'})"));
+    assert(html.includes("AccountBurn.play({originEl:hold,dest:gate,mode:'reveal'})"));
+    assert(html.includes("if(!played)await BurnFX.run({glow:.92,label:'正在验证…'")===false);
+    assert(html.includes("await BurnFX.run({glow:1,label:'正在退出…'"));
+    assert(html.indexOf("await api('/api/panel/login'")<html.indexOf("mode:'consume'"));
+    assert(html.includes("trim()&&cap")||html.includes("if(!cap){const el=$('#lgErr')"));
+  });
   await test('位图验证码直接显示且不泄露答案',async()=>{
     context.api=async()=>({image:'data:image/png;base64,aGVsbG8=',required:true});
     await run('reloadCaptcha()');assert.strictEqual(element('#lgCapImg').src,'data:image/png;base64,aGVsbG8=');
