@@ -14690,10 +14690,13 @@ async def _cf_run_worker(target, target_id, dry, emit):
             runtime = get_runtime()
             emit("开始：%s（%s）" % (target.get("name") or target["bot"], target["bot"]))
             async with runtime.lifecycle():
-                prepared = await cf_signin.prepare(runtime.client, target, emit)
+                prepared = await cf_signin.prepare(runtime.client, target, emit, allow_click=not dry)
             job["url"] = str(prepared.get("url") or "")
             job["signed"] = bool(prepared.get("signed"))
-            if dry:
+            if prepared.get("direct"):
+                emit("完成：这个站的签到按钮是回调直签，已直接签到")
+                result = {"ok": True, "text": prepared.get("text") or "已直接签到", "shots": []}
+            elif dry:
                 emit("仅取地址，不打开浏览器")
                 emit("签名参数：%s" % ("有" if prepared["signed"] else "无"))
                 result = {"ok": True, "text": "", "shots": []}

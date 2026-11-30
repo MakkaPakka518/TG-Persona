@@ -2740,6 +2740,12 @@ async function test(name,fn){
     assert(!html.includes('Swap（虚拟内存）'),'不要用括号写法');
     assert(html.includes('虚拟内存</span>'),'备注要用小字 span');
   });
+  await test('CF 签到折叠计数在首屏就加载',async()=>{
+    const boot=html.slice(html.indexOf("renderAccounts();loadAccounts();"));
+    assert(boot.slice(0,300).includes("loadCf()"),"首屏启动链要加载 CF 签到目标，折叠计数不能一直是 0");
+    const tab=html.slice(html.indexOf("if(t==='autos'){"));
+    assert(tab.slice(0,120).includes("loadCf()"),"切到自动标签时要刷新 CF 签到目标");
+  });
   const declared=(fs.readFileSync(__filename,'utf8').match(/^\s*await test\(/gm)||[]).length;
   if(failures.length)throw new Error('前端回归失败 '+failures.length+' 项：'+failures.map(([n])=>n).join('；'));
   if(count!==declared)throw new Error('前端回归只执行了 '+count+' 项，文件里共 '+declared+' 项，有用例被静默跳过');

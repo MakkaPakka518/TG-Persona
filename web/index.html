@@ -5467,7 +5467,7 @@ function goTab(t){
     $('#tab-'+x).classList.toggle('act',x===t);
     $('#t-'+x).classList.toggle('act',x===t);
   });
-  if(t==='autos'){loadAutos();loadEmbyAccounts();enhanceNumberFields()}
+  if(t==='autos'){loadAutos();loadCf();loadEmbyAccounts();enhanceNumberFields()}
   if(t==='groups')loadDialogs();
   if(t==='logs'){clearAutofilledLogSearch();loadLogs();loadActivityCenter()}
   if(t==='overview')maybeLoadDashboard(true);
@@ -12201,7 +12201,7 @@ async function bootstrap(){
   hardenInputAutofill();
   try{setTimeout(()=>{hardenInputAutofill();enhanceNumberFields();clearAutofilledLogSearch()},900)}catch(e){}
   renderEmojis();renderAIFlockReactionPickers();pickAction('reply');pickGrabAct('reply');
-  renderAccounts();loadAccounts();loadState();loadSettings();loadRules();loadAutos();loadWebSignins();loadGameTasks();loadRuleGroups();
+  renderAccounts();loadAccounts();loadState();loadSettings();loadRules();loadAutos();loadWebSignins();loadCf();loadGameTasks();loadRuleGroups();
   applyTheme((localStorage.getItem('tgp_theme'))||'dark');
   applyThemeColor((localStorage.getItem('tgp_theme_color'))||'daynight',false);
   applyComponent(localStorage.getItem('tgp_component')||'pixel',false);

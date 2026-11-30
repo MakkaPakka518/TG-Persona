@@ -635,52 +635,78 @@ def _iter_buttons(message):
         yield single
 
 
-async def _find_webapp_button(client, target, log):
-    """发 /start，在最近的消息里找带 webview 地址的「签到」按钮。
+def _text_of(message):
+    value = getattr(message, "raw_text", None) or getattr(message, "text", None) or ""
+    return str(value)
 
-    Levilde 这类站的按钮有时是回调按钮：点下去 bot 再补发一条带 web_app 的按钮。
-    所以命中但没地址时会替用户点一次，然后继续等新消息，并把每个候选按钮打出来。
+
+async def _click_button(message, button, label):
+    """点一个按钮：优先用 Telethon 的消息点击（回调按钮只能这么点）。"""
+    if hasattr(button, "click") and not isinstance(button, type(None)):
+        try:
+            return await button.click()
+        except Exception:  # noqa: BLE001
+            pass
+    return await message.click(text=label)
+
+
+async def _find_webapp_button(client, target, log, allow_click=True):
+    """发 /start，找「签到」按钮并拿到小程序地址。
+
+    三种站都能处理：
+    1. 按钮本身带 webview 地址 —— 直接用；
+    2. 回调按钮，点了才回地址 —— 替你点一次，从回执或新消息里取；
+    3. 回调按钮，点了就是直接签到（bot 回「签到成功」）—— 当成完成，不再开浏览器。
     """
     entity = await client.get_entity(target["bot"])
-    await client.send_message(entity, target["start_cmd"])
+    sent = await client.send_message(entity, target["start_cmd"])
     log("已发送 %s 给 %s" % (target["start_cmd"], target["bot"]))
     keywords = _split(target.get("btn_kw"))
     panel_words = _split(target.get("panel_kw"))
-    deadline = time.monotonic() + 40
-    last_text = ""
-    clicked = set()
+    success_words = _split(target.get("success_kw"))
+    base_id = int(getattr(sent, "id", 0) or 0)
+    deadline = time.monotonic() + 45
+    newest_text = ""
+    clicked = {}
     seen = set()
+    click_at = 0.0
+    clicked_label = ""
     while time.monotonic() < deadline:
-        await asyncio.sleep(2)
-        messages = await client.get_messages(entity, limit=12)
+        messages = await client.get_messages(entity, limit=15)
         for message in messages:
-            text = (getattr(message, "text", "") or getattr(message, "message", "") or "")[:400]
-            if text:
-                last_text = text
+            text = _text_of(message)
+            fresh = int(getattr(message, "id", 0) or 0) > base_id
+            if text and (fresh or not newest_text):
+                newest_text = text[:400]
+            if fresh and success_words and any(word in text for word in success_words):
+                log("检测到签到回执：%s" % text[:80].replace("\n", " "))
+                return {"url": "", "direct": True, "text": text[:200], "panel": text}
             for button in _iter_buttons(message):
                 label = str(getattr(button, "text", "") or "")
                 url = _button_url(button)
                 kind = type(button).__name__
-                key = (label, url, kind)
-                if text and key not in seen:
-                    seen.add(key)
-                    log("候选按钮：%s ｜类型 %s ｜地址 %s" % (label or "(无文字)", kind, url or "无"))
+                if text or url:
+                    key = (int(getattr(message, "id", 0) or 0), label, url, kind)
+                    if key not in seen:
+                        seen.add(key)
+                        log("候选按钮：%s ｜类型 %s ｜地址 %s" % (label or "(无文字)", kind, url or "无"))
                 if not any(word in label for word in keywords):
                     continue
                 if url:
-                    if panel_words and text and not any(word in text for word in panel_words):
-                        log("按钮命中但面板文案未匹配（%s）" % text[:40].replace("\n", " "))
                     log("找到签到按钮：%s" % label)
-                    return {"url": url, "text": label, "panel": text}
+                    return {"url": url, "direct": False, "text": label, "panel": text}
+                if not allow_click:
+                    raise RuntimeError(
+                        "签到按钮「%s」是回调型（%s，点了才下发地址或直接签到），"
+                        "「只取地址」不会替你点，请直接点「立即签到」" % (label or "(无文字)", kind))
                 if label in clicked:
                     continue
-                clicked.add(label)
-                log("「%s」是 %s（没有网页地址），替你点一次，等它补发带地址的按钮" % (label, kind))
+                clicked[label] = time.monotonic()
+                clicked_label = label
+                click_at = time.monotonic()
+                log("「%s」是 %s（没有网页地址），替你点一次，看它是回地址还是直接签到" % (label, kind))
                 try:
-                    if hasattr(button, "click"):
-                        answer = await button.click()
-                    else:
-                        answer = await message.click(text=label)
+                    answer = await _click_button(message, button, label)
                 except Exception as error:  # noqa: BLE001
                     log("点击失败：%s" % type(error).__name__)
                     continue
@@ -690,10 +716,17 @@ async def _find_webapp_button(client, target, log):
                     log("点击回执：%s" % answer_text[:60])
                 if answer_url.startswith("http"):
                     log("点击后拿到小程序地址（回调返回）")
-                    return {"url": answer_url, "text": label, "panel": text}
-    if last_text:
-        raise RuntimeError("没找到带地址的签到按钮，bot 最后回复：%s" % last_text[:120].replace("\n", " "))
-    raise RuntimeError("没找到带地址的签到按钮（bot 未回复或没有可用按钮）")
+                    return {"url": answer_url, "direct": False, "text": label, "panel": text}
+        if clicked_label and time.monotonic() - click_at > 20:
+            break
+        await asyncio.sleep(2)
+    if clicked_label:
+        raise RuntimeError(
+            "已点「%s」，但这 20 秒里 bot 既没回地址也没回签到成功，最后一条：%s"
+            % (clicked_label, (newest_text or "无")[:100].replace("\n", " ")))
+    if newest_text:
+        raise RuntimeError("没找到签到按钮，bot 最后回复：%s" % newest_text[:120].replace("\n", " "))
+    raise RuntimeError("没找到签到按钮（bot 未回复或没有可用按钮）")
 
 
 async def _signed_url(client, target, button_url, log):
@@ -941,13 +974,17 @@ async def _shot(page, shot_dir, tag):
 
 # ---------------- 对外入口 ----------------
 
-async def prepare(client, target, emit):
+async def prepare(client, target, emit, allow_click=True):
     """Telegram 侧：找按钮 + 拿签名地址。浏览器侧不在这里做，避免长期占用账号锁。"""
-    button = await _find_webapp_button(client, target, emit)
+    button = await _find_webapp_button(client, target, emit, allow_click=allow_click)
+    if button.get("direct"):
+        emit("这个站的签到按钮是回调直签，点一下就签好了，不用开浏览器")
+        return {"url": "", "signed": False, "direct": True, "text": button.get("text") or "",
+                "button": button}
     url, signed = await _signed_url(client, target, button["url"], emit)
     if not signed:
         emit("警告：地址里没有 tgWebAppData，页面可能认不出登录态")
-    return {"url": url, "signed": signed, "button": button}
+    return {"url": url, "signed": signed, "direct": False, "text": "", "button": button}
 
 
 async def run_target(client, target, proxy=None, shot_dir=None, dry=False, log=None):
@@ -960,7 +997,11 @@ async def run_target(client, target, proxy=None, shot_dir=None, dry=False, log=N
             log(message)
 
     emit("开始：%s（%s）" % (target.get("name") or target.get("bot"), target.get("bot")))
-    prepared = await prepare(client, target, emit)
+    prepared = await prepare(client, target, emit, allow_click=not dry)
+    if prepared.get("direct"):
+        emit("完成：回调直签成功")
+        return {"ok": True, "steps": steps, "url": "", "signed": False,
+                "text": prepared.get("text") or "已直接签到", "shots": []}
     if dry:
         emit("仅取地址，不打开浏览器")
         return {"ok": True, "steps": steps, "url": prepared["url"], "signed": prepared["signed"],
