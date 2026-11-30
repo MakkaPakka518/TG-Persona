@@ -162,10 +162,7 @@ class CfEnvProgressTests(unittest.TestCase):
 
     def test_official_chrome_ranks_first(self):
         self.assertIn("google-chrome-stable", cf_signin.CHROME_CANDIDATES[0])
-        self.assertLess(cf_signin.CHROME_CANDIDATES.index("/usr/bin/google-chrome-stable"),
-                        len(cf_signin.CHROME_CANDIDATES) - 1)
-        self.assertLess(cf_signin.CHROME_CANDIDATES.index("/usr/bin/google-chrome-stable"),
-                        cf_signin.CHROME_CANDIDATES.index("/usr/bin/chromium"))
+        self.assertEqual(cf_signin.CHROME_CANDIDATES[0], "/usr/bin/google-chrome-stable")
 
     def test_chrome_official_flag(self):
         self.assertTrue(cf_signin.chrome_official("/usr/bin/google-chrome-stable"))
@@ -173,10 +170,19 @@ class CfEnvProgressTests(unittest.TestCase):
             "/root/.cache/ms-playwright/chromium-1140/chrome-linux/chrome"))
         self.assertFalse(cf_signin.chrome_official(""))
 
-    def test_using_bundled_chromium_is_reported(self):
+    def test_missing_official_chrome_is_reported(self):
         status = cf_signin.env_detail()
-        if status["chromium"] and not status["chrome_official"]:
-            self.assertTrue(any("Chromium" in item for item in status["problems"]))
+        if not status["chromium"]:
+            self.assertTrue(any("官方 Chrome" in item for item in status["problems"]))
+
+    def test_only_official_chrome_is_accepted(self):
+        # 不认 chromium / chromium-browser，也不读 Playwright 的浏览器缓存
+        names = [path.rsplit("/", 1)[-1] for path in cf_signin.CHROME_CANDIDATES]
+        self.assertTrue(all(name.startswith("google-chrome") or name == "chrome" for name in names))
+        self.assertNotIn("/usr/bin/chromium", cf_signin.CHROME_CANDIDATES)
+        self.assertFalse(cf_signin.chrome_official("/usr/bin/chromium"))
+        self.assertFalse(cf_signin.chrome_official(
+            "/root/.cache/ms-playwright/chromium-1140/chrome-linux/chrome"))
 
 
 class CfEnvJobTests(unittest.TestCase):

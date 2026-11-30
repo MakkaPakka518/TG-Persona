@@ -345,7 +345,7 @@ location / {
 - 内存小、swap 也小的机器（例如 1GB 内存只配了 1GB swap），卡片会建议并允许直接追加 swap：只新建 `/swapfile*` 再 `swapon`，不 `swapoff` 现有 swap，避免扩容瞬间把机器顶死；写入 `/etc/fstab`，重启后仍生效。
 - 内存占用：装好后空闲不占内存，浏览器只在点「立即签到」时起进程、跑完退出；单次运行约 300–450MB，同一时间只跑一个（有锁，重复点会提示已有任务在执行）。
 - 部署依赖：Python 侧需要 `playwright`（只当驱动用，不再让它下载自带 Chromium）；浏览器由面板自动装官方 Chrome（`google-chrome-stable` 的 deb + libnss3/libgbm 等系统库），装好后路径是 `/usr/bin/google-chrome-stable`。
-- 为什么必须是官方 Chrome：同一台机器、同一个出口 IP、同样不连调试通道，Playwright 自带的 Chromium 130 在 CF 挑战里一直停在 “Verifying… / Stuck? Troubleshoot”，换成官方 Chrome 158 就能出现 “Verification successful”。所以环境自检里如果发现还在用 Playwright 自带 Chromium，会直接提示换成官方 Chrome；装 Chrome 失败时才会退回自带 Chromium（通过率低）。
+- 为什么必须是官方 Chrome：同一台机器、同一个出口 IP、同样不连调试通道，Playwright 自带的 Chromium 130 在 CF 挑战里一直停在 “Verifying… / Stuck? Troubleshoot”，换成官方 Chrome 158 就能出现 “Verification successful”。所以浏览器只认官方 Chrome（`/usr/bin/google-chrome-stable` 等系统路径），不认 chromium/chromium-browser，也不读 Playwright 的浏览器缓存；找不到就在环境自检里标出来、运行时报错让你装，绝不静默降级。Playwright 只当驱动用，它自带的浏览器不装也不用。
 
 ## 1.38.0：按账号分配出口（一个账号一个节点，可随时关掉）
 

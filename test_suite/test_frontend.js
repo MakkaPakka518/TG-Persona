@@ -2740,12 +2740,11 @@ async function test(name,fn){
     assert(!html.includes('Swap（虚拟内存）'),'不要用括号写法');
     assert(html.includes('虚拟内存</span>'),'备注要用小字 span');
   });
-  await test('CF验证环境把浏览器行改成 Chrome 并提示自带 Chromium',async()=>{
+  await test('CF验证环境把浏览器行改成 Chrome 并提示去装',async()=>{
     assert(html.includes("cfEnvItem('Chrome 浏览器'"),'环境行要叫 Chrome 浏览器');
     assert(!html.includes("cfEnvItem('Chromium 浏览器'"),'不要再用 Chromium 文案');
     assert(html.includes("installCfEnv('chromium')\">装 Chrome"),'按钮文案要改成装 Chrome');
-    assert(js.includes('st.chrome_official===false'),'要能识别正在用 Playwright 自带 Chromium');
-    assert(js.includes('建议换成官方 Chrome'),'用自带 Chromium 时要给出提示');
+    assert(js.includes("未检测到官方 Chrome，点「装 Chrome」"),'没装 Chrome 时要直接提示去装');
     assert(js.includes("chromium:'Chrome 安装'"),'安装进度阶段名要用 Chrome 安装');
   });
   await test('CF 签到折叠计数在首屏就加载',async()=>{

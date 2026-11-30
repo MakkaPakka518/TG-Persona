@@ -6339,9 +6339,7 @@ function renderCfEnv(){
     const items=[
       cfEnvItem('Playwright（Python 包）',!!st.playwright,st.playwright_version?('版本 '+st.playwright_version):'未检测到'),
       cfEnvItem('Chrome 浏览器',!!st.chromium,
-        st.chrome_official===false
-          ? '正在用 Playwright 自带的 Chromium，人机验证很难过，建议换成官方 Chrome'
-          : (st.chromium_version||st.chromium||'未找到可执行文件')),
+        st.chromium? (st.chromium_version||st.chromium) : '未检测到官方 Chrome，点「装 Chrome」'),
       cfEnvItem('Xvfb 虚拟屏',!!st.xvfb,'没有时自动用无头模式，验证通过率会低一些'),
       cfEnvItem('中文字体',st.fonts!==false,'缺了页面中文会显示成方块，不影响签到判定')
     ];

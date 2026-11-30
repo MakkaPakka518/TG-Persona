@@ -26,15 +26,13 @@ import time
 import uuid
 from pathlib import Path
 
-# 官方 Chrome 放在最前面：Playwright 自带的 Chromium 在 CF 挑战里基本拿不到 token，
-# 同一个出口 IP 换成官方 Chrome 就能过（实测），所以优先用系统里的 Chrome。
+# 只用官方 Chrome：Playwright 自带的 Chromium 在 CF 挑战里基本拿不到 token，
+# 同一个出口 IP 换成官方 Chrome 就能过（实测）。所以不认 chromium/chromium-browser，
+# 也不读 Playwright 的浏览器缓存，找不到就明确报错让用户装。
 CHROME_CANDIDATES = [
     "/usr/bin/google-chrome-stable",
     "/usr/bin/google-chrome",
     "/opt/google/chrome/chrome",
-    "/usr/local/bin/chromium",
-    "/usr/bin/chromium",
-    "/usr/bin/chromium-browser",
 ]
 
 CHROME_DEB_URL = "https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb"
@@ -145,22 +143,15 @@ def drop_target(targets, target_id):
 # ---------------- 环境探测 ----------------
 
 def chrome_path():
+    """只认官方 Chrome；没有就返回空串（由调用方明确报错，不降级到 Chromium）。"""
     for path in CHROME_CANDIDATES:
         if os.path.exists(path):
             return path
-    # 系统里没有 Chrome 时才退回 Playwright 自己下载的 Chromium（验证通过率低）
-    for base in (Path.home() / ".cache" / "ms-playwright", Path("/root/.cache/ms-playwright")):
-        try:
-            for item in sorted(base.glob("chromium-*/chrome-linux/chrome"), reverse=True):
-                if item.exists():
-                    return str(item)
-        except Exception:
-            continue
     return ""
 
 
 def chrome_official(path=""):
-    """是不是官方 Chrome（而不是 Playwright 自带的 Chromium）。"""
+    """路径是不是官方 Chrome（用于环境自检展示）。"""
     binary = path or chrome_path()
     return bool(binary) and "google-chrome" in os.path.basename(binary)
 
@@ -495,8 +486,8 @@ def env_detail(base_dir=""):
     problems, suggest = resource_advice(resources)
     if not fonts_ready():
         problems = list(problems) + ["缺中文字体，页面中文会显示成方块（点「装中文字体」）"]
-    if chrome and not official:
-        problems = list(problems) + ["当前用的是 Playwright 自带的 Chromium，人机验证很难过（点「装 Chrome」换成官方版）"]
+    if not chrome:
+        problems = list(problems) + ["没有检测到官方 Chrome，CF 验证签到需要它（点「装 Chrome」）"]
     return {
         "playwright": playwright_ready(),
         "playwright_version": playwright_version(),
@@ -604,7 +595,7 @@ def _apt_install(packages, log):
 
 def _install_chrome(log):
     """装官方 Chrome（deb）。Playwright 自带的 Chromium 在 CF 挑战里基本拿不到 token。"""
-    if chrome_official():
+    if chrome_path():
         log("官方 Chrome 已存在：%s" % chrome_path())
         return True
     if hasattr(os, "geteuid") and os.geteuid() != 0:
@@ -659,14 +650,7 @@ def install_env(target, log, base_dir=""):
             log("系统库安装不完整，浏览器可能起不来（继续尝试装浏览器本体）")
         browser_ok = _install_chrome(log)
         if not browser_ok:
-            log("官方 Chrome 没装上，退回 Playwright 自带的 Chromium（验证通过率低）")
-            if playwright_ready():
-                browser_ok, _ = _run_step([sys.executable, "-m", "playwright", "install", "chromium"],
-                                          log, env=dict(os.environ, PYTHONUNBUFFERED="1"))
-                if browser_ok:
-                    log("Chromium 已装到 Playwright 缓存")
-            if not browser_ok:
-                browser_ok = _apt_install(["chromium"], log)
+            log("官方 Chrome 没装上：这个功能必须有官方 Chrome，检查网络后重试（不会用 Chromium 顶替）")
         results["chromium"] = browser_ok
 
     if "xvfb" in want:
@@ -1244,13 +1228,13 @@ async def run_browser(url, target, proxy, log, shot_dir=None):
 
     chrome = chrome_path()
     if not chrome:
-        raise RuntimeError("没有可用的浏览器（点「装 Chrome」）")
+        raise RuntimeError("没有检测到官方 Chrome，CF 验证签到需要它：点「装 Chrome」，"
+                           "或手动装 google-chrome-stable")
     display = ensure_display()
     headless = not bool(display)
     proxy_cfg = _proxy_of(proxy)
-    log("环境：%s，浏览器 %s%s" % ("有头 + Xvfb" if display else "无头（没有 Xvfb）",
-                                chromium_version(chrome) or chrome,
-                                "" if chrome_official(chrome) else "（Playwright 自带 Chromium，通过率低）"))
+    log("环境：%s，浏览器 %s" % ("有头 + Xvfb" if display else "无头（没有 Xvfb）",
+                             chromium_version(chrome) or chrome))
     shots = []
     async with async_playwright() as pw:
         if display and not (proxy_cfg or {}).get("username"):
