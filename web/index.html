@@ -1288,6 +1288,21 @@ html[data-palette="capsule"][data-theme="dark"]{
 .pxy-ops button:hover{color:var(--txt);border-color:var(--acc-border,rgba(143,125,255,.35))}
 .pxy-ops .pxy-del:hover{color:#ff8a8a;border-color:rgba(255,120,120,.45)}
 .pxy-add{margin-top:14px;padding-top:12px;border-top:1px solid var(--hair2)}
+.pxy-pro{margin-top:16px;padding-top:14px;border-top:1px solid var(--hair2)}
+.pxy-pro-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.pxy-pro-head b{font-size:12.5px;color:var(--txt)}
+.pxy-kstate{font-size:10.5px;padding:2px 8px;border-radius:999px;border:1px solid var(--hair2);color:var(--dim)}
+.pxy-kstate.on{color:var(--acc);border-color:var(--acc-border,rgba(143,125,255,.35));background:var(--acc-soft)}
+.pxy-why{font-size:10.5px;line-height:1.6;color:var(--dim);background:rgba(255,255,255,.02);border:1px solid var(--hair2);border-radius:10px;padding:8px 10px}
+.pxy-why code{font-family:inherit;color:var(--acc)}
+.pxy-kernels{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.pxy-kcard{flex:1 1 180px;min-width:0;border:1px solid var(--hair2);border-radius:12px;padding:9px 10px;cursor:pointer;background:rgba(255,255,255,.02);transition:.2s}
+.pxy-kcard.on{border-color:var(--acc-border,rgba(143,125,255,.45));background:var(--acc-soft)}
+.pxy-kcard h4{margin:0 0 4px;font-size:12px;color:var(--txt);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.pxy-kcard h4 em{font-style:normal;font-size:9.5px;padding:1px 6px;border-radius:999px;background:rgba(255,255,255,.06);color:var(--dim)}
+.pxy-kcard p{margin:0;font-size:10.5px;line-height:1.5;color:var(--dim)}
+.pxy-kcard p b{color:var(--txt);font-weight:600}
+
 /* 踢出：参考 uiverse.io/vinodjangid07/smart-emu-83 的圆形图标按钮，悬停展开文字 */
 .dev-kick{flex:none;display:inline-flex;align-items:center;gap:0;height:32px;padding:0 8px;border-radius:16px;border:1px solid var(--hair2);
   background:rgba(255,90,90,.08);color:#ff8a8a;cursor:pointer;font-size:11px;font-weight:600;overflow:hidden;transition:.28s}
@@ -3370,29 +3385,6 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         </div>
       </div>
       <div class="fold sub-fold">
-        <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.4 4 5.6 4 9s-1.4 6.6-4 9c-2.6-2.4-4-5.6-4-9s1.4-6.6 4-9"/></svg>出口 IP</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
-        <div class="fold-b">
-          <div class="pxy-now"><span>当前出口</span><b id="pxyNow">-</b></div>
-          <div id="pxyList" class="pxy-list"><div class="dev-empty">展开后自动读取…</div></div>
-          <div class="pxy-add">
-            <div class="flex">
-              <div><label for="pAddName">备注名</label><input type="text" id="pAddName" placeholder="香港 SOCKS5" maxlength="40"></div>
-              <div><label for="pAddType">类型</label><select id="pAddType"><option value="socks5">SOCKS5</option><option value="socks4">SOCKS4</option><option value="http">HTTP</option></select></div>
-            </div>
-            <div class="flex">
-              <div><label for="pAddHost">地址</label><input type="text" id="pAddHost" placeholder="1.2.3.4 或 域名" maxlength="120"></div>
-              <div><label for="pAddPort">端口</label><input type="text" id="pAddPort" inputmode="numeric" placeholder="1080" maxlength="5"></div>
-            </div>
-            <div class="flex">
-              <div><label for="pAddUser">用户名(选填)</label><input type="text" id="pAddUser" maxlength="80"></div>
-              <div><label for="pAddPass">密码(选填)</label><input type="password" id="pAddPass" autocomplete="new-password" maxlength="200"></div>
-            </div>
-            <button class="btn" type="button" style="margin-top:10px" onclick="addProxyNode()">添加节点</button>
-          </div>
-          <div class="hint">节点保存在服务器上，所有账号共用一个出口。「本机 IP」= VPS 直接出口，不挂代理，和升级前一样。<br>换出口后要在账号页重新连接（或重启服务）才对 Telegram 生效；手机建议挂同一个节点，免得两处 IP 差太远被风控。</div>
-        </div>
-      </div>
-      <div class="fold sub-fold">
         <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg>使用引导</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
         <div class="fold-b">
         <button class="ghost" onclick="restartTour()">重新认识</button>
@@ -3447,6 +3439,49 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       </div>
       </div>
     </div>
+      <div class="card fold" id="proxyCard">
+      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.4 4 5.6 4 9s-1.4 6.6-4 9c-2.6-2.4-4-5.6-4-9s1.4-6.6 4-9"/></svg>出口 IP</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+        <div class="fold-b">
+          <div class="pxy-now"><span>当前出口</span><b id="pxyNow">-</b></div>
+          <div id="pxyList" class="pxy-list"><div class="dev-empty">展开后自动读取…</div></div>
+          <div class="pxy-add">
+            <div class="flex">
+              <div><label for="pAddName">备注名</label><input type="text" id="pAddName" placeholder="香港 SOCKS5" maxlength="40"></div>
+              <div><label for="pAddType">类型</label><select id="pAddType"><option value="socks5">SOCKS5</option><option value="socks4">SOCKS4</option><option value="http">HTTP</option></select></div>
+            </div>
+            <div class="flex">
+              <div><label for="pAddHost">地址</label><input type="text" id="pAddHost" placeholder="1.2.3.4 或 域名" maxlength="120"></div>
+              <div><label for="pAddPort">端口</label><input type="text" id="pAddPort" inputmode="numeric" placeholder="1080" maxlength="5"></div>
+            </div>
+            <div class="flex">
+              <div><label for="pAddUser">用户名(选填)</label><input type="text" id="pAddUser" maxlength="80"></div>
+              <div><label for="pAddPass">密码(选填)</label><input type="password" id="pAddPass" autocomplete="new-password" maxlength="200"></div>
+            </div>
+            <button class="btn" type="button" style="margin-top:10px" onclick="addProxyNode()">添加节点</button>
+          </div>
+          <div class="pxy-pro">
+            <div class="pxy-pro-head"><b>Pro 节点 · VLESS / VMess</b><span class="pxy-kstate" id="proKState">检测中…</span></div>
+            <div class="pxy-why">Telegram 只认 SOCKS5 / HTTP，不会解析 VLESS、VMess。所以用这类节点必须在本机放一个内核，把它转成本地 <code>127.0.0.1</code> 的 SOCKS5。内核只监听本机高位端口、不接管系统路由、不改网关，<b>只作用于本项目的 Telegram 连接，不影响这台 VPS 自己的出口 IP 和别的服务</b>。</div>
+            <div class="pxy-kernels" id="proKernels"></div>
+            <div class="flex" style="gap:8px;margin-top:8px;flex-wrap:wrap">
+              <button class="btn" type="button" id="proInstall" onclick="installProKernel()">安装所选内核</button>
+              <button class="ghost" type="button" onclick="reloadProKernel()">重启内核</button>
+            </div>
+            <div class="hint" id="proKernelInfo">还没装内核，装完就能加 VLESS / VMess 节点。</div>
+            <div id="proList" class="pxy-list" style="margin-top:12px"></div>
+            <div class="pxy-add">
+              <div class="flex">
+                <div><label for="pProName">备注名</label><input type="text" id="pProName" placeholder="日本 VLESS" maxlength="40"></div>
+              </div>
+              <label for="pProLink">节点链接</label>
+              <input type="text" id="pProLink" placeholder="vless://… 或 vmess://…" spellcheck="false">
+              <button class="btn" type="button" style="margin-top:10px" onclick="addProNode()">添加 Pro 节点</button>
+            </div>
+            <div class="hint" id="proPorts"></div>
+          </div>
+          <div class="hint">节点保存在服务器上，所有账号共用一个出口。「本机 IP」= VPS 直接出口，不挂代理，和升级前一样。<br>换出口后要在账号页重新连接（或重启服务）才对 Telegram 生效；手机建议挂同一个节点，免得两处 IP 差太远被风控。</div>
+        </div>
+      </div>
     <div class="card fold" id="configIoCard">
       <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M7 4v14m0 0-3-3m3 3 3-3"/><path d="M17 20V6m0 0-3 3m3-3 3 3"/></svg>导入与导出</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
@@ -10133,7 +10168,7 @@ async function loadSettings(){
     if(s.theme_color)applyThemeColor(s.theme_color,false);
     if(s.ui_component&&!localStorage.getItem('tgp_component'))applyComponent(s.ui_component,false);
     renderThemeColor();
-    loadTz();loadSessions();loadDevices();loadProxy();loadAIProviders();loadWaterAIJobs();loadFlockActive();loadFlockSkill();loadKnowledge();loadAIUsage();loadAutoBackup();loadOwnerAISettings();
+    loadTz();loadSessions();loadDevices();loadProxy();loadProxyPro();loadAIProviders();loadWaterAIJobs();loadFlockActive();loadFlockSkill();loadKnowledge();loadAIUsage();loadAutoBackup();loadOwnerAISettings();
   }catch(e){}
 }
 async function saveSettings(){
@@ -10438,6 +10473,7 @@ function deviceIcon(row){
 let proxyNodes=[], proxyActiveId='';
 function proxyNodeIcon(type){
   const t=String(type||'').toLowerCase();
+  if(t==='vless'||t==='vmess')return '<svg viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="M12 22V12M3 7l9 5 9-5"/></svg>';
   if(t==='http')return '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.4 4 5.6 4 9s-1.4 6.6-4 9c-2.6-2.4-4-5.6-4-9s1.4-6.6 4-9"/></svg>';
   return '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.01M7 17.5h.01"/></svg>';
 }
@@ -10517,6 +10553,127 @@ function delProxyNode(id){
   if(!window.confirm('删除这个出口节点？'))return;
   const list=proxyNodes.filter(n=>n.id!==id).map(n=>({id:n.id,name:n.name,type:n.type,host:n.host,port:n.port,user:n.user,pass:''}));
   saveProxyNodes(list,'节点已删除');
+}
+let proState=null;
+function proKernelCard(flavor,meta,kernel){
+  const on=kernel.flavor===flavor;
+  const det=(kernel.detected||{})[flavor];
+  const card=document.createElement('div');
+  card.className='pxy-kcard'+(on?' on':'');
+  card.innerHTML='<h4>'+esc(meta.title)+(det?'<em>已装 '+(det.version||'?')+'</em>':'<em>未安装</em>')+'</h4>'+
+    '<p><b>适合</b>'+esc(meta.pros)+'</p>'+
+    '<p><b>代价</b>'+esc(meta.cons)+'</p>'+
+    '<p><b>占用</b>'+esc(meta.size)+'</p>';
+  card.onclick=()=>selectProKernel(flavor);
+  return card;
+}
+function renderPro(){
+  const data=proState; if(!data)return;
+  const st=data.runtime||{}, kernel=data.kernel||{}, meta=kernel.meta||{};
+  const badge=$('#proKState');
+  if(badge){
+    badge.textContent=st.running?('内核运行中 · '+(st.flavor||'')+' · PID '+(st.pid||'-')):'内核未运行';
+    badge.className='pxy-kstate'+(st.running?' on':'');
+  }
+  const box=$('#proKernels');
+  if(box){
+    box.replaceChildren();
+    ['xray','sing-box'].forEach(f=>{ if(meta[f]) box.appendChild(proKernelCard(f,meta[f],kernel)); });
+  }
+  const info=$('#proKernelInfo');
+  if(info){
+    const det=kernel.detected||{};
+    const parts=[];
+    if(kernel.installed)parts.push('已检测到 '+esc(meta[kernel.flavor]?meta[kernel.flavor].title:kernel.flavor)+' '+(kernel.version||'')+'（'+(kernel.source==='system'?'系统已装，直接复用':'项目目录')+'）');
+    else parts.push('本机没有 '+(meta[kernel.flavor]?meta[kernel.flavor].title:kernel.flavor)+'，点上面按钮才会下载安装（官方 release，装到项目自己的 relay 目录）。');
+    const others=Object.keys(det).filter(f=>f!==kernel.flavor);
+    if(others.length)parts.push('另外发现：'+others.map(f=>f+' '+(det[f].version||'')).join('、'));
+    if(st.error)parts.push('错误：'+st.error);
+    info.innerHTML=parts.join('<br>');
+  }
+  const list=$('#proList');
+  if(list){
+    list.replaceChildren();
+    const nodes=data.nodes||[];
+    for(const n of nodes){
+      const row=document.createElement('div');
+      const active=(data.active||'')==='pro:'+n.id;
+      row.className='pxy-row'+(active?' on':'');
+      row.innerHTML='<div class="pxy-ico">'+proxyNodeIcon(n.protocol==='vmess'?'vmess':'vless')+'</div>'+
+        '<div class="pxy-main"><div class="pxy-name">'+esc(n.name)+(active?'<em>当前</em>':'')+'</div>'+
+        '<div class="pxy-addr">'+esc(n.protocol.toUpperCase())+' · '+esc(n.remote)+(n.params?' · '+esc(n.params):'')+'</div>'+
+        '<div class="pxy-addr">本地 127.0.0.1:'+(n.local_port||'-')+'</div></div>';
+      const ops=document.createElement('div'); ops.className='pxy-ops';
+      const t=document.createElement('button'); t.type='button'; t.textContent='测速';
+      t.onclick=(ev)=>{ev.stopPropagation();testProNode(n.id)};
+      const del=document.createElement('button'); del.type='button'; del.className='pxy-del'; del.textContent='删除';
+      del.onclick=(ev)=>{ev.stopPropagation();delProNode(n.id)};
+      ops.append(t,del); row.appendChild(ops);
+      row.onclick=()=>setProxyActive('pro:'+n.id);
+      list.appendChild(row);
+    }
+    if(!nodes.length){
+      const tip=document.createElement('div'); tip.className='hint'; tip.textContent='还没有 Pro 节点；装上内核后粘 vless:// 或 vmess:// 链接就能加。';
+      list.appendChild(tip);
+    }
+  }
+  const ports=$('#proPorts');
+  if(ports){
+    const rows=(data.ports||[]).filter(p=>p.port);
+    ports.innerHTML=rows.length?('本机已占用端口：'+rows.map(p=>'<b>'+p.port+'</b>（'+esc(p.name)+'）').join('、')+'<br>这些端口只绑 127.0.0.1，外部连不到；换节点会自动重新分配。'):'还没有占用任何本机端口。';
+  }
+  const btn=$('#proInstall');
+  if(btn)btn.textContent=kernel.installed?'更新到最新版':'安装所选内核';
+}
+async function loadProxyPro(){
+  try{ proState=await api('/api/proxy/pro'); renderPro(); }catch(e){}
+}
+async function selectProKernel(flavor){
+  try{ proState=await api('/api/proxy/pro/kernel',{method:'POST',body:JSON.stringify({flavor})}); renderPro(); toast('已选 '+flavor); }
+  catch(e){toast(e&&e.message?e.message:'切换失败',1)}
+}
+async function installProKernel(){
+  const kernel=proState&&proState.kernel; if(!kernel)return;
+  const title=(kernel.meta||{})[kernel.flavor]?kernel.meta[kernel.flavor].title:kernel.flavor;
+  if(!window.confirm('从官方 release 下载并安装 '+title+' 到项目自己的 relay 目录？\n不会覆盖系统里已有的 xray / 3x-ui，也不需要重启服务器。'))return;
+  const btn=$('#proInstall'); if(btn){btn.disabled=true;btn.textContent='安装中…'}
+  toast('正在下载安装 '+title+'，可能要几十秒…');
+  try{
+    proState=await api('/api/proxy/pro/install',{method:'POST',body:'{}'});
+    renderPro(); toast(title+' 装好了');
+  }catch(e){toast(e&&e.message?e.message:'安装失败',1)}
+  finally{ if(btn){btn.disabled=false} }
+}
+async function reloadProKernel(){
+  try{ proState=await api('/api/proxy/pro/nodes',{method:'POST',body:JSON.stringify({nodes:(proState&&proState.nodes||[]).map(n=>({id:n.id,name:n.name,link:n.link||'',local_port:n.local_port||0}))})}); renderPro(); toast('内核已重建配置并重启'); }
+  catch(e){toast(e&&e.message?e.message:'重启失败',1)}
+}
+async function addProNode(){
+  if(!proState)return;
+  const name=($('#pProName').value||'').trim();
+  const link=($('#pProLink').value||'').trim();
+  if(!link)return toast('先粘 vless:// 或 vmess:// 链接',1);
+  if(!proState.kernel||!proState.kernel.installed)return toast('先装内核再加 Pro 节点',1);
+  const nodes=(proState.nodes||[]).map(n=>({id:n.id,name:n.name,link:n.link||'',local_port:n.local_port||0}));
+  nodes.push({id:'',name:name,link:link,local_port:0});
+  try{
+    proState=await api('/api/proxy/pro/nodes',{method:'POST',body:JSON.stringify({nodes})});
+    $('#pProName').value='';$('#pProLink').value='';
+    renderPro(); loadProxy(); toast('节点已添加');
+  }catch(e){toast(e&&e.message?e.message:'添加失败',1)}
+}
+async function delProNode(id){
+  if(!proState||!window.confirm('删除这个 Pro 节点？'))return;
+  const nodes=(proState.nodes||[]).filter(n=>n.id!==id).map(n=>({id:n.id,name:n.name,link:n.link||'',local_port:n.local_port||0}));
+  try{ proState=await api('/api/proxy/pro/nodes',{method:'POST',body:JSON.stringify({nodes})}); renderPro(); loadProxy(); toast('已删除'); }
+  catch(e){toast(e&&e.message?e.message:'删除失败',1)}
+}
+async function testProNode(id){
+  toast('测出口中…');
+  try{
+    const d=await api('/api/proxy/pro/test',{method:'POST',body:JSON.stringify({id})});
+    toast('出口 '+d.ip+' · '+d.ms+'ms');
+  }catch(e){toast(e&&e.message?e.message:'测试失败',1)}
 }
 async function loadDevices(manual){
   const box=$('#devList'); if(!box)return;

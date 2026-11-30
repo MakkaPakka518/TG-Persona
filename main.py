@@ -59,6 +59,7 @@ try:
 except ImportError:
     httpx = None  # 通知/AI 需要 httpx;缺失时降级 urllib
 
+import proxy_kernel
 from telethon import TelegramClient, errors, events
 try:
     import qrcode
@@ -1057,6 +1058,12 @@ def proxy_active_node():
     active = proxy_active_id()
     if not active:
         return None
+    if active.startswith("pro:"):
+        node = next((n for n in proxy_pro_nodes() if n["id"] == active[4:]), None)
+        if node is None or not proxy_pro_running():
+            return None
+        return {"id": active, "name": node["name"], "type": "socks5",
+                "host": "127.0.0.1", "port": int(node.get("local_port") or 0), "user": "", "pass": ""}
     for node in proxy_nodes():
         if node["id"] == active:
             return node
@@ -1073,6 +1080,47 @@ def tg_proxy(node=None, use_active=True):
         proxy["username"] = cfg["user"]
         proxy["password"] = cfg.get("pass") or ""
     return proxy
+
+
+def proxy_pro_nodes():
+    """Pro 节点：VLESS/VMess 链接，由本机内核对内转成本机 SOCKS5。"""
+    try:
+        raw = json.loads(get_setting("proxy_pro_nodes", "") or "[]")
+    except Exception:
+        raw = []
+    nodes = []
+    for item in raw if isinstance(raw, list) else []:
+        if not isinstance(item, dict) or not item.get("link"):
+            continue
+        try:
+            parsed = proxy_kernel.parse_link(item["link"])
+        except Exception:
+            continue
+        node = dict(parsed)
+        node["id"] = str(item.get("id") or "")[:32]
+        node["name"] = str(item.get("name") or parsed["name"])[:40]
+        node["local_port"] = int(item.get("local_port") or 0)
+        node["link"] = str(item["link"])
+        nodes.append(node)
+    return nodes[:20]
+
+
+def proxy_pro_kernel():
+    flavor = (get_setting("proxy_pro_kernel", "xray") or "xray").strip().lower()
+    return flavor if flavor in proxy_kernel.KERNEL_FLAVORS else "xray"
+
+
+def proxy_pro_running():
+    return bool(proxy_kernel.kernel_status(BASE, detail=False).get("running"))
+
+
+def proxy_pro_apply(force=False):
+    """按当前 Pro 节点重写内核配置并启动；没有任何节点时直接停掉内核。"""
+    nodes = proxy_pro_nodes()
+    if not nodes:
+        proxy_kernel.stop_kernel()
+        return proxy_kernel.kernel_status(BASE, detail=False)
+    return proxy_kernel.apply_nodes(BASE, proxy_pro_kernel(), nodes, force=force)
 
 
 def proxy_label():
@@ -11680,6 +11728,26 @@ async def cleanup_pending_accounts():
         await cleanup_pending_once()
 
 
+async def proxy_pro_watch_loop():
+    """Pro 内核看门狗：有节点却没在跑时自动拉起，30 秒一轮。"""
+    renamed = False
+    while True:
+        await asyncio.sleep(30)
+        try:
+            if not proxy_pro_nodes():
+                continue
+            if proxy_kernel.kernel_status(BASE, detail=False).get("running"):
+                continue
+            if not proxy_kernel.detect_kernels(BASE).get(proxy_pro_kernel()):
+                continue  # 用户还没装内核，不要偷偷下载
+            proxy_pro_apply(force=True)
+            log.info("Pro 内核看门狗已拉起：%s", proxy_label())
+            if not renamed:
+                renamed = True
+        except Exception as error:
+            log.warning("Pro 内核看门狗异常: %s", error)
+
+
 async def notify_digest_loop():
     """每分钟检查一次：到点且今天没发过，就把当天结果汇总推一条。"""
     while True:
@@ -11750,17 +11818,19 @@ async def lifespan(app):
         feedback_task = asyncio.create_task(_flock_feedback_loop())
         pending_cleanup_task = asyncio.create_task(cleanup_pending_accounts())
         digest_task = asyncio.create_task(notify_digest_loop())
+        proxy_task = asyncio.create_task(proxy_pro_watch_loop())
         yield
     finally:
         for task in (locals().get("backup_task"), locals().get("unified_task"),
                      locals().get("knowledge_task"), locals().get("friends_task"),
                      locals().get("flock_task"),
                      locals().get("feedback_task"), locals().get("pending_cleanup_task"),
-                     locals().get("digest_task")):
+                     locals().get("digest_task"), locals().get("proxy_task")):
             try:
                 task.cancel()
             except AttributeError:
                 pass
+        proxy_kernel.stop_kernel()
         await account_registry.shutdown()
 
 
@@ -14568,6 +14638,7 @@ SETTING_KEYS = ["tz", "log_keep_days", "cooldown", "delay", "ignore_bots", "api_
                 "notify_bark", "notify_bt", "notify_bc", "notify_on_success", "notify_on_fail",
                 "notify_digest", "notify_digest_time", "notify_quiet", "notify_quiet_start", "notify_quiet_end",
                 "proxy_nodes", "proxy_active",
+                "proxy_pro_kernel", "proxy_pro_nodes",
                 "ai_base", "ai_key", "ai_model", "ai_enabled", "ocr_enabled",
                 "flock_enabled", "flock_count", "flock_minutes", "flock_pool", "task_concurrency",
                 "water_ai_enabled", "water_ai_groups", "water_ai_start", "water_ai_end", "water_ai_prompt",
@@ -14585,7 +14656,8 @@ DEFAULTS = {"cooldown": "20", "delay": "1.0 3.0", "ignore_bots": "1", "theme": "
             "auto_backup_last_file": "",
             "notify_digest": "0", "notify_digest_time": "22:00",
             "notify_quiet": "0", "notify_quiet_start": "23:30", "notify_quiet_end": "07:30",
-            "proxy_nodes": "[]", "proxy_active": ""}
+            "proxy_nodes": "[]", "proxy_active": "",
+            "proxy_pro_kernel": "xray", "proxy_pro_nodes": "[]"}
 
 
 def migrate_theme_default():
@@ -14713,7 +14785,13 @@ async def save_proxy_nodes(body: dict):
 async def set_proxy_active(body: dict):
     target = str(body.get("id") or "").strip()
     if target:
-        if not any(n["id"] == target for n in proxy_nodes()):
+        if target.startswith("pro:"):
+            if not any(n["id"] == target[4:] for n in proxy_pro_nodes()):
+                raise HTTPException(404, "Pro 节点不存在")
+            status = proxy_kernel.kernel_status(BASE, detail=False)
+            if not status.get("running"):
+                raise HTTPException(409, "内核还没跑起来，先点 Pro 档里的「启动」或查日志")
+        elif not any(n["id"] == target for n in proxy_nodes()):
             raise HTTPException(404, "节点不存在")
         set_setting("proxy_active", target)
     else:
@@ -14736,6 +14814,127 @@ async def test_proxy(body: dict):
         raise HTTPException(502, str(error)[:200]) from None
     return {"ok": True, "ip": ip, "ms": ms,
             "label": ("%s · %s:%d" % (node["name"], node["host"], node["port"])) if node else "本机 IP（VPS 直连）"}
+
+
+def _pro_payload():
+    flavor = proxy_pro_kernel()
+    detected = proxy_kernel.detect_kernels(BASE)
+    nodes = proxy_pro_nodes()
+    status = proxy_kernel.kernel_status(BASE, detail=True)
+    info = detected.get(flavor) or {}
+    return {
+        "kernel": {
+            "flavor": flavor,
+            "installed": bool(info),
+            "version": info.get("version", ""),
+            "path": info.get("path", ""),
+            "source": info.get("source", ""),
+            "detected": {k: {"version": v.get("version"), "path": v.get("path"), "source": v.get("source")}
+                         for k, v in detected.items()},
+            "meta": proxy_kernel.KERNEL_META,
+        },
+        "runtime": status,
+        "nodes": [{"id": n["id"], "name": n["name"], "protocol": n["protocol"],
+                   "remote": "%s:%s" % (n["host"], n["port"]),
+                   "params": proxy_kernel.node_summary(n)["params"],
+                   "local_port": n.get("local_port") or 0} for n in nodes],
+        "ports": [{"id": n["id"], "name": n["name"], "port": n.get("local_port") or 0} for n in nodes],
+        "active": proxy_active_id(),
+    }
+
+
+@app.get("/api/proxy/pro")
+async def get_proxy_pro():
+    """Pro 档状态：内核是否已装、是否在跑、Pro 节点与本机占用端口。"""
+    return _pro_payload()
+
+
+@app.post("/api/proxy/pro/kernel")
+async def set_proxy_pro_kernel(body: dict):
+    flavor = str(body.get("flavor") or "").strip().lower()
+    if flavor not in proxy_kernel.KERNEL_FLAVORS:
+        raise HTTPException(400, "内核只能是 xray 或 sing-box")
+    set_setting("proxy_pro_kernel", flavor)
+    return _pro_payload()
+
+
+@app.post("/api/proxy/pro/install")
+async def install_proxy_pro_kernel():
+    """点按钮才下载官方 release；装到项目自己的 relay 目录，不碰系统里的内核。"""
+    flavor = proxy_pro_kernel()
+    try:
+        result = await asyncio.to_thread(proxy_kernel.install_kernel, BASE, flavor)
+    except Exception as error:
+        raise HTTPException(502, "安装失败：%s" % str(error)[:200]) from None
+    try:
+        proxy_pro_apply(force=True)
+    except Exception as error:
+        log.warning("Pro 内核启动失败: %s", error)
+    payload = _pro_payload()
+    payload["installed"] = result
+    return payload
+
+
+@app.post("/api/proxy/pro/nodes")
+async def save_proxy_pro_nodes(body: dict):
+    """加/删 Pro 节点：解析 vless:// 或 vmess://，分配本机高位端口，重建内核配置。"""
+    incoming = body.get("nodes")
+    if not isinstance(incoming, list):
+        raise HTTPException(400, "节点列表格式不正确")
+    if len(incoming) > 20:
+        raise HTTPException(400, "Pro 节点最多 20 个")
+    nodes, seen, ports = [], set(), set()
+    for index, item in enumerate(incoming, 1):
+        if not isinstance(item, dict):
+            raise HTTPException(400, "第 %d 个节点格式不对" % index)
+        try:
+            parsed = proxy_kernel.parse_link(item.get("link") or "")
+        except ValueError as error:
+            raise HTTPException(400, "第 %d 个节点：%s" % (index, error)) from None
+        node_id = str(item.get("id") or "").strip()[:32] or "p" + secrets.token_hex(5)
+        if node_id in seen:
+            raise HTTPException(400, "节点 ID 重复")
+        seen.add(node_id)
+        port = int(item.get("local_port") or 0)
+        if port and (port in ports or not proxy_kernel._port_free(port)):
+            port = 0
+        if port:
+            ports.add(port)
+        parsed.update(id=node_id, name=str(item.get("name") or parsed["name"])[:40] or parsed["name"],
+                      local_port=port, link=str(item.get("link") or ""))
+        nodes.append(parsed)
+    try:
+        proxy_kernel.allocate_ports(nodes)
+    except Exception as error:
+        raise HTTPException(409, str(error)) from None
+    set_setting("proxy_pro_nodes", json.dumps(
+        [{"id": n["id"], "name": n["name"], "link": n["link"], "local_port": n["local_port"]} for n in nodes],
+        ensure_ascii=False))
+    active = proxy_active_id()
+    if active.startswith("pro:") and active[4:] not in seen:
+        set_setting("proxy_active", "")
+    try:
+        proxy_pro_apply()
+    except Exception as error:
+        log.warning("Pro 内核应用失败: %s", error)
+    return _pro_payload()
+
+
+@app.post("/api/proxy/pro/test")
+async def test_proxy_pro_node(body: dict):
+    node_id = str(body.get("id") or "").strip()
+    node = next((n for n in proxy_pro_nodes() if n["id"] == node_id), None)
+    if node is None:
+        raise HTTPException(404, "Pro 节点不存在")
+    if not proxy_kernel.kernel_status(BASE, detail=False).get("running"):
+        raise HTTPException(409, "内核没在跑，先安装/启动内核")
+    started = time.time()
+    try:
+        ip = await asyncio.to_thread(proxy_kernel.test_local_port, int(node["local_port"]))
+    except Exception as error:
+        raise HTTPException(502, str(error)[:200]) from None
+    return {"ok": True, "ip": ip, "ms": int((time.time() - started) * 1000),
+            "label": "%s · 本地 %d" % (node["name"], int(node["local_port"]))}
 
 
 @app.post("/api/settings")
