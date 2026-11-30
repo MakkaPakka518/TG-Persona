@@ -1221,6 +1221,58 @@ html[data-palette="capsule"][data-theme="dark"]{
 .theme-color-copy b{font-size:13px;font-weight:700;color:var(--txt);line-height:1.35}
 .theme-color-copy small{font-size:10.5px;color:var(--dim);line-height:1.35}
 @media(max-width:360px){.theme-color-grid{grid-template-columns:1fr}.theme-color-choice{padding:9px 10px}}
+
+/* ---------- 通知开关（参考 uiverse.io/JkHuger/warm-panther-53 的凹槽滑块，颜色换成主题变量） ---------- */
+.uiv-switches{display:flex;flex-direction:column;gap:10px;margin-top:14px}
+.uiv-row{display:flex;align-items:center;gap:12px;padding:9px 11px;border:1px solid var(--hair2);border-radius:12px;background:var(--panel2)}
+.uiv-copy{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
+.uiv-copy b{font-size:13px;font-weight:650;color:var(--txt)}
+.uiv-copy small{font-size:10.5px;color:var(--dim);line-height:1.35}
+.uiv-sw{position:relative;flex:none;width:46px;height:26px;padding:0;border-radius:13px;border:1px solid var(--hair2);
+  background:#0c0d12;box-shadow:inset 0 2px 6px rgba(0,0,0,.65);cursor:pointer;transition:background .22s,box-shadow .22s}
+.uiv-sw::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;
+  background:linear-gradient(180deg,#b9bfcc,#7d8492);box-shadow:0 1px 2px rgba(0,0,0,.5);
+  transition:left .26s cubic-bezier(.34,1.56,.64,1),background .22s}
+.uiv-sw.on{background:var(--acc-soft);border-color:var(--acc-border,rgba(143,125,255,.4));box-shadow:inset 0 1px 3px rgba(0,0,0,.4),0 0 0 3px var(--acc-soft)}
+.uiv-sw.on::after{left:23px;background:linear-gradient(180deg,var(--acc),var(--acc))}
+.uiv-sw:active::after{width:22px}
+
+/* ---------- 账号限流冷却条 ---------- */
+.flood-bar{display:flex;align-items:center;gap:9px;margin:10px 0 0;padding:8px 11px;border-radius:12px;
+  border:1px solid var(--acc-border,rgba(143,125,255,.35));background:var(--acc-soft);color:var(--txt);
+  font-size:12.5px;position:relative;overflow:hidden}
+.flood-bar .fb-ico{font-size:14px;line-height:1}
+.flood-bar .fb-text{display:flex;flex-direction:column;gap:1px;min-width:0}
+.flood-bar .fb-text b{font-size:12.5px;font-weight:650}
+.flood-bar .fb-text small{font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums}
+.flood-bar .fb-track{position:absolute;left:0;right:0;bottom:0;height:2px;background:rgba(255,255,255,.08)}
+.flood-bar .fb-track i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--acc),transparent);transition:width .9s linear}
+.flood-bar.done .fb-track i{width:100%!important}
+
+/* ---------- 登录设备 ---------- */
+.dev-head{display:flex;align-items:flex-start;gap:10px}
+.dev-hint{flex:1;font-size:11.5px;line-height:1.55;color:var(--dim)}
+.uiv-refresh{flex:none;width:32px;height:32px;display:grid;place-items:center;border-radius:10px;border:1px solid var(--hair2);
+  background:var(--panel2);color:var(--dim);cursor:pointer;transition:.2s}
+.uiv-refresh:hover{color:var(--acc);border-color:var(--acc-border,rgba(143,125,255,.4));transform:rotate(-18deg)}
+.uiv-refresh svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.dev-list{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.dev-empty{padding:14px;text-align:center;font-size:12px;color:var(--dim);border:1px dashed var(--hair2);border-radius:12px}
+.dev-item{display:flex;align-items:center;gap:10px;padding:10px 11px;border:1px solid var(--hair2);border-radius:12px;background:var(--panel2)}
+.dev-item.self{border-color:var(--acc-border,rgba(143,125,255,.4));background:var(--acc-soft)}
+.dev-ico{flex:none;width:30px;height:30px;display:grid;place-items:center;border-radius:9px;background:rgba(255,255,255,.05);color:var(--acc);font-size:14px}
+.dev-main{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}
+.dev-name{font-size:12.5px;font-weight:650;color:var(--txt);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.dev-name em{font-style:normal;font-size:10px;padding:1px 6px;border-radius:999px;background:var(--acc-soft);color:var(--acc);border:1px solid var(--acc-border,rgba(143,125,255,.35))}
+.dev-meta{font-size:10.5px;color:var(--dim);line-height:1.45;overflow-wrap:anywhere}
+/* 踢出：参考 uiverse.io/vinodjangid07/smart-emu-83 的圆形图标按钮，悬停展开文字 */
+.dev-kick{flex:none;display:inline-flex;align-items:center;gap:0;height:32px;padding:0 8px;border-radius:16px;border:1px solid var(--hair2);
+  background:rgba(255,90,90,.08);color:#ff8a8a;cursor:pointer;font-size:11px;font-weight:600;overflow:hidden;transition:.28s}
+.dev-kick svg{width:14px;height:14px;flex:none;fill:currentColor}
+.dev-kick span{max-width:0;opacity:0;white-space:nowrap;transition:max-width .28s ease,opacity .28s,margin .28s}
+.dev-kick:hover,.dev-kick:focus-visible{background:rgba(255,90,90,.16);border-color:rgba(255,120,120,.45)}
+.dev-kick:hover span,.dev-kick:focus-visible span{max-width:48px;opacity:1;margin-left:5px}
+@media(max-width:560px){.uiv-row{padding:8px 10px}.flood-bar{font-size:12px}}
 </style>
 <style>
 /* ---------- 主题组件：主题 / 组件 ---------- */
@@ -1798,6 +1850,11 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         <div class="ai-bot-canvas" id="overviewBotCanvas" aria-hidden="true"></div>
         <div class="ai-bot-caption"><span class="ai-bot-label">休眠</span></div>
       </div>
+    </div>
+    <div class="flood-bar hidden" id="floodBar" role="status" aria-live="polite">
+      <span class="fb-ico">⏳</span>
+      <span class="fb-text"><b id="floodLabel">账号限流冷却</b><small id="floodTime">--</small></span>
+      <span class="fb-track"><i id="floodFill"></i></span>
     </div>
     <div class="card demo-card" id="featureDemo">
       <div class="demo-head">
@@ -3279,6 +3336,17 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         </div>
       </div>
       <div class="fold sub-fold">
+        <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>登录设备</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+        <div class="fold-b">
+          <div class="dev-head">
+            <div class="dev-hint">当前账号在 Telegram 上的活跃登录（手机、网页、别的脚本都在这）。<br>踢掉后对方需要重新登录，能解决「会话总被顶掉」。</div>
+            <button class="uiv-refresh" onclick="loadDevices(true)" aria-label="刷新设备列表"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7M21 3v6h-6"/></svg></button>
+          </div>
+          <div id="devList" class="dev-list"><div class="dev-empty">展开后自动读取…</div></div>
+          <div class="hint">「本面板」那一条不能踢；踢掉别的设备后如果 Telegram 提示新登录，说明有脚本正在反复登录。</div>
+        </div>
+      </div>
+      <div class="fold sub-fold">
         <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg>使用引导</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
         <div class="fold-b">
         <button class="ghost" onclick="restartTour()">重新认识</button>
@@ -3294,10 +3362,19 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <div><label>Telegram Bot Token</label><input type="text" id="sBt" placeholder="123456:ABC..."></div>
             <div><label>接收 Chat ID</label><input type="text" id="sBc" placeholder="123456789"></div>
           </div>
-          <label style="display:flex;align-items:center;gap:8px;margin-top:12px"><input type="checkbox" id="sNok" style="width:auto"> 成功时推送</label>
-          <label style="display:flex;align-items:center;gap:8px;margin-top:6px"><input type="checkbox" id="sNof" style="width:auto"> 失败时推送</label>
+          <div class="uiv-switches">
+            <div class="uiv-row"><div class="uiv-copy"><b>成功时推送</b><small>单条成功即时提醒</small></div><button type="button" class="uiv-sw" id="sNok" role="switch" aria-checked="false" onclick="uivToggle(this)"></button></div>
+            <div class="uiv-row"><div class="uiv-copy"><b>失败时推送</b><small>失败立即提醒，不受汇总影响</small></div><button type="button" class="uiv-sw" id="sNof" role="switch" aria-checked="false" onclick="uivToggle(this)"></button></div>
+            <div class="uiv-row"><div class="uiv-copy"><b>每日汇总</b><small>成功只计数，到点汇总推一条</small></div><button type="button" class="uiv-sw" id="sDigest" role="switch" aria-checked="false" onclick="uivToggle(this)"></button></div>
+            <div class="uiv-row"><div class="uiv-copy"><b>静默时段</b><small>这段时间不推任何通知</small></div><button type="button" class="uiv-sw" id="sQuiet" role="switch" aria-checked="false" onclick="uivToggle(this)"></button></div>
+          </div>
+          <div class="flex" style="margin-top:10px">
+            <div><label>汇总时间</label><input type="time" id="sDigestTime" value="22:00"></div>
+            <div><label>静默开始</label><input type="time" id="sQuietStart" value="23:30"></div>
+            <div><label>静默结束</label><input type="time" id="sQuietEnd" value="07:30"></div>
+          </div>
           <button class="btn" style="margin-top:14px" onclick="saveSettings()">保存设置</button>
-          <div class="hint">配置任一(Bark 或 TG Bot)即可;签到成功/失败、抢注命中、自定义任务结束时按开关推送</div>
+          <div class="hint">配置任一(Bark 或 TG Bot)即可;签到成功/失败、抢注命中、自定义任务结束时按开关推送。汇总与静默默认关闭，开启后才改变推送节奏。</div>
         </div>
       </div>
       <div class="fold sub-fold">
@@ -9680,12 +9757,57 @@ $('#waterAiSkillProviders').addEventListener('click',e=>{const b=e.target.closes
 for(const [suffix] of AI_FLOCK_LIMIT_SPECS)$('#waterAiJob'+suffix).addEventListener('input',renderWaterAIBudgetStatus);
 
 // ---------- 状态 ----------
+function uivToggle(el){
+  if(!el)return;
+  const on=!el.classList.contains('on');
+  el.classList.toggle('on',on);
+  el.setAttribute('aria-checked',on?'true':'false');
+}
+function uivSet(el,on){
+  if(!el)return;
+  el.classList.toggle('on',!!on);
+  el.setAttribute('aria-checked',on?'true':'false');
+}
+let floodState=null;
+function fmtClock(sec){
+  sec=Math.max(0,Math.floor(sec||0));
+  const h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),ss=sec%60;
+  return (h?h+':':'')+String(m).padStart(2,'0')+':'+String(ss).padStart(2,'0');
+}
+function paintFlood(){
+  const bar=$('#floodBar'); if(!bar)return;
+  const fl=floodState;
+  if(!fl||!fl.active){
+    if(!bar.classList.contains('hidden')){
+      bar.classList.add('done');
+      setTimeout(()=>{if(!floodState||!floodState.active)bar.classList.add('hidden')},600);
+    }
+    return;
+  }
+  bar.classList.remove('hidden','done');
+  const total=Math.max(1,fl.seconds||fl.remaining||1);
+  const rem=Math.max(0,fl.remaining||0);
+  $('#floodLabel').textContent='账号发送冷却 · '+(fl.label||'TG 限流');
+  $('#floodTime').textContent='剩余 '+fmtClock(rem);
+  $('#floodFill').style.width=Math.min(100,Math.max(0,100*(1-rem/total)))+'%';
+}
+function renderFlood(fl){
+  floodState=fl&&fl.active?{...fl}:null;
+  paintFlood();
+}
+setInterval(()=>{
+  if(!floodState||!floodState.active)return;
+  floodState.remaining=Math.max(0,(floodState.remaining||0)-1);
+  if(floodState.remaining<=0)floodState.active=false;
+  paintFlood();
+},1000);
 async function loadState(){
   const c=accountContext();
   try{
     const next=await api('/api/state',{_account:c});if(!isCurrentAccount(c))return;state=next;
     const on=state.logged_in&&state.running;
     $('#dotHead').classList.toggle('on',on);
+    renderFlood(state.flood);
     if(state.logged_in){
       $('#ovName').textContent=state.tg.me.name;
       $('#ovUser').textContent='@'+(state.tg.me.username||state.tg.me.phone||'--');
@@ -9948,8 +10070,13 @@ async function loadSettings(){
     $('#sBark').value=s.notify_bark||'';
     $('#sBt').value=s.notify_bt||'';
     $('#sBc').value=s.notify_bc||'';
-    $('#sNok').checked=s.notify_on_success==='1';
-    $('#sNof').checked=s.notify_on_fail==='1';
+    uivSet($('#sNok'),s.notify_on_success==='1');
+    uivSet($('#sNof'),s.notify_on_fail==='1');
+    uivSet($('#sDigest'),s.notify_digest==='1');
+    uivSet($('#sQuiet'),s.notify_quiet==='1');
+    if($('#sDigestTime'))$('#sDigestTime').value=s.notify_digest_time||'22:00';
+    if($('#sQuietStart'))$('#sQuietStart').value=s.notify_quiet_start||'23:30';
+    if($('#sQuietEnd'))$('#sQuietEnd').value=s.notify_quiet_end||'07:30';
     $('#sAiOn').checked=s.ai_enabled==='1';
     $('#sOcrOn').checked=s.ocr_enabled!=='0';
     $('#sFl').checked=s.flock_enabled==='1';
@@ -9960,7 +10087,7 @@ async function loadSettings(){
     if(s.theme_color)applyThemeColor(s.theme_color,false);
     if(s.ui_component&&!localStorage.getItem('tgp_component'))applyComponent(s.ui_component,false);
     renderThemeColor();
-    loadTz();loadSessions();loadAIProviders();loadWaterAIJobs();loadFlockActive();loadFlockSkill();loadKnowledge();loadAIUsage();loadAutoBackup();loadOwnerAISettings();
+    loadTz();loadSessions();loadDevices();loadAIProviders();loadWaterAIJobs();loadFlockActive();loadFlockSkill();loadKnowledge();loadAIUsage();loadAutoBackup();loadOwnerAISettings();
   }catch(e){}
 }
 async function saveSettings(){
@@ -9976,8 +10103,13 @@ async function saveSettings(){
       notify_bark:$('#sBark').value.trim(),
       notify_bt:$('#sBt').value.trim(),
       notify_bc:$('#sBc').value.trim(),
-      notify_on_success:$('#sNok').checked?'1':'0',
-      notify_on_fail:$('#sNof').checked?'1':'0',
+      notify_on_success:$('#sNok').classList.contains('on')?'1':'0',
+      notify_on_fail:$('#sNof').classList.contains('on')?'1':'0',
+      notify_digest:$('#sDigest').classList.contains('on')?'1':'0',
+      notify_digest_time:($('#sDigestTime').value||'22:00').slice(0,5),
+      notify_quiet:$('#sQuiet').classList.contains('on')?'1':'0',
+      notify_quiet_start:($('#sQuietStart').value||'23:30').slice(0,5),
+      notify_quiet_end:($('#sQuietEnd').value||'07:30').slice(0,5),
       ai_enabled:$('#sAiOn').checked?'1':'0',
       ocr_enabled:$('#sOcrOn').checked?'1':'0',
       flock_enabled:$('#sFl').checked?'1':'0',
@@ -10222,6 +10354,65 @@ async function logoutAll(){
   if(!await pcConfirm({title:'退出所有设备？',desc:'包括当前这台，退出后需要重新输入面板密码。',okText:'全部退出',danger:true}))return;
   try{await api('/api/panel/logout-all',{method:'POST'});toast('已退出全部设备');showAuthLanding()}
   catch(e){toast(e.message,1)}
+}
+function fmtAgo(ts){
+  if(!ts)return '未知';
+  const diff=Math.max(0,Math.floor(Date.now()/1000-ts));
+  if(diff<60)return '刚刚';
+  if(diff<3600)return Math.floor(diff/60)+' 分钟前';
+  if(diff<86400)return Math.floor(diff/3600)+' 小时前';
+  return Math.floor(diff/86400)+' 天前';
+}
+function deviceIcon(platform){
+  const p=String(platform||'').toLowerCase();
+  if(p.includes('android')||p.includes('ios')||p.includes('iphone'))return '📱';
+  if(p.includes('windows')||p.includes('mac')||p.includes('linux'))return '💻';
+  if(p.includes('web')||p.includes('browser'))return '🌐';
+  return '📡';
+}
+async function loadDevices(manual){
+  const box=$('#devList'); if(!box)return;
+  const c=accountContext();
+  if(manual)box.innerHTML='<div class="dev-empty">读取中…</div>';
+  try{
+    const d=await api('/api/account/devices',{_account:c});
+    if(!isCurrentAccount(c))return;
+    const rows=d.devices||[];
+    if(!rows.length){box.innerHTML='<div class="dev-empty">没有读到设备（可能刚登录或接口限流）</div>';return}
+    box.replaceChildren();
+    for(const row of rows){
+      const item=document.createElement('div');
+      item.className='dev-item'+(row.current?' self':'');
+      const bits=[row.platform,row.system,row.app].filter(Boolean).join(' · ');
+      item.innerHTML=`<div class="dev-ico">${deviceIcon(row.platform)}</div>
+        <div class="dev-main">
+          <div class="dev-name">${esc(row.device)}${row.current?'<em>本面板</em>':''}</div>
+          <div class="dev-meta">${esc(bits||'Telegram 客户端')}</div>
+          <div class="dev-meta">${esc(row.ip||'IP 未知')}${row.country?' · '+esc(row.country):''} · 活跃 ${fmtAgo(row.active)}</div>
+        </div>`;
+      if(!row.current){
+        const btn=document.createElement('button');
+        btn.className='dev-kick';btn.type='button';btn.title='踢出这台设备';
+        btn.innerHTML='<svg viewBox="0 0 448 512"><path d="M135.2 17.7L128 32H32C14.3 32 0 46.3 0 64S14.3 96 32 96H416c17.7 0 32-14.3 32-32s-14.3-32-32-32H320l-7.2-14.3C307.4 6.8 296.3 0 284.2 0H163.8c-12.1 0-23.2 6.8-28.6 17.7zM416 128H32L53.2 467c1.6 25.3 22.6 45 47.9 45H346.9c25.3 0 46.3-19.7 47.9-45L416 128z"/></svg><span>踢出</span>';
+        btn.onclick=()=>kickDevice(row);
+        item.appendChild(btn);
+      }
+      box.appendChild(item);
+    }
+  }catch(e){
+    box.innerHTML='<div class="dev-empty">'+esc(e&&e.message?e.message:'读取失败，TG 可能未登录')+'</div>';
+  }
+}
+async function kickDevice(row){
+  if(!row)return;
+  if(!window.confirm('踢出「'+(row.device||'该设备')+'」？\n对方会被强制下线，需要重新登录。'))return;
+  const c=accountContext();
+  try{
+    await api('/api/account/devices/terminate',{method:'POST',body:JSON.stringify({hash:row.hash}),_account:c});
+    if(!isCurrentAccount(c))return;
+    toast('已踢出 '+(row.device||'该设备'));
+    loadDevices(true);
+  }catch(e){toast(e&&e.message?e.message:'踢出失败',1)}
 }
 async function loadSessions(){
   try{const d=await api('/api/panel/sessions');$('#sessInfo').textContent='登录设备:'+d.count+' 台'}

@@ -113,7 +113,9 @@ def load_backend():
                         'TEXT_CAPTCHA_PROMPT', 'TEXT_CAPTCHA_WORDS', 'TEXT_CAPTCHA_ACTION_WORDS',
                         '_REDPACKET_REPEAT_WORDS', '_REDPACKET_BLOCK_WORDS', '_REDPACKET_EXPIRED_WORDS',
                         '_REDPACKET_SUCCESS_WORDS', '_REDPACKET_HINT_WORDS', '_REDPACKET_RESULT_LABELS',
-                        'EMOJI_SEQ_WORDS', '_EMOJI_CHAR_RE', '_EMOJI_SPLIT_RE', 'SESSION_PROBE_GRACE'}
+                        'EMOJI_SEQ_WORDS', '_EMOJI_CHAR_RE', '_EMOJI_SPLIT_RE', 'SESSION_PROBE_GRACE',
+                        'FLOOD_GATE_MAX_WAIT', '_flood_gate', '_flood_gate_lock',
+                        'NOTIFY_DIGEST_ITEMS', '_notify_digest_lock'}
     selected = []
     for node in tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):

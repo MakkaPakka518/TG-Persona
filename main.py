@@ -765,8 +765,188 @@ _ai_cfg = {}               # AI 验证码配置缓存
 _ai_rr = {}                # provider id tuple -> next round-robin index
 _ai_usage_guard = threading.Lock()
 
+# ---------------- 账号级发送闸门 ----------------
+# FloodWait 以前只在单条任务里各自 sleep，多任务/多账号并发时仍会一起撞限流。
+# 这里做账号维度的统一门：任意一次发送/点击命中 FloodWait，整个账号先停，冷却结束再放行。
+FLOOD_GATE_MAX_WAIT = 900          # 单次最多阻塞 15 分钟，超过就先放行交给上层超时
+_flood_gate = {}                   # account id -> {"until": ts, "label": str, "seconds": int, "at": ts}
+_flood_gate_lock = threading.Lock()
+
+
+def _gate_account_id(account_id=None):
+    if account_id:
+        return str(account_id)
+    try:
+        return str(get_runtime().id)
+    except Exception:
+        return "default"
+
+
+def flood_note(seconds, label="", account_id=None):
+    """记录一次 FloodWait：该账号进入冷却，下一次发送前会先等冷却结束。"""
+    try:
+        seconds = int(seconds or 0)
+    except (TypeError, ValueError):
+        seconds = 0
+    if seconds <= 0:
+        return 0
+    aid = _gate_account_id(account_id)
+    until = time.time() + seconds
+    with _flood_gate_lock:
+        cur = _flood_gate.get(aid)
+        if cur and cur.get("until", 0) > until:
+            return int(cur["until"] - time.time())
+        _flood_gate[aid] = {"until": until, "label": str(label or "")[:40], "seconds": seconds, "at": time.time()}
+    return seconds
+
+
+def flood_status(account_id=None):
+    """给面板看：当前账号是否在冷却、还剩多少秒、是什么触发的。"""
+    aid = _gate_account_id(account_id)
+    now = time.time()
+    with _flood_gate_lock:
+        st = _flood_gate.get(aid)
+        if st and st.get("until", 0) <= now:
+            _flood_gate.pop(aid, None)
+            st = None
+        if not st:
+            return {"active": False, "remaining": 0, "seconds": 0, "label": "", "until": 0}
+        return {"active": True, "remaining": int(round(st["until"] - now)), "seconds": int(st["seconds"]),
+                "label": st.get("label", ""), "until": int(st["until"])}
+
+
+def flood_clear(account_id=None):
+    with _flood_gate_lock:
+        _flood_gate.pop(_gate_account_id(account_id), None)
+
+
+async def flood_gate_wait(account_id=None):
+    """发送前等冷却；只在账号维度等，不占其它账号。"""
+    aid = _gate_account_id(account_id)
+    started = time.time()
+    while True:
+        st = flood_status(aid)
+        if not st["active"]:
+            return
+        if time.time() - started > FLOOD_GATE_MAX_WAIT:
+            log.warning("账号 %s 冷却仍未结束（剩 %s 秒），本次先放行", aid, st["remaining"])
+            return
+        await asyncio.sleep(1.5)
+
+
+async def gated(label, factory, account_id=None):
+    """所有对外发送/点击统一走这里：先等账号冷却，命中 FloodWait 就记账再抛给上层。"""
+    await flood_gate_wait(account_id)
+    try:
+        return await factory()
+    except errors.FloodWaitError as error:
+        seconds = getattr(error, "seconds", 0) or 0
+        flood_note(seconds, label, account_id)
+        log.warning("账号触发 FloodWait：%s，冷却 %s 秒", label, seconds)
+        raise
+
+
+NOTIFY_DIGEST_ITEMS = 20
+_notify_digest_lock = threading.Lock()
+
+
+def _parse_hhmm(value):
+    m = re.fullmatch(r"\s*(\d{1,2}):(\d{2})\s*", str(value or ""))
+    if not m:
+        return None
+    hh, mm = int(m.group(1)), int(m.group(2))
+    if 0 <= hh <= 23 and 0 <= mm <= 59:
+        return hh * 60 + mm
+    return None
+
+
+def notify_quiet_active(now=None):
+    """静默时段：默认关闭；支持跨零点（23:30-07:30）。返回剩余分钟（0 表示不在静默）。"""
+    if get_setting("notify_quiet", "0") != "1":
+        return 0
+    start = _parse_hhmm(get_setting("notify_quiet_start", "23:30"))
+    end = _parse_hhmm(get_setting("notify_quiet_end", "07:30"))
+    if start is None or end is None or start == end:
+        return 0
+    moment = now or now_local()
+    cur = moment.hour * 60 + moment.minute
+    if start < end:
+        inside = start <= cur < end
+        remain = end - cur if inside else 0
+    else:
+        inside = cur >= start or cur < end
+        remain = (1440 - cur + end) % 1440 if inside else 0
+    return remain if inside else 0
+
+
+def _notify_digest_state():
+    try:
+        raw = json.loads(get_setting("notify_digest_state", "") or "{}")
+        if not isinstance(raw, dict):
+            raw = {}
+    except Exception:
+        raw = {}
+    day = now_local().strftime("%Y-%m-%d")
+    if raw.get("day") != day:
+        raw = {"day": day, "success": 0, "fail": 0, "items": [], "sent_day": raw.get("sent_day", "")}
+    raw.setdefault("success", 0)
+    raw.setdefault("fail", 0)
+    raw.setdefault("items", [])
+    raw.setdefault("sent_day", "")
+    return raw
+
+
+def notify_digest_record(kind, name, detail=""):
+    """把成功/失败记进当天汇总（不推送）。"""
+    with _notify_digest_lock:
+        st = _notify_digest_state()
+        if kind == "success":
+            st["success"] = int(st.get("success") or 0) + 1
+        else:
+            st["fail"] = int(st.get("fail") or 0) + 1
+            items = st.get("items") or []
+            line = (("%s：%s" % (name, detail)) if detail else str(name)).strip()
+            items.append(line[:160])
+            st["items"] = items[-NOTIFY_DIGEST_ITEMS:]
+        set_setting("notify_digest_state", json.dumps(st, ensure_ascii=False))
+
+
+def notify_digest_text():
+    st = _notify_digest_state()
+    lines = ["%s 汇总" % st.get("day", "")]
+    try:
+        runtimes = [runtime for runtime in account_registry.accounts.values() if not runtime.closing]
+        online = sum(1 for runtime in runtimes if runtime.tg_state.get("phase") == "ready")
+        lines.append("账号在线 %d/%d" % (online, len(runtimes)))
+    except Exception:
+        pass
+    lines.append("成功 %d 条 · 失败 %d 条" % (int(st.get("success") or 0), int(st.get("fail") or 0)))
+    items = st.get("items") or []
+    if items:
+        lines.append("失败明细：")
+        lines.extend("- " + x for x in items[-10:])
+    if int(st.get("success") or 0) == 0 and int(st.get("fail") or 0) == 0:
+        lines.append("今天没有任务结果。")
+    return "\n".join(lines)
+
+
+def notify_digest_due(now=None):
+    """到点且今天还没发过。"""
+    st = _notify_digest_state()
+    today = st.get("day")
+    if st.get("sent_day") == today:
+        return False
+    target = _parse_hhmm(get_setting("notify_digest_time", "22:00"))
+    if target is None:
+        return False
+    moment = now or now_local()
+    return moment.hour * 60 + moment.minute >= target
+
+
 def send_notify(title, text=""):
-    """失败/成功通知:Bark + TG Bot(可配置),后台异步发送不阻塞主流程"""
+    """失败/成功通知:Bark + TG Bot(可配置),后台异步发送不阻塞主流程
+    只负责"发"：任务内部直接调用的关键通知（抢注命中、会话失效等）永远不受
+    设置里的静默时段/每日汇总影响，是否降噪由 notify_event 决定。"""
     bark = str(get_setting("notify_bark", "") or "").strip()
     bt = str(get_setting("notify_bt", "") or "").strip()
     bc = str(get_setting("notify_bc", "") or "").strip()
@@ -813,10 +993,25 @@ def send_notify(title, text=""):
 
 
 def notify_event(kind, name, detail="", force=False):
-    """kind: success/fail;按设置决定是否推送，force 供任务级通知开关覆盖全局开关。"""
-    key = "notify_on_success" if kind == "success" else "notify_on_fail"
-    if force or get_setting(key, "0") == "1":
+    """kind: success/fail;按设置决定是否推送。
+    force=True 表示任务自己已经配了通知策略（如观看保号的成功/失败都通知、仅失败通知）：
+    这种一律照任务设置发，不受系统「成功/失败」开关、每日汇总和静默时段影响。
+    其余（走全局开关的）在开启每日汇总后成功只记账，静默时段内不推。"""
+    if force:
         send_notify(f"{'✅' if kind=='success' else '❌'} {name}", detail)
+        return
+    key = "notify_on_success" if kind == "success" else "notify_on_fail"
+    if get_setting(key, "0") != "1":
+        return
+    if notify_quiet_active() > 0:
+        log.info("静默时段内，跳过自动化通知：%s", name)
+        return
+    if kind == "success" and get_setting("notify_digest", "0") == "1":
+        notify_digest_record("success", name, detail)
+        return
+    if get_setting("notify_digest", "0") == "1":
+        notify_digest_record("fail", name, detail)
+    send_notify(f"{'✅' if kind=='success' else '❌'} {name}", detail)
 
 
 def load_ai_cfg():
@@ -5056,7 +5251,7 @@ async def _send_generated_message(entity, text, **kwargs):
     intents = _track_generated_intent(key, text, kwargs.get("parse_mode", ()))
     persona_store.event(get_account_db(), "sending", {"chat_id": key, "characters": len(text)})
     try:
-        sent = await runtime.client.send_message(entity, text, **kwargs)
+        sent = await gated("发送消息", lambda: runtime.client.send_message(entity, text, **kwargs))
         persona_store.event(get_account_db(), "sent", {"chat_id": key, "message_id": getattr(sent, "id", None)})
         result = _track_generated_message(sent, key, text, kind)
     except errors.RPCError as error:
@@ -6814,7 +7009,7 @@ async def on_auto_event(event):
                 persona_store.event(get_account_db(), "click", {"message_id": event.id})
                 get_runtime().auto_last_ts[key] = now
                 btn_label = (str(getattr(target_btn, "text", "") or "").strip() or "无文字")[:24]
-                answer = await target_btn.click()
+                answer = await gated("点击按钮", lambda: target_btn.click())
                 popup = str(getattr(answer, "message", answer if isinstance(answer, str) else "") or "")
                 outcome = _redpacket_result(popup)
                 reply_desc = "点击按钮「%s」→ %s" % (btn_label, _REDPACKET_RESULT_LABELS.get(outcome, outcome))
@@ -7739,7 +7934,7 @@ async def _run_poem_group_signin(a):
     if need_box and box_button is not None:
         box_button_text = str(getattr(box_button, "text", "") or "")
         try:
-            answer = await box_button.click()
+            answer = await gated("点击按钮", lambda: box_button.click())
             box_popup = str(getattr(answer, "message", answer if isinstance(answer, str) else "") or "").strip()
             box_state = _blindbox_result(box_popup) if box_popup else "clicked"
         except errors.FloodWaitError as error:
@@ -7912,7 +8107,7 @@ async def run_signin(a):
                         if i == 0:
                             outcome_baseline = captcha_baseline
                             result_min_id = captcha_min_id
-                    callback = await b.click()
+                    callback = await gated("点击按钮", lambda: b.click())
                     button_popup = str(getattr(callback, "message", callback if isinstance(callback, str) else "") or "").strip()
                     popup_status = _signin_popup_status(button_popup, a) if button_popup else "unknown"
                     if popup_status == "failed":
@@ -8058,7 +8253,7 @@ async def run_signin(a):
                         image_button = _poem_find_button(buttons, ch)
                         if image_button is None:
                             return _task_failure(a, "古诗填空答案「%s」在按钮里找不到对应字" % ch, cmd)
-                        await image_button.click()
+                        await gated("点击按钮", lambda: image_button.click())
                         image_btn_clicked = (image_btn_clicked or "") + ch
                         if answer_index < len(poem_answers) - 1:
                             # NiuBi 这类 bot 两次点字必须间隔 5s 以上，点快了会吞掉第二次
@@ -8070,7 +8265,7 @@ async def run_signin(a):
                                          if str(getattr(button, "text", "") or "").strip() == cap_ans), None)
                     if image_button is None:
                         return _task_failure(a, "图片识别结果无法匹配机器人按钮", cmd)
-                    await image_button.click()
+                    await gated("点击按钮", lambda: image_button.click())
                     image_btn_clicked = cap_ans
                     result_min_id = max(captcha_min_id, cap_m.id)
                     log.info("签到图片识别已点击选项: %s", cap_ans)
@@ -8178,7 +8373,7 @@ async def run_scheduled_register(a, test_only=False):
         while True:
             trigger_baseline = await _message_snapshot(ent)
             trigger_min_id = max(([sent.id] if sent is not None else []) + [button_message.id] + list(trigger_baseline))
-            callback = await button.click()
+            callback = await gated("点击按钮", lambda: button.click())
             popup_text = str(getattr(callback, "message", callback if isinstance(callback, str) else "") or "")
             if not retry_interval or not match_keywords(closed_keywords, popup_text):
                 break
@@ -8429,7 +8624,7 @@ async def _finish_group_registration(a, ent, found, credential, source_chat, tes
               "source_chat": source_chat, "button": button.text, "test_only": test_only, **(extra or {})}
     baseline = await _message_snapshot(ent)
     min_id = max([button_message.id] + list(baseline))
-    callback = await button.click()
+    callback = await gated("点击按钮", lambda: button.click())
     popup = str(getattr(callback, "message", "") or "")
     detail["popup"] = redact(popup)
     status = _registration_text_status(a, popup, a["keywords"])
@@ -8805,7 +9000,7 @@ async def _click_emoji_sequence(ent, message, sequence, delay=2.0):
         button = _emoji_find_button(buttons, emoji)
         if button is None:
             raise ValueError("按钮里找不到表情 %s（第 %d 步）" % (emoji, index + 1))
-        await button.click()
+        await gated("点击按钮", lambda: button.click())
         clicked.append(emoji)
         if index >= len(sequence) - 1:
             break
@@ -9180,7 +9375,7 @@ async def _run_custom_extended(a, steps, trigger_context=None):
                     baselines[dest] = await _message_snapshot(entity)
                     watermarks[dest] = max([watermarks[dest], message.id] + list(baselines[dest]))
                     checkpoint("pending", {"kind": "click", "dest": dest, "min_id": watermarks[dest]}, queue)
-                    await selected.click()
+                    await gated("点击按钮", lambda: selected.click())
                     log_desc.append("click: ok")
                 elif kind == "wait_reply":
                     dest, entity, _ = await destination(step["from"])
@@ -9425,7 +9620,7 @@ async def run_custom(a, trigger_context=None):
                     baselines[dest] = await _message_snapshot(entity)
                     watermarks[dest] = max([watermarks[dest], message.id] + list(baselines[dest]))
                     checkpoint(index, "pending", {"kind": "click", "dest": dest, "min_id": watermarks[dest]})
-                    await selected.click()
+                    await gated("点击按钮", lambda: selected.click())
                     log_desc.append("click: ok")
                 elif kind == "wait_reply":
                     dest, entity, _ = await destination(step["from"])
@@ -11362,6 +11557,26 @@ async def cleanup_pending_accounts():
         await cleanup_pending_once()
 
 
+async def notify_digest_loop():
+    """每分钟检查一次：到点且今天没发过，就把当天结果汇总推一条。"""
+    while True:
+        try:
+            if get_setting("notify_digest", "0") == "1" and notify_digest_due():
+                if notify_quiet_active() > 0:
+                    await asyncio.sleep(60)
+                    continue
+                send_notify("📊 今日任务汇总", notify_digest_text())
+                st = _notify_digest_state()
+                st["sent_day"] = st.get("day")
+                set_setting("notify_digest_state", json.dumps(st, ensure_ascii=False))
+                log.info("已推送每日任务汇总")
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.warning("每日汇总发送失败", exc_info=True)
+        await asyncio.sleep(60)
+
+
 @asynccontextmanager
 async def lifespan(app):
     set_setting("uptime_since", get_setting("uptime_since", str(int(time.time()))))
@@ -11411,12 +11626,14 @@ async def lifespan(app):
         flock_task = asyncio.create_task(_flock_heartbeat_loop())
         feedback_task = asyncio.create_task(_flock_feedback_loop())
         pending_cleanup_task = asyncio.create_task(cleanup_pending_accounts())
+        digest_task = asyncio.create_task(notify_digest_loop())
         yield
     finally:
         for task in (locals().get("backup_task"), locals().get("unified_task"),
                      locals().get("knowledge_task"), locals().get("friends_task"),
                      locals().get("flock_task"),
-                     locals().get("feedback_task"), locals().get("pending_cleanup_task")):
+                     locals().get("feedback_task"), locals().get("pending_cleanup_task"),
+                     locals().get("digest_task")):
             try:
                 task.cancel()
             except AttributeError:
@@ -11507,6 +11724,70 @@ async def list_accounts():
                           "created_at": runtime.created_at}
                          for runtime in visible],
             "default_id": default_id}
+
+
+def _device_item(row):
+    def g(name, default=""):
+        value = getattr(row, name, None)
+        return default if value in (None, "") else value
+    created = getattr(row, "date_created", None)
+    active = getattr(row, "date_active", None)
+    return {
+        "hash": str(g("hash", "")),
+        "current": bool(getattr(row, "current", False)),
+        "device": str(g("device_model", "未知设备"))[:60],
+        "platform": str(g("platform", ""))[:40],
+        "system": str(g("system_version", ""))[:40],
+        "app": (str(g("app_name", "")) + (" " + str(g("app_version", "")) if g("app_version") else "")).strip()[:40],
+        "ip": str(g("ip", ""))[:45],
+        "country": str(g("country", ""))[:40],
+        "created": int(created.timestamp()) if hasattr(created, "timestamp") else 0,
+        "active": int(active.timestamp()) if hasattr(active, "timestamp") else 0,
+    }
+
+
+@app.get("/api/account/devices")
+async def account_devices():
+    """当前账号在 Telegram 上的活跃登录设备（含本面板）。"""
+    runtime = get_runtime()
+    if runtime.client is None or runtime.tg_state["phase"] != "ready":
+        raise HTTPException(409, "TG 尚未登录")
+    try:
+        from telethon.tl import functions as tg_functions
+        async with runtime.lifecycle():
+            result = await runtime.client(tg_functions.account.GetAuthorizationsRequest())
+    except Exception as error:
+        raise HTTPException(502, "读取登录设备失败：%s" % type(error).__name__)
+    rows = getattr(result, "authorizations", None) or []
+    devices = [_device_item(row) for row in rows]
+    devices.sort(key=lambda item: (not item["current"], -item["active"]))
+    return {"account": runtime.label, "devices": devices}
+
+
+@app.post("/api/account/devices/terminate")
+async def terminate_account_device(body: dict):
+    """踢掉除本面板外的其他登录（旧手机、别的脚本）。"""
+    runtime = get_runtime()
+    if runtime.client is None or runtime.tg_state["phase"] != "ready":
+        raise HTTPException(409, "TG 尚未登录")
+    target = str((body or {}).get("hash") or "").strip()
+    if not target:
+        raise HTTPException(400, "缺少设备标识")
+    try:
+        from telethon.tl import functions as tg_functions
+        async with runtime.lifecycle():
+            result = await runtime.client(tg_functions.account.GetAuthorizationsRequest())
+            current = [row for row in (getattr(result, "authorizations", None) or [])
+                       if bool(getattr(row, "current", False))]
+            if current and str(getattr(current[0], "hash", "")) == target:
+                raise HTTPException(400, "这是当前面板自己的登录，不能踢掉")
+            await runtime.client(tg_functions.account.ResetAuthorizationRequest(hash=int(target)))
+    except HTTPException:
+        raise
+    except Exception as error:
+        raise HTTPException(502, "踢出设备失败：%s" % type(error).__name__)
+    log.warning("已踢出 TG 登录设备 账号=%s", runtime.id)
+    return {"ok": True}
 
 
 @app.post("/api/accounts/default/detach")
@@ -12468,7 +12749,7 @@ async def _ai_agent_click(entity, args):
         selected = flat[index]
     if selected is None:
         raise ValueError("没有找到匹配按钮")
-    await selected.click()
+    await gated("点击按钮", lambda: selected.click())
     return "已点击「%s」" % _ai_agent_text(getattr(selected, "text", ""), 60)
 
 
@@ -14162,6 +14443,7 @@ async def delete_rule(rid: int):
 SETTING_KEYS = ["tz", "log_keep_days", "cooldown", "delay", "ignore_bots", "api_id", "api_hash", "theme", "theme_color", "ui_component", "avatar",
                 "tg_api_mode", "tg_api_id", "tg_api_hash",
                 "notify_bark", "notify_bt", "notify_bc", "notify_on_success", "notify_on_fail",
+                "notify_digest", "notify_digest_time", "notify_quiet", "notify_quiet_start", "notify_quiet_end",
                 "ai_base", "ai_key", "ai_model", "ai_enabled", "ocr_enabled",
                 "flock_enabled", "flock_count", "flock_minutes", "flock_pool", "task_concurrency",
                 "water_ai_enabled", "water_ai_groups", "water_ai_start", "water_ai_end", "water_ai_prompt",
@@ -14176,7 +14458,9 @@ DEFAULTS = {"cooldown": "20", "delay": "1.0 3.0", "ignore_bots": "1", "theme": "
             "signin_global_enabled": "0", "signin_global_start": "00:05", "signin_global_end": "00:41",
             "auto_backup_enabled": "0", "auto_backup_time": "04:30", "auto_backup_account": "default",
             "auto_backup_caption_password": "0", "auto_backup_last_run": "", "auto_backup_last_error": "",
-            "auto_backup_last_file": ""}
+            "auto_backup_last_file": "",
+            "notify_digest": "0", "notify_digest_time": "22:00",
+            "notify_quiet": "0", "notify_quiet_start": "23:30", "notify_quiet_end": "07:30"}
 
 
 def migrate_theme_default():
@@ -14336,6 +14620,10 @@ async def update_settings(body: dict):
         if values != previous:
             for runtime in account_registry.accounts.values():
                 runtime.signin_plans.clear()
+    notify_time_keys = ("notify_digest_time", "notify_quiet_start", "notify_quiet_end")
+    for key in notify_time_keys:
+        if key in body and _parse_hhmm(body.get(key)) is None:
+            raise HTTPException(400, "时间格式应为 HH:MM，例如 22:00")
     for k, v in body.items():
         if k in SETTING_KEYS and k not in global_keys:
             if k == "ai_key" and str(v or "").strip() == "":
@@ -16000,6 +16288,7 @@ async def get_state():
         "sessions": conn.execute("SELECT COUNT(*) c FROM panel_sessions").fetchone()["c"],
         "tz": tz_name(),
         "now": now_local().strftime("%Y-%m-%d %H:%M"),
+        "flood": flood_status(),
     }
 
 
