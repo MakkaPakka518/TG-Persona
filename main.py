@@ -14719,6 +14719,11 @@ async def _cf_run_worker(target, target_id, dry, emit, runtime=None):
                 result = {"ok": True, "text": "", "shots": []}
             else:
                 proxy = proxy_for_account(runtime.id)
+                # 上次被服务端判「请求异常」的站，这轮必须先拿到 cf_clearance 才许点
+                prev = (_cf_last() or {}).get(target_id) or {}
+                if "请求异常" in str(prev.get("text") or ""):
+                    target["_need_clearance"] = True
+                    emit("上次缺通行证被拒，这次先等 cf_clearance 再点")
                 result = await asyncio.wait_for(
                     cf_signin.run_browser(prepared["url"], target, proxy, emit, shot_dir=str(CF_SHOTS)),
                     timeout=420)

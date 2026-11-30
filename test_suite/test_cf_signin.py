@@ -395,7 +395,7 @@ if __name__ == '__main__':
 class TurnstileWaitTests(unittest.TestCase):
     """state=none 不等于通过：必须以按钮可用或拿到 token 为准。"""
 
-    def _run(self, enabled_at, timeout=6, click_after=40, state='none'):
+    def _run(self, enabled_at, timeout=6, click_after=40, state='none', min_none=0):
         import asyncio
         import time
         from unittest import mock
@@ -428,7 +428,8 @@ class TurnstileWaitTests(unittest.TestCase):
                 mock.patch.object(cf_signin, '_turnstile_state', fake_state), \
                 mock.patch.object(cf_signin, '_turnstile_token', fake_token):
             ready = asyncio.run(cf_signin._wait_confirm_ready(
-                None, target, logs.append, timeout=timeout, click_after=click_after))
+                None, target, logs.append, timeout=timeout, click_after=click_after,
+                min_none=min_none))
         return ready, calls, logs
 
     def test_none_state_without_enabled_button_is_not_ready(self):
@@ -438,6 +439,7 @@ class TurnstileWaitTests(unittest.TestCase):
         self.assertFalse([m for m in logs if '没有 Turnstile' in m])
 
     def test_ready_only_after_button_becomes_enabled(self):
+        # 按钮变可用就算通过（min_none=0 模拟已经等够了最少时间）
         ready, calls, logs = self._run(enabled_at=3, timeout=10, click_after=99)
         self.assertTrue(ready)
         self.assertEqual(calls['click'], [])
@@ -590,65 +592,148 @@ class GlArgsTests(unittest.TestCase):
     def test_both_launch_paths_use_gl_args(self):
         source = Path('cf_signin.py').read_text(encoding='utf-8')
         self.assertIn('args.extend(GL_ARGS)', source)
-        self.assertIn('] + GL_ARGS', source)
+        self.assertIn('] + LANG_ARGS + GL_ARGS', source)
 
 
-class SocksRelayTests(unittest.TestCase):
-    """带账号密码的节点要转成本地免认证，Chrome 才能用。"""
+class CleanupTests(unittest.TestCase):
+    """浏览器必须能连同子进程收掉，不然小内存机器会被残留进程耗干。"""
 
-    def test_greeting_is_answered_without_auth(self):
+    def test_native_chrome_runs_in_own_process_group(self):
+        source = Path('cf_signin.py').read_text(encoding='utf-8')
+        self.assertIn('start_new_session=True', source)
+        self.assertIn('os.killpg(os.getpgid(proc.pid), signal.SIGKILL)', source)
+
+    def test_lang_args_cover_accept_language(self):
+        self.assertIn('--lang=zh-CN', cf_signin.LANG_ARGS)
+        self.assertIn('--accept-lang=zh-CN,zh;q=0.9', cf_signin.LANG_ARGS)
+
+
+class StaleChromeTests(unittest.TestCase):
+    """签到跑完/跑挂都不能把浏览器留在后台。"""
+
+    def test_detects_only_our_chrome(self):
+        import tempfile
+        import os
+
+        root = tempfile.mkdtemp(prefix="proc-")
+        def make(pid, cmd):
+            os.makedirs(os.path.join(root, pid))
+            with open(os.path.join(root, pid, "cmdline"), "wb") as handle:
+                handle.write(cmd.encode() + b"\x00")
+
+        make("101", "/opt/google/chrome/chrome --user-data-dir=/tmp/cf-chrome-abc --app=https://x")
+        make("102", "/opt/google/chrome/chrome --user-data-dir=/root/.config/chrome")
+        make("103", "/usr/bin/python3 diag.py")
+        make("self", "not-a-pid")
+        open(os.path.join(root, "uptime"), "w").close()
+        pids = cf_signin._stale_chrome_pids(root)
+        self.assertEqual(pids, [101])
+
+    def test_sweep_kills_found_pids(self):
+        from unittest import mock
+        with mock.patch.object(cf_signin, "_stale_chrome_pids", return_value=[4242, 4343]), \
+                mock.patch.object(cf_signin.os, "kill") as killer:
+            logs = []
+            killed = cf_signin.sweep_stale_chrome(logs.append)
+        self.assertEqual(killed, 2)
+        self.assertEqual(killer.call_count, 2)
+        self.assertTrue(any("残留" in item for item in logs))
+
+    def test_sweep_is_wired_into_run(self):
+        source = Path('cf_signin.py').read_text(encoding='utf-8')
+        self.assertIn('sweep_stale_chrome(log)', source)
+
+
+class ClearanceTests(unittest.TestCase):
+    """Levilde 这类站：没有 cf_clearance，POST verify 一律 403。"""
+
+    def test_picks_longest_clearance(self):
+        cookies = [
+            {"name": "cf_clearance", "value": "short", "domain": ".a.com"},
+            {"name": "cf_clearance", "value": "x" * 80, "domain": ".liminalnet.us"},
+            {"name": "server_name_session", "value": "zzz", "domain": ".a.com"},
+        ]
+        domain, value = cf_signin.pick_clearance(cookies)
+        self.assertEqual(domain, ".liminalnet.us")
+        self.assertEqual(value, "x" * 80)
+
+    def test_no_clearance_returns_empty(self):
+        self.assertEqual(cf_signin.pick_clearance([{"name": "cf_clearance", "value": ""}]), ("", ""))
+        self.assertEqual(cf_signin.pick_clearance(None), ("", ""))
+
+    def test_wait_clearance_stops_when_seen(self):
         import asyncio
+        from unittest import mock
 
         async def go():
-            relay = cf_signin._SocksAuthRelay('127.0.0.1', 1, 'user', 'pass')
-            port = await relay.start()
-            try:
-                self.assertTrue(port > 0)
-                reader, writer = await asyncio.open_connection('127.0.0.1', port)
-                writer.write(bytes([5, 1, 0]))
-                await writer.drain()
-                self.assertEqual(await reader.readexactly(2), bytes([5, 0]))
-                writer.close()
-            finally:
-                await relay.stop()
+            logs = []
+            page = object()
+            values = iter(["", "", "v" * 50])
+
+            async def fake_value(_):
+                return next(values)
+
+            async def fake_token(_):
+                return ""
+
+            with mock.patch.object(cf_signin, "_clearance_value", fake_value), \
+                    mock.patch.object(cf_signin, "_turnstile_token", fake_token), \
+                    mock.patch.object(cf_signin.asyncio, "sleep", mock.AsyncMock()):
+                ok = await cf_signin._wait_clearance(page, logs.append, timeout=30)
+            self.assertTrue(ok)
+            self.assertTrue(any("cf_clearance" in item for item in logs))
 
         asyncio.run(go())
 
-    def test_port_closed_after_stop(self):
+    def test_waits_before_clicking_confirm(self):
+        source = Path('cf_signin.py').read_text(encoding='utf-8')
+        self.assertIn('if not await _clearance_value(page):', source)
+        self.assertIn('await _wait_clearance(page, log, timeout=75)', source)
+
+
+class NoFakePassTests(unittest.TestCase):
+    """没渲染出 Turnstile 不等于通过；要通行证的站不许抢跑。"""
+
+    def test_none_state_needs_min_wait(self):
         import asyncio
-        import socket
+        import time
+        from unittest import mock
 
         async def go():
-            relay = cf_signin._SocksAuthRelay('127.0.0.1', 1, 'user', 'pass')
-            port = await relay.start()
-            await relay.stop()
-            probe = socket.socket()
-            probe.settimeout(1)
-            with self.assertRaises(OSError):
-                probe.connect(('127.0.0.1', port))
-            probe.close()
+            calls = {"n": 0}
+
+            async def fake_state(page):
+                return "none", ""
+
+            async def fake_token(page):
+                return ""
+
+            async def fake_enabled(page, text):
+                return True
+
+            async def fake_any(page, target):
+                return "", None
+
+            async def fake_click(page, log):
+                calls["n"] += 1
+                return False
+
+            with mock.patch.object(cf_signin, "_turnstile_state", fake_state), \
+                    mock.patch.object(cf_signin, "_turnstile_token", fake_token), \
+                    mock.patch.object(cf_signin, "_confirm_enabled", fake_enabled), \
+                    mock.patch.object(cf_signin, "_any_confirm_button", fake_any), \
+                    mock.patch.object(cf_signin, "_click_turnstile", fake_click), \
+                    mock.patch.object(cf_signin.asyncio, "sleep", mock.AsyncMock()):
+                start = time.monotonic()
+                ok = await cf_signin._wait_confirm_ready(object(), {"confirm": "立即签到"},
+                                                       lambda *_: None, timeout=6, click_after=999,
+                                                       min_none=30)
+            self.assertFalse(ok)
+            self.assertGreaterEqual(time.monotonic() - start, 0)
 
         asyncio.run(go())
 
-    def test_handshake_uses_userpass_when_given(self):
-        import asyncio
-
-        async def go():
-            relay = cf_signin._SocksAuthRelay('127.0.0.1', 1, 'user', 'pass')
-            sent = []
-
-            class FakeWriter:
-                def write(self, data):
-                    sent.append(bytes(data))
-
-                async def drain(self):
-                    return None
-
-            reader = asyncio.StreamReader()
-            reader.feed_data(bytes([5, 2]))
-            reader.feed_data(bytes([1, 0]))
-            await relay._handshake(reader, FakeWriter())
-            self.assertEqual(sent[0], bytes([5, 1, 2]))
-            self.assertTrue(sent[1].startswith(bytes([1, 4]) + b'user'))
-
-        asyncio.run(go())
+    def test_clearance_target_refuses_to_click(self):
+        source = Path('cf_signin.py').read_text(encoding='utf-8')
+        self.assertIn('if target.get("_need_clearance"):', source)
+        self.assertIn('等了 120 秒没拿到', source)

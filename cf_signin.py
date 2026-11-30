@@ -21,6 +21,7 @@ import os
 import random
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -47,6 +48,9 @@ GL_ARGS = [
     "--use-angle=swiftshader",
     "--enable-unsafe-swiftshader",
 ]
+
+# 只加 --lang 改不了 navigator.languages，真实中文环境报的是 zh-CN,zh。
+LANG_ARGS = ["--lang=zh-CN", "--accept-lang=zh-CN,zh;q=0.9"]
 
 # 与 Telegram Android 内置 webview 接近的 UA，避免一上来就被判成桌面自动化
 WEBAPP_UA = (
@@ -891,6 +895,43 @@ async def _signed_url(client, target, button_url, log):
 
 # ---------------- 浏览器侧 ----------------
 
+CHROME_PROFILE_PREFIX = "cf-chrome-"
+
+
+def _stale_chrome_pids(proc_root="/proc"):
+    """找出面板自己起的 Chrome（临时 profile 前缀），用于清理上次没关干净的残留。"""
+    pids = []
+    try:
+        names = os.listdir(proc_root)
+    except Exception:  # noqa: BLE001
+        return pids
+    for name in names:
+        if not name.isdigit():
+            continue
+        try:
+            with open(os.path.join(proc_root, name, "cmdline"), "rb") as handle:
+                raw = handle.read().replace(b"\x00", b" ").decode("utf-8", "ignore")
+        except Exception:  # noqa: BLE001
+            continue
+        if CHROME_PROFILE_PREFIX in raw and "chrome" in raw.lower():
+            pids.append(int(name))
+    return pids
+
+
+def sweep_stale_chrome(log=None):
+    """收掉上次异常退出留下的浏览器进程：小内存机器上它们会把内存和 swap 吃干。"""
+    killed = 0
+    for pid in _stale_chrome_pids():
+        try:
+            os.kill(pid, signal.SIGKILL)
+            killed += 1
+        except Exception:  # noqa: BLE001
+            continue
+    if killed and log:
+        log("清理上次残留的浏览器进程 %d 个" % killed)
+    return killed
+
+
 _DISPLAY = {"value": "", "proc": None}
 
 
@@ -1060,7 +1101,66 @@ def _hit_success(text, target):
     return any(word in text for word in SUCCESS_FALLBACK if word not in words)
 
 
-async def _wait_confirm_ready(page, target, log, timeout=45, click_after=40):
+async def _clearance_domain(page):
+    try:
+        cookies = await page.context.cookies()
+    except Exception:  # noqa: BLE001
+        return ""
+    domain, value = pick_clearance(cookies)
+    return "%s（%d 位）" % (domain, len(value)) if value else ""
+
+
+async def _cookie_names(page):
+    try:
+        cookies = await page.context.cookies()
+    except Exception:  # noqa: BLE001
+        return []
+    return sorted({str(item.get("name") or "") for item in cookies if item.get("name")})
+
+
+async def _clearance_value(page):
+    """读 cf_clearance 的值（HttpOnly，只能从 context.cookies 拿，document.cookie 读不到）。"""
+    try:
+        cookies = await page.context.cookies()
+    except Exception:  # noqa: BLE001
+        return ""
+    name, value = pick_clearance(cookies)
+    return value if name else ""
+
+
+def pick_clearance(cookies):
+    """从 cookie 列表挑出 cf_clearance（可能是多个域，取最长的那个）。"""
+    best = ("", "")
+    for item in cookies or []:
+        if str(item.get("name") or "") != "cf_clearance":
+            continue
+        value = str(item.get("value") or "")
+        if len(value) > len(best[1]):
+            best = (str(item.get("domain") or ""), value)
+    return best
+
+
+async def _wait_clearance(page, log, timeout=75):
+    """等站点把 cf_clearance 种下来。
+
+    有的站（Levilde 这种）验证控件不显形，但后端认 cf_clearance：没有它
+    POST /checkin/verify 直接 403「请求异常」。所以点确认之前必须先等到它。
+    """
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        value = await _clearance_value(page)
+        if value:
+            log("拿到 cf_clearance（%d 位）" % len(value))
+            return True
+        token = await _turnstile_token(page)
+        if token:
+            log("拿到 Turnstile token（%d 位），继续等 cf_clearance" % len(token))
+        await asyncio.sleep(3)
+    log("等了 %d 秒仍没有 cf_clearance" % timeout)
+    return False
+
+
+async def _wait_confirm_ready(page, target, log, timeout=45, click_after=40, min_none=30):
     """三种情况都伺候：自己就验证好了 / 要手动点勾 / 干脆没有验证。
 
     click_after 之前先纯等：Turnstile 接管后常要几十秒自己走完，过早去点勾
@@ -1077,13 +1177,13 @@ async def _wait_confirm_ready(page, target, log, timeout=45, click_after=40):
         if state == "ok":
             log("Turnstile 已通过（自动通过）")
             return True
-        if state == "none" and enabled:
-            log("没检测到 Turnstile 控件，按钮已可用")
+        if state == "none" and enabled and (time.monotonic() - started) >= min_none:
+            log("等了 %d 秒都没出现 Turnstile 控件，按钮可用" % min_none)
             return True
         if state == "fail" and detail and detail != last_note:
             last_note = detail
             log("Turnstile 提示：%s" % detail[:80])
-        if enabled and state != "wait":
+        if enabled and state not in ("wait", "none"):
             return True
         token = await _turnstile_token(page)
         if token:
@@ -1148,8 +1248,59 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True):
             await page.wait_for_timeout(2000)
             navigate = True
     if not ready:
-        raise RuntimeError("人机验证没通过：%s" % body[:160])
+        raise RuntimeError("人机验证没通过（多半是出口 IP 信誉，换住宅出口再试）：%s" % body[:160])
 
+    hits = []
+
+    def _watch_req(req):
+        if "/checkin/verify" not in (req.url or ""):
+            return
+        try:
+            data = req.post_data or ""
+        except Exception:  # noqa: BLE001
+            data = ""
+        headers = req.headers or {}
+        log("签到请求：%d 字节，UA=%s，来源=%s，类型=%s"
+            % (len(data.encode("utf-8")), str(headers.get("user-agent") or "")[:40],
+               str(headers.get("origin") or "")[:40], str(headers.get("content-type") or "")[:30]))
+        try:
+            import json as _json
+            fields = sorted((_json.loads(data) or {}).keys())
+        except Exception:  # noqa: BLE001
+            fields = ["<非JSON>"]
+        log("请求体字段：%s" % ",".join(fields))
+        log("请求头：%s" % ",".join(sorted(str(k).lower() for k in headers.keys())))
+    page.on("request", _watch_req)
+
+    def _watch(resp):
+        if "/checkin/verify" not in (resp.url or ""):
+            return
+        async def _grab():
+            try:
+                body = await resp.text()
+            except Exception:  # noqa: BLE001
+                body = "<无法读取>"
+            hits.append((resp.status, body[:200]))
+        try:
+            asyncio.ensure_future(_grab())
+        except Exception:  # noqa: BLE001
+            pass
+    page.on("response", _watch)
+    names = await _cookie_names(page)
+    detail = await _clearance_domain(page)
+    log("点签到前 Cookie：%s（cf_clearance 域：%s）" % (", ".join(names) if names else "无", detail or "无"))
+    if not await _clearance_value(page):
+        if target.get("_need_clearance"):
+            ok = await _wait_clearance(page, log, timeout=120)
+            names = await _cookie_names(page)
+            log("等完 Cookie：%s" % (", ".join(names) if names else "无"))
+            if not ok:
+                raise RuntimeError("这个站要 cf_clearance 才能签到，等了 120 秒没拿到"
+                                   "（出口 IP 信誉问题，换住宅出口再试）")
+        else:
+            await _wait_clearance(page, log, timeout=75)
+            names = await _cookie_names(page)
+            log("等完 Cookie：%s" % (", ".join(names) if names else "无"))
     clicked, used = await _click_confirm(page, target, log)
     await page.wait_for_timeout(3500)
     text = await _page_text(page)
@@ -1175,8 +1326,29 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True):
             clicked, used = await _click_confirm(page, target, log)
             await page.wait_for_timeout(3000)
             text = await _page_text(page)
+    if clicked and not _hit_success(text, target) and not await _clearance_value(page):
+        log("服务端拒绝了且没有 cf_clearance，重新加载页面再等一次")
+        try:
+            await page.goto(url, wait_until="domcontentloaded", timeout=45000)
+            await page.wait_for_timeout(3000)
+            if await _wait_clearance(page, log, timeout=75):
+                clicked, used = await _click_confirm(page, target, log)
+                await page.wait_for_timeout(3500)
+                text = await _page_text(page)
+        except Exception as error:  # noqa: BLE001
+            log("重试失败：%s" % type(error).__name__)
     if shot_dir:
         shots.append(await _shot(page, shot_dir, "3-result"))
+    if not _hit_success(text, target) and ("请求异常" in text or "请重新打开页面" in text):
+        if not await _clearance_value(page):
+            log("服务端拒绝且没有 cf_clearance：下次要拿到通行证才点")
+            target["_need_clearance"] = True
+        else:
+            log("服务端拒绝但通行证在，多半是站点风控/频控，不是 CF")
+    if "频繁" in text or "稍后重试" in text:
+        log("站点返回频控：这次别再重试，隔一段时间再来")
+    for status, body in hits:
+        log("签到接口 %s：%s" % (status, body.replace("\n", " ")[:160]))
     log("页面结果：%s" % text[:120])
     return {"ok": _hit_success(text, target), "text": text[:400], "shots": shots}
 
@@ -1238,13 +1410,16 @@ async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir
         ]
         if proxy_cfg:
             args.append("--proxy-server=%s" % proxy_cfg["server"])
+        args.extend(LANG_ARGS)
         args.extend(GL_ARGS)
         args.append("--app=" + url)
         env = dict(os.environ)
         env["DISPLAY"] = display
         log("原生 %s 第 %d 次：先让它自己验证 %d 秒（这期间不连调试通道）"
             % ("Chrome" if chrome_official(chrome) else "Chromium", attempt, wait))
-        proc = subprocess.Popen(args, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # 独立进程组：超时/异常时能连同渲染、GPU 子进程一起收掉，不然会留在后台吃内存
+        proc = subprocess.Popen(args, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                start_new_session=True)
         browser = None
         try:
             if not _wait_port(port):
@@ -1281,137 +1456,18 @@ async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir
             except Exception:  # noqa: BLE001
                 pass
             try:
-                proc.terminate()
-                proc.wait(timeout=6)
+                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
             except Exception:  # noqa: BLE001
                 try:
                     proc.kill()
                 except Exception:  # noqa: BLE001
                     pass
+            try:
+                proc.wait(timeout=6)
+            except Exception:  # noqa: BLE001
+                pass
             shutil.rmtree(profile, ignore_errors=True)
     raise RuntimeError("原生模式三次都没过验证：%s" % (str(last_error)[:80] if last_error else ""))
-
-
-class _SocksAuthRelay:
-    """把需要账号密码的上游 SOCKS5 包成本地免认证端口。
-
-    Chrome 的 --proxy-server 不支持代理认证（会弹系统认证框，自动化里等于卡死），
-    面板里的家宽节点基本都是带账号密码的，所以本地起一条 SOCKS5：
-    浏览器免认证连进来，这里再带着账号密码连上游，双向转发。
-    """
-
-    def __init__(self, host, port, username="", password=""):
-        self.host = str(host)
-        self.port = int(port)
-        self.username = username or ""
-        self.password = password or ""
-        self.listen_port = 0
-        self._server = None
-
-    @staticmethod
-    async def _pipe(reader, writer):
-        try:
-            while True:
-                data = await reader.read(65536)
-                if not data:
-                    break
-                writer.write(data)
-                await writer.drain()
-        except Exception:  # noqa: BLE001
-            pass
-        finally:
-            try:
-                writer.close()
-            except Exception:  # noqa: BLE001
-                pass
-
-    async def _handshake(self, reader, writer):
-        """和上游做 SOCKS5 协商（按需带 RFC1929 账号密码认证）。"""
-        method = 0x02 if self.username else 0x00
-        writer.write(bytes([5, 1, method]))
-        await writer.drain()
-        head = await asyncio.wait_for(reader.readexactly(2), timeout=20)
-        if head[0] != 5 or head[1] != method:
-            raise RuntimeError("上游不接受约定的认证方式")
-        if method == 0x02:
-            user = self.username.encode()
-            pwd = self.password.encode()
-            writer.write(bytes([1, len(user)]) + user + bytes([len(pwd)]) + pwd)
-            await writer.drain()
-            reply = await asyncio.wait_for(reader.readexactly(2), timeout=20)
-            if reply[1] != 0:
-                raise RuntimeError("上游代理认证失败")
-
-    async def _handle(self, creader, cwriter):
-        uwriter = None
-        try:
-            ver, count = await asyncio.wait_for(creader.readexactly(2), timeout=20)
-            if ver != 5:
-                raise RuntimeError("不是 SOCKS5 请求")
-            await creader.readexactly(count)
-            cwriter.write(bytes([5, 0]))  # 本地一律免认证
-            await cwriter.drain()
-
-            head = await asyncio.wait_for(creader.readexactly(4), timeout=20)
-            if head[1] != 0x01:  # 只支持 CONNECT
-                raise RuntimeError("只支持 CONNECT")
-            atyp = head[3]
-            if atyp == 0x01:
-                addr = await creader.readexactly(4)
-            elif atyp == 0x03:
-                size = await creader.readexactly(1)
-                addr = bytes([atyp]) + size + await creader.readexactly(size[0])
-            elif atyp == 0x04:
-                addr = await creader.readexactly(16)
-            else:
-                raise RuntimeError("不支持的目标地址类型")
-            port = await creader.readexactly(2)
-
-            ureader, uwriter = await asyncio.wait_for(
-                asyncio.open_connection(self.host, self.port), timeout=20)
-            await self._handshake(ureader, uwriter)
-            uwriter.write(bytes([5, 1, 0, atyp]) + addr + port)
-            await uwriter.drain()
-            upstream = await asyncio.wait_for(ureader.readexactly(4), timeout=20)
-            if upstream[1] != 0:
-                raise RuntimeError("上游拒绝连接（code=%d）" % upstream[1])
-            if upstream[3] == 0x01:
-                await ureader.readexactly(4)
-            elif upstream[3] == 0x03:
-                size = await ureader.readexactly(1)
-                await ureader.readexactly(size[0])
-            elif upstream[3] == 0x04:
-                await ureader.readexactly(16)
-            await ureader.readexactly(2)
-
-            cwriter.write(bytes([5, 0, 0, 1, 0, 0, 0, 0, 0, 0]))
-            await cwriter.drain()
-            await asyncio.gather(self._pipe(creader, uwriter), self._pipe(ureader, cwriter))
-        except Exception:  # noqa: BLE001
-            try:
-                cwriter.close()
-            except Exception:  # noqa: BLE001
-                pass
-        finally:
-            if uwriter is not None:
-                try:
-                    uwriter.close()
-                except Exception:  # noqa: BLE001
-                    pass
-
-    async def start(self):
-        self._server = await asyncio.start_server(self._handle, "127.0.0.1", 0)
-        self.listen_port = self._server.sockets[0].getsockname()[1]
-        return self.listen_port
-
-    async def stop(self):
-        if self._server is not None:
-            self._server.close()
-            try:
-                await self._server.wait_closed()
-            except Exception:  # noqa: BLE001
-                pass
-            self._server = None
 
 
 async def run_browser(url, target, proxy, log, shot_dir=None):
@@ -1425,70 +1481,54 @@ async def run_browser(url, target, proxy, log, shot_dir=None):
     display = ensure_display()
     headless = not bool(display)
     proxy_cfg = _proxy_of(proxy)
-    relay = None
     log("环境：%s，浏览器 %s" % ("有头 + Xvfb" if display else "无头（没有 Xvfb）",
                              chromium_version(chrome) or chrome))
+    signed_proxy = bool((proxy_cfg or {}).get("username"))
     if proxy_cfg:
-        label = proxy_cfg.get("server") or ""
-        if proxy_cfg.get("username"):
-            host_port = label.split("://", 1)[-1]
-            host, _, port_text = host_port.rpartition(":")
-            try:
-                relay = _SocksAuthRelay(host, int(port_text or 0),
-                                        proxy_cfg.get("username"), proxy_cfg.get("password"))
-                local = await relay.start()
-                proxy_cfg = {"server": "socks5://127.0.0.1:%d" % local}
-                log("出口：代理 %s（带账号密码，已转本地免认证 127.0.0.1:%d）" % (label, local))
-            except Exception as error:  # noqa: BLE001
-                relay = None
-                proxy_cfg = None
-                log("出口：代理 %s 转本地失败（%s），本次按本机直连" % (label, str(error)[:60]))
-        else:
-            log("出口：代理 %s" % label)
-    if not proxy_cfg:
+        log("出口：代理 %s%s" % (proxy_cfg.get("server") or "",
+                            "（带账号密码，走 Playwright 认证通道）" if signed_proxy else ""))
+    else:
         log("出口：本机直连")
     shots = []
-    try:
-        async with async_playwright() as pw:
-            if display:
-                try:
-                    return await _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir, shots)
-                except Exception as error:  # noqa: BLE001
-                    log("原生模式没成（%s），退回 Playwright 启动" % str(error)[:60])
-
-            browser = await pw.chromium.launch(
-                executable_path=chrome,
-                headless=headless,
-                ignore_default_args=["--enable-automation"],
-                args=[
-                    "--no-sandbox",
-                    "--disable-dev-shm-usage",
-                    "--disable-blink-features=AutomationControlled",
-                    "--lang=zh-CN",
-                    "--no-first-run",
-                    "--no-default-browser-check",
-                    "--window-size=1280,900",
-                ] + GL_ARGS,
-            )
-            context_kwargs = {"locale": "zh-CN", "timezone_id": "Asia/Shanghai",
-                              "viewport": {"width": 1280, "height": 900}}
-            if proxy_cfg:
-                context_kwargs["proxy"] = proxy_cfg
-            context = await browser.new_context(**context_kwargs)
-            context.set_default_timeout(20000)
-            await context.add_init_script(
-                "Object.defineProperty(navigator,'webdriver',{get:()=>undefined});"
-                "window.chrome=window.chrome||{runtime:{}};"
-            )
-            page = await context.new_page()
+    sweep_stale_chrome(log)
+    async with async_playwright() as pw:
+        # --proxy-server 带不了账号密码，带认证的节点只能走 Playwright 的代理通道
+        if display and not signed_proxy:
             try:
-                return await _drive_page(page, url, target, log, shot_dir, shots)
-            finally:
-                await context.close()
-                await browser.close()
-    finally:
-        if relay is not None:
-            await relay.stop()
+                return await _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir, shots)
+            except Exception as error:  # noqa: BLE001
+                log("原生模式没成（%s），退回 Playwright 启动" % str(error)[:60])
+
+        browser = await pw.chromium.launch(
+            executable_path=chrome,
+            headless=headless,
+            ignore_default_args=["--enable-automation"],
+            args=[
+                "--no-sandbox",
+                "--disable-dev-shm-usage",
+                "--disable-blink-features=AutomationControlled",
+                "--lang=zh-CN",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--window-size=1280,900",
+            ] + LANG_ARGS + GL_ARGS,
+        )
+        context_kwargs = {"locale": "zh-CN", "timezone_id": "Asia/Shanghai",
+                          "viewport": {"width": 1280, "height": 900}}
+        if proxy_cfg:
+            context_kwargs["proxy"] = proxy_cfg
+        context = await browser.new_context(**context_kwargs)
+        context.set_default_timeout(20000)
+        await context.add_init_script(
+            "Object.defineProperty(navigator,'webdriver',{get:()=>undefined});"
+            "window.chrome=window.chrome||{runtime:{}};"
+        )
+        page = await context.new_page()
+        try:
+            return await _drive_page(page, url, target, log, shot_dir, shots)
+        finally:
+            await context.close()
+            await browser.close()
 
 
 async def _shot(page, shot_dir, tag):
