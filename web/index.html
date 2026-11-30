@@ -6266,7 +6266,7 @@ async function delCfTarget(id){
 function renderCfRun(d){
   const log=$('#cfRunLog');if(log){
     const lines=(d.steps||[]).map(x=>`[${x.t}] ${x.msg}`);
-    if(d.url)lines.push('小程序地址：'+d.url);
+    if(d.url)lines.push('小程序地址：'+(d.url.length>90?d.url.slice(0,90)+'…':d.url));
     if(d.text)lines.push('页面结果：'+d.text);
     log.textContent=lines.join('\n')||'（没有步骤输出）';
     log.scrollTop=log.scrollHeight;

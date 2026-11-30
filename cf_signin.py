@@ -825,9 +825,49 @@ async def _turnstile_state(page):
             continue
         if re.search(r"(成功|Success|已验证|Verified)", text):
             return "ok", text[:80]
-        if re.search(r"(失败|错误|Error|重试|Troubleshoot)", text):
-            return "fail", text[:80]
+        if re.search(r"(失败|错误|无法验证|Error|Verify you are human|重试|Troubleshoot|尝试)", text):
+            return "fail", text[:120]
     return "wait", ""
+
+
+async def _turnstile_token(page):
+    try:
+        return await page.evaluate(
+            "()=>{try{const t=window.turnstile;return (t&&t.getResponse&&t.getResponse())||''}catch(e){return ''}}")
+    except Exception:
+        return ""
+
+
+async def _click_turnstile(page, log):
+    """在 Turnstile 自己的 iframe 里点勾选框；点不到再退回坐标点击。"""
+    for frame in page.frames:
+        if "challenges.cloudflare.com" not in (getattr(frame, "url", "") or ""):
+            continue
+        for selector in ('input[type=checkbox]', '[role=checkbox]', '#cf-stage', 'label', 'body'):
+            try:
+                locator = frame.locator(selector).first
+                if not await locator.count():
+                    continue
+                await locator.click(timeout=4000, force=True)
+                log("在人机验证 iframe 里点了 %s" % selector)
+                return True
+            except Exception:  # noqa: BLE001
+                continue
+    try:
+        frame = page.locator('iframe[src*="challenges.cloudflare.com"]').first
+        if await frame.count():
+            box = await frame.bounding_box()
+            if box:
+                x = box["x"] + 28
+                y = box["y"] + box["height"] / 2
+                await page.mouse.move(x - 60, y - 30, steps=10)
+                await page.mouse.move(x, y, steps=14)
+                await page.mouse.click(x, y)
+                log("按坐标点了勾选框")
+                return True
+    except Exception as error:  # noqa: BLE001
+        log("坐标点击失败：%s" % type(error).__name__)
+    return False
 
 
 async def _confirm_button(page, confirm_text):
@@ -854,7 +894,8 @@ async def _confirm_enabled(page, confirm_text):
 
 async def _wait_confirm_ready(page, confirm_text, log, timeout=45):
     """等 Turnstile 通过并让「立即签到」可用；卡住时点一次勾选框。"""
-    clicked = False
+    clicks = 0
+    last_note = ""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         state, _ = await _turnstile_state(page)
@@ -866,21 +907,21 @@ async def _wait_confirm_ready(page, confirm_text, log, timeout=45):
             log("页面没有 Turnstile，按钮已可用")
             return True
         if state == "fail":
-            log("Turnstile 返回失败提示")
+            note, detail = "fail", ""
+            _, detail = await _turnstile_state(page)
+            if detail and detail != last_note:
+                last_note = detail
+                log("Turnstile 提示：%s" % detail[:80])
         if enabled and state != "wait":
             return True
-        if not clicked:
-            iframe = page.locator('iframe[src*="challenges.cloudflare.com"]').first
-            try:
-                if await iframe.count():
-                    box = await iframe.bounding_box()
-                    if box:
-                        await page.mouse.move(box["x"] + 24, box["y"] + box["height"] / 2, steps=6)
-                        await page.mouse.click(box["x"] + 24, box["y"] + box["height"] / 2)
-                        clicked = True
-                        log("检测到人机验证勾选框，已点击一次")
-            except Exception as error:  # noqa: BLE001
-                log("点击勾选框失败：%s" % type(error).__name__)
+        token = await _turnstile_token(page)
+        if token:
+            log("拿到 Turnstile token（%d 位）" % len(token))
+            return True
+        if clicks < 3 and (time.monotonic() - deadline + timeout) > 3:
+            if await _click_turnstile(page, log):
+                clicks += 1
+                log("人机验证点击次数：%d" % clicks)
         await asyncio.sleep(2)
     return False
 
@@ -917,11 +958,15 @@ async def run_browser(url, target, proxy, log, shot_dir=None):
         browser = await pw.chromium.launch(
             executable_path=chrome,
             headless=headless,
+            ignore_default_args=["--enable-automation"],
             args=[
                 "--no-sandbox",
                 "--disable-dev-shm-usage",
                 "--disable-blink-features=AutomationControlled",
                 "--lang=zh-CN",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--window-size=412,860",
             ],
         )
         context_kwargs = {
@@ -947,17 +992,24 @@ async def run_browser(url, target, proxy, log, shot_dir=None):
         )
         page = await context.new_page()
         try:
-            await page.goto(url, wait_until="domcontentloaded", timeout=45000)
-            log("小程序页面已加载")
-            await page.wait_for_timeout(2500)
-            if shot_dir:
-                shots.append(await _shot(page, shot_dir, "1-open"))
-
-            ready = await _wait_confirm_ready(page, target["confirm"], log, timeout=50)
-            if shot_dir:
-                shots.append(await _shot(page, shot_dir, "2-turnstile"))
-            if not ready:
+            ready = False
+            body = ""
+            for attempt in (1, 2, 3):
+                await page.goto(url, wait_until="domcontentloaded", timeout=45000)
+                log("小程序页面已加载（第 %d 次）" % attempt)
+                await page.wait_for_timeout(2500)
+                if shot_dir and attempt == 1:
+                    shots.append(await _shot(page, shot_dir, "1-open"))
+                ready = await _wait_confirm_ready(page, target["confirm"], log, timeout=45)
+                if shot_dir:
+                    shots.append(await _shot(page, shot_dir, "2-turnstile"))
+                if ready:
+                    break
                 body = re.sub(r"\s+", " ", await page.inner_text("body"))[:160]
+                log("第 %d 次没通过：%s" % (attempt, body[:80]))
+                if attempt < 3:
+                    await page.wait_for_timeout(2000)
+            if not ready:
                 raise RuntimeError("人机验证没通过：%s" % body)
 
             clicked = await _click_confirm(page, target["confirm"], log)
