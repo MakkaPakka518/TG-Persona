@@ -1264,6 +1264,8 @@ html[data-palette="capsule"][data-theme="dark"]{
 .dev-item.self{border-color:var(--acc-border,rgba(143,125,255,.4));background:var(--acc-soft)}
 .dev-ico{flex:none;width:30px;height:30px;display:grid;place-items:center;border-radius:9px;background:rgba(255,255,255,.05);color:var(--acc)}
 .dev-ico svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.dev-item.self .dev-ico{background:var(--acc);color:#0c0a14;box-shadow:0 0 0 3px var(--acc-soft)}
+.dev-item.self .dev-ico svg{stroke-width:2.1}
 .dev-main{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}
 .dev-name{font-size:12.5px;font-weight:650;color:var(--txt);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .dev-name em{font-style:normal;font-size:10px;padding:1px 6px;border-radius:999px;background:var(--acc-soft);color:var(--acc);border:1px solid var(--acc-border,rgba(143,125,255,.35))}
@@ -10369,16 +10371,27 @@ function fmtAgo(ts){
 /* 设备图标：lucide 线性图标（内联 SVG，跟随 --acc，不用 emoji） */
 const DEV_ICONS={
   phone:'<rect x="5" y="2" width="14" height="20" rx="2.5"/><path d="M11 18.5h2"/>',
-  desktop:'<rect x="2" y="3" width="20" height="14" rx="2.5"/><path d="M8 21h8M12 17v4"/>',
-  globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.4 4 5.6 4 9s-1.4 6.6-4 9c-2.6-2.4-4-5.6-4-9s1.4-6.6 4-9z"/>',
+  desktop:'<rect x="2" y="3.5" width="20" height="13.5" rx="2.5"/><path d="M8 21h8M12 17v4"/>',
+  browser:'<circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="3.8"/><path d="M21.2 8.2H12M4.1 6.3l4.5 7.8M10.7 21.8l4.5-7.8"/>',
+  server:'<rect x="2.5" y="3" width="19" height="7" rx="2"/><rect x="2.5" y="14" width="19" height="7" rx="2"/><path d="M6.5 6.5h.01M6.5 17.5h.01"/>',
+  panel:'<rect x="3" y="3" width="7.5" height="9" rx="1.6"/><rect x="14" y="3" width="7" height="5.5" rx="1.6"/><rect x="14" y="11.5" width="7" height="9.5" rx="1.6"/><rect x="3" y="15" width="7.5" height="6" rx="1.6"/>',
   radio:'<circle cx="12" cy="12" r="2"/><path d="M7.8 16.2a6 6 0 0 1 0-8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 19.1a10 10 0 0 1 0-14.2M19.1 4.9a10 10 0 0 1 0 14.2"/>'
 };
-function deviceIcon(platform){
-  const p=String(platform||'').toLowerCase();
-  let key='radio';
-  if(p.includes('android')||p.includes('ios')||p.includes('iphone')||p.includes('ipad'))key='phone';
-  else if(p.includes('windows')||p.includes('mac')||p.includes('linux'))key='desktop';
-  else if(p.includes('web')||p.includes('browser'))key='globe';
+function deviceIcon(row){
+  row=row||{};
+  const name=String(row.device||'').toLowerCase();
+  const plat=String(row.platform||'').toLowerCase();
+  const sys=String(row.system||'').toLowerCase();
+  const app=String(row.app||'').toLowerCase();
+  const all=[name,plat,sys,app].join(' ');
+  let key;
+  if(row.current)key='panel';                                   // 本面板：独立图标强调
+  else if(/chrome|firefox|safari|edge|brave|opera|widget|browser/.test(all))key='browser';
+  else if(/worker|cloudflare|python|script|server|vps/.test(all))key='server';
+  else if(/windows|macos|mac os|os x|linux|desktop|ubuntu|fedora|thinkpad|\bpc\b| pc |^pc/.test(all))key='desktop';
+  else if(/iphone|ipad|ios|android|vivo|iqoo|pixel|xiaomi|redmi|huawei|honor|oppo|oneplus|galaxy/.test(all))key='phone';
+  else if(/web|makka/.test(all))key='browser';
+  else key='radio';
   return '<svg viewBox="0 0 24 24" aria-hidden="true">'+DEV_ICONS[key]+'</svg>';
 }
 async function loadDevices(manual){
@@ -10395,7 +10408,7 @@ async function loadDevices(manual){
       const item=document.createElement('div');
       item.className='dev-item'+(row.current?' self':'');
       const bits=[row.platform,row.system,row.app].filter(Boolean).join(' · ');
-      item.innerHTML=`<div class="dev-ico">${deviceIcon(row.platform)}</div>
+      item.innerHTML=`<div class="dev-ico">${deviceIcon(row)}</div>
         <div class="dev-main">
           <div class="dev-name">${esc(row.device)}${row.current?'<em>本面板</em>':''}</div>
           <div class="dev-meta">${esc(bits||'Telegram 客户端')}</div>
