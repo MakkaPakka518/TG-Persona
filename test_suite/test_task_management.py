@@ -37,7 +37,9 @@ def load_model_callbacks():
     source = ast.parse((ROOT / "main.py").read_text())
     wanted = {"AutoIn", "_valid_auto", "_auto_vals", "_callback_buttons", "_red_envelope_button", "_redpacket_result", "_csv", "_budget_value", "_valid_provider_ids", "_valid_reaction"}
     assignments = [node for node in source.body if isinstance(node, ast.Assign)
-                   and any(isinstance(target, ast.Name) and target.id in ("_AUTO_COLS", "DEFAULT_SIGNIN_IMAGE_PROMPT", "DEFAULT_AI_FLOCK_PROMPT", "DEFAULT_REGISTRATION_AI_FLOCK_PROMPT", "AI_FLOCK_CONTEXT_MESSAGES", "AI_FLOCK_MESSAGE_CHARS", "AI_FLOCK_SKILL_CHARS", "AI_FLOCK_MAX_TOKENS", "AI_FLOCK_KNOWLEDGE_CHARS", "KNOWLEDGE_MAX_BYTES", "AI_FLOCK_BUDGET_RANGES") for target in node.targets)]
+                   and any(isinstance(target, ast.Name) and target.id in ("_AUTO_COLS", "DEFAULT_SIGNIN_IMAGE_PROMPT", "DEFAULT_AI_FLOCK_PROMPT", "DEFAULT_REGISTRATION_AI_FLOCK_PROMPT", "AI_FLOCK_CONTEXT_MESSAGES", "AI_FLOCK_MESSAGE_CHARS", "AI_FLOCK_SKILL_CHARS", "AI_FLOCK_MAX_TOKENS", "AI_FLOCK_KNOWLEDGE_CHARS", "KNOWLEDGE_MAX_BYTES", "AI_FLOCK_BUDGET_RANGES",
+                                 "_REDPACKET_REPEAT_WORDS", "_REDPACKET_BLOCK_WORDS", "_REDPACKET_EXPIRED_WORDS",
+                                 "_REDPACKET_SUCCESS_WORDS", "_REDPACKET_HINT_WORDS", "_REDPACKET_RESULT_LABELS") for target in node.targets)]
     nodes = assignments + [node for node in source.body if isinstance(node, (ast.ClassDef, ast.FunctionDef)) and node.name in wanted]
     namespace = {"BaseModel": BaseModel, "Field": Field, "HTTPException": HTTPException,
                    "math": math, "json": json, "re": re, "_win_minutes": win_minutes,
@@ -178,6 +180,11 @@ class TaskManagementTests(unittest.TestCase):
         self.assertEqual(parse("🧧恭喜，你领取到了\n𝙈𝙖𝙠𝙠𝙖 ℙ𝕒𝕜𝕜𝕒 の 5积分"), "success")
         self.assertEqual(parse("ʕ•̫͡•ʔ 你已经领取过红包了。不许贪吃"), "repeat")
         self.assertEqual(parse("/(ㄒoㄒ)/~~ \n\n来晚了，红包已经被抢光啦。"), "expired")
+        # 实盘抓到的弹窗原文：别人的专属红包只提示一句问句，绝不能当抢到
+        self.assertEqual(parse("ʕ•̫͡•ʔ 这是你的专属红包吗？"), "foreign")
+        self.assertEqual(parse("恭喜！这是别人的专属红包，你无法领取"), "foreign")
+        self.assertEqual(parse("恭喜，这不是给你的红包"), "foreign")
+        self.assertEqual(parse("🧧恭喜，你领取到了\n𝙈𝙖𝙠𝙠𝙖 ℙ𝕒𝕜𝕜𝕒 の 300积分"), "success")
         self.assertEqual(parse(""), "unknown")
 
     def test_redpacket_only_clicks_callback_buttons(self):

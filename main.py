@@ -6774,6 +6774,7 @@ async def on_auto_event(event):
         run, run_token, run_status = None, None, "failed"
         try:
             outcome = "success"
+            popup = ""
             grp_name = ""
             try:
                 g = get_account_db().execute("SELECT name FROM watched_groups WHERE chat_id=?", (str(chat),)).fetchone()
@@ -6811,8 +6812,12 @@ async def on_auto_event(event):
                 answer = await target_btn.click()
                 popup = str(getattr(answer, "message", answer if isinstance(answer, str) else "") or "")
                 outcome = _redpacket_result(popup)
-                reply_desc = "点击按钮「%s」→ %s" % (btn_label, outcome)
-                log.info("抢红包 群=%s 任务=%s 按钮=%s 结果=%s", chat, a["name"], btn_label, outcome)
+                reply_desc = "点击按钮「%s」→ %s" % (btn_label, _REDPACKET_RESULT_LABELS.get(outcome, outcome))
+                # 弹窗原文进日志/命中详情:专属红包、失败提示各机器人文案不同,排查时要能对上真话
+                log.info("抢红包 群=%s 任务=%s 按钮=%s 结果=%s 弹窗=%s",
+                         chat, a["name"], btn_label, outcome, re.sub(r"\s+", " ", popup)[:80])
+                if outcome == "success":
+                    await _redpacket_after_success(a, event.chat_id, popup)
                 if outcome == "success":
                     await _redpacket_after_success(a, event.chat_id, popup)
             run_status = "success" if a["type"] != "redpacket" else outcome
@@ -6821,6 +6826,7 @@ async def on_auto_event(event):
                     content=text, reply=reply_desc, grp_name=grp_name, sender=sender_name,
                     detail={"kind": a["type"], "task": a["name"], "group": grp_name or str(chat),
                             "sender": sender_name, "message": text, "reply": reply_desc,
+                            "popup": re.sub(r"\s+", " ", popup)[:200] if a["type"] == "redpacket" else "",
                             "action": "回复消息" if a["action"] != "send" else "群内发送"})
         except asyncio.CancelledError:
             run_status = "interrupted"
@@ -7318,6 +7324,8 @@ def _red_envelope_button(btns):
     """只认红包按钮:回调 data 以已知红包前缀开头,其余按钮一律不点"""
     prefixes = (b"red_envelope", b"red_packet", b"redpacket", b"hongbao")
     for row in (btns or []):
+        if not row:
+            continue
         for btn in row:
             data = getattr(btn, "data", None) or b""
             if isinstance(data, bytes) and data.startswith(prefixes):
@@ -7325,15 +7333,36 @@ def _red_envelope_button(btns):
     return None
 
 
+# 很多红包机器人连失败弹窗都带「恭喜」,所以判定顺序必须是:硬性失败词 > 领取成功词 > 模糊词
+_REDPACKET_REPEAT_WORDS = ("已经领取", "已经领过", "已领取", "领过了", "重复领取", "只能领取一次")
+_REDPACKET_BLOCK_WORDS = ("不是你的", "不属于你", "不是给你的", "无法领取", "不能领取", "领不了",
+                          "无权领取", "非本人", "仅限", "专属红包吗", "别人的红包", "他人的红包")
+_REDPACKET_EXPIRED_WORDS = ("抢光", "来晚了", "已抢完", "已领完", "手慢了", "没抢到", "已过期", "过期")
+_REDPACKET_SUCCESS_WORDS = ("领取到了", "领取成功", "领取了", "已存入", "已到账", "获得")
+_REDPACKET_HINT_WORDS = ("专属",)
+_REDPACKET_RESULT_LABELS = {"success": "已领取", "repeat": "已领过", "expired": "已抢光/过期",
+                            "foreign": "领不了（别人的专属红包）", "unknown": "未确认"}
+
+
 def _redpacket_result(popup):
-    """解析红包弹窗:success=抢到, repeat=已领过, expired=抢光, unknown=其他"""
-    text = str(popup or "")
-    if "恭喜" in text or "领取到了" in text:
-        return "success"
-    if "已经领取" in text or "领过了" in text:
+    """解析红包弹窗:success=确实抢到, repeat=已领过, expired=抢光/过期, foreign=别人的红包, unknown=其他
+
+    只认「确实领到」才算 success;专属红包、无法领取这类失败弹窗哪怕带「恭喜」也一律不算,
+    因此除 success 外任何结果都不会触发回群/水群。
+    """
+    text = re.sub(r"\s+", " ", str(popup or "")).strip()
+    if not text:
+        return "unknown"
+    if any(word in text for word in _REDPACKET_REPEAT_WORDS):
         return "repeat"
-    if "抢光" in text or "来晚了" in text:
+    if any(word in text for word in _REDPACKET_BLOCK_WORDS):
+        return "foreign"
+    if any(word in text for word in _REDPACKET_EXPIRED_WORDS):
         return "expired"
+    if any(word in text for word in _REDPACKET_SUCCESS_WORDS):
+        return "success"
+    if any(word in text for word in _REDPACKET_HINT_WORDS):
+        return "foreign"
     return "unknown"
 
 
