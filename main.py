@@ -1053,26 +1053,64 @@ def proxy_active_id():
     return (get_setting("proxy_active", "") or "").strip()
 
 
-def proxy_active_node():
-    """当前选中的出口节点；空 = 走本机 IP（VPS 直接出口，不用代理）。"""
-    active = proxy_active_id()
-    if not active:
+def proxy_node_by_id(node_id):
+    """按 id 取出口节点：基础节点直接用 id，Pro 节点用 pro:<id>（映射到本机 SOCKS5 口）。"""
+    node_id = (node_id or "").strip()
+    if not node_id:
         return None
-    if active.startswith("pro:"):
-        node = next((n for n in proxy_pro_nodes() if n["id"] == active[4:]), None)
+    if node_id.startswith("pro:"):
+        node = next((n for n in proxy_pro_nodes() if n["id"] == node_id[4:]), None)
         if node is None or not proxy_pro_running():
             return None
-        return {"id": active, "name": node["name"], "type": "socks5",
+        return {"id": node_id, "name": node["name"], "type": "socks5",
                 "host": "127.0.0.1", "port": int(node.get("local_port") or 0), "user": "", "pass": ""}
-    for node in proxy_nodes():
-        if node["id"] == active:
+    return next((n for n in proxy_nodes() if n["id"] == node_id), None)
+
+
+def proxy_active_node():
+    """全局选中的出口节点；空 = 走本机 IP（VPS 直接出口，不用代理）。"""
+    return proxy_node_by_id(proxy_active_id())
+
+
+def proxy_per_account_on():
+    return (get_setting("proxy_per_account", "") or "").strip().lower() in ("1", "true", "on")
+
+
+def proxy_account_nodes():
+    """账号 → 节点 id 的分配表。关掉开关也保留，只是不生效。"""
+    try:
+        raw = json.loads(get_setting("proxy_account_nodes", "") or "{}")
+    except Exception:
+        raw = {}
+    out = {}
+    if isinstance(raw, dict):
+        for account_id, node_id in raw.items():
+            account_id = str(account_id or "").strip()[:40]
+            if account_id:
+                out[account_id] = str(node_id or "").strip()[:40]
+    return out
+
+
+def proxy_for_account(account_id):
+    """账号实际使用的出口：开关打开且有分配就用分配的，否则沿用全局设置。"""
+    account_id = str(account_id or "").strip()
+    if account_id and proxy_per_account_on():
+        node = proxy_node_by_id(proxy_account_nodes().get(account_id))
+        if node:
             return node
-    return None
+    return proxy_active_node()
 
 
-def tg_proxy(node=None, use_active=True):
+def tg_proxy(account_id=None, node=None, use_active=True):
     """Telethon 的 proxy 参数；未选节点（或节点失效）返回 None = 本机 IP 直连。"""
-    cfg = node if node is not None else (proxy_active_node() if use_active else None)
+    if node is not None:
+        cfg = node
+    elif not use_active:
+        cfg = None
+    elif account_id:
+        cfg = proxy_for_account(account_id)
+    else:
+        cfg = proxy_active_node()
     if not cfg:
         return None
     proxy = {"proxy_type": cfg["type"], "addr": cfg["host"], "port": int(cfg["port"]), "rdns": True}
@@ -12216,7 +12254,7 @@ async def ensure_client():
         else:
             api_id = int(api_id)
         runtime.check_live()
-        runtime.client = TelegramClient(runtime.session_path, api_id, api_hash, proxy=tg_proxy())
+        runtime.client = TelegramClient(runtime.session_path, api_id, api_hash, proxy=tg_proxy(runtime.id))
         await runtime.client.connect()
         secure_files(runtime.directory)
         if await runtime.client.is_user_authorized():
@@ -12362,7 +12400,7 @@ async def _finalize_qr_login(item):
 
         async with runtime.lifecycle():
             await runtime.stop(secure_storage=False)
-            runtime.client = TelegramClient(runtime.session_path, int(api_id), str(api_hash), proxy=tg_proxy())
+            runtime.client = TelegramClient(runtime.session_path, int(api_id), str(api_hash), proxy=tg_proxy(runtime.id))
         await runtime.client.connect()
         if not await runtime.client.is_user_authorized():
             raise HTTPException(500, "扫码授权未写入会话，请重新扫码")
@@ -14780,13 +14818,61 @@ def _clean_proxy_node(item, previous=None):
             "user": str(item.get("user") or "").strip()[:80], "pass": password[:200]}
 
 
+def _proxy_account_rows():
+    """按账号分配出口用的账号列表：只列当前可见的账号，带已保存的分配。"""
+    mapping = proxy_account_nodes()
+    hidden_default = get_setting("default_account_hidden") == "1"
+    runtimes = [r for r in account_registry.accounts.values() if not r.closing]
+    has_other = any(r.id != "default" for r in runtimes)
+    rows = []
+    for runtime in runtimes:
+        if runtime.id == "default" and hidden_default and has_other:
+            continue
+        rows.append({"id": runtime.id, "label": runtime.label,
+                     "logged_in": runtime.tg_state["phase"] == "ready",
+                     "node_id": mapping.get(runtime.id, "")})
+    return rows
+
+
+def _proxy_payload():
+    nodes = [{"id": n["id"], "name": n["name"], "type": n["type"], "host": n["host"],
+              "port": n["port"], "user": n["user"], "has_pass": bool(n["pass"])} for n in proxy_nodes()]
+    pro = [{"id": "pro:" + n["id"], "name": n["name"], "port": n.get("local_port") or 0}
+           for n in proxy_pro_nodes() if n.get("local_port") and proxy_pro_running()]
+    return {"nodes": nodes, "active": proxy_active_id(), "active_label": proxy_label(),
+            "local_label": "本机 IP（VPS 直连）",
+            "per_account": proxy_per_account_on(), "accounts": _proxy_account_rows(),
+            "pro_nodes": pro}
+
+
 @app.get("/api/proxy")
 async def get_proxy():
     """出口节点列表；密码只回 has_pass，不回显明文。"""
-    nodes = [{"id": n["id"], "name": n["name"], "type": n["type"], "host": n["host"],
-              "port": n["port"], "user": n["user"], "has_pass": bool(n["pass"])} for n in proxy_nodes()]
-    return {"nodes": nodes, "active": proxy_active_id(), "active_label": proxy_label(),
-            "local_label": "本机 IP（VPS 直连）"}
+    return _proxy_payload()
+
+
+@app.post("/api/proxy/per_account")
+async def save_proxy_per_account(body: dict):
+    """按账号分配出口：关闭只停用，不清空已保存的分配。"""
+    enabled = bool(body.get("enabled"))
+    incoming = body.get("accounts")
+    if incoming is not None and not isinstance(incoming, list):
+        raise HTTPException(400, "账号分配格式不正确")
+    known_accounts = {row["id"] for row in _proxy_account_rows()}
+    clean = dict(proxy_account_nodes())
+    if isinstance(incoming, list):
+        for item in incoming:
+            if not isinstance(item, dict):
+                continue
+            account_id = str(item.get("id") or "").strip()[:40]
+            if account_id not in known_accounts:
+                continue
+            clean[account_id] = str(item.get("node_id") or "").strip()[:40]
+    valid_nodes = {n["id"] for n in proxy_nodes()} | {"pro:" + n["id"] for n in proxy_pro_nodes()}
+    clean = {k: v for k, v in clean.items() if k in known_accounts and (not v or v in valid_nodes)}
+    set_setting("proxy_per_account", "1" if enabled else "0")
+    set_setting("proxy_account_nodes", json.dumps(clean, ensure_ascii=False))
+    return _proxy_payload()
 
 
 @app.post("/api/proxy/nodes")

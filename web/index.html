@@ -1300,6 +1300,12 @@ html[data-palette="capsule"][data-theme="dark"]{
 .pxy-pro>.sub-fold>.fold-b{margin-top:11px}
 .pxy-pro>.sub-fold .pxy-why{margin-bottom:10px}
 .pxy-sub{border-top:none;margin-top:0;padding-top:0}
+.pxy-acct-top{display:flex;align-items:center;gap:10px;padding:2px 0 10px;border-bottom:1px solid var(--hair)}
+.pxy-acct-top .switch{flex:none;margin-left:auto}
+.pxy-acct-row{display:flex;align-items:center;gap:10px}
+.pxy-acct-row .pxy-main{min-width:0;flex:1}
+.pxy-acct-row select{max-width:56%;flex:none}
+.pxy-acct-row.off select{opacity:.55}
 .pxy-protos{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
 .pxy-protos b{margin-right:4px}
 .pxy-submeta{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end}
@@ -3460,7 +3466,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       </div>
     </div>
       <div class="card fold" id="proxyCard">
-      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.4 4 5.6 4 9s-1.4 6.6-4 9c-2.6-2.4-4-5.6-4-9s1.4-6.6 4-9"/></svg>出口IP设置</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+      <h3 class="fold-h" onclick="foldToggle(this);loadProxy();loadProxyPro();loadProxySubs()"><span class="lbl"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.4 4 5.6 4 9s-1.4 6.6-4 9c-2.6-2.4-4-5.6-4-9s1.4-6.6 4-9"/></svg>出口IP设置</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
         <div class="fold-b">
           <div class="pxy-now"><span>当前出口</span><b id="pxyNow">-</b></div>
           <div id="pxyList" class="pxy-list"><div class="dev-empty">展开后自动读取…</div></div>
@@ -3502,6 +3508,17 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
               <div class="fold-b">
                 <div id="proList" class="pxy-list"></div>
                 <div class="hint" id="proPorts"></div>
+              </div>
+            </div>
+            <div class="fold sub-fold" id="proFoldAccounts">
+              <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M17 5v6M20 8h-6"/></svg>按账号分配</span><span class="cnt" id="perAcctBadge">已关闭</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+              <div class="fold-b">
+                <div class="pxy-acct-top">
+                  <div class="pxy-main"><div class="pxy-name">每个账号走自己的出口</div><div class="pxy-addr" id="perAcctDesc">关闭时所有账号沿用上面的全局出口。</div></div>
+                  <div class="switch" id="swPerAccount" role="switch" aria-checked="false" onclick="togglePerAccount()"></div>
+                </div>
+                <div id="perAcctList" class="pxy-list" style="margin-top:10px"></div>
+                <div class="hint" id="perAcctHint">打开后可以为每个账号指定不同的节点；多个账号也可以选同一个。关掉开关只是停用，已选的分配会保留。</div>
               </div>
             </div>
             <div class="fold sub-fold" id="proFoldAdd">
@@ -10538,11 +10555,64 @@ function proxyNodeIcon(type){
   if(t==='http')return '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.4 4 5.6 4 9s-1.4 6.6-4 9c-2.6-2.4-4-5.6-4-9s1.4-6.6 4-9"/></svg>';
   return '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.01M7 17.5h.01"/></svg>';
 }
+let proxyPayload=null;
+function perAccountOptions(d){
+  const opts=[{id:'',label:'跟随全局 · '+(d.active_label||'本机 IP')}];
+  for(const n of (d.nodes||[]))opts.push({id:n.id,label:(n.name||n.host)+' · '+n.host+':'+n.port});
+  for(const n of (d.pro_nodes||[]))opts.push({id:n.id,label:n.name+' · 127.0.0.1:'+n.port});
+  return opts;
+}
+function renderPerAccount(d){
+  proxyPayload=d;
+  const on=!!d.per_account;
+  const sw=$('#swPerAccount');
+  if(sw){sw.classList.toggle('on',on);sw.setAttribute('aria-checked',on?'true':'false')}
+  const badge=$('#perAcctBadge'); if(badge)badge.textContent=on?'已开启':'已关闭';
+  const desc=$('#perAcctDesc');
+  if(desc)desc.textContent=on?'每个账号按下面的分配走；没选的账号沿用全局出口。':'关闭时所有账号沿用上面的全局出口，已选的分配保留但不生效。';
+  const box=$('#perAcctList'); if(!box)return;
+  box.replaceChildren();
+  const opts=perAccountOptions(d), rows=d.accounts||[];
+  for(const r of rows){
+    const row=document.createElement('div');
+    row.className='pxy-acct-row'+(on?'':' off');
+    row.innerHTML='<div class="pxy-main"><div class="pxy-name">'+esc(r.label||r.id)+(r.logged_in?'':' <em>未登录</em>')+'</div><div class="pxy-addr">'+(r.node_id?'已分配':'跟随全局')+'</div></div>';
+    const sel=document.createElement('select');
+    for(const o of opts){const el=document.createElement('option');el.value=o.id;el.textContent=o.label;sel.appendChild(el)}
+    sel.value=r.node_id||'';
+    sel.disabled=!on;
+    sel.onchange=()=>{const list=[];box.querySelectorAll('select').forEach((el,i)=>{list.push({id:rows[i].id,node_id:el.value})});savePerAccount(on,list)};
+    row.appendChild(sel);
+    const addr=row.querySelector('.pxy-addr');
+    sel.addEventListener('change',()=>{if(addr)addr.textContent=sel.value?'已分配':'跟随全局'});
+    box.appendChild(row);
+  }
+  if(!rows.length){
+    const tip=document.createElement('div'); tip.className='hint'; tip.textContent='还没有其它账号；登录多个账号后这里才会出现分配项。';
+    box.appendChild(tip);
+  }
+}
+async function savePerAccount(enabled,list){
+  try{
+    const d=await api('/api/proxy/per_account',{method:'POST',body:JSON.stringify({enabled:!!enabled,accounts:list||[]})});
+    renderPerAccount(d); proxyNodes=d.nodes||[]; proxyActiveId=d.active||'';
+    toast(enabled?'已开启：账号按分配走各自出口':'已关闭：全部账号跟随全局出口');
+  }catch(e){toast(e&&e.message?e.message:'保存失败',1)}
+}
+function togglePerAccount(){
+  const on=!(proxyPayload&&proxyPayload.per_account);
+  const list=[]; const box=$('#perAcctList');
+  const rows=(proxyPayload&&proxyPayload.accounts)||[];
+  if(box)box.querySelectorAll('select').forEach((el,i)=>{if(rows[i])list.push({id:rows[i].id,node_id:el.value})});
+  else rows.forEach(r=>list.push({id:r.id,node_id:r.node_id||''}));
+  savePerAccount(on,list);
+}
 async function loadProxy(){
   const box=$('#pxyList'); if(!box)return;
   try{
     const d=await api('/api/proxy');
     proxyNodes=d.nodes||[]; proxyActiveId=d.active||'';
+    renderPerAccount(d);
     $('#pxyNow').textContent=d.active_label||'本机 IP（VPS 直连）';
     box.replaceChildren();
     const mk=(id,name,addr,type)=>{
