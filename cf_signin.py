@@ -162,11 +162,35 @@ def playwright_ready():
     return True
 
 
+FONT_PACKAGES = ["fonts-noto-cjk", "fonts-wqy-zenhei"]
+
+
+def fonts_ready():
+    """有中文字体没？没有的话页面中文会渲染成方块（截图和排版都不对）。"""
+    fc = shutil.which("fc-list")
+    if fc:
+        try:
+            out = subprocess.run([fc, ":lang=zh", "family"], capture_output=True, text=True, timeout=10)
+            if (out.stdout or "").strip():
+                return True
+        except Exception:
+            pass
+    for root in ("/usr/share/fonts", "/usr/local/share/fonts"):
+        for pattern in ("*noto*cjk*", "*wqy*", "*CJK*"):
+            try:
+                if list(Path(root).rglob(pattern)):
+                    return True
+            except Exception:
+                continue
+    return False
+
+
 def env_status():
     return {
         "chromium": chrome_path(),
         "playwright": playwright_ready(),
         "xvfb": bool(shutil.which("Xvfb")),
+        "fonts": fonts_ready(),
     }
 
 def playwright_version():
@@ -456,12 +480,15 @@ def env_detail(base_dir=""):
     chrome = chrome_path()
     resources = system_resources(base_dir)
     problems, suggest = resource_advice(resources)
+    if not fonts_ready():
+        problems = list(problems) + ["缺中文字体，页面中文会显示成方块（点「装中文字体」）"]
     return {
         "playwright": playwright_ready(),
         "playwright_version": playwright_version(),
         "chromium": chrome,
         "chromium_version": chromium_version(chrome),
         "xvfb": bool(shutil.which("Xvfb")),
+        "fonts": fonts_ready(),
         "root": hasattr(os, "geteuid") and os.geteuid() == 0,
         "ready": bool(playwright_ready() and chrome),
         "resources": resources,
@@ -502,9 +529,11 @@ def stage_plan(target):
         return [("chromium", 0, 100)]
     if target == "xvfb":
         return [("xvfb", 0, 100)]
+    if target == "fonts":
+        return [("fonts", 0, 100)]
     if target == "swap":
         return [("swap", 0, 100)]
-    return [("playwright", 0, 25), ("chromium", 25, 85), ("xvfb", 85, 100)]
+    return [("playwright", 0, 25), ("chromium", 25, 80), ("xvfb", 80, 92), ("fonts", 92, 100)]
 
 
 def stage_bounds(target, stage):
@@ -563,9 +592,9 @@ def install_env(target, log, base_dir=""):
     只装用户点的那几样；没装 CF 验证签到的用户不会被塞这些东西。
     """
     target = str(target or "all").strip().lower()
-    if target not in ("playwright", "chromium", "xvfb", "all"):
+    if target not in ("playwright", "chromium", "xvfb", "fonts", "all"):
         raise ValueError("未知的安装项")
-    want = ["playwright", "chromium", "xvfb"] if target == "all" else [target]
+    want = ["playwright", "chromium", "xvfb", "fonts"] if target == "all" else [target]
     results = {}
 
     if "playwright" in want:
@@ -602,9 +631,20 @@ def install_env(target, log, base_dir=""):
         log("== 安装 Xvfb（有头模式需要，缺了会自动退到无头）")
         results["xvfb"] = _apt_install(["xvfb"], log)
 
+    if "fonts" in want:
+        log("== 安装中文字体（页面中文不再显示成方块）")
+        for package in FONT_PACKAGES:
+            if _apt_install([package], log):
+                results["fonts"] = True
+                break
+        else:
+            results["fonts"] = False
+
     status = env_detail(base_dir)
     ok = status["ready"]
     if "xvfb" in want and not status["xvfb"]:
+        ok = False
+    if "fonts" in want and not status["fonts"]:
         ok = False
     log("== 结果：%s" % ("环境就绪" if ok else "环境仍不完整，请按日志排查"))
     return {"ok": ok, "results": results, "status": status}
@@ -839,34 +879,41 @@ async def _turnstile_token(page):
 
 
 async def _click_turnstile(page, log):
-    """在 Turnstile 自己的 iframe 里点勾选框；点不到再退回坐标点击。"""
-    for frame in page.frames:
-        if "challenges.cloudflare.com" not in (getattr(frame, "url", "") or ""):
+    """点 Turnstile 的勾选框：按 iframe 的真实位置点左侧方块，最接近真人。"""
+    frames = [f for f in page.frames if "challenges.cloudflare.com" in (getattr(f, "url", "") or "")]
+    for frame in frames:
+        try:
+            handle = await frame.frame_element()
+            box = await handle.bounding_box()
+        except Exception:  # noqa: BLE001
+            box = None
+        if not box:
             continue
-        for selector in ('input[type=checkbox]', '[role=checkbox]', '#cf-stage', 'label', 'body'):
+        # 勾选框固定在控件左侧约 20px 处、垂直居中
+        x = box["x"] + 21
+        y = box["y"] + box["height"] / 2
+        try:
+            await page.mouse.move(x - 90, y - 40, steps=12)
+            await page.mouse.move(x - 30, y - 8, steps=10)
+            await page.mouse.move(x, y, steps=8)
+            await page.mouse.down()
+            await page.wait_for_timeout(90)
+            await page.mouse.up()
+            log("按真实位置点了勾选框（x=%.0f y=%.0f）" % (x, y))
+            return True
+        except Exception as error:  # noqa: BLE001
+            log("点勾选框失败：%s" % type(error).__name__)
+    for frame in frames:
+        for selector in ('input[type=checkbox]', '[role=checkbox]', '#cf-stage'):
             try:
                 locator = frame.locator(selector).first
                 if not await locator.count():
                     continue
                 await locator.click(timeout=4000, force=True)
-                log("在人机验证 iframe 里点了 %s" % selector)
+                log("在 iframe 里点了 %s" % selector)
                 return True
             except Exception:  # noqa: BLE001
                 continue
-    try:
-        frame = page.locator('iframe[src*="challenges.cloudflare.com"]').first
-        if await frame.count():
-            box = await frame.bounding_box()
-            if box:
-                x = box["x"] + 28
-                y = box["y"] + box["height"] / 2
-                await page.mouse.move(x - 60, y - 30, steps=10)
-                await page.mouse.move(x, y, steps=14)
-                await page.mouse.click(x, y)
-                log("按坐标点了勾选框")
-                return True
-    except Exception as error:  # noqa: BLE001
-        log("坐标点击失败：%s" % type(error).__name__)
     return False
 
 
@@ -1213,6 +1260,22 @@ async def _shot(page, shot_dir, tag):
 
 
 # ---------------- 对外入口 ----------------
+
+async def send_manual_link(client, url, name, log):
+    """验证过不去时，把签名地址发到自己的收藏夹，点开就能手动完成。"""
+    if not url:
+        return False
+    try:
+        await client.send_message(
+            "me",
+            "CF 验证没过（%s）。点下面这条链接，在 Telegram 里手动点一下签到即可：\n%s" % (name or "签到", url),
+            link_preview=True)
+        log("签名地址已发到收藏夹，可以点开手动完成")
+        return True
+    except Exception as error:  # noqa: BLE001
+        log("发送手动链接失败：%s" % type(error).__name__)
+        return False
+
 
 async def prepare(client, target, emit, allow_click=True):
     """Telegram 侧：找按钮 + 拿签名地址。浏览器侧不在这里做，避免长期占用账号锁。"""

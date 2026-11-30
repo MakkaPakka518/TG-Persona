@@ -3599,6 +3599,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <button class="ghost" type="button" onclick="installCfEnv('playwright')">装 Playwright</button>
           <button class="ghost" type="button" onclick="installCfEnv('chromium')">装 Chromium</button>
           <button class="ghost" type="button" onclick="installCfEnv('xvfb')">装 Xvfb</button>
+          <button class="ghost" type="button" onclick="installCfEnv('fonts')">装中文字体</button>
         </div>
         <div class="flex hidden" id="cfEnvSwapRow" style="gap:8px;flex-wrap:wrap;margin-top:10px">
           <button class="ghost" type="button" id="cfEnvSwap1" onclick="addCfEnvSwap(1)">加 1GB Swap</button>
@@ -6338,7 +6339,8 @@ function renderCfEnv(){
     const items=[
       cfEnvItem('Playwright（Python 包）',!!st.playwright,st.playwright_version?('版本 '+st.playwright_version):'未检测到'),
       cfEnvItem('Chromium 浏览器',!!st.chromium,st.chromium_version||st.chromium||'未找到可执行文件'),
-      cfEnvItem('Xvfb 虚拟屏',!!st.xvfb,'没有时自动用无头模式，验证通过率会低一些')
+      cfEnvItem('Xvfb 虚拟屏',!!st.xvfb,'没有时自动用无头模式，验证通过率会低一些'),
+      cfEnvItem('中文字体',st.fonts!==false,'缺了页面中文会显示成方块，不影响签到判定')
     ];
     box.innerHTML=items.join('');
   }

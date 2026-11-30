@@ -96,9 +96,10 @@ class CfConfigTests(unittest.TestCase):
 
     def test_env_status_shape(self):
         env = cf_signin.env_status()
-        self.assertEqual(set(env), {'chromium', 'playwright', 'xvfb'})
+        self.assertEqual(set(env), {'chromium', 'playwright', 'xvfb', 'fonts'})
         self.assertIsInstance(env['playwright'], bool)
         self.assertIsInstance(env['xvfb'], bool)
+        self.assertIsInstance(env['fonts'], bool)
 
 
 class CfPayloadTests(unittest.TestCase):
@@ -145,9 +146,10 @@ class CfEnvProgressTests(unittest.TestCase):
 
     def test_stage_plan_full_and_single(self):
         self.assertEqual([stage for stage, _, _ in cf_signin.stage_plan("all")],
-                         ["playwright", "chromium", "xvfb"])
+                         ["playwright", "chromium", "xvfb", "fonts"])
         self.assertEqual(cf_signin.stage_plan("chromium"), [("chromium", 0, 100)])
-        self.assertEqual(cf_signin.stage_bounds("all", "chromium"), (25, 85))
+        self.assertEqual(cf_signin.stage_bounds("all", "chromium"), (25, 80))
+        self.assertEqual(cf_signin.stage_bounds("all", "fonts"), (92, 100))
         self.assertEqual(cf_signin.stage_bounds("all", "unknown"), (0, 100))
 
     def test_env_detail_shape(self):
@@ -170,7 +172,7 @@ class CfEnvJobTests(unittest.TestCase):
         note("45% 3.1 MB/s of 130 MB")
         job = self.b['_cf_env_snapshot']()
         self.assertEqual(job["stage"], "chromium")
-        self.assertAlmostEqual(job["percent"], 25 + 60 * 0.45, places=1)
+        self.assertAlmostEqual(job["percent"], 25 + 55 * 0.45, places=1)
         self.assertEqual(job["speed"], "3.1 MB/s")
         self.assertEqual(job["total"], "130 MB")
 
@@ -179,7 +181,7 @@ class CfEnvJobTests(unittest.TestCase):
         job.update({"running": True, "target": "all", "stage": "chromium", "percent": 80.0, "log": []})
         self.b['_cf_env_note']("== 安装 Xvfb（有头模式需要，缺了会自动退到无头）")
         self.assertEqual(job["stage"], "xvfb")
-        self.assertGreaterEqual(job["percent"], 85.0)
+        self.assertGreaterEqual(job["percent"], 80.0)
 
     def test_log_is_capped(self):
         job = self.b['_cf_env_job']()
