@@ -3,7 +3,7 @@ import asyncio
 import unittest
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 from test_backend import load_backend, message, HTTPException
 
@@ -77,6 +77,9 @@ class SourceFieldTests(unittest.IsolatedAsyncioTestCase):
                          signin_captcha_source='video', **base))
         with self.assertRaises(HTTPException):
             valid(AutoIn(signin_recognition_mode='image', signin_captcha_source='image', **base))
+        valid(AutoIn(signin_recognition_mode='emoji', **base))
+        with self.assertRaises(HTTPException):
+            valid(AutoIn(signin_recognition_mode='emoji', signin_captcha_source='image', **base))
 
     async def test_custom_captcha_lookup_text(self):
         lookup = self.b['_custom_captcha_lookup']
@@ -110,6 +113,78 @@ class SourceFieldTests(unittest.IsolatedAsyncioTestCase):
         self.b['_await_signin_text_captcha'] = AsyncMock(return_value=(None, ''))
         with self.assertRaises(ValueError):
             await lookup({'t': 'captcha', 'source': 'both'}, 'entity', 0, {})
+
+
+class EmojiOrderTests(unittest.IsolatedAsyncioTestCase):
+    """表情顺序验证：解析顺序、匹配表情按钮、按步点击。"""
+
+    def setUp(self):
+        self.b = load_backend()
+
+    def test_sequence_and_step_number(self):
+        text = ('🛡 签到安全验证\n\n请在 60 秒内按顺序点击：🐙 → 🦊\n\n'
+                '第 1 步：点击下方的 🐙。\n等提示更新后，再点击 🦊，请勿连续快点。')
+        self.assertEqual(self.b['_emoji_sequence'](text), ['🐙', '🦊'])
+        self.assertEqual(self.b['_emoji_step_no'](text), 1)
+        self.assertEqual(self.b['_emoji_sequence']('签到成功，积分 +5'), [])
+        self.assertEqual(self.b['_emoji_step_no']('已签到'), 0)
+
+    def test_button_matching_handles_variation_selector(self):
+        octopus = SimpleNamespace(text='🐙\ufe0f')
+        flow = SimpleNamespace(text='📒 查看签到流水')
+        find = self.b['_emoji_find_button']
+        self.assertIs(find([[octopus, flow]], '🐙'), octopus)
+        self.assertIsNone(find([[flow]], '🦊'))
+
+    async def test_await_finds_prompt_with_matching_buttons(self):
+        buttons = [[SimpleNamespace(text='🦊'), SimpleNamespace(text='🐼')],
+                   [SimpleNamespace(text='🐙'), SimpleNamespace(text='🐸')]]
+        text = '请在 60 秒内按顺序点击：🐙 → 🦊\n第 1 步：点击下方的 🐙。'
+        self.b['client'].get_messages = AsyncMock(return_value=[message(30, text, buttons=buttons)])
+        found, sequence, prompt = await self.b['_await_signin_emoji']('entity', timeout=1, min_id=1)
+        self.assertEqual(found.id, 30)
+        self.assertEqual(sequence, ['🐙', '🦊'])
+        self.assertIn('按顺序点击', prompt)
+
+    async def test_await_skips_prompt_without_buttons(self):
+        text = '请在 60 秒内按顺序点击：🐙 → 🦊'
+        self.b['client'].get_messages = AsyncMock(return_value=[message(31, text, buttons=[])])
+        found, sequence, _ = await self.b['_await_signin_emoji']('entity', timeout=0)
+        self.assertIsNone(found)
+        self.assertEqual(sequence, [])
+
+    async def test_click_sequence_waits_for_step_update(self):
+        clicks = []
+
+        def make_button(label):
+            async def click():
+                clicks.append(label)
+                return SimpleNamespace(message='')
+            return SimpleNamespace(text=label, click=click)
+
+        octopus, fox = make_button('🐙'), make_button('🦊')
+        first = message(40, '请在 60 秒内按顺序点击：🐙 → 🦊\n第 1 步：点击下方的 🐙。',
+                        buttons=[[SimpleNamespace(text='🐼'), octopus], [fox]])
+        second = message(40, '请在 60 秒内按顺序点击：🐙 → 🦊\n第 2 步：点击下方的 🦊。',
+                         buttons=[[SimpleNamespace(text='🐼'), octopus], [fox]])
+        self.b['client'].get_messages = AsyncMock(return_value=second)
+        with patch.object(asyncio, 'sleep', new=AsyncMock()):
+            result = await self.b['_click_emoji_sequence']('entity', first, ['🐙', '🦊'], 1.6)
+        self.assertEqual(clicks, ['🐙', '🦊'])
+        self.assertEqual(result, '🐙→🦊')
+
+    async def test_click_sequence_reports_missing_button(self):
+        first = message(41, '请在 60 秒内按顺序点击：🐙 → 🦊', buttons=[[SimpleNamespace(text='🐼')]])
+        with self.assertRaises(ValueError):
+            await self.b['_click_emoji_sequence']('entity', first, ['🐙', '🦊'], 1.6)
+
+    async def test_custom_step_emoji_click_and_returns_sequence(self):
+        lookup = self.b['_custom_captcha_lookup']
+        prompt = message(42, '请在 60 秒内按顺序点击：🐙 → 🦊')
+        self.b['_await_signin_emoji'] = AsyncMock(return_value=(prompt, ['🐙', '🦊'], '请在 60 秒内按顺序点击：🐙 → 🦊'))
+        self.b['_click_emoji_sequence'] = AsyncMock(return_value='🐙→🦊')
+        found, answer = await lookup({'t': 'captcha', 'source': 'emoji'}, 'entity', 0, {})
+        self.assertEqual((found.id, answer), (42, '🐙→🦊'))
 
 
 class KeepaliveWindowTests(unittest.IsolatedAsyncioTestCase):

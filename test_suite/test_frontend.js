@@ -2582,18 +2582,26 @@ async function test(name,fn){
     assert(select.includes('<option value="text">文本验证（数学题 / 文字题）</option>'));
     assert(select.includes('<option value="captcha">验证码识别</option>'));
     assert(select.includes('<option value="image">图片识别并回复物体名称</option>'));
+    assert(select.includes('<option value="emoji">表情顺序验证（按顺序点表情）</option>'));
     assert(html.includes('<input type="checkbox" id="sSourceImage" checked>'));
     assert(html.includes('<input type="checkbox" id="sSourceText">'));
-    prepareSignin();assert.strictEqual(element('#sSourceImage').checked,true);
+    prepareSignin();element('#sRecognitionMode').value='captcha';run('syncSigninRecognitionFields()');
+    assert.strictEqual(element('#sSourceImage').checked,true);
     assert.strictEqual(element('#sSourceText').checked,false);
   });
-  await test('文本验证模式保存文本来源且关闭旧验证码开关',async()=>{
+  await test('文本验证不提交验证来源且关闭旧验证码开关',async()=>{
     prepareSignin();element('#sRecognitionMode').value='text';element('#sSourceText').checked=true;
     let request;context.api=async(p,o)=>{request=[p,o];return {}};await run("saveAuto('signin')");
     const body=JSON.parse(request[1].body);
     assert.strictEqual(body.signin_recognition_mode,'text');
-    assert.strictEqual(body.signin_captcha_source,'text');
+    assert.strictEqual(body.signin_captcha_source,'');
     assert.strictEqual(body.signin_captcha,0);
+    prepareSignin();element('#sRecognitionMode').value='emoji';
+    let request2;context.api=async(p,o)=>{request2=[p,o];return {}};await run("saveAuto('signin')");
+    const body2=JSON.parse(request2[1].body);
+    assert.strictEqual(body2.signin_recognition_mode,'emoji');
+    assert.strictEqual(body2.signin_captcha_source,'');
+    assert.strictEqual(body2.signin_captcha,0);
   });
   await test('验证码识别按勾选提交图片文本来源，都不勾回退图片',async()=>{
     for(const [image,text,expected] of [[true,false,'image'],[false,true,'text'],[true,true,'image,text'],[false,false,'image']]){
@@ -2612,8 +2620,12 @@ async function test(name,fn){
     editSignin({signin_recognition_mode:'none'});
     assert.strictEqual(element('#sCaptchaSourceWrap').classList.contains('hidden'),true);
     editSignin({signin_recognition_mode:'text'});
-    assert.strictEqual(element('#sSourceText').checked,true);
+    assert.strictEqual(element('#sCaptchaSourceWrap').classList.contains('hidden'),true);
+    assert.strictEqual(element('#sSourceText').checked,false);
     assert.strictEqual(element('#sSourceImage').checked,false);
+    editSignin({signin_recognition_mode:'emoji'});
+    assert.strictEqual(element('#sCaptchaSourceWrap').classList.contains('hidden'),true);
+    assert.strictEqual(element('#sEmojiHintWrap').classList.contains('hidden'),false);
   });
   await test('签到摘要显示文本验证与图片加文本来源',async()=>{
     context.autoInput={type:'signin',target:'@b',command:'/sign',signin_recognition_mode:'text'};
@@ -2629,6 +2641,28 @@ async function test(name,fn){
     ex("setVisualSteps('[{\"t\":\"wait\",\"ms\":1}]')");ex("fillStep('captcha')");
     const step=JSON.parse(q('#cSteps').value)[1];assert.strictEqual(step.source,'image');
   });
+  await test('表情顺序验证只在签到表单出现且不带验证来源',async()=>{
+    prepareSignin();element('#sRecognitionMode').value='emoji';run('syncSigninRecognitionFields()');
+    assert.strictEqual(element('#sCaptchaSourceWrap').classList.contains('hidden'),true);
+    assert.strictEqual(element('#sEmojiHintWrap').classList.contains('hidden'),false);
+    assert.strictEqual(element('#sCaptchaProviderWrap').classList.contains('hidden'),true);
+    element('#sRecognitionMode').value='captcha';run('syncSigninRecognitionFields()');
+    assert.strictEqual(element('#sCaptchaProviderWrap').classList.contains('hidden'),false);
+    assert.strictEqual(element('#sCaptchaSourceWrap').classList.contains('hidden'),false);
+    assert.strictEqual(element('#sEmojiHintWrap').classList.contains('hidden'),true);
+    assert.strictEqual(element('#sSourceImage').checked,true);
+  });
+  await test('步骤编辑器支持表情顺序验证',async()=>{
+    assert.strictEqual(ex("stepIssue([{t:'captcha',from:'target',length:4,send_to:'target',template:'',source:'emoji'}],true)"),'');
+    ex("setVisualSteps('[{\"t\":\"wait\",\"ms\":1}]')");ex("fillStep('captcha')");
+    const step=JSON.parse(q('#cSteps').value)[1];assert.strictEqual(step.source,'image');
+    const text=run("readableCustomSteps(JSON.stringify([{t:'captcha',from:'target',send_to:'target',template:'{captcha}',source:'emoji'}]))");
+    assert(text.includes('表情顺序'));
+  });
+  await test('签到摘要显示表情顺序验证',async()=>{
+    context.autoInput={type:'signin',target:'@b',command:'/sign',signin_recognition_mode:'emoji'};
+    assert(run('autoDesc(autoInput)').includes('· 表情顺序验证'));
+  });
   await test('步骤摘要显示验证来源中文说明',async()=>{
     const text=run("readableCustomSteps(JSON.stringify([{t:'captcha',from:'target',send_to:'target',template:'{captcha}',source:'both'}]))");
     assert(text.includes('图片+文本'));
@@ -2639,7 +2673,9 @@ async function test(name,fn){
     assert(run('AI_LABELS.signin_recognition_mode')==='验证处理');
     assert(run('AI_TASK_FIELDS.includes("signin_captcha_source")'));
     assert(run('AI_TEXT_FIELDS.includes("signin_captcha_source")'));
-    assert.strictEqual(run("normalizeDraftRecognition({type:'signin',signin_recognition_mode:'text'}).signin_captcha_source"),'text');
+    assert.strictEqual(run("normalizeDraftRecognition({type:'signin',signin_recognition_mode:'text'}).signin_captcha_source"),'');
+    assert.strictEqual(run("normalizeDraftRecognition({type:'signin',signin_recognition_mode:'emoji',signin_captcha_source:'image'}).signin_recognition_mode"),'emoji');
+    assert.strictEqual(run("normalizeDraftRecognition({type:'signin',signin_recognition_mode:'emoji',signin_captcha_source:'image'}).signin_captcha_source"),'');
     const kept=run("normalizeDraftRecognition({type:'signin',signin_recognition_mode:'captcha',signin_captcha_source:'image,text'})");
     assert.strictEqual(kept.signin_captcha_source,'image,text');assert.strictEqual(kept.signin_captcha,1);
     assert.strictEqual(run("normalizeDraftRecognition({type:'signin'}).signin_recognition_mode"),'none');

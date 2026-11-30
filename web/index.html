@@ -2538,8 +2538,9 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <option value="text">文本验证（数学题 / 文字题）</option>
             <option value="image">图片识别并回复物体名称</option>
             <option value="poem">古诗填空（依次点缺字按钮）</option>
+            <option value="emoji">表情顺序验证（按顺序点表情）</option>
           </select>
-          <div id="sCaptchaSourceWrap" class="hidden" style="margin-top:20px;margin-bottom:14px">
+          <div id="sCaptchaSourceWrap" class="hidden" style="margin-top:20px;margin-bottom:4px">
             <label>验证来源（可同时勾选）</label>
             <div class="custom-checks" style="grid-template-columns:1fr">
               <label class="custom-check"><input type="checkbox" id="sSourceImage" checked> 图片验证（验证码图片 / 图片题）</label>
@@ -2547,8 +2548,9 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             </div>
             <div class="hint">都不勾按图片处理。旧任务没有这一项，等同于只勾图片；文本验证先本地算数学题，算不出来再用所选 AI。</div>
           </div>
+          <div id="sEmojiHintWrap" class="hidden hint" style="margin:12px 0 18px">适用于「请在 60 秒内按顺序点击：🐙 → 🦊」这类防机器签到：本地从机器人文字里读出表情顺序，按顺序点对应表情按钮，点完一个等提示更新再点下一个，不需要图片或 AI。验证来源只对验证码识别有意义，这里不显示。</div>
           <div id="sPoemHintWrap" class="hidden hint">适用于「补全诗句」这类防机器签到：直接读取机器人发来的诗句文字（不依赖图片），补齐方框/空白处的缺字，再按顺序点下方候选按钮。本地诗库优先，冷门篇目自动走 AI；答案必须命中按钮。古诗填空两个缺字之间至少等待 5.5 秒，避免点太快被机器人吞掉；其余情况用上面的「按钮后等待」。</div>
-          <div id="sCaptchaProviderWrap" class="hidden">
+          <div id="sCaptchaProviderWrap" class="hidden" style="margin-top:18px">
             <label>识别使用的 AI API（可多选）</label>
             <div id="sCaptchaProviders" class="grp-pick"></div>
             <div class="hint">不选择表示使用设置中全部已启用 API；多选后按所选列表轮询，失败自动切换。</div>
@@ -6113,7 +6115,7 @@ function autoCanRun(a){
   if(a.type!=='custom')return false;
   try{return JSON.parse(a.custom_trigger||'{"mode":"manual"}').mode==='manual'}catch(e){return false}
 }
-function signinRecognitionMode(a){const mode=String(a?.signin_recognition_mode||'');return ['none','captcha','image','poem','text'].includes(mode)?mode:(a?.signin_captcha?'captcha':'none')}
+function signinRecognitionMode(a){const mode=String(a?.signin_recognition_mode||'');return ['none','captcha','image','poem','text','emoji'].includes(mode)?mode:(a?.signin_captcha?'captcha':'none')}
 function signinCaptchaSource(a){const raw=String(a?.signin_captcha_source||'').toLowerCase();const picked=raw.split(/[,，+\s]+/).filter(x=>x==='image'||x==='text');return picked.length?picked:['image']}
 function buttonModeLabel(mode){return ({script:'脚本按钮',ai:'AI 选按钮',fallback:'AI 兜底'}[mode]||'脚本按钮')}
 function autoDesc(a){
@@ -6122,7 +6124,7 @@ function autoDesc(a){
   if(a.type==='button_register')return `群：${esc(a.groups||'全部监听群')}；开注：${esc(a.announcement_kw)}；群按钮：${esc(a.announcement_button)}；${buttonModeLabel(a.button_mode)}；指令：${esc(a.command||'/start')}；${a.link_credential_set?'账号信息已保存':'请填写账号信息'}${a.success_reply_enabled?'；成功后 '+esc(String(a.success_reply_delay??5))+' 秒向原群发送 '+esc(a.success_reply_text):''}${a.ai_flock_enabled?'；AI 水群 '+esc(String(a.ai_flock_minutes??5))+' 分钟':''}`;
   if(['signin','signin_poem'].includes(a.type)){
     const capSrc=signinCaptchaSource(a),capSrcTxt=capSrc.includes('image')&&capSrc.includes('text')?'图片+文本':capSrc.includes('text')?'文本':'图片';
-    const mode=signinRecognitionMode(a),recognition=mode==='captcha'?(' · 验证码识别（'+capSrcTxt+'）'):mode==='text'?' · 文本验证':mode==='poem'?' · 古诗填空点选':mode==='image'?(a.signin_image_action==='click'?' · 图片识别点选':' · 图片识别回复'):'';
+    const mode=signinRecognitionMode(a),recognition=mode==='captcha'?(' · 验证码识别（'+capSrcTxt+'）'):mode==='text'?' · 文本验证':mode==='emoji'?' · 表情顺序验证':mode==='poem'?' · 古诗填空点选':mode==='image'?(a.signin_image_action==='click'?' · 图片识别点选':' · 图片识别回复'):'';
     if(a.type==='signin_poem'){
       const daily=Number(a.signin_total_slots||1)>1?' · 今日 '+Number(a.signin_done_slots||0)+'/'+Number(a.signin_total_slots)+' 次':a.signed_today?' · 今日已签':(a.last_at?' · 上次成功 '+esc(a.last_at):'');
       return `诗词群签到 · 群 ${esc(a.target)} · 内置诗库随机整联 · 触发「${esc(a.keywords)}」${a.click_btn?' · 只领取我们消息的盲盒（'+esc(a.btn_text||'盲盒')+'）':''}${a.poem_delete_on_success?' · 成功后删前两句':''} · 间隔 ${esc(String(a.command_delay??1.6))}秒 · 等回复 ${esc(String(a.result_timeout??30))}秒${a.points_pat?' · 提取积分':''}${daily}`;
@@ -6302,7 +6304,7 @@ const STEP_DESCS={
   click:'在目标聊天里点一个按钮，可以按按钮文字、表情或第几个来找。',
   wait_reply:'等机器人或对方回复；可以设置收到什么算成功、什么算失败。',
   extract:'从最新回复或指定内容里取一段文字，存成变量，后面可以继续用。',
-  captcha:'从图片验证码或文本题（数学题、文字题）里取出答案，再按模板发回去。',
+  captcha:'从图片验证码、文本题（数学题、文字题）或表情顺序验证里过关：前两种取答案再按模板发回去，表情顺序则依次点击，不会发送表情。',
   set:'把一个固定值或模板结果记下来，后面用 {var.名字} 取用。',
   if:'先判断一个条件，成立就做“条件成立时”的步骤，不成立就做“否则”的步骤。',
   repeat:'把里面的步骤原样重复做几次。',
@@ -6310,7 +6312,7 @@ const STEP_DESCS={
   ai_generate:'让 AI 根据你的提示写一段文字，存成变量，后面可以发出去。'
 };
 const STEP_ADD_TYPES=Object.keys(STEP_NAMES);
-const CAPTCHA_SOURCES=[['image','图片验证（验证码图片 / 图片题）'],['text','文本验证（数学题 / 文字题）'],['both','图片和文本都要试']];
+const CAPTCHA_SOURCES=[['image','图片验证（验证码图片 / 图片题）'],['text','文本验证（数学题 / 文字题）'],['both','图片和文本都要试'],['emoji','表情顺序验证（按顺序点表情）']];
 const CONDITION_OPS=[['contains','里面包含'],['equals','和它完全一样'],['not_contains','里面不包含'],['regex','符合正则规则（高级）'],['empty','是空的'],['truthy','不是空的']];
 
 const OP_TEXT=Object.fromEntries(CONDITION_OPS);
@@ -6498,7 +6500,7 @@ function stepIssue(list,requireOne=false){
       if(s.t==='click'&&!['script','ai','fallback'].includes(s.mode))return prefix+'按钮模式只能为脚本、AI 或 AI 兜底';
       if(s.t==='extract'&&(!s.regex.trim()||!s.save.trim()||s.group<0||s.group>20))return prefix+'请填写提取正则和变量名，分组须为 0–20';
       if(s.t==='captcha'&&(s.length<1||s.length>16))return prefix+'验证码长度须为 1–16';
-      if(s.t==='captcha'&&s.source!=null&&!['image','text','both'].includes(s.source))return prefix+'验证来源只能为图片、文本或两者都试';
+      if(s.t==='captcha'&&s.source!=null&&!['image','text','both','emoji'].includes(s.source))return prefix+'验证来源只能为图片、文本、两者都试或表情顺序';
       if(s.t==='set'&&!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(s.name))return prefix+'变量名只能使用字母、数字和下划线，且不能以数字开头';
       if(s.t==='if'){
         if(!CONDITION_OPS.some(item=>item[0]===s.op))return prefix+'请选择有效的判断方式';
@@ -6614,7 +6616,7 @@ function renderStepList(list,box,prefix,depth){
     if(type==='captcha'){
       stepField(card,s,'from','从哪里识别验证码',{hint:'target = 当前任务目标；也可以填 @用户名、群 ID'});
       stepSelect(card,s,'source','验证来源',CAPTCHA_SOURCES);
-      const srcHelp=document.createElement('div');srcHelp.className='field-hint';srcHelp.textContent='图片验证 = 等带验证提示的图片；文本验证 = 等数学题/文字题，先本地算，算不出来再用 AI；旧步骤等同图片。';card.appendChild(srcHelp);
+      const srcHelp=document.createElement('div');srcHelp.className='field-hint';srcHelp.textContent='图片验证 = 等带验证提示的图片；文本验证 = 等数学题/文字题，先本地算，算不出来再用 AI；表情顺序 = 读机器人给的表情顺序并依次点按钮（点完自动继续，不会把表情当答案发出去）；旧步骤等同图片。';card.appendChild(srcHelp);
       stepField(card,s,'length','验证码几位','number',{min:1,max:16,step:1,hint:'4 位就填 4；不知道就保持默认'});
       stepField(card,s,'send_to','识别后发给谁',{hint:'通常填 target，也就是发回给当前机器人'});
       stepField(card,s,'template','发回去的内容',{hint:'{captcha} 会自动替换成识别结果；留空表示只识别不发送'});
@@ -6835,12 +6837,12 @@ async function saveAuto(type){
       success_kw:$('#sKw').value.trim(),fail_kw:$('#sFw').value.trim(),
       points_pat:$('#sPts').value.trim(),retries:$('#sRetries').value.trim()===''?2:Number($('#sRetries').value),
       signin_recognition_mode:$('#sRecognitionMode').value,signin_image_prompt:$('#sImagePrompt').value.trim(),signin_image_action:$('#sImageAction').value,
-      signin_captcha_source:$('#sRecognitionMode').value==='text'?'text':(($('#sRecognitionMode').value==='captcha'?([($('#sSourceImage').checked?'image':''),($('#sSourceText').checked?'text':'')].filter(Boolean).join(',')||'image'):'')),
+      signin_captcha_source:$('#sRecognitionMode').value==='captcha'?([($('#sSourceImage').checked?'image':''),($('#sSourceText').checked?'text':'')].filter(Boolean).join(',')||'image'):'',
       signin_captcha:$('#sRecognitionMode').value==='captcha'?1:0};
     if(signinAIProviderSel.size)body.ai_provider_ids=[...signinAIProviderSel].join(',');
     if(body.icon_url&&!safeHttpUrl(body.icon_url))return toast('图标仅支持安全的 HTTP / HTTPS URL',1);
     if(!body.name||!body.target||!body.command)return toast('请填写名称/目标/命令',1);
-    if(!['none','captcha','image','poem','text'].includes(body.signin_recognition_mode))return toast('请选择有效的验证处理方式',1);
+    if(!['none','captcha','image','poem','text','emoji'].includes(body.signin_recognition_mode))return toast('请选择有效的验证处理方式',1);
     if(body.signin_recognition_mode==='image'&&!body.signin_image_prompt)return toast('图片识别需要填写提示词',1);
     if(!['reply','click'].includes(body.signin_image_action))return toast('请选择图片识别后的执行方式',1);
     for(const delay of [body.command_delay,body.button_delay,body.result_delay]){
@@ -7231,7 +7233,7 @@ function readableCustomSteps(value){
       if(step.t==='click')return (step.to||'默认目标')+' / '+(step.text||step.emoji||('序号 '+step.index));
       if(step.t==='wait_reply')return (step.from||'默认目标')+' / '+(step.success||step.fail||'任意新回复');
       if(step.t==='extract')return step.regex+' → '+step.save;
-      if(step.t==='captcha')return ({image:'图片',text:'文本',both:'图片+文本'}[step.source||'image']||'图片')+' · '+(step.from||'默认来源')+' → '+(step.send_to||'默认目标');
+      if(step.t==='captcha')return ({image:'图片',text:'文本',both:'图片+文本',emoji:'表情顺序（自动点完）'}[step.source||'image']||'图片')+' · '+(step.from||'默认来源')+' → '+(step.send_to||'默认目标');
       if(step.t==='set')return step.name+' = '+step.value;
       if(step.t==='if')return step.left+' '+({contains:'包含',equals:'等于',not_contains:'不包含',regex:'匹配',empty:'为空',truthy:'非空'}[step.op]||step.op)+' '+step.right;
       if(step.t==='repeat')return '重复 '+step.times+' 次';
@@ -7249,7 +7251,7 @@ function readableCustomSteps(value){
   }catch(e){return '请在步骤编辑器核对'}
 }
 function readableAIDraft(d){
- const rows=[d.summary||'任务草稿'];for(const [k,v] of Object.entries(d.draft||{})){if(v===''||v==null||(k==='signin_image_prompt'&&d.draft?.signin_recognition_mode!=='image'))continue;let value=v;if(k==='type')value=AUTO_TYPE[v]||v;if(k==='enabled')value='停用（复核后手动开启）';if(k==='custom_trigger')value=readableCustomTrigger(v);if(k==='custom_steps')value=readableCustomSteps(v);rows.push((AI_LABELS[k]||k)+'：'+String(value))}
+ const rows=[d.summary||'任务草稿'];for(const [k,v] of Object.entries(d.draft||{})){if(v===''||v==null||(k==='signin_image_prompt'&&d.draft?.signin_recognition_mode!=='image')||(k==='signin_captcha_source'&&d.draft?.signin_recognition_mode!=='captcha'))continue;let value=v;if(k==='type')value=AUTO_TYPE[v]||v;if(k==='enabled')value='停用（复核后手动开启）';if(k==='custom_trigger')value=readableCustomTrigger(v);if(k==='custom_steps')value=readableCustomSteps(v);rows.push((AI_LABELS[k]||k)+'：'+String(value))}
  if(Array.isArray(d.warnings))rows.push('\n注意：\n'+d.warnings.map(String).join('\n'));rows.push('耗时：'+testElapsed(d.elapsed_ms));return rows.join('\n');
 }
 let aiRunId='',aiRunSeq=0,aiRunTimer=null,aiRunAccount='',aiRunLast=null,aiRunNotified=false;
@@ -7357,11 +7359,11 @@ async function generateAIDraft(){
 }
 function normalizeDraftRecognition(draft){
   if(!draft||draft.type!=='signin')return draft;
-  const mode=['none','captcha','text'].includes(String(draft.signin_recognition_mode||''))?String(draft.signin_recognition_mode):'none';
+  const mode=['none','captcha','text','emoji'].includes(String(draft.signin_recognition_mode||''))?String(draft.signin_recognition_mode):'none';
   draft.signin_recognition_mode=mode;
   draft.signin_captcha=mode==='captcha'?1:0;
   const src=signinCaptchaSource(draft).filter(x=>x==='image'||x==='text');
-  draft.signin_captcha_source=mode==='text'?'text':(mode==='captcha'?(src.length?src.join(','):'image'):'');
+  draft.signin_captcha_source=mode==='captcha'?(src.length?src.join(','):'image'):'';
   return draft;
 }
 function applyDraftToForm(d){
@@ -7376,7 +7378,7 @@ function applyDraftToForm(d){
     $('#sBtnText').value=typeof d.btn_text==='string'?d.btn_text:'';$('#sBtnEmoji').value=typeof d.btn_emoji==='string'?d.btn_emoji:'';
     $('#sClicks').value=d.click_times??1;$('#sClickGap').value=d.click_interval??300;
     $('#sRefreshButtons').value=String(d.refresh_buttons??1);
-    const draftMode=['none','captcha','text','image','poem'].includes(String(d.signin_recognition_mode||''))?String(d.signin_recognition_mode):'none';
+    const draftMode=['none','captcha','text','image','poem','emoji'].includes(String(d.signin_recognition_mode||''))?String(d.signin_recognition_mode):'none';
     $('#sRecognitionMode').value=draftMode;$('#sImageAction').value='reply';$('#sImagePrompt').value=DEFAULT_SIGNIN_IMAGE_PROMPT;
     const draftSrc=signinCaptchaSource(d);$('#sSourceImage').checked=draftSrc.includes('image');$('#sSourceText').checked=draftSrc.includes('text');
     signinAIProviderSel.clear();renderSigninAIProviders();syncSigninRecognitionFields();
@@ -9029,11 +9031,14 @@ function renderAITestProviders(){
 }
 function syncSigninRecognitionFields(){
   const mode=$('#sRecognitionMode').value;
-  $('#sCaptchaProviderWrap').classList.toggle('hidden',mode==='none');
+  $('#sCaptchaProviderWrap').classList.toggle('hidden',mode==='none'||mode==='emoji');
   $('#sImagePromptWrap').classList.toggle('hidden',mode!=='image');
   $('#sPoemHintWrap').classList.toggle('hidden',mode!=='poem');
+  $('#sEmojiHintWrap').classList.toggle('hidden',mode!=='emoji');
   const sourceWrap=$('#sCaptchaSourceWrap');
   if(sourceWrap)sourceWrap.classList.toggle('hidden',mode!=='captcha');
+  if(mode!=='captcha'){$('#sSourceImage').checked=false;$('#sSourceText').checked=false}
+  else if(!$('#sSourceImage').checked&&!$('#sSourceText').checked){$('#sSourceImage').checked=true}
 }
 async function loadAIProviders(){
   const c=accountContext(),seq=++aiProvidersSeq;

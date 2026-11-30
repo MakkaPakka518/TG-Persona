@@ -7813,7 +7813,7 @@ def _signin_recognition_mode(task):
         mode = str(task["signin_recognition_mode"] or "").strip()
     except (KeyError, IndexError, TypeError):
         mode = ""
-    if mode in ("none", "captcha", "image", "poem", "text"):
+    if mode in ("none", "captcha", "image", "poem", "text", "emoji"):
         return mode
     try:
         return "captcha" if task["signin_captcha"] else "none"
@@ -7945,7 +7945,21 @@ async def run_signin(a):
     poem_text = ""
     text_question = ""
     recognition_mode = _signin_recognition_mode(a)
-    if recognition_mode != "none":
+    if recognition_mode == "emoji":
+        cap_m, emoji_sequence, emoji_prompt = await _await_signin_emoji(
+            ent, 30, min_id=captcha_min_id, baseline=captcha_baseline)
+        if not cap_m:
+            return _task_failure(a, "本轮未收到表情顺序验证题；机器人可能没发题或题目还没出现，未提交", cmd)
+        outcome_baseline = await _message_snapshot(ent)
+        try:
+            cap_ans = await _click_emoji_sequence(ent, cap_m, emoji_sequence, a["button_delay"])
+        except errors.FloodWaitError as e:
+            raise _RetryLater(e.seconds) from e
+        except Exception as error:
+            return _task_failure(a, "表情顺序验证点击失败：" + str(error)[:120], cmd)
+        result_min_id = max(captcha_min_id, cap_m.id)
+        log.info("签到表情顺序验证已依次点击: %s", cap_ans)
+    elif recognition_mode != "none":
         source = _signin_captcha_source(a)
         want_text = recognition_mode == "text" or (recognition_mode == "captcha" and "text" in source)
         want_image = recognition_mode in ("image", "poem") or (recognition_mode == "captcha" and "image" in source)
@@ -8067,7 +8081,8 @@ async def run_signin(a):
     if a["click_btn"]:
         desc += " + 点按钮"
     if cap_ans:
-        cap_label = ("文本验证" if text_question else "验证码" if recognition_mode == "captcha"
+        cap_label = ("表情顺序" if recognition_mode == "emoji" else "文本验证" if text_question
+                     else "验证码" if recognition_mode == "captcha"
                      else "古诗填空" if recognition_mode == "poem"
                      else "图片选项" if image_btn_clicked else "图片答案")
         desc += f" + {cap_label}「{cap_ans}」"
@@ -8662,6 +8677,130 @@ async def _await_signin_captcha(ent, timeout=25, min_id=0, baseline=None):
     return message, image
 
 
+# ---------------- 表情顺序验证（按提示依次点表情按钮） ----------------
+EMOJI_SEQ_WORDS = ("按顺序点击", "依次点击", "按顺序点", "依次点选", "按顺序选择")
+_EMOJI_CHAR_RE = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B50]")
+_EMOJI_SPLIT_RE = re.compile(r"\s*(?:→|➡|➜|➔|⇒|⇨|->|=>|、|,|，|\|)\s*")
+
+
+def _emoji_norm(value):
+    return str(value or "").replace("\ufe0f", "").replace("\ufe0e", "").strip()
+
+
+def _emoji_first(value):
+    match = _EMOJI_CHAR_RE.search(_emoji_norm(value))
+    return match.group(0) if match else ""
+
+
+def _emoji_sequence(text):
+    """从「请在 60 秒内按顺序点击：🐙 → 🦊」里取表情顺序，顺序不去重。"""
+    raw = str(text or "")
+    match = re.search(r"(?:按顺序点击|依次点击|按顺序点|依次点选|按顺序选择)[：:\s]*([^\n第]{2,120})", raw)
+    segment = match.group(1) if match else ""
+    if not segment:
+        return []
+    seq = []
+    for part in _EMOJI_SPLIT_RE.split(segment):
+        emoji = _emoji_first(part)
+        if emoji:
+            seq.append(emoji)
+    return seq[:8]
+
+
+def _emoji_step_no(text):
+    match = re.search(r"第\s*(\d{1,2})\s*步", str(text or ""))
+    return int(match.group(1)) if match else 0
+
+
+async def _emoji_buttons(message):
+    try:
+        rows = await message.get_buttons()
+        if rows:
+            return rows
+    except Exception:
+        pass
+    return getattr(message, "buttons", None) or []
+
+
+def _emoji_find_button(buttons, emoji):
+    """按钮文字与表情完全一致优先；再容忍按钮里带少量修饰。"""
+    for row in buttons or []:
+        for button in row:
+            if _emoji_norm(getattr(button, "text", "")) == emoji:
+                return button
+    for row in buttons or []:
+        for button in row:
+            text = _emoji_norm(getattr(button, "text", ""))
+            if emoji and emoji in text and len(text) <= 3:
+                return button
+    return None
+
+
+async def _await_signin_emoji(ent, timeout=30, min_id=0, baseline=None):
+    """取本轮新出现或刚被编辑的表情顺序验证题；必须同时解析出顺序和对应按钮。"""
+    deadline = time.monotonic() + timeout
+    polls = 0
+    while time.monotonic() < deadline and polls < max(1, math.ceil(timeout) + 1):
+        polls += 1
+        try:
+            for m in list(await get_runtime().client.get_messages(ent, limit=12)):
+                if not _fresh_reply(m, min_id, baseline):
+                    continue
+                text = str(getattr(m, "raw_text", "") or "")
+                if not any(word in text for word in EMOJI_SEQ_WORDS):
+                    continue
+                sequence = _emoji_sequence(text)
+                if len(sequence) < 2:
+                    continue
+                buttons = await _emoji_buttons(m)
+                if not all(_emoji_find_button(buttons, emoji) for emoji in sequence):
+                    continue
+                return m, sequence, text
+        except errors.FloodWaitError as error:
+            raise _RetryLater(error.seconds) from error
+        except Exception:
+            pass
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        await asyncio.sleep(min(1.0, remaining))
+    return None, [], ""
+
+
+async def _click_emoji_sequence(ent, message, sequence, delay=2.0):
+    """按顺序点表情：每点一次等机器人把提示更新到下一步，再取新按钮点下一个。"""
+    if not sequence:
+        raise ValueError("表情顺序为空")
+    gap = max(1.0, min(float(delay or 2.0), 10.0))
+    buttons = await _emoji_buttons(message)
+    clicked = []
+    for index, emoji in enumerate(sequence):
+        button = _emoji_find_button(buttons, emoji)
+        if button is None:
+            raise ValueError("按钮里找不到表情 %s（第 %d 步）" % (emoji, index + 1))
+        await button.click()
+        clicked.append(emoji)
+        if index >= len(sequence) - 1:
+            break
+        step_before = _emoji_step_no(getattr(message, "raw_text", ""))
+        deadline = time.monotonic() + max(8.0, gap + 6.0)
+        while time.monotonic() < deadline:
+            await asyncio.sleep(gap)
+            try:
+                latest = await get_runtime().client.get_messages(ent, ids=[message.id])
+            except Exception:
+                latest = None
+            if latest:
+                message = latest
+                step_now = _emoji_step_no(getattr(latest, "raw_text", ""))
+                if step_now and step_before and step_now > step_before:
+                    break
+            if time.monotonic() >= deadline:
+                break
+        buttons = await _emoji_buttons(message)
+    return "→".join(clicked)
+
+
 # ---------------- 文本验证（数学题 / 文字题） ----------------
 TEXT_CAPTCHA_PROMPT = ("你正在处理 Telegram 机器人的签到验证题。直接给出机器人要的答案："
                        "计算题只输出最终结果（纯数字，不带算式、单位或解释，负数保留负号）；"
@@ -8771,10 +8910,15 @@ async def solve_text_captcha(question, provider_ids=None):
 
 
 async def _custom_captcha_lookup(step, entity, min_id, baseline):
-    """自定义步骤取验证：图片 / 文本 / 两者，返回 (消息, 答案)。"""
+    """自定义步骤取验证：图片 / 文本 / 两者 / 表情顺序，返回 (消息, 答案)。"""
     source = str(step.get("source") or "image").strip().lower()
-    if source not in ("image", "text", "both"):
+    if source not in ("image", "text", "both", "emoji"):
         source = "image"
+    if source == "emoji":
+        message, sequence, _prompt = await _await_signin_emoji(entity, timeout=30, min_id=min_id, baseline=baseline)
+        if message is None:
+            raise ValueError("未找到本轮表情顺序验证题")
+        return message, await _click_emoji_sequence(entity, message, sequence, 1.6)
     message, answer = None, ""
     if source in ("image", "both"):
         message, image, _ = await _await_signin_image(entity, timeout=25, min_id=min_id, baseline=baseline)
@@ -9066,7 +9210,8 @@ async def _run_custom_extended(a, steps, trigger_context=None):
                     context["captcha"] = answer
                     context["code"] = answer
                     watermarks[dest] = max(watermarks[dest], captcha_message.id)
-                    if step["template"]:
+                    # 表情顺序是“点完就过”，不把点过的表情当答案发回去。
+                    if step["template"] and str(step.get("source") or "") != "emoji":
                         send_dest, send_entity, _ = await destination(step["send_to"])
                         captcha_text = _custom_value(step["template"], context)
                         checkpoint("pending", {"kind": "send", "dest": send_dest, "min_id": watermarks[send_dest],
@@ -9310,7 +9455,7 @@ async def run_custom(a, trigger_context=None):
                     context["captcha"] = answer
                     context["code"] = answer
                     watermarks[dest] = max(watermarks[dest], captcha_message.id)
-                    if step["template"]:
+                    if step["template"] and str(step.get("source") or "") != "emoji":
                         send_dest, send_entity, _ = await destination(step["send_to"])
                         captcha_text = _custom_value(step["template"], context)
                         checkpoint(index, "pending", {"kind": "send", "dest": send_dest, "min_id": watermarks[send_dest],
@@ -10941,69 +11086,118 @@ async def emby_keepalive_loop():
         emby_keepalive.cancel_all(key)
 
 
+async def _session_probe(client):
+    """授权探测：先确认连接，再 get_me。返回 ok / dead / transient。"""
+    try:
+        if hasattr(client, "is_connected") and not client.is_connected():
+            await asyncio.wait_for(client.connect(), timeout=15)
+        me = await asyncio.wait_for(client.get_me(), timeout=20)
+    except Exception as error:
+        dead_types = tuple(cls for name in ("AuthKeyUnregisteredError", "SessionRevokedError",
+                                             "UserDeactivatedError", "UserDeactivatedBanError",
+                                             "AuthKeyDuplicatedError")
+                           if isinstance((cls := getattr(errors, name, None)), type))
+        if dead_types and isinstance(error, dead_types):
+            return "dead", type(error).__name__
+        return "transient", type(error).__name__
+    if me is None:
+        return "dead", "get_me=None"
+    return "ok", me
+
+
 @account_locked
 async def _health_check_once():
-    """用 get_me 做严格授权探测；连续两次明确未授权才判定失效。
+    """用 get_me 做严格授权探测；连续三次确认未授权才判定失效。
 
-    Telethon 的 is_user_authorized() 会把任意 RPCError 都缓存成 False，
-    临时网关错误之后也会一直返回 False，曾被误判成「会话失效」。
-    get_me() 只在 UnauthorizedError 时返回 None，其它 RPC/网络异常继续复查。
+    get_me() 只在会话真的失效时返回 None。为了避免网络抖动、服务重启、
+    会话文件正在写入这些情况误报「会话失效」：失败后 5 秒再复核一次，
+    仍失败才计数；要连续 3 次确认才推送提醒，同账号 6 小时内不重复推送。
     """
     runtime = get_runtime()
     checked_client = runtime.client
     if checked_client is None or runtime.tg_state["phase"] not in ("ready", "error"):
         return
-    try:
-        me = await asyncio.wait_for(checked_client.get_me(), timeout=20)
-    except Exception as e:
-        unauthorized = tuple(cls for name in ("AuthKeyUnregisteredError", "SessionRevokedError",
-                                               "UserDeactivatedError", "UserDeactivatedBanError",
-                                               "AuthKeyDuplicatedError")
-                             if isinstance((cls := getattr(errors, name, None)), type))
-        if not (unauthorized and isinstance(e, unauthorized)):
-            if runtime.client is checked_client and runtime.tg_state["phase"] in ("ready", "error"):
-                runtime.tg_state["health_error"] = f"临时连接异常: {type(e).__name__}"
-            log.debug("心跳临时故障: %s", type(e).__name__)
-            return
-        me = None
+    status, detail = await _session_probe(checked_client)
+    if status == "dead":
+        # 自愈：先尝试重连再复查一次，避免把「掉线」当成「会话被吊销」。
+        try:
+            await asyncio.sleep(3)
+            await asyncio.wait_for(checked_client.connect(), timeout=15)
+        except Exception:
+            pass
+        retry_status, retry_detail = await _session_probe(checked_client)
+        if retry_status != "dead":
+            status, detail = retry_status, retry_detail
     # 心跳期间用户可能退出/重新登录;不能覆盖新客户端的状态。
     if runtime.client is not checked_client or runtime.tg_state["phase"] not in ("ready", "error"):
         return
-    if me is None:
+    if status == "transient":
+        runtime.tg_state["health_error"] = "临时连接异常: %s" % detail
+        runtime.session_retry_at = time.monotonic() + 15
+        log.debug("心跳临时故障: %s", detail)
+        return
+    if status == "dead":
         streak = int(getattr(runtime, "session_fail_streak", 0) or 0) + 1
         runtime.session_fail_streak = streak
-        if streak < 2:
-            runtime.tg_state["health_error"] = "授权复核中（1/2）"
-            log.warning("授权探测未通过，等待下一次复核")
+        runtime.session_retry_at = time.monotonic() + 5
+        if streak < 3:
+            runtime.tg_state["health_error"] = "授权复核中（%d/3）" % streak
+            log.warning("授权探测未通过（%s/%s，%s），5 秒后自动复核", streak, 3, detail)
             return
         runtime.tg_state["phase"] = "error"
         runtime.tg_state["err"] = "会话已失效,请重新登录"
         runtime.tg_state["health_error"] = None
+        runtime.session_retry_at = 0.0
         if not runtime.session_alerted:
             runtime.session_alerted = True
-            send_notify("⚠️ TG 会话失效", "连续两次确认登录已失效,请打开面板重新登录")
-            log.warning("会话失效,已推送提醒")
-    else:
-        if runtime.tg_state["phase"] == "error" and not runtime.tg_state.get("me"):
-            await finish_login(me)
-        runtime.tg_state.update({"phase": "ready", "err": None, "health_error": None})
-        runtime.session_fail_streak = 0
-        if runtime.session_alerted:
-            log.info("会话已恢复正常")
-        runtime.session_alerted = False
-        if not getattr(runtime, "flock_entities_warm", False):
-            runtime.flock_entities_warm = True
+            # 同账号 6 小时内只推一次，避免反复打扰。
+            alert_key = "session_alert_ts_" + str(runtime.id)
+            now_ts = int(time.time())
+            last_ts = 0
             try:
-                warmed = await asyncio.wait_for(_warm_flock_entities(), timeout=60)
-                log.info("水群实体缓存预热 %s 个群", warmed)
+                last_ts = int(get_setting(alert_key, "0") or 0)
             except Exception:
-                runtime.flock_entities_warm = False
-                log.warning("水群实体缓存预热超时，稍后重试")
+                last_ts = 0
+            if now_ts - last_ts >= 6 * 3600:
+                try:
+                    set_setting(alert_key, str(now_ts))
+                except Exception:
+                    pass
+                label = str(getattr(runtime, "label", "") or runtime.id)
+                send_notify("⚠️ TG 会话失效",
+                            "账号 %s 连续 3 次授权确认失败（%s）,请打开面板重新登录" % (label, detail))
+                log.warning("会话失效,已推送提醒 账号=%s", label)
+            else:
+                log.warning("会话失效,6 小时内已提醒过,本次不再推送 账号=%s", runtime.id)
+        return
+    if runtime.tg_state["phase"] == "error" and not runtime.tg_state.get("me"):
+        await finish_login(detail)
+    runtime.tg_state.update({"phase": "ready", "err": None, "health_error": None})
+    runtime.session_fail_streak = 0
+    runtime.session_retry_at = 0.0
+    if runtime.session_alerted:
+        log.info("会话已恢复正常")
+    runtime.session_alerted = False
+    if not getattr(runtime, "flock_entities_warm", False):
+        runtime.flock_entities_warm = True
+        try:
+            warmed = await asyncio.wait_for(_warm_flock_entities(), timeout=60)
+            log.info("水群实体缓存预热 %s 个群", warmed)
+        except Exception:
+            runtime.flock_entities_warm = False
+            log.warning("水群实体缓存预热超时，稍后重试")
 
 
 async def health_loop():
     while True:
-        await asyncio.sleep(60)
+        wait = 60.0
+        try:
+            retry_at = float(getattr(get_runtime(), "session_retry_at", 0.0) or 0.0)
+            if retry_at:
+                wait = max(2.0, min(60.0, retry_at - time.monotonic()))
+        except Exception:
+            pass
+        await asyncio.sleep(wait)
         try:
             await _health_check_once()
         except Exception as e:
@@ -12831,8 +13025,8 @@ def _valid_auto(body: AutoIn):
         if second_start is None or second_end is None or second_start >= second_end:
             raise HTTPException(400, "第二时间段须为同日且开始早于结束")
         mode = body.signin_recognition_mode.strip()
-        if mode not in ("", "none", "captcha", "image", "poem", "text"):
-            raise HTTPException(400, "验证处理只能为不识别、验证码识别、图片识别、古诗填空或文本验证")
+        if mode not in ("", "none", "captcha", "image", "poem", "text", "emoji"):
+            raise HTTPException(400, "验证处理只能为不识别、验证码识别、文本验证、图片识别、古诗填空或表情顺序验证")
         if mode == "image" and not body.signin_image_prompt.strip():
             raise HTTPException(400, "图片识别需要填写提示词")
         if mode in ("none", "image") and body.signin_captcha:
@@ -12841,7 +13035,7 @@ def _valid_auto(body: AutoIn):
         if source - {"image", "text"}:
             raise HTTPException(400, "验证来源只能勾选图片或文本")
         if source and mode not in ("captcha", "text", ""):
-            raise HTTPException(400, "只有验证码识别和文本验证需要选择验证来源")
+            raise HTTPException(400, "只有验证码识别需要选择验证来源")
         if body.signin_image_action not in ("reply", "click"):
             raise HTTPException(400, "图片识别结果动作只能为回复答案或点击选项")
         ids = [part.strip() for part in body.ai_provider_ids.split(",") if part.strip()]
@@ -12991,7 +13185,7 @@ def _auto_vals(body: AutoIn, extra=None):
         body.success_reply_enabled, body.success_reply_text.strip(), body.success_reply_delay,
         body.announcement_kw.strip(), body.announcement_button.strip(), body.ai_provider_ids.strip(),
         body.signin_recognition_mode.strip(), body.signin_image_prompt.strip(), body.signin_image_action,
-        body.signin_captcha_source.strip(),
+        body.signin_captcha_source.strip() if body.signin_recognition_mode.strip() == "captcha" else "",
         body.keep_window,
         body.ai_flock_enabled, body.ai_flock_minutes, body.ai_flock_prompt.strip(),
         body.ai_flock_provider_ids.strip(), body.ai_flock_reaction.strip(),

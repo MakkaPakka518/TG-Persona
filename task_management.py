@@ -178,7 +178,7 @@ def _check_fields(data, allowed):
                 _bad("未知任务类型")
             if key == "action" and value not in ("reply", "send"):
                 _bad("任务 action 必须为 reply/send")
-            if key == "signin_recognition_mode" and value not in ("", "none", "captcha", "image", "poem", "text"):
+            if key == "signin_recognition_mode" and value not in ("", "none", "captcha", "image", "poem", "text", "emoji"):
                 _bad("验证处理模式无效")
             if key == "signin_captcha_source":
                 picked = {part.strip().lower() for part in re.split(r"[,，+\s]+", value) if part.strip()}

@@ -176,6 +176,7 @@ class AccountRuntime:
     _ai_scheduler: object = None
     session_alerted: bool = False
     session_fail_streak: int = 0
+    session_retry_at: float = 0.0
     handler_registered: bool = False
     closing: bool = False
     stopping: bool = False

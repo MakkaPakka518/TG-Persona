@@ -93,20 +93,23 @@ def normalized_draft(obj, model_type, validate, values, columns):
     if mode is None or (isinstance(mode,str) and not mode.strip()):
         mode = 'captcha' if data.get('signin_captcha') else 'none'
     mode = str(mode).strip().lower()
-    if mode not in ('none','captcha','text'):
-        warnings.append('验证处理只保留不识别、验证码识别、文本验证，其余已重置为不识别')
+    if mode not in ('none','captcha','text','emoji'):
+        warnings.append('验证处理只保留不识别、验证码识别、文本验证、表情顺序验证，其余已重置为不识别')
         mode = 'none'
     source = data.get('signin_captcha_source')
     picked = []
     if isinstance(source,str):
         picked = [part for part in re.split(r'[,，+\s]+', source.strip().lower()) if part in ('image','text')]
     picked = list(dict.fromkeys(picked))
-    if mode == 'text':
-        picked = ['text']
+    # 验证来源只属于验证码识别：文本验证按文本走，表情顺序验证不看来源。
+    if mode != 'captcha':
+        picked = []
     elif not picked:
-        picked = ['image'] if mode == 'captcha' else []
-    if mode in ('captcha','text'):
-        warnings.append('已按描述开启验证处理，验证来源请人工确认')
+        picked = ['image']
+    if mode == 'captcha':
+        warnings.append('已按描述开启验证码识别，验证来源请人工确认')
+    elif mode in ('text','emoji'):
+        warnings.append('已按描述开启%s，提交前请核对机器人实际验证方式' % ('文本验证' if mode == 'text' else '表情顺序验证'))
     data.update(enabled=0, signin_captcha=1 if mode == 'captcha' else 0, signin_recognition_mode=mode,
                 signin_captcha_source=','.join(picked), signin_image_prompt='', signin_image_action='reply',
                 keep_window=1 if (data.get('keep_window') in (1,'1',True) and isinstance(data.get('win_start'),str) and isinstance(data.get('win_end'),str) and data['win_start'] != data['win_end']) else 0,
@@ -175,8 +178,9 @@ def build_ai_assistant_router(get_db, model_type, validate, values, columns, ai_
             '签到只有开始时刻时，结束默认开始后30分钟（不能跨日）；签到没说时间则08:00–12:00；群保号没提时间段就不要填 win_start/win_end。'
             '字段参考：name,target,command,win_start,win_end,click_btn,btn_text,btn_emoji,command_delay,button_delay,'
             'click_times,click_interval,refresh_buttons,result_delay,result_timeout,success_kw,fail_kw,retries,custom_trigger,custom_steps,reply_text,poll_interval,keep_window,'
-            'signin_recognition_mode(none/captcha/text),signin_captcha_source(image,text 或 image,text 两个都要)。'
-            '用户说签到要算数学题、答文字题、文字验证码时用 signin_recognition_mode=text，来源 text；说图片验证码/验证码图片时用 captcha，来源默认 image；没说就不要开验证处理。'
+            'signin_recognition_mode(none/captcha/text/emoji),signin_captcha_source(image,text 或 image,text 两个都要，只有 captcha 才需要)。'
+            '用户说签到要算数学题、答文字题、文字验证码时用 signin_recognition_mode=text；说图片验证码/验证码图片时用 captcha，来源默认 image；'
+            '说签到要在聊天里按顺序点一串表情（表情顺序验证、点表情过关）时用 emoji，不需要验证来源；没说就不要开验证处理。'
             '签到延迟单位秒0–120，结果判断前等待0–120秒、最终回复上限1–300秒，连点间隔毫秒50–3000，次数1–20；保号间隔秒60–7776000。'
             '群保号想随机时间段时同时给 keep_window=1 和 win_start/win_end(hh:mm)，表示在到期那天的这段时间里随机发送；不要窗口就不给这三个字段。'
             'custom_trigger是对象：manual仅mode；schedule含at(YYYY-MM-DDTHH:MM:SS)；group含mode,groups数组,sender(any/bot/user),logic(any/all),text,text_regex,button,button_regex,cooldown。'

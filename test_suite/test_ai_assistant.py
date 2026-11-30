@@ -78,8 +78,13 @@ class AssistantTests(unittest.TestCase):
         self.reply=json.dumps({'type':'signin','name':'B','target':'@dummy','command':'/start','signin_recognition_mode':'text','signin_captcha_source':'image,text'})
         draft=self.draft().json()['draft']
         self.assertEqual(draft['signin_recognition_mode'],'text')
-        self.assertEqual(draft['signin_captcha_source'],'text')
+        # 验证来源只属于验证码识别，其它模式一律不落来源（1.32.0）。
+        self.assertEqual(draft['signin_captcha_source'],'')
         self.assertEqual(draft['signin_captcha'],0)
+        self.reply=json.dumps({'type':'signin','name':'D','target':'@dummy','command':'/start','signin_recognition_mode':'emoji','signin_captcha_source':'image'})
+        draft=self.draft().json()['draft']
+        self.assertEqual(draft['signin_recognition_mode'],'emoji')
+        self.assertEqual(draft['signin_captcha_source'],'')
         self.reply=json.dumps({'type':'signin','name':'C','target':'@dummy','command':'/start','signin_recognition_mode':'captcha','signin_captcha_source':'video,text'})
         draft=self.draft().json()['draft']
         self.assertEqual(draft['signin_recognition_mode'],'captcha')

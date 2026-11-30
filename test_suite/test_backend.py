@@ -112,7 +112,8 @@ def load_backend():
                         'CC_REGISTER_SITE', 'CC_CODE_RE', 'CC_CODE_SKIP_RE', 'CC_CODE_FRESH_RE',
                         'TEXT_CAPTCHA_PROMPT', 'TEXT_CAPTCHA_WORDS', 'TEXT_CAPTCHA_ACTION_WORDS',
                         '_REDPACKET_REPEAT_WORDS', '_REDPACKET_BLOCK_WORDS', '_REDPACKET_EXPIRED_WORDS',
-                        '_REDPACKET_SUCCESS_WORDS', '_REDPACKET_HINT_WORDS', '_REDPACKET_RESULT_LABELS'}
+                        '_REDPACKET_SUCCESS_WORDS', '_REDPACKET_HINT_WORDS', '_REDPACKET_RESULT_LABELS',
+                        'EMOJI_SEQ_WORDS', '_EMOJI_CHAR_RE', '_EMOJI_SPLIT_RE'}
     selected = []
     for node in tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -371,27 +372,49 @@ class BackendBase(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.b['session_fail_streak'], 0)
 
     async def test_health_explicit_unauthorized_error_rechecks_and_recovers(self):
+        # 漏报优先级低于误报：要连续 3 次确认失效才推送，前两次只记复核中。
         self.b['client'].get_me.return_value = None
-        await self.b['_health_check_once']()
-        self.assertEqual(self.b['tg_state']['phase'], 'ready')
-        self.assertEqual(self.b['send_notify'].call_count, 0)
-        await self.b['_health_check_once']()
+        with patch.object(asyncio, 'sleep', new=AsyncMock()):
+            for strike in (1, 2):
+                await self.b['_health_check_once']()
+                self.assertEqual(self.b['tg_state']['phase'], 'ready')
+                self.assertIn('（%d/3）' % strike, self.b['tg_state']['health_error'])
+            self.assertEqual(self.b['send_notify'].call_count, 0)
+            await self.b['_health_check_once']()
         self.assertEqual(self.b['tg_state']['phase'], 'error')
         self.assertEqual(self.b['send_notify'].call_count, 1)
         self.b['client'].get_me.return_value = SimpleNamespace(id=1, first_name='测试')
-        await self.b['_health_check_once']()
+        with patch.object(asyncio, 'sleep', new=AsyncMock()):
+            await self.b['_health_check_once']()
         self.assertEqual(self.b['tg_state']['phase'], 'ready')
         self.assertIsNone(self.b['tg_state']['err'])
         self.assertFalse(self.b['_session_alerted'])
 
     async def test_health_known_revoked_exception_vs_rpc_failure(self):
         self.b['client'].get_me.side_effect = Unauthorized()
-        await self.b['_health_check_once']()
-        await self.b['_health_check_once']()
+        with patch.object(asyncio, 'sleep', new=AsyncMock()):
+            for _ in range(3):
+                await self.b['_health_check_once']()
         self.assertEqual(self.b['tg_state']['phase'], 'error')
         self.b['client'].get_me.side_effect = RuntimeError('network')
-        await self.b['_health_check_once']()
+        with patch.object(asyncio, 'sleep', new=AsyncMock()):
+            await self.b['_health_check_once']()
         self.assertEqual(self.b['send_notify'].call_count, 1)
+
+    async def test_health_alert_is_deduped_within_six_hours(self):
+        self.b['client'].get_me.side_effect = Unauthorized()
+        with patch.object(asyncio, 'sleep', new=AsyncMock()):
+            for _ in range(3):
+                await self.b['_health_check_once']()
+        self.assertEqual(self.b['send_notify'].call_count, 1)
+        # 面板重新登录会清掉运行态标记，但 6 小时内不允许再推同一条提醒。
+        self.b['_session_alerted'] = False
+        self.b['session_fail_streak'] = 0
+        with patch.object(asyncio, 'sleep', new=AsyncMock()):
+            for _ in range(3):
+                await self.b['_health_check_once']()
+        self.assertEqual(self.b['send_notify'].call_count, 1)
+        self.assertEqual(self.b['tg_state']['phase'], 'error')
 
     async def test_health_does_not_overwrite_logout_during_check(self):
         async def logout_during_check():

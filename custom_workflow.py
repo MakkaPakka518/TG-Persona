@@ -324,7 +324,9 @@ def _captcha_source(value):
         return "text"
     if raw in ("both", "image,text", "text,image", "图片+文本", "全部"):
         return "both"
-    raise ValueError("captcha source must be image, text or both")
+    if raw in ("emoji", "表情", "表情顺序"):
+        return "emoji"
+    raise ValueError("captcha source must be image, text, both or emoji")
 
 
 def canonical_steps(value):
