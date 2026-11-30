@@ -978,6 +978,161 @@ async def _click_confirm(page, target, log):
     return False, ""
 
 
+async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True):
+    """页面已就绪后按四种情况走：自动通过 / 手动点勾 / 无验证 / 二次确认。"""
+    ready = False
+    body = ""
+    for attempt in (1, 2, 3):
+        if navigate:
+            await page.goto(url, wait_until="domcontentloaded", timeout=45000)
+        log("小程序页面已加载（第 %d 次）" % attempt)
+        await page.wait_for_timeout(2500)
+        if shot_dir and attempt == 1:
+            shots.append(await _shot(page, shot_dir, "1-open"))
+
+        text = await _page_text(page)
+        if _hit_success(text, target):
+            log("页面已显示签到结果，不用点按钮")
+            if shot_dir:
+                shots.append(await _shot(page, shot_dir, "3-result"))
+            return {"ok": True, "text": text[:400], "shots": shots}
+
+        ready = await _wait_confirm_ready(page, target, log, timeout=40)
+        if shot_dir:
+            shots.append(await _shot(page, shot_dir, "2-turnstile"))
+        if ready:
+            break
+        body = await _page_text(page)
+        log("第 %d 次没通过：%s" % (attempt, body[:80]))
+        if attempt < 3:
+            await page.wait_for_timeout(2000)
+            navigate = True
+    if not ready:
+        raise RuntimeError("人机验证没通过：%s" % body[:160])
+
+    clicked, used = await _click_confirm(page, target, log)
+    await page.wait_for_timeout(3500)
+    text = await _page_text(page)
+    if clicked and not _hit_success(text, target):
+        for _ in (1, 2):
+            for word in [w for w in ("确认", "确定", "好的", "继续", "去签到") if w != used]:
+                button = await _confirm_button(page, word)
+                if not button:
+                    continue
+                try:
+                    if not await button.is_enabled() or not await button.is_visible():
+                        continue
+                    await button.click(timeout=6000)
+                    log("又点了「%s」" % word)
+                    await page.wait_for_timeout(2500)
+                    break
+                except Exception:  # noqa: BLE001
+                    continue
+            text = await _page_text(page)
+            if _hit_success(text, target):
+                break
+        if not clicked:
+            clicked, used = await _click_confirm(page, target, log)
+            await page.wait_for_timeout(3000)
+            text = await _page_text(page)
+    if shot_dir:
+        shots.append(await _shot(page, shot_dir, "3-result"))
+    log("页面结果：%s" % text[:120])
+    return {"ok": _hit_success(text, target), "text": text[:400], "shots": shots}
+
+
+def _free_port():
+    import socket
+
+    sock = socket.socket()
+    try:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+    finally:
+        sock.close()
+
+
+def _wait_port(port, timeout=20):
+    import socket
+
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        sock = socket.socket()
+        sock.settimeout(0.6)
+        try:
+            sock.connect(("127.0.0.1", port))
+            return True
+        except OSError:
+            time.sleep(0.3)
+        finally:
+            sock.close()
+    return False
+
+
+async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir, shots):
+    """像人一样开浏览器：自己起 Chromium，不加任何自动化开关，再用 CDP 只读地驱动它。
+
+    Turnstile 能认出 Playwright 自带的启动参数和伪装 UA，所以这条路不设 UA、不传
+    is_mobile，窗口就是普通桌面 Chrome；本机自动通过的情况基本都是这样过的。
+    """
+    import subprocess
+    import tempfile
+
+    port = _free_port()
+    profile = tempfile.mkdtemp(prefix="cf-chrome-")
+    args = [
+        chrome,
+        "--no-sandbox",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-dev-shm-usage",
+        "--disable-blink-features=AutomationControlled",
+        "--lang=zh-CN",
+        "--window-size=1280,900",
+        "--window-position=0,0",
+        "--user-data-dir=" + profile,
+        "--remote-debugging-port=%d" % port,
+    ]
+    if proxy_cfg:
+        args.append("--proxy-server=%s" % proxy_cfg["server"])
+    args.append(url)
+    env = dict(os.environ)
+    env["DISPLAY"] = display
+    log("用原生 Chromium 打开（无 Playwright 启动参数，窗口 1280x900）")
+    proc = subprocess.Popen(args, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    browser = None
+    try:
+        if not _wait_port(port):
+            raise RuntimeError("原生 Chromium 没起来（端口未监听）")
+        browser = await pw.chromium.connect_over_cdp("http://127.0.0.1:%d" % port)
+        context = browser.contexts[0] if browser.contexts else await browser.new_context()
+        context.set_default_timeout(20000)
+        page = context.pages[0] if context.pages else await context.new_page()
+        await page.bring_to_front()
+        log("已接管原生窗口，开始等验证结果")
+        return await _drive_page(page, url, target, log, shot_dir, shots, navigate=False)
+    finally:
+        try:
+            if browser is not None:
+                await browser.close()
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            proc.terminate()
+            proc.wait(timeout=6)
+        except Exception:  # noqa: BLE001
+            try:
+                proc.kill()
+            except Exception:  # noqa: BLE001
+                pass
+        try:
+            import shutil as _shutil
+
+            _shutil.rmtree(profile, ignore_errors=True)
+        except Exception:  # noqa: BLE001
+            pass
+
+
 async def run_browser(url, target, proxy, log, shot_dir=None):
     """打开小程序页面 → 过 Turnstile → 点签到 → 回读结果。"""
     from playwright.async_api import async_playwright
@@ -987,10 +1142,16 @@ async def run_browser(url, target, proxy, log, shot_dir=None):
         raise RuntimeError("没有可用的 Chromium（检查 /usr/local/bin/chromium）")
     display = ensure_display()
     headless = not bool(display)
-    log("启动 Chromium（%s）" % ("有头 + Xvfb" if display else "无头"))
-
+    proxy_cfg = _proxy_of(proxy)
+    log("环境：%s" % ("有头 + Xvfb" if display else "无头（没有 Xvfb）"))
     shots = []
     async with async_playwright() as pw:
+        if display and not (proxy_cfg or {}).get("username"):
+            try:
+                return await _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir, shots)
+            except Exception as error:  # noqa: BLE001
+                log("原生模式没成（%s），退回 Playwright 启动" % str(error)[:60])
+
         browser = await pw.chromium.launch(
             executable_path=chrome,
             headless=headless,
@@ -1002,19 +1163,11 @@ async def run_browser(url, target, proxy, log, shot_dir=None):
                 "--lang=zh-CN",
                 "--no-first-run",
                 "--no-default-browser-check",
-                "--window-size=412,860",
+                "--window-size=1280,900",
             ],
         )
-        context_kwargs = {
-            "user_agent": WEBAPP_UA,
-            "locale": "zh-CN",
-            "timezone_id": "Asia/Shanghai",
-            "viewport": {"width": 412, "height": 860},
-            "is_mobile": True,
-            "has_touch": True,
-            "device_scale_factor": 2,
-        }
-        proxy_cfg = _proxy_of(proxy)
+        context_kwargs = {"locale": "zh-CN", "timezone_id": "Asia/Shanghai",
+                          "viewport": {"width": 1280, "height": 900}}
         if proxy_cfg:
             context_kwargs["proxy"] = proxy_cfg
             log("浏览器走出口 %s" % proxy_cfg["server"])
@@ -1028,68 +1181,7 @@ async def run_browser(url, target, proxy, log, shot_dir=None):
         )
         page = await context.new_page()
         try:
-            ready = False
-            body = ""
-            for attempt in (1, 2, 3):
-                await page.goto(url, wait_until="domcontentloaded", timeout=45000)
-                log("小程序页面已加载（第 %d 次）" % attempt)
-                await page.wait_for_timeout(2500)
-                if shot_dir and attempt == 1:
-                    shots.append(await _shot(page, shot_dir, "1-open"))
-
-                # 情况 A：页面打开就已经签好了，不用点
-                text = await _page_text(page)
-                if _hit_success(text, target):
-                    log("页面已显示签到结果，不用点按钮")
-                    if shot_dir:
-                        shots.append(await _shot(page, shot_dir, "3-result"))
-                    return {"ok": True, "text": text[:400], "shots": shots}
-
-                ready = await _wait_confirm_ready(page, target, log, timeout=45)
-                if shot_dir:
-                    shots.append(await _shot(page, shot_dir, "2-turnstile"))
-                if ready:
-                    break
-                body = await _page_text(page)
-                log("第 %d 次没通过：%s" % (attempt, body[:80]))
-                if attempt < 3:
-                    await page.wait_for_timeout(2000)
-            if not ready:
-                raise RuntimeError("人机验证没通过：%s" % body[:160])
-
-            # 情况 B：点签到 → 可能弹二次确认 → 回读结果
-            clicked, used = await _click_confirm(page, target, log)
-            await page.wait_for_timeout(3500)
-            text = await _page_text(page)
-            if clicked and not _hit_success(text, target):
-                # 有些站点了之后弹「确定 / 确认」小窗，再点一层
-                for round_ in (1, 2):
-                    extra = [w for w in ("确认", "确定", "好的", "继续", "去签到") if w != used]
-                    for word in extra:
-                        button = await _confirm_button(page, word)
-                        if not button:
-                            continue
-                        try:
-                            if not await button.is_enabled() or not await button.is_visible():
-                                continue
-                            await button.click(timeout=6000)
-                            log("又点了「%s」" % word)
-                            await page.wait_for_timeout(2500)
-                            break
-                        except Exception:  # noqa: BLE001
-                            continue
-                    text = await _page_text(page)
-                    if _hit_success(text, target):
-                        break
-                if not clicked:
-                    clicked, used = await _click_confirm(page, target, log)
-                    await page.wait_for_timeout(3000)
-                    text = await _page_text(page)
-            if shot_dir:
-                shots.append(await _shot(page, shot_dir, "3-result"))
-            log("页面结果：%s" % text[:120])
-            ok = _hit_success(text, target)
-            return {"ok": ok, "text": text[:400], "shots": shots}
+            return await _drive_page(page, url, target, log, shot_dir, shots)
         finally:
             await context.close()
             await browser.close()
