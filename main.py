@@ -14775,7 +14775,7 @@ def _cf_env_job():
 
 
 def _cf_env_set_stage(job, message):
-    for stage, keyword in (("playwright", "Playwright"), ("chromium", "Chromium"),
+    for stage, keyword in (("playwright", "Playwright"), ("chromium", "Chrome"),
                            ("xvfb", "Xvfb"), ("swap", "swap")):
         if message.startswith("==") and keyword in message:
             job["stage"] = stage

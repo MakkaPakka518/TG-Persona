@@ -326,16 +326,16 @@ location / {
 ## 1.39.0：CF 验证签到（小程序 + Turnstile）
 
 - 「签到任务」里新增子栏「CF 验证签到」，专门处理那种点「签到」不是回一条消息、而是弹出 Telegram 小程序、页面里嵌 Cloudflare Turnstile 的站（自动通过，或需要点一下勾，没有图片题）。
-- 一条链路四步：Telegram 侧发 `/start` 找到带地址的签到按钮 → 调 `messages.requestWebView` 让 Telegram 签发带 `tgWebAppData` 的小程序地址（签名由 TG 服务端出，面板不伪造）→ 本机 Chromium 打开该地址、处理人机验证 → 点「立即签到」并回读页面结果。
+- 一条链路四步：Telegram 侧发 `/start` 找到带地址的签到按钮 → 调 `messages.requestWebView` 让 Telegram 签发带 `tgWebAppData` 的小程序地址（签名由 TG 服务端出，面板不伪造）→ 本机 Chrome 打开该地址、处理人机验证 → 点「立即签到」并回读页面结果。
 - 每个目标只需要填：机器人、签到按钮关键词、确认按钮文字、成功关键词；另外可选面板关键词和开始命令。没填的字段走默认值（`签到` / `立即签到` / `签到成功,今日已签到` / `/start`）。
-- 顶部会显示环境自检：Chromium、Playwright、Xvfb 是否就绪。有 Xvfb 时用有头 Chromium（Turnstile 通过率更高），没有就退到无头模式并明确提示。
+- 顶部会显示环境自检：Chrome、Playwright、Xvfb 是否就绪。有 Xvfb 时用有头 Chrome（Turnstile 通过率更高），没有就退到无头模式并明确提示。
 - 浏览器走当前账号的出口：和「出口IP设置」里的分配保持一致（Pro 节点走 `127.0.0.1:端口`），不额外直连。
 - 每次执行都会记步骤日志（连接、找按钮、拿签名、加载页面、点勾选、点确认），并保存三张截图（打开、验证、结果），失败时可直接看卡在哪一步。
 - 「只取地址」按钮只跑 Telegram 侧、不开浏览器，用来先确认这个站的签到按钮到底是不是 webview、能不能拿到签名地址。
 - 验证 token 一次性：一次流程只点一次签到，失败重跑一次即可，不要连点；连续失败多半是出口 IP 信誉问题，换住宅出口再试。
 - 签到按钮是回调按钮也能处理，分两种：点了回小程序地址的，从点击回执或随后补发的消息里取地址继续走浏览器；点了就直接在聊天里回「签到成功」的（Levilde 这种），面板认这条回执算签到完成，不再开浏览器。日志会把每个候选按钮的文本与类型打出来，方便判断是 bot 的问题还是填写问题。不做 Turnstile 破解——无图题版本靠的是真实浏览器 + 干净出口，点一下勾。
-- 设置页新增独立卡片「CF验证环境」：检测 Playwright / Chromium / Xvfb 三项，按需安装（一键装缺失项，或单独装某一项）。不装不影响面板其他功能，只有这个签到方式要用。
-- 安装过程带进度：阶段名（Playwright 包 / Chromium 浏览器 / Xvfb）、总进度百分比、实时下载速度和包体大小、逐行日志；卡片折叠时头部也显示「安装中 xx%」，装完变「就绪」。
+- 设置页新增独立卡片「CF验证环境」：检测 Playwright / Chrome / Xvfb / 中文字体四项，按需安装（一键装缺失项，或单独装某一项）。不装不影响面板其他功能，只有这个签到方式要用。
+- 安装过程带进度：阶段名（Playwright 包 / Chrome 安装 / Xvfb / 中文字体）、总进度百分比、实时下载速度和包体大小、逐行日志；卡片折叠时头部也显示「安装中 xx%」，装完变「就绪」。
 - 「只取地址」不会替你点回调按钮（点了可能真的签到），遇到纯回调站会直接提示改用「立即签到」。
 - 折叠标题上的任务数量在首屏就加载，不用等展开才显示；切到「自动」标签也会刷新一次。
 - 「立即签到 / 只取地址」在服务端后台任务里跑：手机切后台、关掉页面、网络抖一下都不会打断，重开面板会自动接回进度和截图；已经在跑时再点会被拒（409），不会两次并发抢同一个一次性 token。
@@ -344,7 +344,8 @@ location / {
 - 支持手动把 swap 总量改成任意 0–32GB：变大多建一块 `/swapfileN`，变小先 `swapoff` 再删文件并清掉 fstab 行；系统原有的 `/swapfile` 一律不动，缩容前会核对「内存+剩余 swap 是否够接住在用页」才动手。
 - 内存小、swap 也小的机器（例如 1GB 内存只配了 1GB swap），卡片会建议并允许直接追加 swap：只新建 `/swapfile*` 再 `swapon`，不 `swapoff` 现有 swap，避免扩容瞬间把机器顶死；写入 `/etc/fstab`，重启后仍生效。
 - 内存占用：装好后空闲不占内存，浏览器只在点「立即签到」时起进程、跑完退出；单次运行约 300–450MB，同一时间只跑一个（有锁，重复点会提示已有任务在执行）。
-- 部署依赖：Python 侧需要 `playwright`，浏览器由面板自动装（Chromium 本体 + libnss3/libgbm 等系统库）（`/usr/local/bin/chromium` 或 `/usr/bin/chromium`）。VPS 上没有 Chromium 时先 `apt install -y chromium`，或用 `python3 -m playwright install --with-deps chromium`；面板顶部环境自检会直接告诉你缺哪一样。
+- 部署依赖：Python 侧需要 `playwright`（只当驱动用，不再让它下载自带 Chromium）；浏览器由面板自动装官方 Chrome（`google-chrome-stable` 的 deb + libnss3/libgbm 等系统库），装好后路径是 `/usr/bin/google-chrome-stable`。
+- 为什么必须是官方 Chrome：同一台机器、同一个出口 IP、同样不连调试通道，Playwright 自带的 Chromium 130 在 CF 挑战里一直停在 “Verifying… / Stuck? Troubleshoot”，换成官方 Chrome 158 就能出现 “Verification successful”。所以环境自检里如果发现还在用 Playwright 自带 Chromium，会直接提示换成官方 Chrome；装 Chrome 失败时才会退回自带 Chromium（通过率低）。
 
 ## 1.38.0：按账号分配出口（一个账号一个节点，可随时关掉）
 

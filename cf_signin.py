@@ -26,13 +26,18 @@ import time
 import uuid
 from pathlib import Path
 
+# 官方 Chrome 放在最前面：Playwright 自带的 Chromium 在 CF 挑战里基本拿不到 token，
+# 同一个出口 IP 换成官方 Chrome 就能过（实测），所以优先用系统里的 Chrome。
 CHROME_CANDIDATES = [
+    "/usr/bin/google-chrome-stable",
+    "/usr/bin/google-chrome",
+    "/opt/google/chrome/chrome",
     "/usr/local/bin/chromium",
     "/usr/bin/chromium",
     "/usr/bin/chromium-browser",
-    "/usr/bin/google-chrome",
-    "/usr/bin/google-chrome-stable",
 ]
+
+CHROME_DEB_URL = "https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb"
 
 # 与 Telegram Android 内置 webview 接近的 UA，避免一上来就被判成桌面自动化
 WEBAPP_UA = (
@@ -143,7 +148,7 @@ def chrome_path():
     for path in CHROME_CANDIDATES:
         if os.path.exists(path):
             return path
-    # Playwright 自己下载的 chromium 放在用户缓存里
+    # 系统里没有 Chrome 时才退回 Playwright 自己下载的 Chromium（验证通过率低）
     for base in (Path.home() / ".cache" / "ms-playwright", Path("/root/.cache/ms-playwright")):
         try:
             for item in sorted(base.glob("chromium-*/chrome-linux/chrome"), reverse=True):
@@ -152,6 +157,12 @@ def chrome_path():
         except Exception:
             continue
     return ""
+
+
+def chrome_official(path=""):
+    """是不是官方 Chrome（而不是 Playwright 自带的 Chromium）。"""
+    binary = path or chrome_path()
+    return bool(binary) and "google-chrome" in os.path.basename(binary)
 
 
 def playwright_ready():
@@ -192,6 +203,7 @@ def env_status():
         "xvfb": bool(shutil.which("Xvfb")),
         "fonts": fonts_ready(),
     }
+
 
 def playwright_version():
     try:
@@ -478,15 +490,19 @@ def set_swap(target_gb, log):
 def env_detail(base_dir=""):
     """给设置页用的详细状态：路径、版本、缺什么。"""
     chrome = chrome_path()
+    official = chrome_official(chrome)
     resources = system_resources(base_dir)
     problems, suggest = resource_advice(resources)
     if not fonts_ready():
         problems = list(problems) + ["缺中文字体，页面中文会显示成方块（点「装中文字体」）"]
+    if chrome and not official:
+        problems = list(problems) + ["当前用的是 Playwright 自带的 Chromium，人机验证很难过（点「装 Chrome」换成官方版）"]
     return {
         "playwright": playwright_ready(),
         "playwright_version": playwright_version(),
         "chromium": chrome,
         "chromium_version": chromium_version(chrome),
+        "chrome_official": official,
         "xvfb": bool(shutil.which("Xvfb")),
         "fonts": fonts_ready(),
         "root": hasattr(os, "geteuid") and os.geteuid() == 0,
@@ -586,6 +602,34 @@ def _apt_install(packages, log):
     return ok
 
 
+def _install_chrome(log):
+    """装官方 Chrome（deb）。Playwright 自带的 Chromium 在 CF 挑战里基本拿不到 token。"""
+    if chrome_official():
+        log("官方 Chrome 已存在：%s" % chrome_path())
+        return True
+    if hasattr(os, "geteuid") and os.geteuid() != 0:
+        log("当前不是 root，装 Chrome 需要 root 权限")
+        return False
+    deb = "/tmp/google-chrome-stable.deb"
+    log("== 下载 Chrome 安装包")
+    ok, _ = _run_step(["curl", "-L", "--progress-bar", "-o", deb, CHROME_DEB_URL], log, timeout=900)
+    if not ok or not os.path.exists(deb):
+        log("下载失败，检查网络能不能到 dl.google.com")
+        return False
+    log("== 安装 Chrome（%s）" % deb)
+    ok = _apt_install([deb], log)
+    try:
+        os.unlink(deb)
+    except Exception:
+        pass
+    if not ok:
+        log("apt 安装 Chrome 失败")
+        return False
+    version = chromium_version(chrome_path())
+    log("Chrome 就绪：%s" % (version or "版本未知"))
+    return chrome_official()
+
+
 def install_env(target, log, base_dir=""):
     """按需安装：target = playwright / chromium / xvfb / all。
 
@@ -598,7 +642,7 @@ def install_env(target, log, base_dir=""):
     results = {}
 
     if "playwright" in want:
-        log("== 安装 Playwright（Python 包）")
+        log("== 安装 Playwright（Python 包，只作驱动，不下载它自带的 Chromium）")
         ok, code = _run_step([sys.executable, "-m", "pip", "install", "--upgrade",
                               "--progress-bar", "on", "playwright"], log)
         if not ok:
@@ -606,25 +650,23 @@ def install_env(target, log, base_dir=""):
         results["playwright"] = ok
 
     if "chromium" in want:
-        log("== 安装 Chromium 依赖系统库（libnss3 / libgbm / libatk 等）")
+        log("== 安装 Chrome 依赖系统库（libnss3 / libgbm / libatk 等）")
         deps = ["libnss3", "libnspr4", "libatk1.0-0", "libatk-bridge2.0-0",
                 "libatspi2.0-0", "libcups2", "libdrm2", "libgbm1", "libxkbcommon0",
                 "libxcomposite1", "libxdamage1", "libxfixes3", "libxrandr2",
                 "libpango-1.0-0", "libcairo2", "libasound2", "libx11-xcb1"]
         if not _apt_install(deps, log):
             log("系统库安装不完整，浏览器可能起不来（继续尝试装浏览器本体）")
-        log("== 安装 Chromium")
-        browser_ok = False
-        if playwright_ready():
-            install_env_vars = dict(os.environ)
-            install_env_vars["PYTHONUNBUFFERED"] = "1"
-            browser_ok, _ = _run_step([sys.executable, "-m", "playwright", "install", "chromium"],
-                                      log, env=install_env_vars)
-            if browser_ok:
-                log("Chromium 已装到 Playwright 缓存")
+        browser_ok = _install_chrome(log)
         if not browser_ok:
-            log("改用系统包安装 chromium")
-            browser_ok = _apt_install(["chromium"], log)
+            log("官方 Chrome 没装上，退回 Playwright 自带的 Chromium（验证通过率低）")
+            if playwright_ready():
+                browser_ok, _ = _run_step([sys.executable, "-m", "playwright", "install", "chromium"],
+                                          log, env=dict(os.environ, PYTHONUNBUFFERED="1"))
+                if browser_ok:
+                    log("Chromium 已装到 Playwright 缓存")
+            if not browser_ok:
+                browser_ok = _apt_install(["chromium"], log)
         results["chromium"] = browser_ok
 
     if "xvfb" in want:
@@ -1145,10 +1187,11 @@ async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir
         ]
         if proxy_cfg:
             args.append("--proxy-server=%s" % proxy_cfg["server"])
-        args.append(url)
+        args.append("--app=" + url)
         env = dict(os.environ)
         env["DISPLAY"] = display
-        log("原生 Chromium 第 %d 次：先让它自己验证 %d 秒（这期间不连调试通道）" % (attempt, wait))
+        log("原生 %s 第 %d 次：先让它自己验证 %d 秒（这期间不连调试通道）"
+            % ("Chrome" if chrome_official(chrome) else "Chromium", attempt, wait))
         proc = subprocess.Popen(args, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         browser = None
         try:
@@ -1201,11 +1244,13 @@ async def run_browser(url, target, proxy, log, shot_dir=None):
 
     chrome = chrome_path()
     if not chrome:
-        raise RuntimeError("没有可用的 Chromium（检查 /usr/local/bin/chromium）")
+        raise RuntimeError("没有可用的浏览器（点「装 Chrome」）")
     display = ensure_display()
     headless = not bool(display)
     proxy_cfg = _proxy_of(proxy)
-    log("环境：%s" % ("有头 + Xvfb" if display else "无头（没有 Xvfb）"))
+    log("环境：%s，浏览器 %s%s" % ("有头 + Xvfb" if display else "无头（没有 Xvfb）",
+                                chromium_version(chrome) or chrome,
+                                "" if chrome_official(chrome) else "（Playwright 自带 Chromium，通过率低）"))
     shots = []
     async with async_playwright() as pw:
         if display and not (proxy_cfg or {}).get("username"):

@@ -2787,7 +2787,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 <div class="fold sub-fold" id="cfFold">
       <h3 class="fold-h" onclick="foldToggle(this);loadCf()"><span class="lbl">CF 验证签到</span><span class="cnt" id="aCntCf">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
-        <div class="hint">适用于点「签到」会弹出 Telegram 小程序、页面里嵌 Cloudflare Turnstile 的站（自动通过，或需要点一下勾，没有图片题）。流程：Telegram 取带签名的地址 → 本机 Chromium 打开 → 处理人机验证 → 点「立即签到」→ 回读结果。这一步只影响本账号这次签到，不动别的东西。</div>
+        <div class="hint">适用于点「签到」会弹出 Telegram 小程序、页面里嵌 Cloudflare Turnstile 的站（自动通过，或需要点一下勾，没有图片题）。流程：Telegram 取带签名的地址 → 本机 Chrome 打开 → 处理人机验证 → 点「立即签到」→ 回读结果。这一步只影响本账号这次签到，不动别的东西。</div>
         <div class="hint" id="cfEnv">环境检测中…</div>
         <button class="btn addtask" type="button" onclick="openCfForm()">＋ 添加 CF 签到</button>
         <div id="aListCf"></div>
@@ -3597,7 +3597,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         <div class="flex" style="gap:8px;flex-wrap:wrap;margin-top:10px">
           <button class="btn" id="cfEnvInstallAll" type="button" onclick="installCfEnv('all')">一键安装缺失项</button>
           <button class="ghost" type="button" onclick="installCfEnv('playwright')">装 Playwright</button>
-          <button class="ghost" type="button" onclick="installCfEnv('chromium')">装 Chromium</button>
+          <button class="ghost" type="button" onclick="installCfEnv('chromium')">装 Chrome</button>
           <button class="ghost" type="button" onclick="installCfEnv('xvfb')">装 Xvfb</button>
           <button class="ghost" type="button" onclick="installCfEnv('fonts')">装中文字体</button>
         </div>
@@ -6168,7 +6168,7 @@ async function loadCf(){
 function cfEnvText(env){
   if(!env)return '环境未知';
   const parts=[];
-  parts.push(env.chromium?'Chromium 就绪':'缺 Chromium');
+  parts.push(env.chromium?'Chrome 就绪':'缺 Chrome');
   parts.push(env.playwright?'Playwright 就绪':'缺 Playwright');
   if(!env.xvfb)parts.push('无 Xvfb，走无头模式，验证通过率会低');
   return parts.join(' · ');
@@ -6324,7 +6324,7 @@ async function resumeCfRun(){
 }
 // ---------- CF 验证环境（按需安装，带进度） ----------
 var cfEnvState={status:{},job:{}},cfEnvTimer=null;
-var CF_STAGE_NAMES={playwright:'Playwright 包',chromium:'Chromium 浏览器',xvfb:'Xvfb 虚拟屏'};
+var CF_STAGE_NAMES={playwright:'Playwright 包',chromium:'Chrome 安装',xvfb:'Xvfb 虚拟屏'};
 async function loadCfEnv(){
   try{cfEnvState=await api('/api/cf/env')}catch(e){cfEnvState={status:{},job:{}};toast('环境状态读取失败：'+(e.message||'接口异常'),1)}
   renderCfEnv();ensureCfEnvPolling();
@@ -6338,7 +6338,10 @@ function renderCfEnv(){
   if(box){
     const items=[
       cfEnvItem('Playwright（Python 包）',!!st.playwright,st.playwright_version?('版本 '+st.playwright_version):'未检测到'),
-      cfEnvItem('Chromium 浏览器',!!st.chromium,st.chromium_version||st.chromium||'未找到可执行文件'),
+      cfEnvItem('Chrome 浏览器',!!st.chromium,
+        st.chrome_official===false
+          ? '正在用 Playwright 自带的 Chromium，人机验证很难过，建议换成官方 Chrome'
+          : (st.chromium_version||st.chromium||'未找到可执行文件')),
       cfEnvItem('Xvfb 虚拟屏',!!st.xvfb,'没有时自动用无头模式，验证通过率会低一些'),
       cfEnvItem('中文字体',st.fonts!==false,'缺了页面中文会显示成方块，不影响签到判定')
     ];

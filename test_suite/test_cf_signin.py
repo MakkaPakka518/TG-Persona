@@ -155,9 +155,28 @@ class CfEnvProgressTests(unittest.TestCase):
     def test_env_detail_shape(self):
         detail = cf_signin.env_detail()
         for key in ("playwright", "playwright_version", "chromium", "chromium_version",
-                    "xvfb", "root", "ready"):
+                    "chrome_official", "xvfb", "root", "ready"):
             self.assertIn(key, detail)
         self.assertIsInstance(detail["ready"], bool)
+        self.assertIsInstance(detail["chrome_official"], bool)
+
+    def test_official_chrome_ranks_first(self):
+        self.assertIn("google-chrome-stable", cf_signin.CHROME_CANDIDATES[0])
+        self.assertLess(cf_signin.CHROME_CANDIDATES.index("/usr/bin/google-chrome-stable"),
+                        len(cf_signin.CHROME_CANDIDATES) - 1)
+        self.assertLess(cf_signin.CHROME_CANDIDATES.index("/usr/bin/google-chrome-stable"),
+                        cf_signin.CHROME_CANDIDATES.index("/usr/bin/chromium"))
+
+    def test_chrome_official_flag(self):
+        self.assertTrue(cf_signin.chrome_official("/usr/bin/google-chrome-stable"))
+        self.assertFalse(cf_signin.chrome_official(
+            "/root/.cache/ms-playwright/chromium-1140/chrome-linux/chrome"))
+        self.assertFalse(cf_signin.chrome_official(""))
+
+    def test_using_bundled_chromium_is_reported(self):
+        status = cf_signin.env_detail()
+        if status["chromium"] and not status["chrome_official"]:
+            self.assertTrue(any("Chromium" in item for item in status["problems"]))
 
 
 class CfEnvJobTests(unittest.TestCase):
@@ -168,7 +187,7 @@ class CfEnvJobTests(unittest.TestCase):
         self.b['_cf_env_job']().update({"running": True, "target": "all", "stage": "", "percent": 0.0,
                                         "speed": "", "total": "", "log": []})
         note = self.b['_cf_env_note']
-        note("== 安装 Chromium")
+        note("== 安装 Chrome（官方 deb）")
         note("45% 3.1 MB/s of 130 MB")
         job = self.b['_cf_env_snapshot']()
         self.assertEqual(job["stage"], "chromium")
