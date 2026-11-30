@@ -772,7 +772,7 @@ async def _signed_url(client, target, button_url, log):
 _DISPLAY = {"value": "", "proc": None}
 
 
-def ensure_display():
+def ensure_display(width=1366, height=900):
     """尽量用 Xvfb 跑有头 Chromium：Turnstile 对无头环境更敏感。"""
     if os.environ.get("DISPLAY"):
         return os.environ["DISPLAY"]
@@ -785,7 +785,7 @@ def ensure_display():
         import subprocess
 
         proc = subprocess.Popen(
-            ["Xvfb", display, "-screen", "0", "480x960x24", "-nolisten", "tcp"],
+            ["Xvfb", display, "-screen", "0", "%dx%dx24" % (width, height), "-nolisten", "tcp"],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
@@ -1070,67 +1070,82 @@ def _wait_port(port, timeout=20):
 
 
 async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir, shots):
-    """像人一样开浏览器：自己起 Chromium，不加任何自动化开关，再用 CDP 只读地驱动它。
+    """原生 Chromium 模式：验证期间不连调试通道，过了再接管去点按钮。
 
-    Turnstile 能认出 Playwright 自带的启动参数和伪装 UA，所以这条路不设 UA、不传
-    is_mobile，窗口就是普通桌面 Chrome；本机自动通过的情况基本都是这样过的。
+    Turnstile 会检测 DevTools 通道（Runtime.enable 之类的副作用），所以挑战开始后
+    任何一次接管都可能让它判失败。这里先让浏览器自己加载、自己验证，等够时间再连。
     """
+    import shutil
     import subprocess
     import tempfile
 
-    port = _free_port()
-    profile = tempfile.mkdtemp(prefix="cf-chrome-")
-    args = [
-        chrome,
-        "--no-sandbox",
-        "--no-first-run",
-        "--no-default-browser-check",
-        "--disable-dev-shm-usage",
-        "--disable-blink-features=AutomationControlled",
-        "--lang=zh-CN",
-        "--window-size=1280,900",
-        "--window-position=0,0",
-        "--user-data-dir=" + profile,
-        "--remote-debugging-port=%d" % port,
-    ]
-    if proxy_cfg:
-        args.append("--proxy-server=%s" % proxy_cfg["server"])
-    args.append(url)
-    env = dict(os.environ)
-    env["DISPLAY"] = display
-    log("用原生 Chromium 打开（无 Playwright 启动参数，窗口 1280x900）")
-    proc = subprocess.Popen(args, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    browser = None
-    try:
-        if not _wait_port(port):
-            raise RuntimeError("原生 Chromium 没起来（端口未监听）")
-        browser = await pw.chromium.connect_over_cdp("http://127.0.0.1:%d" % port)
-        context = browser.contexts[0] if browser.contexts else await browser.new_context()
-        context.set_default_timeout(20000)
-        page = context.pages[0] if context.pages else await context.new_page()
-        await page.bring_to_front()
-        log("已接管原生窗口，开始等验证结果")
-        return await _drive_page(page, url, target, log, shot_dir, shots, navigate=False)
-    finally:
+    last_error = None
+    for attempt, wait in enumerate((14, 20, 26), 1):
+        port = _free_port()
+        profile = tempfile.mkdtemp(prefix="cf-chrome-")
+        args = [
+            chrome,
+            "--no-sandbox",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-dev-shm-usage",
+            "--disable-blink-features=AutomationControlled",
+            "--lang=zh-CN",
+            "--window-size=1366,900",
+            "--window-position=0,0",
+            "--user-data-dir=" + profile,
+            "--remote-debugging-port=%d" % port,
+        ]
+        if proxy_cfg:
+            args.append("--proxy-server=%s" % proxy_cfg["server"])
+        args.append(url)
+        env = dict(os.environ)
+        env["DISPLAY"] = display
+        log("原生 Chromium 第 %d 次：先让它自己验证 %d 秒（这期间不连调试通道）" % (attempt, wait))
+        proc = subprocess.Popen(args, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        browser = None
         try:
-            if browser is not None:
-                await browser.close()
-        except Exception:  # noqa: BLE001
-            pass
-        try:
-            proc.terminate()
-            proc.wait(timeout=6)
-        except Exception:  # noqa: BLE001
+            if not _wait_port(port):
+                raise RuntimeError("原生 Chromium 没起来（端口未监听）")
+            await asyncio.sleep(wait)
+            browser = await pw.chromium.connect_over_cdp("http://127.0.0.1:%d" % port)
+            context = browser.contexts[0] if browser.contexts else await browser.new_context()
+            context.set_default_timeout(20000)
+            page = context.pages[0] if context.pages else await context.new_page()
+            await page.bring_to_front()
+            state, _ = await _turnstile_state(page)
+            token = await _turnstile_token(page)
+            log("接管时验证状态：%s%s" % (state, "，已拿到 token" if token else ""))
+            if state in ("ok", "none") or token:
+                log("验证已通过，开始点签到")
+                return await _drive_page(page, url, target, log, shot_dir, shots, navigate=False)
+            if await _click_turnstile(page, log):
+                await asyncio.sleep(9)
+                state, _ = await _turnstile_state(page)
+                token = await _turnstile_token(page)
+                log("补点勾后状态：%s%s" % (state, "，已拿到 token" if token else ""))
+                if state in ("ok", "none") or token:
+                    return await _drive_page(page, url, target, log, shot_dir, shots, navigate=False)
+            last_error = RuntimeError("Turnstile 没通过（状态 %s）" % state)
+        except Exception as error:  # noqa: BLE001
+            last_error = error
+            log("第 %d 次原生模式失败：%s" % (attempt, str(error)[:70]))
+        finally:
             try:
-                proc.kill()
+                if browser is not None:
+                    await browser.close()
             except Exception:  # noqa: BLE001
                 pass
-        try:
-            import shutil as _shutil
-
-            _shutil.rmtree(profile, ignore_errors=True)
-        except Exception:  # noqa: BLE001
-            pass
+            try:
+                proc.terminate()
+                proc.wait(timeout=6)
+            except Exception:  # noqa: BLE001
+                try:
+                    proc.kill()
+                except Exception:  # noqa: BLE001
+                    pass
+            shutil.rmtree(profile, ignore_errors=True)
+    raise RuntimeError("原生模式三次都没过验证：%s" % (str(last_error)[:80] if last_error else ""))
 
 
 async def run_browser(url, target, proxy, log, shot_dir=None):
