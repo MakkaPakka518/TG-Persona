@@ -92,6 +92,7 @@ def load_backend():
     tree = ast.parse(SOURCE.read_text(encoding='utf-8'), filename=str(SOURCE))
     safe_assignments = {'SESSION_TTL', 'CAPTCHA_TTL', 'AUTH_CACHE_MAX', 'CAPTCHA_CACHE_MAX',
                         'RL_WINDOW', 'RL_MAX', 'RL_BLOCK', 'CAPTCHA_AFTER', '_CAPTCHA_FONT', 'MAX_TEST_IMAGE',
+                        'CF_RETRY_GAP', 'CF_MAX_TRIES',
                         '_AUTO_COLS', 'RETRY_BASE', 'GLOBAL_SETTING_KEYS', 'SETTING_KEYS', 'DEFAULTS', '_TZ_FALLBACK', '_failure_context',
                          'DEFAULT_SIGNIN_IMAGE_PROMPT', 'DEFAULT_AI_FLOCK_PROMPT', 'DEFAULT_REGISTRATION_AI_FLOCK_PROMPT',
                          '_FLOCK_SKILL_DEFAULTS', 'AI_FLOCK_CONTEXT_MESSAGES', 'AI_FLOCK_MESSAGE_CHARS',

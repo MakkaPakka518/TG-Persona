@@ -390,3 +390,190 @@ class ButtonPickTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TurnstileWaitTests(unittest.TestCase):
+    """state=none 不等于通过：必须以按钮可用或拿到 token 为准。"""
+
+    def _run(self, enabled_at, timeout=6, click_after=40, state='none'):
+        import asyncio
+        import time
+        from unittest import mock
+
+        calls = {'click': [], 'enabled_checks': 0}
+        start = time.monotonic()
+
+        async def fake_enabled(page, text):
+            calls['enabled_checks'] += 1
+            return calls['enabled_checks'] >= enabled_at
+
+        async def fake_click(page, log):
+            calls['click'].append(time.monotonic() - start)
+            return True
+
+        async def fake_state(page):
+            return state, ''
+
+        async def fake_token(page):
+            return ''
+
+        async def fake_any(page, target):
+            return '', None
+
+        logs = []
+        target = {'confirm': '立即签到'}
+        with mock.patch.object(cf_signin, '_confirm_enabled', fake_enabled), \
+                mock.patch.object(cf_signin, '_any_confirm_button', fake_any), \
+                mock.patch.object(cf_signin, '_click_turnstile', fake_click), \
+                mock.patch.object(cf_signin, '_turnstile_state', fake_state), \
+                mock.patch.object(cf_signin, '_turnstile_token', fake_token):
+            ready = asyncio.run(cf_signin._wait_confirm_ready(
+                None, target, logs.append, timeout=timeout, click_after=click_after))
+        return ready, calls, logs
+
+    def test_none_state_without_enabled_button_is_not_ready(self):
+        ready, calls, logs = self._run(enabled_at=999, timeout=4, click_after=99)
+        self.assertFalse(ready)
+        self.assertEqual(calls['click'], [])
+        self.assertFalse([m for m in logs if '没有 Turnstile' in m])
+
+    def test_ready_only_after_button_becomes_enabled(self):
+        ready, calls, logs = self._run(enabled_at=3, timeout=10, click_after=99)
+        self.assertTrue(ready)
+        self.assertEqual(calls['click'], [])
+
+    def test_no_clicking_before_click_after(self):
+        ready, calls, logs = self._run(enabled_at=999, timeout=5, click_after=3)
+        self.assertFalse(ready)
+        self.assertTrue(calls['click'])
+        self.assertGreaterEqual(min(calls['click']), 2.9)
+
+
+class SuccessWordTests(unittest.TestCase):
+    def test_configured_keyword_hits(self):
+        self.assertTrue(cf_signin._hit_success('签到成功！获得 5 Coin', {'success_kw': '签到成功'}))
+
+    def test_duplicate_signin_counts_as_success(self):
+        text = '{"detail":"您今天已经签到过了，再签到剁掉你的小鸡鸡"}'
+        self.assertTrue(cf_signin._hit_success(text, {'success_kw': '签到成功,今日已签到'}))
+
+    def test_turnstile_hint_is_not_success(self):
+        text = '每日签到 点击按钮完成签到 ，获取币子奖励！ 请先完成人机验证'
+        self.assertFalse(cf_signin._hit_success(text, {'success_kw': '签到成功,今日已签到'}))
+
+
+class CfWindowTests(unittest.TestCase):
+    def test_default_window_is_0830_0900(self):
+        row = cf_signin.normalize_target({'bot': '@Levildebot'})
+        self.assertEqual(row['run_at'], '08:30')
+        self.assertEqual(row['run_end'], '09:00')
+        self.assertFalse(row['auto'])
+        self.assertEqual(cf_signin.window_of(row), (8 * 60 + 30, 9 * 60))
+
+    def test_time_is_normalized_and_invalid_falls_back(self):
+        row = cf_signin.normalize_target({'bot': '@Levildebot', 'run_at': '7:05', 'run_end': '乱填'})
+        self.assertEqual(row['run_at'], '07:05')
+        self.assertEqual(row['run_end'], '09:00')
+
+    def test_end_before_start_gets_30_minutes(self):
+        self.assertEqual(cf_signin.window_of({'run_at': '10:00', 'run_end': '09:00'}),
+                         (600, 630))
+
+    def test_plan_minute_is_stable_and_inside_window(self):
+        row = cf_signin.normalize_target({'bot': '@Levildebot', 'run_at': '08:30', 'run_end': '09:30'}, 'tid1')
+        first = cf_signin.plan_minute(row, '2026-12-02')
+        self.assertEqual(first, cf_signin.plan_minute(row, '2026-12-02'))
+        self.assertTrue(8 * 60 + 30 <= first < 9 * 60 + 30)
+        other = cf_signin.plan_minute(dict(row, id='tid2'), '2026-12-02')
+        self.assertTrue(8 * 60 + 30 <= other < 9 * 60 + 30)
+
+    def test_auto_flag_round_trips(self):
+        row = cf_signin.normalize_target({'bot': '@Levildebot', 'auto': True}, 'tid1')
+        self.assertTrue(row['auto'])
+        again = cf_signin.normalize_target(row, existing_id='tid1')
+        self.assertTrue(again['auto'])
+        self.assertEqual(again['run_at'], row['run_at'])
+
+
+class CfScheduleTickTests(unittest.TestCase):
+    """自动签到只在该跑的时候跑：到点、没成功过、没超次数。"""
+
+    def setUp(self):
+        self.b = load_backend()
+        self.tick = self.b['cf_schedule_tick']
+        self.globals = self.tick.__globals__
+        self.started = []
+
+    class _Guard:
+        def locked(self):
+            return False
+
+    class _Now:
+        def __init__(self, hour, minute):
+            self.hour = hour
+            self.minute = minute
+
+        def strftime(self, fmt):
+            return '2026-12-02'
+
+    def _run(self, targets, last, nowm):
+        from unittest import mock
+        with mock.patch.dict(self.globals, {
+            'get_runtime': lambda: object(),
+            '_cf_guard': self._Guard,
+            '_cf_run_state': lambda: {'running': False},
+            'now_local': lambda: self._Now(nowm // 60, nowm % 60),
+            '_cf_targets': lambda: targets,
+            '_cf_last': lambda: last,
+            '_cf_start': lambda target, dry, runtime=None: self.started.append(target['id']),
+        }):
+            self.tick()
+
+    def test_auto_off_does_nothing(self):
+        row = cf_signin.normalize_target({'bot': '@Levildebot', 'auto': False}, 't1')
+        self._run([row], {}, 24 * 60 - 1)
+        self.assertEqual(self.started, [])
+
+    def test_before_slot_does_nothing(self):
+        row = cf_signin.normalize_target({'bot': '@Levildebot', 'auto': True,
+                                          'run_at': '20:00', 'run_end': '21:00'}, 't1')
+        self._run([row], {}, 19 * 60)
+        self.assertEqual(self.started, [])
+
+    def test_at_slot_starts_once(self):
+        row = cf_signin.normalize_target({'bot': '@Levildebot', 'auto': True,
+                                          'run_at': '08:00', 'run_end': '23:00'}, 't1')
+        self._run([row], {}, 12 * 60)
+        self.assertEqual(self.started, ['t1'])
+
+    def test_success_today_skips(self):
+        row = cf_signin.normalize_target({'bot': '@Levildebot', 'auto': True,
+                                          'run_at': '08:00', 'run_end': '23:00'}, 't1')
+        self._run([row], {'t1': {'day': '2026-12-02', 'ok': True, 'ts': 1, 'tries': 1}}, 12 * 60)
+        self.assertEqual(self.started, [])
+
+    def test_failed_today_waits_for_gap(self):
+        import time as _time
+        row = cf_signin.normalize_target({'bot': '@Levildebot', 'auto': True,
+                                          'run_at': '08:00', 'run_end': '23:00'}, 't1')
+        fresh = {'t1': {'day': '2026-12-02', 'ok': False, 'ts': int(_time.time()) - 60, 'tries': 1}}
+        self._run([row], fresh, 12 * 60)
+        self.assertEqual(self.started, [])
+
+    def test_failed_today_retries_after_gap(self):
+        import time as _time
+        row = cf_signin.normalize_target({'bot': '@Levildebot', 'auto': True,
+                                          'run_at': '08:00', 'run_end': '23:00'}, 't1')
+        old = {'t1': {'day': '2026-12-02', 'ok': False,
+                      'ts': int(_time.time()) - 3600, 'tries': 1}}
+        self._run([row], old, 12 * 60)
+        self.assertEqual(self.started, ['t1'])
+
+    def test_two_failures_give_up_for_today(self):
+        import time as _time
+        row = cf_signin.normalize_target({'bot': '@Levildebot', 'auto': True,
+                                          'run_at': '08:00', 'run_end': '23:00'}, 't1')
+        old = {'t1': {'day': '2026-12-02', 'ok': False,
+                      'ts': int(_time.time()) - 3600, 'tries': 2}}
+        self._run([row], old, 12 * 60)
+        self.assertEqual(self.started, [])

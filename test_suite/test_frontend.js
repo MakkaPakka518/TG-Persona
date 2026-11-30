@@ -2753,6 +2753,20 @@ async function test(name,fn){
     const tab=html.slice(html.indexOf("if(t==='autos'){"));
     assert(tab.slice(0,120).includes("loadCf()"),"切到自动标签时要刷新 CF 签到目标");
   });
+  await test('CF 签到支持每日执行窗口与自动开关',async()=>{
+    assert(html.includes('id="cfRunAt"'),'表单要有窗口开始');
+    assert(html.includes('id="cfRunEnd"'),'表单要有窗口结束');
+    assert(html.includes('id="cfAuto"'),'表单要有自动签到开关');
+    assert(html.includes("openTimePicker('cfRunAt')"),'窗口开始要能弹时间选择器');
+    const save=js.slice(js.indexOf('async function saveCfTarget('),js.indexOf('async function delCfTarget('));
+    assert(save.includes('run_at:'),'保存要带 run_at');
+    assert(save.includes('run_end:'),'保存要带 run_end');
+    assert(save.includes('auto:'),'保存要带 auto');
+    const open=js.slice(js.indexOf('function openCfForm('),js.indexOf('function closeCfForm('));
+    assert(open.includes("$('#cfAuto').checked"),'编辑时要回填自动开关');
+    assert(js.includes("t.auto?('自动 '"),'卡片要显示自动窗口');
+    assert(html.includes('当天成功后不再重复'),'要说明当天不重复与重试规则');
+  });
   const declared=(fs.readFileSync(__filename,'utf8').match(/^\s*await test\(/gm)||[]).length;
   if(failures.length)throw new Error('前端回归失败 '+failures.length+' 项：'+failures.map(([n])=>n).join('；'));
   if(count!==declared)throw new Error('前端回归只执行了 '+count+' 项，文件里共 '+declared+' 项，有用例被静默跳过');

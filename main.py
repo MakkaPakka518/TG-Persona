@@ -11589,7 +11589,15 @@ async def _health_check_once():
     """
     runtime = get_runtime()
     checked_client = runtime.client
-    if checked_client is None or runtime.tg_state["phase"] not in ("ready", "error"):
+    if checked_client is None:
+        # 启动首连失败过的账号在这里补连一次，成功就正常往下走（finish_login 会重启各循环）。
+        if runtime.tg_state["phase"] == "error":
+            try:
+                await ensure_client()
+            except Exception as error:  # noqa: BLE001
+                log.debug("补连账号 %s 仍然失败: %s", runtime.id, str(error)[:120])
+        return
+    if runtime.tg_state["phase"] not in ("ready", "error"):
         return
     # 刚启动/刚登录的阶段先不做严格判定：此时连接和会话文件都还在初始化，
     # 一上来就 get_me 很容易被误判成失效。
@@ -11874,8 +11882,11 @@ async def lifespan(app):
             except Exception as error:
                 if runtime.client is not None:
                     runtime.tg_state.update(phase="error", err="自动连接暂时失败,后台继续复查")
-                log.warning("账号 %s 自动登录失败: %s", runtime.id, type(error).__name__)
-            if runtime.client is not None and (runtime.health_task is None or runtime.health_task.done()):
+                log.warning("账号 %s 自动登录失败: %s: %s", runtime.id, type(error).__name__,
+                            str(getattr(error, "detail", "") or error)[:200])
+            # 健康检查无条件起：启动首连失败时 client 还是 None，如果没有这个循环，
+            # 账号会一直卡在未登录，直到某次别的动作把它带起来。
+            if runtime.health_task is None or runtime.health_task.done():
                 runtime.health_task = runtime.spawn(health_loop())
 
     try:
@@ -11897,13 +11908,17 @@ async def lifespan(app):
         pending_cleanup_task = asyncio.create_task(cleanup_pending_accounts())
         digest_task = asyncio.create_task(notify_digest_loop())
         proxy_task = asyncio.create_task(proxy_pro_watch_loop())
+        # CF 签到定时器跟服务一起起：它只看「到点没到点」，不依赖手动登录那次 spawn，
+        # 否则重启后自动签到会静默停掉。
+        cf_task = asyncio.create_task(cf_schedule_loop())
         yield
     finally:
         for task in (locals().get("backup_task"), locals().get("unified_task"),
                      locals().get("knowledge_task"), locals().get("friends_task"),
                      locals().get("flock_task"),
                      locals().get("feedback_task"), locals().get("pending_cleanup_task"),
-                     locals().get("digest_task"), locals().get("proxy_task")):
+                     locals().get("digest_task"), locals().get("proxy_task"),
+                     locals().get("cf_task")):
             try:
                 task.cancel()
             except AttributeError:
@@ -12703,7 +12718,7 @@ async def finish_login(me=None):
                         ("housekeeping_task", housekeeping_loop), ("health_task", health_loop),
                         ("ai_learning_task", ai_learning_loop), ("durable_task", durable_tasks_loop),
                         ("summary_task", summary_loop)):
-        task = getattr(runtime, name)
+        task = getattr(runtime, name, None)
         if task is None or task.done():
             setattr(runtime, name, runtime.spawn(loop()))
     log.info("账号 %s 已登录: %s (id=%s)", runtime.id, runtime.tg_state["me"]["name"], me.id)
@@ -14680,17 +14695,19 @@ def _cf_run_snapshot():
             "started": job["started"], "finished": job["finished"]}
 
 
-async def _cf_run_worker(target, target_id, dry, emit):
+async def _cf_run_worker(target, target_id, dry, emit, runtime=None):
     """真正的签到流程，跑在后台任务里：关掉网页也不会中断。"""
     job = _cf_run_state()
     result = {"ok": False, "text": "", "shots": []}
     prepared = {}
     try:
         async with _cf_guard():
-            runtime = get_runtime()
+            runtime = runtime or get_runtime()
             emit("开始：%s（%s）" % (target.get("name") or target["bot"], target["bot"]))
+            emit("使用账号：%s" % ((runtime.tg_state.get("me") or {}).get("username") or runtime.id))
             async with runtime.lifecycle():
-                prepared = await cf_signin.prepare(runtime.client, target, emit, allow_click=not dry)
+                with use_runtime(runtime):
+                    prepared = await cf_signin.prepare(runtime.client, target, emit, allow_click=not dry)
             job["url"] = str(prepared.get("url") or "")
             job["signed"] = bool(prepared.get("signed"))
             if prepared.get("direct"):
@@ -14704,9 +14721,9 @@ async def _cf_run_worker(target, target_id, dry, emit):
                 proxy = proxy_for_account(runtime.id)
                 result = await asyncio.wait_for(
                     cf_signin.run_browser(prepared["url"], target, proxy, emit, shot_dir=str(CF_SHOTS)),
-                    timeout=180)
+                    timeout=420)
     except asyncio.TimeoutError:
-        emit("超时：浏览器流程超过 180 秒")
+        emit("超时：浏览器流程超过 420 秒")
         result = {"ok": False, "text": "执行超时", "shots": []}
     except Exception as error:  # noqa: BLE001
         emit("失败：%s" % str(error))
@@ -14720,12 +14737,80 @@ async def _cf_run_worker(target, target_id, dry, emit):
         job["finished"] = int(time.time())
         try:
             last = _cf_last()
+            prev = last.get(target_id) or {}
+            today = now_local().strftime("%Y-%m-%d")
+            tries = int(prev.get("tries") or 0) + 1 if prev.get("day") == today else 1
             last[target_id] = {"ts": int(time.time()), "ok": bool(result.get("ok")),
                                "text": str(result.get("text") or "")[:400], "shots": shots,
-                               "dry": dry, "steps": job["steps"][-12:]}
+                               "dry": dry, "day": today, "tries": tries,
+                               "steps": job["steps"][-12:]}
             set_setting("cf_last", json.dumps(last, ensure_ascii=False))
         except Exception:  # noqa: BLE001
             pass
+
+
+def _cf_start(target, dry, runtime=None):
+    """重置运行态并把签到交给后台任务；路由和定时都用这一个入口。"""
+    job = _cf_run_state()
+    job.update({"running": True, "id": target["id"], "dry": dry, "ok": None, "steps": [],
+                "text": "", "url": "", "signed": False, "shots": [],
+                "started": int(time.time()), "finished": 0})
+
+    def emit(message):
+        steps = job["steps"]
+        steps.append({"t": time.strftime("%H:%M:%S"), "msg": str(message)[:300]})
+        if len(steps) > 400:
+            del steps[:100]
+
+    asyncio.create_task(_cf_run_worker(target, target["id"], dry, emit, runtime))
+    return job
+
+
+CF_RETRY_GAP = 900         # 自动签到失败后 15 分钟再试
+CF_MAX_TRIES = 2           # 一天最多自动试 2 次
+
+
+def cf_schedule_tick():
+    """每分钟看一眼：到点的目标自动签一次。窗口内落点固定，重启不漂移。"""
+    if get_runtime() is None:
+        return
+    if _cf_guard().locked():
+        return
+    if _cf_run_state()["running"]:
+        return
+    current = now_local()
+    today = current.strftime("%Y-%m-%d")
+    nowm = current.hour * 60 + current.minute
+    last = _cf_last()
+    for target in _cf_targets():
+        if not target.get("auto"):
+            continue
+        rec = last.get(target["id"]) or {}
+        tries = int(rec.get("tries") or 0) if rec.get("day") == today else 0
+        if rec.get("day") == today:
+            if rec.get("ok"):
+                continue
+            if tries >= CF_MAX_TRIES:
+                continue
+            if (int(time.time()) - int(rec.get("ts") or 0)) < CF_RETRY_GAP:
+                continue
+        if nowm < cf_signin.plan_minute(target, today):
+            continue
+        try:
+            _cf_start(target, False)
+            log.info("CF 签到到点自动执行：%s", target.get("name") or target.get("bot"))
+        except Exception:
+            log.exception("CF 签到自动执行失败")
+        break
+
+
+async def cf_schedule_loop():
+    while True:
+        try:
+            cf_schedule_tick()
+        except Exception:
+            log.exception("CF 签到定时循环异常")
+        await asyncio.sleep(60)
 
 
 @app.post("/api/cf/run")
@@ -14737,25 +14822,21 @@ async def cf_run(body: dict):
     if not target:
         raise HTTPException(404, "目标不存在，请先保存")
     runtime = get_runtime()
+    account_id = str(body.get("account") or "")
+    if account_id and account_id != runtime.id:
+        picked = account_registry.accounts.get(account_id)
+        if picked is None or picked.closing:
+            raise HTTPException(404, "账号不存在")
+        runtime = picked
     if runtime.client is None or runtime.tg_state["phase"] != "ready":
-        raise HTTPException(409, "TG 尚未登录")
+        raise HTTPException(409, "这个账号的 TG 还没登录")
     if _cf_guard().locked():
         raise HTTPException(409, "已有一次 CF 签到在执行")
     job = _cf_run_state()
     if job["running"]:
         raise HTTPException(409, "已有一次 CF 签到在执行")
 
-    job.update({"running": True, "id": target_id, "dry": dry, "ok": None, "steps": [],
-                "text": "", "url": "", "signed": False, "shots": [],
-                "started": int(time.time()), "finished": 0})
-
-    def emit(message):
-        steps = job["steps"]
-        steps.append({"t": time.strftime("%H:%M:%S"), "msg": str(message)[:300]})
-        if len(steps) > 400:
-            del steps[:100]
-
-    asyncio.create_task(_cf_run_worker(target, target_id, dry, emit))
+    _cf_start(target, dry, runtime)
     return {"started": True, "job": _cf_run_snapshot()}
 
 
@@ -14764,9 +14845,12 @@ async def cf_run_status():
     return {"job": _cf_run_snapshot(), **_cf_payload()}
 
 
+# TODO(上线前删除)：/api/cf/link 是联调用的调试接口（把签名链接发到账号收藏夹，
+# 方便在真机上手动点一次、抓包对比）。正式发布 1.39.x 之前必须连同这段路由一起删掉，
+# 前端没有入口，只有一个后端接口。
 @app.post("/api/cf/link")
 async def cf_send_link(body: dict):
-    """只取签名地址，并把它发到这个账号的「收藏夹」，方便在手机上自己点一次。
+    """【仅联调】只取签名地址，并把它发到这个账号的「收藏夹」，方便在手机上自己点一次。
 
     body.account 可指定账号 id（不填就是面板当前账号），用来让小号也走一遍。
     """

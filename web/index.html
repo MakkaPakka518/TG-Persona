@@ -2802,6 +2802,12 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <label for="cfPanel">面板关键词（逗号分隔，用于确认拿到的是功能面板）</label><input type="text" id="cfPanel" maxlength="120" value="请选择功能,用户面板">
           <label for="cfStart">开始命令</label><input type="text" id="cfStart" maxlength="60" value="/start">
           <label for="cfSuccess">成功关键词（逗号分隔）</label><input type="text" id="cfSuccess" maxlength="200" value="签到成功,今日已签到">
+          <div class="flex">
+            <div><label>每天执行窗口(开始)</label><input type="text" id="cfRunAt" value="08:30" readonly onclick="openTimePicker('cfRunAt')"></div>
+            <div><label>窗口(结束)</label><input type="text" id="cfRunEnd" value="09:00" readonly onclick="openTimePicker('cfRunEnd')"></div>
+          </div>
+          <label class="check"><input type="checkbox" id="cfAuto"> 每天在窗口内自动签到</label>
+          <div class="hint">窗口内随机一个时刻执行，同一天固定、重启不漂移；当天成功后不再重复，失败最多再试 1 次。结束要晚于开始，不支持跨天。</div>
           <div class="hint">只对「签到按钮是打开小程序的 webview 按钮」有效；纯回调按钮的站用上面的「BOT 签到」。验证 token 一次性，失败请重跑一次，不要连点。</div>
           <div class="flex" style="margin-top:14px"><button class="btn" type="submit">保存</button><button class="ghost" type="button" onclick="closeCfForm()">取消</button><button class="ghost" type="button" onclick="fillCfPreset()">填入 Levilde 示例</button></div>
         </form></div></div>
@@ -6193,7 +6199,7 @@ function renderCf(){
     return `<div class="card auto-card">
       <div class="auto-top">
         <div class="grow"><div class="auto-title">${esc(t.name||t.bot)}</div>
-          <div class="s" style="font-size:10px">${esc(t.bot)} · 按钮「${esc(t.btn_kw)}」→「${esc(t.confirm)}」</div>
+          <div class="s" style="font-size:10px">${esc(t.bot)} · ${t.auto?('自动 '+esc(t.run_at||'08:30')+'–'+esc(t.run_end||'09:00')):'手动'} · 按钮「${esc(t.btn_kw)}」→「${esc(t.confirm)}」</div>
           <div class="s" style="font-size:10px">${when} ${state}${detail?(' · '+esc(detail)):''}</div>
         </div>
       </div>
@@ -6224,6 +6230,9 @@ function openCfForm(id){
   $('#cfPanel').value=t?t.panel_kw:'请选择功能,用户面板';
   $('#cfStart').value=t?t.start_cmd:'/start';
   $('#cfSuccess').value=t?t.success_kw:'签到成功,今日已签到';
+  $('#cfRunAt').value=t?(t.run_at||'08:30'):'08:30';
+  $('#cfRunEnd').value=t?(t.run_end||'09:00'):'09:00';
+  $('#cfAuto').checked=!!(t&&t.auto);
   $('#af-cf').classList.add('show');
 }
 function closeCfForm(){
@@ -6241,6 +6250,9 @@ function fillCfPreset(){
   $('#cfPanel').value=t.panel_kw||'请选择功能,用户面板';
   $('#cfStart').value=t.start_cmd||'/start';
   $('#cfSuccess').value=t.success_kw||'签到成功,今日已签到';
+  $('#cfRunAt').value=t.run_at||'08:30';
+  $('#cfRunEnd').value=t.run_end||'09:00';
+  $('#cfAuto').checked=!!t.auto;
 }
 async function saveCfTarget(){
   const body={
@@ -6251,7 +6263,10 @@ async function saveCfTarget(){
     panel_kw:$('#cfPanel').value.trim(),
     btn_kw:$('#cfBtn').value.trim(),
     confirm:$('#cfConfirm').value.trim(),
-    success_kw:$('#cfSuccess').value.trim()
+    success_kw:$('#cfSuccess').value.trim(),
+    run_at:$('#cfRunAt').value.trim()||'08:30',
+    run_end:$('#cfRunEnd').value.trim()||'09:00',
+    auto:$('#cfAuto').checked
   };
   const wasEditing=!!cfEditingId;
   try{

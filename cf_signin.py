@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -43,7 +44,8 @@ WEBAPP_UA = (
     "(KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
 )
 
-TARGET_FIELDS = ("id", "name", "bot", "start_cmd", "panel_kw", "btn_kw", "confirm", "success_kw")
+TARGET_FIELDS = ("id", "name", "bot", "start_cmd", "panel_kw", "btn_kw", "confirm", "success_kw",
+                 "auto", "run_at", "run_end")
 
 DEFAULTS = {
     "name": "",
@@ -53,6 +55,8 @@ DEFAULTS = {
     "btn_kw": "签到",
     "confirm": "立即签到",
     "success_kw": "签到成功,今日已签到,已签到",
+    "run_at": "08:30",
+    "run_end": "09:00",
 }
 
 # 默认预置（只作为「填入示例」，不自动落库）
@@ -86,6 +90,45 @@ def _text(raw, key, default, limit):
     return (value or default)[:limit]
 
 
+def clock_minutes(text, default=None):
+    """HH:MM（也接受 H:MM）→ 当天分钟数；非法返回 default。"""
+    value = str(text or "").strip()
+    match = re.fullmatch(r"(\d{1,2}):(\d{2})", value)
+    if not match:
+        return default
+    hour, minute = int(match.group(1)), int(match.group(2))
+    if not (0 <= hour <= 24 and 0 <= minute <= 59):
+        return default
+    return min(hour * 60 + minute, 24 * 60)
+
+
+def _clock_text(value, default):
+    minutes = clock_minutes(value, None)
+    if minutes is None:
+        return default
+    return "%02d:%02d" % (minutes // 60, minutes % 60)
+
+
+def window_of(target):
+    """返回 (开始分钟, 结束分钟)。结束没填或比开始早就按开始后 30 分钟算。"""
+    target = target or {}
+    start = clock_minutes(target.get("run_at"), 8 * 60 + 30)
+    raw_end = str(target.get("run_end") or "").strip()
+    end = clock_minutes(raw_end, 0) if raw_end else 0
+    if not end or end <= start:
+        end = min(start + 30, 24 * 60)
+    if end <= start:
+        end = min(start + 1, 24 * 60)
+    return start, end
+
+
+def plan_minute(target, day):
+    """同一天同一目标固定随机落点：进程重启也不会漂移，也不踩整点。"""
+    start, end = window_of(target)
+    rng = random.Random("cfsignin-%s-%s" % (day, (target or {}).get("id") or ""))
+    return rng.randrange(start, max(start + 1, end))
+
+
 def normalize_target(raw, existing_id=""):
     """把一条前端提交的配置整理成可入库的结构；非法直接抛 ValueError。"""
     raw = raw if isinstance(raw, dict) else {}
@@ -103,6 +146,9 @@ def normalize_target(raw, existing_id=""):
     row["btn_kw"] = _text(raw, "btn_kw", DEFAULTS["btn_kw"], 40)
     row["confirm"] = _text(raw, "confirm", DEFAULTS["confirm"], 40)
     row["success_kw"] = _text(raw, "success_kw", DEFAULTS["success_kw"], 200)
+    row["auto"] = bool(raw.get("auto"))
+    row["run_at"] = _clock_text(raw.get("run_at"), DEFAULTS["run_at"])
+    row["run_end"] = _clock_text(raw.get("run_end"), DEFAULTS["run_end"])
     row["name"] = row["name"] or row["bot"].lstrip("@")
     row["id"] = existing_id or uuid.uuid4().hex[:10]
     return row
@@ -993,17 +1039,28 @@ async def _page_text(page):
         return ""
 
 
+SUCCESS_FALLBACK = ("签到成功", "已经签到", "已签到", "今日已签到")
+
+
 def _hit_success(text, target):
+    """先按用户配的关键词，再兜底「已经签到」这类重复签到的提示（重复也算签到成功）。"""
     words = _split(target.get("success_kw"))
-    return any(word in text for word in words) if words else False
+    if any(word in text for word in words):
+        return True
+    return any(word in text for word in SUCCESS_FALLBACK if word not in words)
 
 
-async def _wait_confirm_ready(page, target, log, timeout=45):
-    """三种情况都伺候：自己就验证好了 / 要手动点勾 / 干脆没有验证。"""
+async def _wait_confirm_ready(page, target, log, timeout=45, click_after=40):
+    """三种情况都伺候：自己就验证好了 / 要手动点勾 / 干脆没有验证。
+
+    click_after 之前先纯等：Turnstile 接管后常要几十秒自己走完，过早去点勾
+    反而把它拖在「请先完成人机验证」。
+    """
     clicks = 0
     last_note = ""
     confirm_text = str(target.get("confirm") or "立即签到")
-    deadline = time.monotonic() + timeout
+    started = time.monotonic()
+    deadline = started + timeout
     while time.monotonic() < deadline:
         state, detail = await _turnstile_state(page)
         enabled = await _confirm_enabled(page, confirm_text) or bool((await _any_confirm_button(page, target))[1])
@@ -1011,7 +1068,7 @@ async def _wait_confirm_ready(page, target, log, timeout=45):
             log("Turnstile 已通过（自动通过）")
             return True
         if state == "none" and enabled:
-            log("页面没有 Turnstile，按钮已可用")
+            log("没检测到 Turnstile 控件，按钮已可用")
             return True
         if state == "fail" and detail and detail != last_note:
             last_note = detail
@@ -1022,7 +1079,7 @@ async def _wait_confirm_ready(page, target, log, timeout=45):
         if token:
             log("拿到 Turnstile token（%d 位）" % len(token))
             return True
-        if clicks < 3 and (time.monotonic() - deadline + timeout) > 3:
+        if clicks < 3 and (time.monotonic() - started) >= click_after:
             if await _click_turnstile(page, log):
                 clicks += 1
                 log("人机验证点击次数：%d" % clicks)
@@ -1153,7 +1210,7 @@ async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir
     import tempfile
 
     last_error = None
-    for attempt, wait in enumerate((14, 20, 26), 1):
+    for attempt, wait in enumerate((12, 18), 1):
         port = _free_port()
         profile = tempfile.mkdtemp(prefix="cf-chrome-")
         args = [
@@ -1190,16 +1247,18 @@ async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir
             state, _ = await _turnstile_state(page)
             token = await _turnstile_token(page)
             log("接管时验证状态：%s%s" % (state, "，已拿到 token" if token else ""))
-            if state in ("ok", "none") or token:
+            # state=none 只说明这一刻没看到 Turnstile 的 iframe（页面可能还没渲染完），
+            # 不能当成已通过；要以「按钮真的可用 / 真的拿到 token」为准。
+            cookies = []
+            try:
+                cookies = sorted({item.get("name") for item in await context.cookies() if item.get("name")})
+            except Exception:  # noqa: BLE001
+                pass
+            log("Cookie：%s" % (", ".join(cookies) if cookies else "无（没有 cf_clearance）"))
+            if await _wait_confirm_ready(page, target, log, timeout=110):
                 log("验证已通过，开始点签到")
                 return await _drive_page(page, url, target, log, shot_dir, shots, navigate=False)
-            if await _click_turnstile(page, log):
-                await asyncio.sleep(9)
-                state, _ = await _turnstile_state(page)
-                token = await _turnstile_token(page)
-                log("补点勾后状态：%s%s" % (state, "，已拿到 token" if token else ""))
-                if state in ("ok", "none") or token:
-                    return await _drive_page(page, url, target, log, shot_dir, shots, navigate=False)
+            state, _ = await _turnstile_state(page)
             last_error = RuntimeError("Turnstile 没通过（状态 %s）" % state)
         except Exception as error:  # noqa: BLE001
             last_error = error
@@ -1235,6 +1294,10 @@ async def run_browser(url, target, proxy, log, shot_dir=None):
     proxy_cfg = _proxy_of(proxy)
     log("环境：%s，浏览器 %s" % ("有头 + Xvfb" if display else "无头（没有 Xvfb）",
                              chromium_version(chrome) or chrome))
+    if proxy_cfg:
+        log("出口：代理 %s" % (proxy_cfg.get("label") or proxy_cfg.get("server") or ""))
+    else:
+        log("出口：本机直连")
     shots = []
     async with async_playwright() as pw:
         if display and not (proxy_cfg or {}).get("username"):
