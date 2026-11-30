@@ -37,9 +37,47 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(node["security"], "tls")
 
     def test_rejects_unknown_scheme(self):
-        for link in ("", "ss://abc", "trojan://x@y:443", "vless://"):
+        for link in ("", "ss://abc", "trojan://y:443", "vless://", "ssr://abc", "foo://bar"):
             with self.assertRaises(ValueError):
                 px.parse_link(link)
+
+    def test_parse_trojan(self):
+        node = px.parse_link("trojan://pw%40x@tj.example.com:8443?sni=tj.example.com&type=ws&path=%2Ftr#TROJAN%20A")
+        self.assertEqual(node["protocol"], "trojan")
+        self.assertEqual(node["password"], "pw@x")
+        self.assertEqual(node["port"], 8443)
+        self.assertEqual(node["security"], "tls")
+        self.assertEqual(node["network"], "ws")
+        self.assertEqual(node["ws_path"], "/tr")
+        self.assertIn("TROJAN", node["name"])
+
+    def test_parse_ss_sip002_and_legacy(self):
+        sip = px.parse_link("ss://YWVzLTEyOC1nY206cHcx@1.2.3.4:8388#SS%20A")
+        self.assertEqual(sip["protocol"], "ss")
+        self.assertEqual(sip["cipher"], "aes-128-gcm")
+        self.assertEqual(sip["password"], "pw1")
+        self.assertEqual(sip["port"], 8388)
+        raw = base64.urlsafe_b64encode(b"chacha20-ietf-poly1305:pw2@5.6.7.8:8389").decode().rstrip("=")
+        legacy = px.parse_link("ss://" + raw + "#SS%20B")
+        self.assertEqual((legacy["host"], legacy["port"]), ("5.6.7.8", 8389))
+        self.assertEqual(legacy["cipher"], "chacha20-ietf-poly1305")
+
+    def test_parse_hysteria_family(self):
+        hy2 = px.parse_link("hysteria2://token@hy.example.com:443?sni=hy.example.com&obfs=salamander&obfs-password=ob#HY2")
+        self.assertEqual(hy2["protocol"], "hysteria2")
+        self.assertEqual(hy2["password"], "token")
+        self.assertEqual(hy2["obfs"], "salamander")
+        hy1 = px.parse_link("hysteria://hy1.example.com:443?auth=a1&peer=hy1.example.com&upmbps=30&downmbps=60#HY1")
+        self.assertEqual(hy1["protocol"], "hysteria")
+        self.assertEqual(hy1["password"], "a1")
+        self.assertEqual(hy1["up_mbps"], 30)
+
+    def test_parse_tuic(self):
+        node = px.parse_link("tuic://uuid-1:pw@tu.example.com:443?sni=tu.example.com&congestion_control=bbr#TUIC")
+        self.assertEqual(node["protocol"], "tuic")
+        self.assertEqual(node["uuid"], "uuid-1")
+        self.assertEqual(node["password"], "pw")
+        self.assertEqual(node["congestion_control"], "bbr")
 
 
 class ConfigTests(unittest.TestCase):
@@ -199,12 +237,23 @@ class SubscriptionTests(unittest.TestCase):
 
     def test_plain_list_marks_unsupported(self):
         body = "vless://" + "a" * 8 + "-1111-2222-3333-" + "b" * 12 + "@h.example.com:443?encryption=none&security=tls#A\n" \
-               "trojan://pw@t.example.com:443#T\nss://YWVzOnB3@1.2.3.4:8388#S\n"
+               "trojan://pw@t.example.com:443?sni=t.example.com#T\nss://YWVzLTEyOC1nY206cHc@1.2.3.4:8388#S\n" \
+               "ssr://c2VydmVyOjgzODg6b3JpZ2luOmFlcy0yNTYtY2ZiOnBsYWluOmNHRnpjdw\n" \
+               "hysteria2://tok@hy.example.com:443#H\n"
         nodes = px.parse_subscription_text(body)
-        self.assertEqual(len(nodes), 3)
-        self.assertTrue(nodes[0]["supported"])
-        self.assertFalse(nodes[1]["supported"])
+        self.assertEqual(len(nodes), 5)
+        self.assertEqual([n["supported"] for n in nodes], [True, True, True, False, True])
         self.assertEqual(nodes[1]["protocol"], "trojan")
+        self.assertEqual(nodes[3]["protocol"], "ssr")
+        self.assertIn("移除", nodes[3]["note"])
+        self.assertEqual(nodes[4]["kernels"], ["sing-box"])
+
+    def test_protocol_matrix(self):
+        self.assertEqual(px.protocol_kernels("hysteria2"), ["sing-box"])
+        self.assertEqual(px.protocol_kernels("trojan"), ["xray", "sing-box"])
+        self.assertEqual(px.protocol_kernels("ssr"), [])
+        self.assertTrue(px.protocol_supported("ss", "xray"))
+        self.assertFalse(px.protocol_supported("hysteria2", "xray"))
 
     def test_clash_yaml(self):
         text = """
@@ -241,8 +290,8 @@ proxies:
 """
         nodes = px.parse_clash_proxies(text)
         self.assertEqual([n["protocol"] for n in nodes], ["vless", "vmess", "ss"])
-        self.assertTrue(nodes[0]["supported"] and nodes[1]["supported"])
-        self.assertFalse(nodes[2]["supported"])
+        self.assertTrue(all(n["supported"] for n in nodes))
+        self.assertEqual(px.parse_link(nodes[2]["link"])["cipher"], "aes-128-gcm")
         parsed = px.parse_link(nodes[0]["link"])
         self.assertEqual(parsed["host"], "jp.example.com")
         self.assertEqual(parsed["network"], "ws")
@@ -255,3 +304,70 @@ proxies:
     def test_subscription_text_with_bom(self):
         nodes = px.parse_subscription_text("\ufeff" + VLESS)
         self.assertEqual(len(nodes), 1)
+
+
+class MultiProtocolConfigTests(unittest.TestCase):
+    LINKS = {
+        "trojan": "trojan://pw@tj.example.com:443?sni=tj.example.com#TJ",
+        "ss": "ss://YWVzLTEyOC1nY206cHc@1.2.3.4:8388#SS",
+        "hysteria2": "hysteria2://tok@hy.example.com:443?sni=hy.example.com#H2",
+        "hysteria": "hysteria://hy1.example.com:443?auth=a1&peer=hy1.example.com&upmbps=30&downmbps=60#H1",
+        "tuic": "tuic://uuid-1:pw@tu.example.com:443?sni=tu.example.com#TU",
+    }
+
+    def _nodes(self, *protos):
+        return [dict(px.parse_link(self.LINKS[p]), id="n_" + p, local_port=20100 + i)
+                for i, p in enumerate(protos)]
+
+    def test_xray_builds_trojan_and_ss(self):
+        cfg = px.build_xray_config(self._nodes("trojan", "ss"))
+        trojan = next(o for o in cfg["outbounds"] if o["tag"] == "out-n_trojan")
+        self.assertEqual(trojan["protocol"], "trojan")
+        self.assertEqual(trojan["settings"]["servers"][0]["password"], "pw")
+        self.assertEqual(trojan["streamSettings"]["tlsSettings"]["serverName"], "tj.example.com")
+        ss = next(o for o in cfg["outbounds"] if o["tag"] == "out-n_ss")
+        self.assertEqual(ss["protocol"], "shadowsocks")
+        self.assertEqual(ss["settings"]["servers"][0]["method"], "aes-128-gcm")
+
+    def test_xray_refuses_hysteria(self):
+        with self.assertRaises(ValueError):
+            px.build_xray_config(self._nodes("hysteria2"))
+
+    def test_singbox_builds_every_supported_protocol(self):
+        cfg = px.build_singbox_config(self._nodes(*self.LINKS.keys()))
+        by_tag = {o["tag"]: o for o in cfg["outbounds"]}
+        self.assertEqual(by_tag["out-n_trojan"]["password"], "pw")
+        self.assertEqual(by_tag["out-n_ss"]["type"], "shadowsocks")
+        self.assertEqual(by_tag["out-n_ss"]["method"], "aes-128-gcm")
+        self.assertEqual(by_tag["out-n_hysteria2"]["type"], "hysteria2")
+        self.assertEqual(by_tag["out-n_hysteria2"]["password"], "tok")
+        self.assertEqual(by_tag["out-n_hysteria"]["type"], "hysteria")
+        self.assertEqual(by_tag["out-n_hysteria"]["auth_str"], "a1")
+        self.assertEqual(by_tag["out-n_hysteria"]["up_mbps"], 30)
+        self.assertEqual(by_tag["out-n_tuic"]["type"], "tuic")
+        self.assertEqual(by_tag["out-n_tuic"]["uuid"], "uuid-1")
+        self.assertEqual(by_tag["out-n_tuic"]["tls"]["alpn"], ["h3"])
+
+    def test_nodes_for_flavor_drops_what_kernel_cannot_run(self):
+        nodes = self._nodes("trojan", "hysteria2", "tuic")
+        kept, skipped = px.nodes_for_flavor("xray", nodes)
+        self.assertEqual([n["id"] for n in kept], ["n_trojan"])
+        self.assertEqual(len(skipped), 2)
+        kept2, skipped2 = px.nodes_for_flavor("sing-box", nodes)
+        self.assertEqual(len(kept2), 3)
+        self.assertEqual(skipped2, [])
+
+    def test_clash_converts_trojan_ss_hysteria2_tuic(self):
+        text = """
+proxies:
+  - {name: TJ, type: trojan, server: tj.example.com, port: 443, password: pw, sni: tj.example.com}
+  - {name: SS, type: ss, server: 1.2.3.4, port: 8388, cipher: aes-128-gcm, password: pw}
+  - {name: H2, type: hysteria2, server: hy.example.com, port: 443, password: tok, sni: hy.example.com}
+  - {name: TU, type: tuic, server: tu.example.com, port: 443, uuid: u1, password: pw, sni: tu.example.com}
+"""
+        nodes = px.parse_clash_proxies(text)
+        self.assertEqual([n["protocol"] for n in nodes], ["trojan", "ss", "hysteria2", "tuic"])
+        self.assertTrue(all(n["supported"] for n in nodes))
+        self.assertEqual(px.parse_link(nodes[0]["link"])["password"], "pw")
+        self.assertEqual(px.parse_link(nodes[2]["link"])["protocol"], "hysteria2")
+        self.assertEqual(px.parse_link(nodes[3]["link"])["uuid"], "u1")

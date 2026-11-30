@@ -303,6 +303,18 @@ location / {
 - README 新增「界面预览」：总览「功能演示」轮播动图（22fps，约 2MB）与像素、专注、手绘三套顶栏浅色/深色截图，图片放在 `assets/preview/`。
 - 纯文档与截图变更，不占版本号；代码版本以 `VERSION` 为准。
 
+## 1.37.0：Pro 出口补齐协议（Trojan / SS / Hysteria / Hysteria2 / TUIC）
+
+- 之前只有 VLESS / VMess 能转，是因为配置生成只写了这两种；这一版把两家内核原生支持的协议都接上，**协议实现全部交给内核**，我们只负责把链接翻成内核认的配置，不自己实现任何加密或传输。
+- Xray-core 能吃：VLESS、VMess、Trojan、Shadowsocks（都支持 TLS / REALITY / WS 该有的组合）。
+- sing-box 多两种：在同样四种之外还有 Hysteria（v1）、Hysteria2、TUIC；这四种之外的东西它也不吃，所以装它才值得。
+- 面板改成「按当前内核说话」：两个内核卡上直接列出各自支持的协议清单；订阅候选列表的「可转」计数和「加入」按钮跟着当前内核走——当前是 xray 却选了 Hysteria2 节点，按钮会写「需 sing-box」并提示先切内核，不再笼统标「不支持」。
+- 混着加节点不会炸：切换内核或节点里混入当前内核跑不了的协议时，内核只加载它能跑的，跑不了的节点在日志里列名字跳过，而不是整个内核起不来。
+- SSR 就是真的两家都不支持（Xray 与 sing-box 都已移除 ShadowsocksR），候选列表会写清原因；带 `plugin` 的 SS 也一样（obfs / v2ray-plugin 属于插件层，暂不转）。
+- **真内核验过**：在临时目录装官方 xray 26.11.9 与 sing-box 1.14.6，用生成的配置跑 `xray -test` 与 `sing-box check` 全部 OK；再实跑一遍，xray 的 4 个本地口、sing-box 的 7 个本地口全部在 127.0.0.1 上监听成功。顺手修了一个真问题：sing-box 的 REALITY 出站强制要 uTLS，机场链接不带 `fp` 时会直接报 `uTLS is required by reality client`，现在缺省补 `chrome`。
+- 以后内核升级加新协议，面板这边只要在协议表里加一行；已支持的协议由内核自己演进，不用我们跟着改。
+- 回归：多协议单测新增 10 项（trojan / ss / hy1 / hy2 / tuic 解析、xray 与 sing-box 出站生成、xray 拒绝 Hysteria、按内核过滤节点、Clash 四种协议转换、协议矩阵），订阅与 Pro 相关共 28 项通过；前端 312 项通过。
+
 ## 1.36.0：机场订阅（先出候选节点，选中才占端口）
 
 - 「出口 IP」Pro 档内新增「机场订阅」：存订阅链接与备注名，点「拉取」直接向机场要节点，不用先手工抄链接。

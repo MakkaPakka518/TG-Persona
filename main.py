@@ -14862,6 +14862,9 @@ def _pro_payload():
             "detected": {k: {"version": v.get("version"), "path": v.get("path"), "source": v.get("source")}
                          for k, v in detected.items()},
             "meta": proxy_kernel.KERNEL_META,
+            "protocols": proxy_kernel.KERNEL_PROTOCOLS[flavor],
+            "matrix": {f: list(p) for f, p in proxy_kernel.KERNEL_PROTOCOLS.items()},
+            "titles": proxy_kernel.PROTOCOL_TITLES,
         },
         "runtime": status,
         "nodes": [{"id": n["id"], "name": n["name"], "protocol": n["protocol"],
@@ -14921,6 +14924,13 @@ async def save_proxy_pro_nodes(body: dict):
             parsed = proxy_kernel.parse_link(item.get("link") or "")
         except ValueError as error:
             raise HTTPException(400, "第 %d 个节点：%s" % (index, error)) from None
+        flavor = proxy_pro_kernel()
+        if parsed["protocol"] == "ss" and parsed.get("plugin"):
+            raise HTTPException(400, "第 %d 个节点：带 plugin 的 SS 暂不支持，换掉 plugin 再试" % index)
+        if not proxy_kernel.protocol_supported(parsed["protocol"], flavor):
+            raise HTTPException(400, "第 %d 个节点：%s 要 %s 内核才跑，先在上方把内核切过去再加" % (
+                index, proxy_kernel.PROTOCOL_TITLES.get(parsed["protocol"], parsed["protocol"]),
+                " / ".join(proxy_kernel.KERNEL_META[k]["title"] for k in proxy_kernel.protocol_kernels(parsed["protocol"]))))
         node_id = str(item.get("id") or "").strip()[:32] or "p" + secrets.token_hex(5)
         if node_id in seen:
             raise HTTPException(400, "节点 ID 重复")

@@ -33,18 +33,57 @@ KERNEL_META = {
     "xray": {
         "title": "Xray-core",
         "repo": "XTLS/Xray-core",
-        "pros": "协议最全（VLESS/VMess/Trojan/SS，含 REALITY、XTLS），节点链接基本拿来就用",
-        "cons": "配置是 JSON 手写风格，参数多，日志偏硬核",
+        "pros": "VLESS / VMess / Trojan / SS，含 REALITY 与 XTLS；机场给的这四类链接基本拿来就用",
+        "cons": "不支持 Hysteria2 / TUIC（这两类得换 sing-box）；配置是 JSON 手写风格，参数多",
         "size": "二进制约 35 MB，常驻内存 25–60 MB",
     },
     "sing-box": {
         "title": "sing-box",
         "repo": "SagerNet/sing-box",
-        "pros": "一套配置吃多种协议（含 Hysteria/TUIC），配置结构较直观",
-        "cons": "体积和内存更大，版本迭代快、字段时有变更，冷门 xray 参数不支持",
+        "pros": "覆盖面最广：VLESS / VMess / Trojan / SS 之外还有 Hysteria2 / TUIC，一套配置吃下来",
+        "cons": "体积和内存更大，版本迭代快、字段时有变更，个别 xray 专有参数（如 XTLS 私有流控）不支持",
         "size": "二进制约 50 MB，常驻内存 40–90 MB",
     },
 }
+
+# 各内核真正能跑的协议。写清楚的原因：SSR 已被两家内核移除，Hysteria2 / TUIC 只有 sing-box 能吃，
+# 面板上不能笼统说「都支持」，也不能把用户能用的节点一律标成不支持。
+KERNEL_PROTOCOLS = {
+    "xray": ("vless", "vmess", "trojan", "ss"),
+    "sing-box": ("vless", "vmess", "trojan", "ss", "hysteria", "hysteria2", "tuic"),
+}
+SUPPORTED_PROTOCOLS = ("vless", "vmess", "trojan", "ss", "hysteria", "hysteria2", "tuic")
+PROTOCOL_TITLES = {"vless": "VLESS", "vmess": "VMess", "trojan": "Trojan", "ss": "SS",
+                   "ssr": "SSR", "hysteria": "Hysteria", "hysteria2": "Hysteria2",
+                   "hy2": "Hysteria2", "tuic": "TUIC"}
+
+
+def protocol_kernels(protocol: str):
+    """这个协议有哪些内核能跑，按 KERNEL_FLAVORS 顺序返回。"""
+    proto = (protocol or "").lower()
+    if proto == "hy2":
+        proto = "hysteria2"
+    return [flavor for flavor in KERNEL_FLAVORS if proto in KERNEL_PROTOCOLS[flavor]]
+
+
+def protocol_supported(protocol: str, flavor: str = ""):
+    proto = (protocol or "").lower()
+    if proto == "hy2":
+        proto = "hysteria2"
+    if flavor:
+        return proto in KERNEL_PROTOCOLS.get(flavor, ())
+    return bool(protocol_kernels(proto))
+
+
+def protocol_note(protocol: str):
+    """不能转的协议给个实话实说的理由，别只丢一个「不支持」。"""
+    proto = (protocol or "").lower()
+    if proto == "ssr":
+        return "SSR 已被 xray / sing-box 移除，两家内核都跑不了"
+    kernels = protocol_kernels(proto)
+    if not kernels:
+        return "%s 暂不支持" % PROTOCOL_TITLES.get(proto, proto)
+    return "需 %s 内核" % " / ".join(KERNEL_META[k]["title"] for k in kernels)
 
 _log = None
 _lock = threading.RLock()
@@ -86,7 +125,7 @@ def _b64(text: str) -> str:
 
 
 def parse_link(link: str) -> dict:
-    """把 vless:// 或 vmess:// 链接解析成结构化节点；解析不了直接抛 ValueError。"""
+    """把 vless / vmess / trojan / ss / hysteria2 / tuic 链接解析成结构化节点；解析不了抛 ValueError。"""
     raw = (link or "").strip()
     if not raw:
         raise ValueError("链接为空")
@@ -146,7 +185,182 @@ def parse_link(link: str) -> dict:
             "spx": query.get("spx") or "",
             "link": raw,
         }
-    raise ValueError("只支持 vless:// 与 vmess:// 链接")
+    scheme = raw.split("://", 1)[0].lower() if "://" in raw else ""
+    if scheme == "trojan":
+        return _parse_trojan(raw)
+    if scheme == "ss":
+        return _parse_ss(raw)
+    if scheme == "hysteria":
+        return _parse_hysteria(raw)
+    if scheme in ("hysteria2", "hy2"):
+        return _parse_hysteria2(raw)
+    if scheme == "tuic":
+        return _parse_tuic(raw)
+    raise ValueError("只支持 vless / vmess / trojan / ss / hysteria2 / tuic 链接")
+
+
+def _q(parsed):
+    return {k: v[0] for k, v in parse_qs(parsed.query).items()}
+
+
+def _parse_trojan(raw: str) -> dict:
+    parsed = urlparse(raw)
+    host = parsed.hostname or ""
+    password = unquote(parsed.username or "")
+    if not host or not password:
+        raise ValueError("trojan 链接缺少地址或密码")
+    query = _q(parsed)
+    secure = (query.get("security") or "tls").lower() != "none"
+    return {
+        "protocol": "trojan",
+        "name": unquote(parsed.fragment or host)[:40],
+        "host": host,
+        "port": int(parsed.port or 443),
+        "password": password,
+        "uuid": "", "aid": 0, "cipher": "",
+        "network": (query.get("type") or "tcp").lower(),
+        "security": "tls" if secure else "none",
+        "sni": query.get("sni") or query.get("peer") or host,
+        "ws_path": query.get("path") or "/",
+        "ws_host": query.get("host") or "",
+        "alpn": query.get("alpn") or "",
+        "fp": query.get("fp") or "",
+        "allow_insecure": query.get("allowInsecure") in ("1", "true"),
+        "link": raw,
+    }
+
+
+def _parse_ss(raw: str) -> dict:
+    """SS：SIP002（ss://base64(method:pass)@host:port）和老式整体 base64 两种写法都认。"""
+    body = raw[5:]
+    name = ""
+    if "#" in body:
+        body, frag = body.split("#", 1)
+        name = unquote(frag).strip()
+    query = {}
+    if "?" in body:
+        body, qs = body.split("?", 1)
+        query = {k: v[0] for k, v in parse_qs(qs).items()}
+    body = body.strip().strip("/")
+    if "@" in body:
+        userinfo, hostpart = body.rsplit("@", 1)
+        userinfo = unquote(userinfo) if ":" in userinfo else _b64(userinfo)
+    else:
+        decoded = _b64(body)
+        if "@" not in decoded:
+            raise ValueError("ss 链接解析失败（要 ss://方法:密码@地址:端口，或 base64 形式）")
+        userinfo, hostpart = decoded.rsplit("@", 1)
+    hostpart = hostpart.split("/", 1)[0]
+    host, _, port = hostpart.rpartition(":")
+    host = host.strip().strip("[]")
+    if ":" not in userinfo:
+        raise ValueError("ss 链接缺少加密方式或密码")
+    if not host or not port.isdigit():
+        raise ValueError("ss 链接地址或端口不对")
+    method, password = userinfo.split(":", 1)
+    return {
+        "protocol": "ss",
+        "name": (name or host)[:40],
+        "host": host,
+        "port": int(port),
+        "password": password,
+        "uuid": "", "aid": 0,
+        "cipher": method.strip().lower(),
+        "network": "tcp",
+        "security": "none",
+        "sni": "", "ws_path": "", "ws_host": "", "alpn": "", "fp": "",
+        "plugin": (query.get("plugin") or "").strip(),
+        "link": raw,
+    }
+
+
+def _parse_hysteria(raw: str) -> dict:
+    """Hysteria v1：hysteria://host:port?auth=xx&peer=xx&upmbps=xx&downmbps=xx&obfs=x"""
+    parsed = urlparse(raw)
+    host = parsed.hostname or ""
+    query = _q(parsed)
+    auth = query.get("auth") or unquote(parsed.username or "")
+    if parsed.password:
+        auth += ":" + unquote(parsed.password)
+    if not host:
+        raise ValueError("hysteria 链接缺少地址")
+    return {
+        "protocol": "hysteria",
+        "name": unquote(parsed.fragment or host)[:40],
+        "host": host,
+        "port": int(parsed.port or 443),
+        "password": auth,
+        "uuid": "", "aid": 0, "cipher": "",
+        "network": "udp",
+        "security": "tls",
+        "sni": query.get("peer") or query.get("sni") or host,
+        "ws_path": "", "ws_host": "",
+        "alpn": query.get("alpn") or "",
+        "fp": "",
+        "insecure": query.get("insecure") in ("1", "true"),
+        "up_mbps": int(query.get("upmbps") or query.get("up") or 0),
+        "down_mbps": int(query.get("downmbps") or query.get("down") or 0),
+        "obfs": (query.get("obfs") or "").strip(),
+        "obfs_password": query.get("obfs-password") or query.get("obfsparam") or "",
+        "link": raw,
+    }
+
+
+def _parse_hysteria2(raw: str) -> dict:
+    parsed = urlparse(raw)
+    host = parsed.hostname or ""
+    auth = unquote(parsed.username or "")
+    if parsed.password:
+        auth += ":" + unquote(parsed.password)
+    if not host or not auth:
+        raise ValueError("hysteria2 链接缺少地址或密码")
+    query = _q(parsed)
+    return {
+        "protocol": "hysteria2",
+        "name": unquote(parsed.fragment or host)[:40],
+        "host": host,
+        "port": int(parsed.port or 443),
+        "password": auth,
+        "uuid": "", "aid": 0, "cipher": "",
+        "network": "quic",
+        "security": "tls",
+        "sni": query.get("sni") or query.get("peer") or host,
+        "ws_path": "", "ws_host": "",
+        "alpn": query.get("alpn") or "",
+        "fp": query.get("fp") or "",
+        "insecure": query.get("insecure") in ("1", "true"),
+        "obfs": (query.get("obfs") or "").strip(),
+        "obfs_password": query.get("obfs-password") or "",
+        "link": raw,
+    }
+
+
+def _parse_tuic(raw: str) -> dict:
+    parsed = urlparse(raw)
+    host = parsed.hostname or ""
+    uuid = unquote(parsed.username or "")
+    password = unquote(parsed.password or "")
+    if not host or not uuid:
+        raise ValueError("tuic 链接缺少地址或 uuid")
+    query = _q(parsed)
+    return {
+        "protocol": "tuic",
+        "name": unquote(parsed.fragment or host)[:40],
+        "host": host,
+        "port": int(parsed.port or 443),
+        "password": password,
+        "uuid": uuid, "aid": 0, "cipher": "",
+        "network": "quic",
+        "security": "tls",
+        "sni": query.get("sni") or host,
+        "ws_path": "", "ws_host": "",
+        "alpn": query.get("alpn") or "h3",
+        "fp": query.get("fp") or "",
+        "insecure": query.get("insecure") in ("1", "true"),
+        "congestion_control": query.get("congestion_control") or query.get("congestion") or "bbr",
+        "udp_relay_mode": query.get("udp_relay_mode") or "native",
+        "link": raw,
+    }
 
 
 def node_summary(node: dict) -> dict:
@@ -157,6 +371,10 @@ def node_summary(node: dict) -> dict:
         params.append(node["security"].upper())
     if node.get("flow"):
         params.append(node["flow"])
+    if node.get("cipher") and node.get("protocol") == "ss":
+        params.append(str(node["cipher"]).upper())
+    if node.get("obfs"):
+        params.append("obfs " + str(node["obfs"]))
     return {
         "remote": "%s:%s" % (node.get("host"), node.get("port")),
         "protocol": node.get("protocol"),
@@ -227,7 +445,8 @@ def build_xray_config(nodes) -> dict:
                                              "spiderX": node.get("spx") or ""}
             else:
                 stream["tlsSettings"] = tls
-        if node["protocol"] == "vless":
+        proto = node["protocol"]
+        if proto == "vless":
             user = {"id": node["uuid"], "encryption": "none"}
             if node.get("flow"):
                 user["flow"] = node["flow"]
@@ -235,13 +454,26 @@ def build_xray_config(nodes) -> dict:
                         "settings": {"vnext": [{"address": node["host"], "port": int(node["port"]),
                                                 "users": [user]}]},
                         "streamSettings": stream}
-        else:
+        elif proto == "vmess":
             outbound = {"tag": "out-%s" % node["id"], "protocol": "vmess",
                         "settings": {"vnext": [{"address": node["host"], "port": int(node["port"]),
                                                 "users": [{"id": node["uuid"],
                                                            "alterId": int(node.get("aid") or 0),
                                                            "security": node.get("cipher") or "auto"}]}]},
                         "streamSettings": stream}
+        elif proto == "trojan":
+            outbound = {"tag": "out-%s" % node["id"], "protocol": "trojan",
+                        "settings": {"servers": [{"address": node["host"], "port": int(node["port"]),
+                                                  "password": node.get("password") or ""}]},
+                        "streamSettings": stream}
+        elif proto == "ss":
+            outbound = {"tag": "out-%s" % node["id"], "protocol": "shadowsocks",
+                        "settings": {"servers": [{"address": node["host"], "port": int(node["port"]),
+                                                  "method": node.get("cipher") or "aes-128-gcm",
+                                                  "password": node.get("password") or ""}]},
+                        "streamSettings": {"network": "tcp"}}
+        else:
+            raise ValueError("xray 不支持 %s 节点，换 sing-box" % PROTOCOL_TITLES.get(proto, proto))
         outbounds.append(outbound)
         rules.append({"type": "field", "inboundTag": [tag], "outboundTag": "out-%s" % node["id"]})
     return {
@@ -252,32 +484,74 @@ def build_xray_config(nodes) -> dict:
     }
 
 
+SINGBOX_TYPES = {"ss": "shadowsocks", "hysteria2": "hysteria2", "tuic": "tuic"}
+
+
 def build_singbox_config(nodes) -> dict:
     inbounds, outbounds, rules = [], [], []
     for node in nodes:
         tag = "in-%s" % node["id"]
         inbounds.append({"type": "socks", "tag": tag, "listen": "127.0.0.1",
                          "listen_port": int(node["local_port"]), "users": []})
-        out = {"type": node["protocol"], "tag": "out-%s" % node["id"],
-               "server": node["host"], "server_port": int(node["port"]), "uuid": node["uuid"]}
-        if node["protocol"] == "vless" and node.get("flow"):
-            out["flow"] = node["flow"]
-        if node["protocol"] == "vmess":
-            out["security"] = node.get("cipher") or "auto"
-            out["alter_id"] = int(node.get("aid") or 0)
+        proto = node["protocol"]
+        out = {"type": SINGBOX_TYPES.get(proto, proto), "tag": "out-%s" % node["id"],
+               "server": node["host"], "server_port": int(node["port"])}
+        if proto in ("vless", "vmess"):
+            out["uuid"] = node["uuid"]
+            if proto == "vless" and node.get("flow"):
+                out["flow"] = node["flow"]
+            if proto == "vmess":
+                out["security"] = node.get("cipher") or "auto"
+                out["alter_id"] = int(node.get("aid") or 0)
+        elif proto == "trojan":
+            out["password"] = node.get("password") or ""
+        elif proto == "ss":
+            out["method"] = node.get("cipher") or "aes-128-gcm"
+            out["password"] = node.get("password") or ""
+        elif proto == "hysteria":
+            out["auth_str"] = node.get("password") or ""
+            out["up_mbps"] = int(node.get("up_mbps") or 0) or 50
+            out["down_mbps"] = int(node.get("down_mbps") or 0) or 100
+            out["tls"] = {"enabled": True, "server_name": node.get("sni") or node["host"]}
+            if node.get("insecure"):
+                out["tls"]["insecure"] = True
+            if node.get("obfs"):
+                out["obfs"] = node.get("obfs_password") or node["obfs"]
+        elif proto == "hysteria2":
+            out["password"] = node.get("password") or ""
+            out["tls"] = {"enabled": True, "server_name": node.get("sni") or node["host"]}
+            if node.get("insecure"):
+                out["tls"]["insecure"] = True
+            if node.get("obfs"):
+                out["obfs"] = {"type": node["obfs"], "password": node.get("obfs_password") or ""}
+        elif proto == "tuic":
+            out["uuid"] = node["uuid"]
+            out["password"] = node.get("password") or ""
+            out["congestion_control"] = node.get("congestion_control") or "bbr"
+            out["udp_relay_mode"] = node.get("udp_relay_mode") or "native"
+            alpn = [x for x in re.split(r"[,\s]+", node.get("alpn") or "h3") if x]
+            out["tls"] = {"enabled": True, "server_name": node.get("sni") or node["host"],
+                          "alpn": alpn}
+            if node.get("insecure"):
+                out["tls"]["insecure"] = True
+        else:
+            raise ValueError("sing-box 不支持 %s 节点" % PROTOCOL_TITLES.get(proto, proto))
         security = (node.get("security") or "none").lower()
-        if security in ("tls", "reality"):
+        if proto in ("vless", "vmess", "trojan") and security in ("tls", "reality"):
             tls = {"enabled": True, "server_name": node.get("sni") or node["host"]}
             if node.get("alpn"):
                 tls["alpn"] = [x for x in re.split(r"[,\s]+", node["alpn"]) if x]
+            if node.get("allow_insecure"):
+                tls["insecure"] = True
             if security == "reality":
                 tls["reality"] = {"enabled": True,
                                   "public_key": node.get("pbk") or "",
                                   "short_id": node.get("sid") or ""}
-                if node.get("fp"):
-                    tls["utls"] = {"enabled": True, "fingerprint": node["fp"]}
+                # sing-box 的 REALITY 出站强制要 uTLS，机场链接不带 fp 时给个 chrome，
+                # 否则内核直接报 "uTLS is required by reality client" 起不来。
+                tls["utls"] = {"enabled": True, "fingerprint": node.get("fp") or "chrome"}
             out["tls"] = tls
-        if (node.get("network") or "tcp") == "ws":
+        if proto in ("vless", "vmess", "trojan") and (node.get("network") or "tcp") == "ws":
             out["transport"] = {"type": "ws", "path": node.get("ws_path") or "/",
                                 "headers": {"Host": node.get("ws_host") or node["host"]}}
         outbounds.append(out)
@@ -417,13 +691,29 @@ def _launch(base: Path, flavor: str, paths) -> None:
                   log_path=str(paths["log"]))
 
 
+def nodes_for_flavor(flavor: str, nodes):
+    """按内核能力过滤节点，返回（能跑的, 跑不了的备注名）。混进来的 Hysteria2 不该让整个内核起不来。"""
+    kept, skipped = [], []
+    for node in nodes or []:
+        if protocol_supported(node.get("protocol"), flavor):
+            kept.append(node)
+        else:
+            skipped.append(node.get("name") or PROTOCOL_TITLES.get(node.get("protocol"), "节点"))
+    return kept, skipped
+
+
 def apply_nodes(base: Path, flavor: str, nodes, force=False) -> dict:
     """按当前节点重写配置，必要时（重新）启动内核。返回运行状态。"""
     with _lock:
         nodes = [dict(node) for node in (nodes or [])]
+        nodes, skipped = nodes_for_flavor(flavor, nodes)
+        if skipped:
+            _lazy_log().warning("%s 内核跑不了这些节点，已跳过：%s", flavor, "、".join(skipped))
         if not nodes:
             stop_kernel()
-            return kernel_status(base, detail=False)
+            status = kernel_status(base, detail=False)
+            status["skipped"] = skipped
+            return status
         allocate_ports(nodes)
         paths = _paths(base, flavor)
         if not (paths["bin"].is_file() and os.access(paths["bin"], os.X_OK)):
@@ -451,8 +741,12 @@ def apply_nodes(base: Path, flavor: str, nodes, force=False) -> dict:
         if not _alive(proc):
             tail = _tail_log(paths["log"], 400)
             _state["error"] = "内核启动后立即退出：%s" % tail
-            return kernel_status(base, detail=False)
-        return kernel_status(base, detail=False)
+            status = kernel_status(base, detail=False)
+            status["skipped"] = skipped
+            return status
+        status = kernel_status(base, detail=False)
+        status["skipped"] = skipped
+        return status
 
 
 def _tail_log(path: Path, limit=400) -> str:
@@ -576,6 +870,75 @@ def _vless_link(cfg: dict) -> str:
                                        cfg.get("port") or 443, urlencode(query), quote(name))
 
 
+def _trojan_link(cfg: dict) -> str:
+    from urllib.parse import urlencode
+    query = {}
+    if (cfg.get("security") or "tls") == "none":
+        query["security"] = "none"
+    if cfg.get("sni"):
+        query["sni"] = cfg["sni"]
+    if (cfg.get("network") or "tcp") == "ws":
+        query["type"] = "ws"
+        query["path"] = cfg.get("ws_path") or "/"
+        if cfg.get("ws_host"):
+            query["host"] = cfg["ws_host"]
+    tail = ("?" + urlencode(query)) if query else ""
+    return "trojan://%s@%s:%s%s#%s" % (quote(cfg.get("password") or "", safe=""),
+                                       cfg.get("host") or "", cfg.get("port") or 443, tail,
+                                       quote(cfg.get("name") or ""))
+
+
+def _ss_link(cfg: dict) -> str:
+    userinfo = base64.urlsafe_b64encode(("%s:%s" % (cfg.get("cipher") or "aes-128-gcm",
+                                                    cfg.get("password") or "")).encode()).decode().rstrip("=")
+    return "ss://%s@%s:%s#%s" % (userinfo, cfg.get("host") or "", cfg.get("port") or 443,
+                                 quote(cfg.get("name") or ""))
+
+
+def _hysteria_link(cfg: dict) -> str:
+    from urllib.parse import urlencode
+    query = {"auth": cfg.get("password") or "", "peer": cfg.get("sni") or cfg.get("host") or ""}
+    if cfg.get("up_mbps"):
+        query["upmbps"] = cfg["up_mbps"]
+    if cfg.get("down_mbps"):
+        query["downmbps"] = cfg["down_mbps"]
+    if cfg.get("obfs"):
+        query["obfs"] = cfg["obfs"]
+    if cfg.get("insecure"):
+        query["insecure"] = "1"
+    return "hysteria://%s:%s?%s#%s" % (cfg.get("host") or "", cfg.get("port") or 443,
+                                       urlencode(query), quote(cfg.get("name") or ""))
+
+
+def _hysteria2_link(cfg: dict) -> str:
+    from urllib.parse import urlencode
+    query = {"sni": cfg.get("sni") or cfg.get("host") or ""}
+    if cfg.get("insecure"):
+        query["insecure"] = "1"
+    if cfg.get("obfs"):
+        query["obfs"] = cfg["obfs"]
+        if cfg.get("obfs_password"):
+            query["obfs-password"] = cfg["obfs_password"]
+    return "hysteria2://%s@%s:%s?%s#%s" % (quote(cfg.get("password") or "", safe=""),
+                                           cfg.get("host") or "", cfg.get("port") or 443,
+                                           urlencode(query), quote(cfg.get("name") or ""))
+
+
+def _tuic_link(cfg: dict) -> str:
+    from urllib.parse import urlencode
+    query = {"sni": cfg.get("sni") or cfg.get("host") or "",
+             "alpn": cfg.get("alpn") or "h3"}
+    if cfg.get("congestion_control"):
+        query["congestion_control"] = cfg["congestion_control"]
+    if cfg.get("udp_relay_mode"):
+        query["udp_relay_mode"] = cfg["udp_relay_mode"]
+    if cfg.get("insecure"):
+        query["insecure"] = "1"
+    return "tuic://%s:%s@%s:%s?%s#%s" % (quote(cfg.get("uuid") or ""), quote(cfg.get("password") or ""),
+                                         cfg.get("host") or "", cfg.get("port") or 443,
+                                         urlencode(query), quote(cfg.get("name") or ""))
+
+
 def parse_clash_proxies(text: str):
     """把 Clash 订阅里的 proxies 转成统一节点；vless/vmess 才能转成本地节点。"""
     try:
@@ -610,30 +973,79 @@ def parse_clash_proxies(text: str):
         if reality:
             cfg["pbk"] = str(reality.get("public-key") or "")
             cfg["sid"] = str(reality.get("short-id") or "")
+        cfg["fp"] = str(item.get("client-fingerprint") or "")
+        remote = "%s:%s" % (server, cfg["port"])
         if ptype == "vless":
             cfg["flow"] = str(item.get("flow") or "")
-            cfg["fp"] = str((item.get("client-fingerprint") or ""))
-            nodes.append({"link": _vless_link(cfg), "name": name, "protocol": "vless",
-                          "remote": "%s:%s" % (server, cfg["port"]), "supported": True})
+            nodes.append(_candidate("vless", name, remote, _vless_link(cfg)))
         elif ptype == "vmess":
             cfg["uuid"] = str(item.get("uuid") or "")
             cfg["aid"] = int(item.get("alterId") or item.get("alter-id") or 0)
             cfg["cipher"] = str(item.get("cipher") or "auto")
-            nodes.append({"link": _vmess_link(cfg), "name": name, "protocol": "vmess",
-                          "remote": "%s:%s" % (server, cfg["port"]), "supported": True})
+            nodes.append(_candidate("vmess", name, remote, _vmess_link(cfg)))
+        elif ptype == "trojan":
+            cfg["password"] = str(item.get("password") or "")
+            nodes.append(_candidate("trojan", name, remote, _trojan_link(cfg)))
+        elif ptype == "ss":
+            cfg["cipher"] = str(item.get("cipher") or "aes-128-gcm").lower()
+            cfg["password"] = str(item.get("password") or "")
+            if item.get("plugin"):
+                nodes.append({"link": "", "name": name, "protocol": "ss", "remote": remote,
+                              "supported": False, "kernels": protocol_kernels("ss"),
+                              "note": "带 plugin 的 SS 暂不支持"})
+            else:
+                nodes.append(_candidate("ss", name, remote, _ss_link(cfg)))
+        elif ptype == "hysteria":
+            cfg["password"] = str(item.get("auth-str") or item.get("auth_str") or item.get("auth") or "")
+            cfg["insecure"] = bool(item.get("skip-cert-verify"))
+            cfg["up_mbps"] = int(item.get("up") or item.get("up-mbps") or 0)
+            cfg["down_mbps"] = int(item.get("down") or item.get("down-mbps") or 0)
+            cfg["obfs"] = str(item.get("obfs") or "")
+            nodes.append(_candidate("hysteria", name, remote, _hysteria_link(cfg)))
+        elif ptype in ("hysteria2", "hy2"):
+            cfg["password"] = str(item.get("password") or item.get("auth") or "")
+            cfg["insecure"] = bool(item.get("skip-cert-verify"))
+            cfg["obfs"] = str(item.get("obfs") or "")
+            cfg["obfs_password"] = str(item.get("obfs-password") or "")
+            nodes.append(_candidate("hysteria2", name, remote, _hysteria2_link(cfg)))
+        elif ptype == "tuic":
+            cfg["uuid"] = str(item.get("uuid") or "")
+            cfg["password"] = str(item.get("password") or "")
+            cfg["congestion_control"] = str(item.get("congestion-controller") or item.get("congestion_control") or "bbr")
+            cfg["udp_relay_mode"] = str(item.get("udp-relay-mode") or item.get("udp_relay_mode") or "native")
+            cfg["alpn"] = str(item.get("alpn") or "h3")
+            cfg["insecure"] = bool(item.get("skip-cert-verify"))
+            nodes.append(_candidate("tuic", name, remote, _tuic_link(cfg)))
         else:
-            nodes.append({"link": "", "name": name, "protocol": ptype or "unknown",
-                          "remote": "%s:%s" % (server, cfg["port"]), "supported": False})
+            proto = ptype or "unknown"
+            nodes.append({"link": "", "name": name, "protocol": proto, "remote": remote,
+                          "supported": False, "kernels": protocol_kernels(proto),
+                          "note": protocol_note(proto)})
     return nodes
 
 
+def _candidate(protocol: str, name: str, remote: str, link: str) -> dict:
+    kernels = protocol_kernels(protocol)
+    return {"link": link, "name": name, "protocol": protocol, "remote": remote,
+            "supported": bool(kernels), "kernels": kernels,
+            "note": "" if kernels else protocol_note(protocol)}
+
+
 def _generic_remote(link: str):
-    """不支持转换的协议也尽量把地址和备注显示出来，别让用户只看到一个「-」。"""
-    body = link.split("://", 1)[-1]
+    """不能转的协议也尽量把地址和备注显示出来，别让用户只看到一个「-」。"""
+    raw = (link or "").strip()
+    scheme = raw.split("://", 1)[0].lower() if "://" in raw else ""
+    body = raw.split("://", 1)[-1]
     frag = ""
     if "#" in body:
         body, frag = body.split("#", 1)
     name = unquote(frag).strip()
+    if scheme == "ssr":
+        # SSR 整条是 base64：host:port:protocol:method:obfs:password_base64
+        plain = _b64(body.split("?", 1)[0])
+        parts = plain.split(":") if plain else []
+        if len(parts) >= 2:
+            return name, "%s:%s" % (parts[0], parts[1])
     if "?" in body:
         body = body.split("?", 1)[0]
     tail = body.rsplit("@", 1)[-1].strip("/")
@@ -652,21 +1064,29 @@ def parse_subscription_text(text: str):
         if not link or link.startswith("#"):
             continue
         proto = link.split("://", 1)[0].lower() if "://" in link else ""
+        if proto == "hy2":
+            proto = "hysteria2"
         if proto not in ("vless", "vmess", "trojan", "ss", "ssr", "hysteria", "hysteria2", "tuic"):
             continue
-        supported = proto in SUPPORTED_PROTOCOLS
-        if supported:
-            try:
-                parsed = parse_link(link)
-                nodes.append({"link": link, "name": parsed["name"],
-                              "protocol": proto, "remote": "%s:%s" % (parsed["host"], parsed["port"]),
-                              "params": node_summary(parsed)["params"], "supported": True})
-                continue
-            except ValueError:
-                supported = False
+        kernels = protocol_kernels(proto)
+        try:
+            parsed = parse_link(link)
+        except ValueError:
+            parsed = None
+        if parsed is not None:
+            note = ""
+            if parsed["protocol"] == "ss" and parsed.get("plugin"):
+                note = "带 plugin 的 SS 暂不支持"
+                kernels = []
+            nodes.append({"link": link, "name": parsed["name"], "protocol": parsed["protocol"],
+                          "remote": "%s:%s" % (parsed["host"], parsed["port"]),
+                          "params": node_summary(parsed)["params"],
+                          "supported": bool(kernels), "kernels": kernels, "note": note})
+            continue
         name, remote = _generic_remote(link)
-        nodes.append({"link": link if supported else "", "name": name or ("%s 节点" % proto.upper()),
-                      "protocol": proto, "remote": remote, "supported": False})
+        nodes.append({"link": "", "name": name or ("%s 节点" % PROTOCOL_TITLES.get(proto, proto)),
+                      "protocol": proto, "remote": remote, "params": "",
+                      "supported": False, "kernels": kernels, "note": protocol_note(proto)})
     return nodes
 
 

@@ -1291,6 +1291,8 @@ html[data-palette="capsule"][data-theme="dark"]{
 .pxy-pro{margin-top:16px;padding-top:14px;border-top:1px solid var(--hair2)}
 .pxy-sub{margin-top:16px;padding-top:14px;border-top:1px dashed var(--hair2)}
 .pxy-sub .pxy-add{border-top:none;padding-top:8px}
+.pxy-protos{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.pxy-protos b{margin-right:4px}
 .pxy-submeta{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end}
 .pxy-submeta>div{min-width:0}
 .pxy-submeta select,:is(.pxy-submeta>div)>select{width:100%;min-width:0;text-overflow:ellipsis}
@@ -3469,21 +3471,21 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <button class="btn" type="button" style="margin-top:10px" onclick="addProxyNode()">添加节点</button>
           </div>
           <div class="pxy-pro">
-            <div class="pxy-pro-head"><b>Pro 节点 · VLESS / VMess</b><span class="pxy-kstate" id="proKState">检测中…</span></div>
-            <div class="pxy-why">Telegram 只认 SOCKS5 / HTTP，不会解析 VLESS、VMess。所以用这类节点必须在本机放一个内核，把它转成本地 <code>127.0.0.1</code> 的 SOCKS5。内核只监听本机高位端口、不接管系统路由、不改网关，<b>只作用于本项目的 Telegram 连接，不影响这台 VPS 自己的出口 IP 和别的服务</b>。</div>
+            <div class="pxy-pro-head"><b>Pro 节点 · 由内核转本地 SOCKS5</b><span class="pxy-kstate" id="proKState">检测中…</span></div>
+            <div class="pxy-why">Telegram 只认 SOCKS5 / HTTP，不会解析 VLESS、VMess、Trojan、SS 这类节点链接。所以用这类节点必须在本机放一个内核，把它转成本地 <code>127.0.0.1</code> 的 SOCKS5。内核只监听本机高位端口、不接管系统路由、不改网关，<b>只作用于本项目的 Telegram 连接，不影响这台 VPS 自己的出口 IP 和别的服务</b>。</div>
             <div class="pxy-kernels" id="proKernels"></div>
             <div class="flex" style="gap:8px;margin-top:8px;flex-wrap:wrap">
               <button class="btn" type="button" id="proInstall" onclick="installProKernel()">安装所选内核</button>
               <button class="ghost" type="button" onclick="reloadProKernel()">重启内核</button>
             </div>
-            <div class="hint" id="proKernelInfo">还没装内核，装完就能加 VLESS / VMess 节点。</div>
+            <div class="hint" id="proKernelInfo">还没装内核，装完就能加节点；具体吃哪些协议看上方两张内核卡。</div>
             <div id="proList" class="pxy-list" style="margin-top:12px"></div>
             <div class="pxy-add">
               <div class="flex">
                 <div><label for="pProName">备注名</label><input type="text" id="pProName" placeholder="日本 VLESS" maxlength="40"></div>
               </div>
               <label for="pProLink">节点链接</label>
-              <input type="text" id="pProLink" placeholder="vless://… 或 vmess://…" spellcheck="false">
+              <input type="text" id="pProLink" placeholder="vless:// / vmess:// / trojan:// / ss:// / hysteria2:// / tuic://" spellcheck="false">
               <button class="btn" type="button" style="margin-top:10px" onclick="addProNode()">添加 Pro 节点</button>
             </div>
             <div class="hint" id="proPorts"></div>
@@ -10499,6 +10501,10 @@ let proxyNodes=[], proxyActiveId='';
 function proxyNodeIcon(type){
   const t=String(type||'').toLowerCase();
   if(t==='vless'||t==='vmess')return '<svg viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="M12 22V12M3 7l9 5 9-5"/></svg>';
+  if(t==='trojan')return '<svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.4 8.4 8 9 4.6-.6 8-4 8-9V6z"/><path d="M9.5 11.5 11.5 14l3.5-4.5"/></svg>';
+  if(t==='ss')return '<svg viewBox="0 0 24 24"><path d="M4 9h16M4 15h16"/><path d="M8 5v4M16 15v4"/></svg>';
+  if(t==='hysteria'||t==='hysteria2')return '<svg viewBox="0 0 24 24"><path d="M4 18V8m5 10V5m5 13v-7m5 7V9"/></svg>';
+  if(t==='tuic')return '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8M12 8v8"/></svg>';
   if(t==='http')return '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.4 4 5.6 4 9s-1.4 6.6-4 9c-2.6-2.4-4-5.6-4-9s1.4-6.6 4-9"/></svg>';
   return '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.01M7 17.5h.01"/></svg>';
 }
@@ -10583,9 +10589,12 @@ let proState=null;
 function proKernelCard(flavor,meta,kernel){
   const on=kernel.flavor===flavor;
   const det=(kernel.detected||{})[flavor];
+  const titles=kernel.titles||{};
+  const protos=((kernel.matrix||{})[flavor]||[]).map(p=>'<span class="pxy-tag ok">'+esc((titles[p]||p).toUpperCase())+'</span>').join('');
   const card=document.createElement('div');
   card.className='pxy-kcard'+(on?' on':'');
   card.innerHTML='<h4>'+esc(meta.title)+(det?'<em>已装 '+(det.version||'?')+'</em>':'<em>未安装</em>')+'</h4>'+
+    '<p class="pxy-protos"><b>协议</b>'+protos+'</p>'+
     '<p><b>适合</b>'+esc(meta.pros)+'</p>'+
     '<p><b>代价</b>'+esc(meta.cons)+'</p>'+
     '<p><b>占用</b>'+esc(meta.size)+'</p>';
@@ -10624,7 +10633,7 @@ function renderPro(){
       const row=document.createElement('div');
       const active=(data.active||'')==='pro:'+n.id;
       row.className='pxy-row'+(active?' on':'');
-      row.innerHTML='<div class="pxy-ico">'+proxyNodeIcon(n.protocol==='vmess'?'vmess':'vless')+'</div>'+
+      row.innerHTML='<div class="pxy-ico">'+proxyNodeIcon(n.protocol)+'</div>'+
         '<div class="pxy-main"><div class="pxy-name">'+esc(n.name)+(active?'<em>当前</em>':'')+'</div>'+
         '<div class="pxy-addr">'+esc(n.protocol.toUpperCase())+' · '+esc(n.remote)+(n.params?' · '+esc(n.params):'')+'</div>'+
         '<div class="pxy-addr">本地 127.0.0.1:'+(n.local_port||'-')+'</div></div>';
@@ -10638,7 +10647,7 @@ function renderPro(){
       list.appendChild(row);
     }
     if(!nodes.length){
-      const tip=document.createElement('div'); tip.className='hint'; tip.textContent='还没有 Pro 节点；装上内核后粘 vless:// 或 vmess:// 链接就能加。';
+      const tip=document.createElement('div'); tip.className='hint'; tip.textContent='还没有 Pro 节点；装上内核后粘 vless / vmess / trojan / ss 等链接就能加。';
       list.appendChild(tip);
     }
   }
@@ -10692,11 +10701,14 @@ function renderSubs(){
     box.appendChild(tip);
   }
 }
+function currentFlavor(){return (proState&&proState.kernel&&proState.kernel.flavor)||'xray'}
+function candReady(n){return !!(n&&n.supported&&(n.kernels||[]).includes(currentFlavor()))}
+function kernelTitle(f){const m=(proState&&proState.kernel&&proState.kernel.meta)||{};return m[f]?m[f].title:f}
 function renderCandidates(){
   const box=$('#subCandidates'); if(!box)return;
   if(!subCandidates.length){box.replaceChildren();return}
-  const ok=subCandidates.filter(n=>n.supported).length;
-  box.innerHTML='<div class="pxy-pro-head" style="margin-top:12px"><b>候选节点 · '+esc(subSource||'订阅')+'</b><span class="pxy-kstate on">'+ok+' / '+subCandidates.length+' 可转</span></div>'+
+  const ok=subCandidates.filter(candReady).length;
+  box.innerHTML='<div class="pxy-pro-head" style="margin-top:12px"><b>候选节点 · '+esc(subSource||'订阅')+'</b><span class="pxy-kstate on">'+ok+' / '+subCandidates.length+' 可转 · '+esc(currentFlavor())+'</span></div>'+
     '<div class="pxy-search"><input type="text" id="subSearch" placeholder="搜索节点名 / 地址" oninput="filterCandidates()"></div>'+
     '<div class="pxy-cand" id="subCandList"></div>';
   fillCandidates('');
@@ -10709,14 +10721,17 @@ function fillCandidates(keyword){
   for(const n of rows.slice(0,120)){
     const row=document.createElement('div');
     row.className='pxy-row';
+    const ready=candReady(n);
+    const other=(n.kernels||[]).find(f=>f!==currentFlavor());
+    const titles=(proState&&proState.kernel&&proState.kernel.titles)||{};
     row.innerHTML='<div class="pxy-main"><div class="pxy-name">'+esc(n.name||'节点')+
-      '<span class="pxy-tag'+(n.supported?' ok':'')+'">'+esc((n.protocol||'').toUpperCase())+'</span></div>'+
-      '<div class="pxy-addr">'+esc(n.remote||'-')+(n.params?' · '+esc(n.params):'')+'</div></div>';
+      '<span class="pxy-tag'+(ready?' ok':'')+'">'+esc((titles[n.protocol]||n.protocol||'').toUpperCase())+'</span></div>'+
+      '<div class="pxy-addr">'+esc(n.remote||'-')+(n.params?' · '+esc(n.params):'')+(n.note?' · '+esc(n.note):'')+'</div></div>';
     const ops=document.createElement('div'); ops.className='pxy-ops';
     const btn=document.createElement('button'); btn.type='button';
-    btn.textContent=n.supported?'加入':'不支持';
-    btn.disabled=!n.supported;
-    if(n.supported)btn.onclick=()=>materializePro(n);
+    if(ready){btn.textContent='加入'; btn.onclick=()=>materializePro(n)}
+    else if(n.supported&&other){btn.textContent='需 '+kernelTitle(other); btn.onclick=()=>toast('这类节点要 '+kernelTitle(other)+' 内核：先把上方内核切成 '+kernelTitle(other)+'，装好再来加',1)}
+    else {btn.textContent='不支持'; btn.disabled=true}
     ops.appendChild(btn); row.appendChild(ops);
     list.appendChild(row);
   }
@@ -10736,7 +10751,7 @@ async function fetchSub(id){
     const d=await api('/api/proxy/subs/fetch',{method:'POST',body:JSON.stringify({id})});
     subCandidates=d.nodes||[]; subSource=sub?sub.name:'订阅';
     renderCandidates();
-    toast('拉到 '+d.total+' 个节点，其中 '+d.supported+' 个可转成本地出口');
+    toast('拉到 '+d.total+' 个节点，当前 '+currentFlavor()+' 可转 '+subCandidates.filter(candReady).length+' 个');
   }catch(e){toast(e&&e.message?e.message:'拉取失败',1)}
 }
 async function addProxySub(){
@@ -10798,7 +10813,7 @@ async function addProNode(){
   if(!proState)return;
   const name=($('#pProName').value||'').trim();
   const link=($('#pProLink').value||'').trim();
-  if(!link)return toast('先粘 vless:// 或 vmess:// 链接',1);
+  if(!link)return toast('先粘节点链接（vless / vmess / trojan / ss / hysteria2 / tuic）',1);
   if(!proState.kernel||!proState.kernel.installed)return toast('先装内核再加 Pro 节点',1);
   const nodes=(proState.nodes||[]).map(n=>({id:n.id,name:n.name,link:n.link||'',local_port:n.local_port||0}));
   nodes.push({id:'',name:name,link:link,local_port:0});
