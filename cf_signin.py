@@ -892,26 +892,57 @@ async def _confirm_enabled(page, confirm_text):
         return False
 
 
-async def _wait_confirm_ready(page, confirm_text, log, timeout=45):
-    """等 Turnstile 通过并让「立即签到」可用；卡住时点一次勾选框。"""
+CONFIRM_WORDS = ("立即签到", "确认签到", "点击签到", "签到", "确定", "确认", "继续")
+
+
+def _confirm_texts(target):
+    """确认按钮的文字候选：用户填的优先，再兜底常见写法（不同小程序版本按钮不一样）。"""
+    words = []
+    for value in (target.get("confirm"),) + CONFIRM_WORDS:
+        value = str(value or "").strip()
+        if value and value not in words:
+            words.append(value)
+    return words
+
+
+async def _any_confirm_button(page, target):
+    for text in _confirm_texts(target):
+        button = await _confirm_button(page, text)
+        if button:
+            return text, button
+    return "", None
+
+
+async def _page_text(page):
+    try:
+        return re.sub(r"\s+", " ", await page.inner_text("body"))
+    except Exception:
+        return ""
+
+
+def _hit_success(text, target):
+    words = _split(target.get("success_kw"))
+    return any(word in text for word in words) if words else False
+
+
+async def _wait_confirm_ready(page, target, log, timeout=45):
+    """三种情况都伺候：自己就验证好了 / 要手动点勾 / 干脆没有验证。"""
     clicks = 0
     last_note = ""
+    confirm_text = str(target.get("confirm") or "立即签到")
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        state, _ = await _turnstile_state(page)
-        enabled = await _confirm_enabled(page, confirm_text)
+        state, detail = await _turnstile_state(page)
+        enabled = await _confirm_enabled(page, confirm_text) or bool((await _any_confirm_button(page, target))[1])
         if state == "ok":
-            log("Turnstile 已通过")
+            log("Turnstile 已通过（自动通过）")
             return True
         if state == "none" and enabled:
             log("页面没有 Turnstile，按钮已可用")
             return True
-        if state == "fail":
-            note, detail = "fail", ""
-            _, detail = await _turnstile_state(page)
-            if detail and detail != last_note:
-                last_note = detail
-                log("Turnstile 提示：%s" % detail[:80])
+        if state == "fail" and detail and detail != last_note:
+            last_note = detail
+            log("Turnstile 提示：%s" % detail[:80])
         if enabled and state != "wait":
             return True
         token = await _turnstile_token(page)
@@ -926,20 +957,25 @@ async def _wait_confirm_ready(page, confirm_text, log, timeout=45):
     return False
 
 
-async def _click_confirm(page, confirm_text, log):
-    button = await _confirm_button(page, confirm_text)
-    if not button:
-        return False
-    try:
-        if not await button.is_enabled():
-            log("「%s」仍是禁用状态" % confirm_text)
-            return False
-        await button.click(timeout=8000)
-        log("已点击「%s」" % confirm_text)
-        return True
-    except Exception as error:  # noqa: BLE001
-        log("点击「%s」失败：%s" % (confirm_text, type(error).__name__))
-        return False
+async def _click_confirm(page, target, log):
+    """按候选文字依次找按钮；禁用/找不到就再等一轮。"""
+    for text, button in [(t, await _confirm_button(page, t)) for t in _confirm_texts(target)]:
+        if not button:
+            continue
+        try:
+            for _ in range(4):
+                if await button.is_enabled() and await button.is_visible():
+                    break
+                await asyncio.sleep(1.2)
+            if not await button.is_enabled() or not await button.is_visible():
+                log("「%s」仍是禁用状态" % text)
+                return False, text
+            await button.click(timeout=8000)
+            log("已点击「%s」" % text)
+            return True, text
+        except Exception as error:  # noqa: BLE001
+            log("点击「%s」失败：%s" % (text, type(error).__name__))
+    return False, ""
 
 
 async def run_browser(url, target, proxy, log, shot_dir=None):
@@ -1000,29 +1036,60 @@ async def run_browser(url, target, proxy, log, shot_dir=None):
                 await page.wait_for_timeout(2500)
                 if shot_dir and attempt == 1:
                     shots.append(await _shot(page, shot_dir, "1-open"))
-                ready = await _wait_confirm_ready(page, target["confirm"], log, timeout=45)
+
+                # 情况 A：页面打开就已经签好了，不用点
+                text = await _page_text(page)
+                if _hit_success(text, target):
+                    log("页面已显示签到结果，不用点按钮")
+                    if shot_dir:
+                        shots.append(await _shot(page, shot_dir, "3-result"))
+                    return {"ok": True, "text": text[:400], "shots": shots}
+
+                ready = await _wait_confirm_ready(page, target, log, timeout=45)
                 if shot_dir:
                     shots.append(await _shot(page, shot_dir, "2-turnstile"))
                 if ready:
                     break
-                body = re.sub(r"\s+", " ", await page.inner_text("body"))[:160]
+                body = await _page_text(page)
                 log("第 %d 次没通过：%s" % (attempt, body[:80]))
                 if attempt < 3:
                     await page.wait_for_timeout(2000)
             if not ready:
-                raise RuntimeError("人机验证没通过：%s" % body)
+                raise RuntimeError("人机验证没通过：%s" % body[:160])
 
-            clicked = await _click_confirm(page, target["confirm"], log)
-            if not clicked:
-                raise RuntimeError("没找到「%s」按钮" % target["confirm"])
-            await page.wait_for_timeout(4000)
+            # 情况 B：点签到 → 可能弹二次确认 → 回读结果
+            clicked, used = await _click_confirm(page, target, log)
+            await page.wait_for_timeout(3500)
+            text = await _page_text(page)
+            if clicked and not _hit_success(text, target):
+                # 有些站点了之后弹「确定 / 确认」小窗，再点一层
+                for round_ in (1, 2):
+                    extra = [w for w in ("确认", "确定", "好的", "继续", "去签到") if w != used]
+                    for word in extra:
+                        button = await _confirm_button(page, word)
+                        if not button:
+                            continue
+                        try:
+                            if not await button.is_enabled() or not await button.is_visible():
+                                continue
+                            await button.click(timeout=6000)
+                            log("又点了「%s」" % word)
+                            await page.wait_for_timeout(2500)
+                            break
+                        except Exception:  # noqa: BLE001
+                            continue
+                    text = await _page_text(page)
+                    if _hit_success(text, target):
+                        break
+                if not clicked:
+                    clicked, used = await _click_confirm(page, target, log)
+                    await page.wait_for_timeout(3000)
+                    text = await _page_text(page)
             if shot_dir:
                 shots.append(await _shot(page, shot_dir, "3-result"))
-            text = re.sub(r"\s+", " ", await page.inner_text("body"))[:400]
             log("页面结果：%s" % text[:120])
-            success_words = _split(target.get("success_kw"))
-            ok = any(word in text for word in success_words) if success_words else True
-            return {"ok": ok, "text": text, "shots": shots}
+            ok = _hit_success(text, target)
+            return {"ok": ok, "text": text[:400], "shots": shots}
         finally:
             await context.close()
             await browser.close()
