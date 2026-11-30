@@ -14764,6 +14764,42 @@ async def cf_run_status():
     return {"job": _cf_run_snapshot(), **_cf_payload()}
 
 
+@app.post("/api/cf/link")
+async def cf_send_link(body: dict):
+    """只取签名地址，并把它发到这个账号的「收藏夹」，方便在手机上自己点一次。
+
+    body.account 可指定账号 id（不填就是面板当前账号），用来让小号也走一遍。
+    """
+    body = body or {}
+    target_id = str(body.get("id") or "")
+    target = next((item for item in _cf_targets() if item["id"] == target_id), None)
+    if not target:
+        raise HTTPException(404, "目标不存在，请先保存")
+    runtime = get_runtime()
+    account_id = str(body.get("account") or "")
+    if account_id and account_id != runtime.id:
+        picked = account_registry.accounts.get(account_id)
+        if picked is None or picked.closing:
+            raise HTTPException(404, "账号不存在")
+        runtime = picked
+    if runtime.client is None or runtime.tg_state["phase"] != "ready":
+        raise HTTPException(409, "这个账号的 TG 还没登录")
+    if _cf_guard().locked():
+        raise HTTPException(409, "已有一次 CF 签到在执行")
+    steps = []
+    async with _cf_guard():
+        with use_runtime(runtime):
+            async with runtime.lifecycle():
+                prepared = await cf_signin.prepare(
+                    runtime.client, target, lambda msg: steps.append(str(msg)[:200]), allow_click=False)
+                url = str(prepared.get("url") or "")
+                if not url:
+                    raise HTTPException(400, "这个目标没拿到签名地址（可能是回调直签，或按钮里没有地址）")
+                await runtime.client.send_message("me", url, link_preview=False)
+    return {"ok": True, "url": url, "signed": bool(prepared.get("signed")),
+            "account": runtime.id, "me": runtime.tg_state.get("me"), "steps": steps}
+
+
 def _cf_env_job():
     """安装任务的运行状态（懒加载，避免模块级可变对象）。"""
     job = globals().get("_cf_env_state")
