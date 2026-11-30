@@ -1270,7 +1270,7 @@ html[data-palette="capsule"][data-theme="dark"]{
 .dev-name{font-size:12.5px;font-weight:650;color:var(--txt);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .dev-name em{font-style:normal;font-size:10px;padding:1px 6px;border-radius:999px;background:var(--acc-soft);color:var(--acc);border:1px solid var(--acc-border,rgba(143,125,255,.35))}
 .dev-meta{font-size:10.5px;color:var(--dim);line-height:1.45;overflow-wrap:anywhere}
-/* 出口 IP：节点列表 */
+/* 出口IP设置：节点列表 */
 .pxy-now{display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:12px;border:1px solid var(--acc-border,rgba(143,125,255,.35));background:var(--acc-soft);margin-bottom:10px}
 .pxy-now span{font-size:11px;color:var(--dim)}
 .pxy-now b{font-size:12.5px;color:var(--acc);font-weight:650;overflow-wrap:anywhere}
@@ -1291,6 +1291,15 @@ html[data-palette="capsule"][data-theme="dark"]{
 .pxy-pro{margin-top:16px;padding-top:14px;border-top:1px solid var(--hair2)}
 .pxy-sub{margin-top:16px;padding-top:14px;border-top:1px dashed var(--hair2)}
 .pxy-sub .pxy-add{border-top:none;padding-top:8px}
+.pxy-pro>.sub-fold{margin-top:10px;background:rgba(255,255,255,.015);padding:10px 11px}
+.pxy-pro>.sub-fold .fold-h{font-size:12.5px;font-weight:600;color:var(--txt)}
+.pxy-pro>.sub-fold .fold-h .lbl{display:flex;align-items:center;gap:7px;min-width:0}
+.pxy-pro>.sub-fold .fold-h .lbl svg{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;color:var(--acc)}
+.pxy-pro>.sub-fold .cnt{margin-left:auto;font-size:10.5px;color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}
+.pxy-pro>.sub-fold .arrow{margin-left:6px}
+.pxy-pro>.sub-fold>.fold-b{margin-top:11px}
+.pxy-pro>.sub-fold .pxy-why{margin-bottom:10px}
+.pxy-sub{border-top:none;margin-top:0;padding-top:0}
 .pxy-protos{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
 .pxy-protos b{margin-right:4px}
 .pxy-submeta{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end}
@@ -3451,11 +3460,12 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       </div>
     </div>
       <div class="card fold" id="proxyCard">
-      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.4 4 5.6 4 9s-1.4 6.6-4 9c-2.6-2.4-4-5.6-4-9s1.4-6.6 4-9"/></svg>出口 IP</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.4 4 5.6 4 9s-1.4 6.6-4 9c-2.6-2.4-4-5.6-4-9s1.4-6.6 4-9"/></svg>出口IP设置</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
         <div class="fold-b">
           <div class="pxy-now"><span>当前出口</span><b id="pxyNow">-</b></div>
           <div id="pxyList" class="pxy-list"><div class="dev-empty">展开后自动读取…</div></div>
-          <div class="pxy-add">
+          <button class="ghost" type="button" id="pxyAddToggle" style="margin-top:12px;width:100%" onclick="toggleProxyAdd()">＋ 添加节点</button>
+          <div class="pxy-add hidden" id="pxyAddBox">
             <div class="flex">
               <div><label for="pAddName">备注名</label><input type="text" id="pAddName" placeholder="香港 SOCKS5" maxlength="40"></div>
               <div><label for="pAddType">类型</label><select id="pAddType"><option value="socks5">SOCKS5</option><option value="socks4">SOCKS4</option><option value="http">HTTP</option></select></div>
@@ -3468,41 +3478,61 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
               <div><label for="pAddUser">用户名(选填)</label><input type="text" id="pAddUser" maxlength="80"></div>
               <div><label for="pAddPass">密码(选填)</label><input type="password" id="pAddPass" autocomplete="new-password" maxlength="200"></div>
             </div>
-            <button class="btn" type="button" style="margin-top:10px" onclick="addProxyNode()">添加节点</button>
+            <div class="flex" style="gap:8px;margin-top:10px">
+              <button class="btn" type="button" style="flex:1" onclick="addProxyNode()">添加节点</button>
+              <button class="ghost" type="button" onclick="toggleProxyAdd(false)">取消</button>
+            </div>
           </div>
           <div class="pxy-pro">
             <div class="pxy-pro-head"><b>Pro 节点 · 由内核转本地 SOCKS5</b><span class="pxy-kstate" id="proKState">检测中…</span></div>
-            <div class="pxy-why">Telegram 只认 SOCKS5 / HTTP，不会解析 VLESS、VMess、Trojan、SS 这类节点链接。所以用这类节点必须在本机放一个内核，把它转成本地 <code>127.0.0.1</code> 的 SOCKS5。内核只监听本机高位端口、不接管系统路由、不改网关，<b>只作用于本项目的 Telegram 连接，不影响这台 VPS 自己的出口 IP 和别的服务</b>。</div>
-            <div class="pxy-kernels" id="proKernels"></div>
-            <div class="flex" style="gap:8px;margin-top:8px;flex-wrap:wrap">
-              <button class="btn" type="button" id="proInstall" onclick="installProKernel()">安装所选内核</button>
-              <button class="ghost" type="button" onclick="reloadProKernel()">重启内核</button>
-            </div>
-            <div class="hint" id="proKernelInfo">还没装内核，装完就能加节点；具体吃哪些协议看上方两张内核卡。</div>
-            <div id="proList" class="pxy-list" style="margin-top:12px"></div>
-            <div class="pxy-add">
-              <div class="flex">
-                <div><label for="pProName">备注名</label><input type="text" id="pProName" placeholder="日本 VLESS" maxlength="40"></div>
-              </div>
-              <label for="pProLink">节点链接</label>
-              <input type="text" id="pProLink" placeholder="vless:// / vmess:// / trojan:// / ss:// / hysteria2:// / tuic://" spellcheck="false">
-              <button class="btn" type="button" style="margin-top:10px" onclick="addProNode()">添加 Pro 节点</button>
-            </div>
-            <div class="hint" id="proPorts"></div>
-            <div class="pxy-sub">
-              <div class="pxy-pro-head"><b>机场订阅</b><span class="pxy-kstate" id="subCount">0 个</span></div>
-              <div class="hint" style="margin-top:6px">存订阅链接，拉取后只得到「候选节点」列表：不占端口、不进内核配置。只有你点「加入」的那一个才会分配本地端口、变成可用出口。部分机场按 UA 做白名单，拉不动就换一个 UA 再拉。</div>
-              <div id="subList" class="pxy-list" style="margin-top:10px"></div>
-              <div id="subCandidates"></div>
-              <div class="pxy-add">
-                <div class="pxy-submeta">
-                  <div><label for="pSubName">备注名</label><input type="text" id="pSubName" placeholder="机场 A" maxlength="40"></div>
-                  <div><label for="pSubUa">拉取 UA</label><select id="pSubUa"></select></div>
+            <div class="fold sub-fold" id="proFoldKernel">
+              <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 2v3M14 2v3M10 19v3M14 19v3M2 10h3M2 14h3M19 10h3M19 14h3"/></svg>内核</span><span class="cnt" id="proKernelBadge">未安装</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+              <div class="fold-b">
+                <div class="pxy-why">Telegram 只认 SOCKS5 / HTTP，不会解析 VLESS、VMess、Trojan、SS 这类节点链接。所以用这类节点必须在本机放一个内核，把它转成本地 <code>127.0.0.1</code> 的 SOCKS5。内核只监听本机高位端口、不接管系统路由、不改网关，<b>只作用于本项目的 Telegram 连接，不影响这台 VPS 自己的出口 IP 和别的服务</b>。</div>
+                <div class="pxy-kernels" id="proKernels"></div>
+                <div class="flex" style="gap:8px;margin-top:8px;flex-wrap:wrap">
+                  <button class="btn" type="button" id="proInstall" onclick="installProKernel()">安装所选内核</button>
+                  <button class="ghost" type="button" onclick="reloadProKernel()">重启内核</button>
                 </div>
-                <label for="pSubUrl">订阅链接</label>
-                <input type="text" id="pSubUrl" placeholder="https://example.com/api/v1/client/subscribe?token=…" spellcheck="false">
-                <input type="text" id="pSubUaCustom" placeholder="自定义 UA（UA 选「自定义」时生效）" class="hidden" spellcheck="false">
-                <button class="btn" type="button" style="margin-top:10px" onclick="addProxySub()">保存订阅</button>
+                <div class="hint" id="proKernelInfo">还没装内核，装完就能加节点；具体吃哪些协议看上方两张内核卡。</div>
+              </div>
+            </div>
+            <div class="fold sub-fold" id="proFoldNodes">
+              <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg>本地节点</span><span class="cnt" id="proNodeBadge">0 个</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+              <div class="fold-b">
+                <div id="proList" class="pxy-list"></div>
+                <div class="hint" id="proPorts"></div>
+              </div>
+            </div>
+            <div class="fold sub-fold" id="proFoldAdd">
+              <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>添加 Pro 节点</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+              <div class="fold-b">
+                <div class="pxy-add" style="border-top:none;padding-top:2px">
+                  <div class="flex">
+                    <div><label for="pProName">备注名</label><input type="text" id="pProName" placeholder="日本 VLESS" maxlength="40"></div>
+                  </div>
+                  <label for="pProLink">节点链接</label>
+                  <input type="text" id="pProLink" placeholder="vless:// / vmess:// / trojan:// / ss:// / hysteria2:// / tuic://" spellcheck="false">
+                  <button class="btn" type="button" style="margin-top:10px" onclick="addProNode()">添加 Pro 节点</button>
+                </div>
+              </div>
+            </div>
+            <div class="fold sub-fold" id="proFoldSubs">
+              <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M4 11a9 9 0 0 1 9 9M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1.6"/></svg>机场订阅</span><span class="cnt" id="subCount">0 个</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+              <div class="fold-b">
+                <div class="hint">存订阅链接，拉取后只得到「候选节点」列表：不占端口、不进内核配置。只有你点「加入」的那一个才会分配本地端口、变成可用出口。部分机场按 UA 做白名单，拉不动就换一个 UA 再拉。</div>
+                <div id="subList" class="pxy-list" style="margin-top:10px"></div>
+                <div id="subCandidates"></div>
+                <div class="pxy-add">
+                  <div class="pxy-submeta">
+                    <div><label for="pSubName">备注名</label><input type="text" id="pSubName" placeholder="机场 A" maxlength="40"></div>
+                    <div><label for="pSubUa">拉取 UA</label><select id="pSubUa"></select></div>
+                  </div>
+                  <label for="pSubUrl">订阅链接</label>
+                  <input type="text" id="pSubUrl" placeholder="https://example.com/api/v1/client/subscribe?token=…" spellcheck="false">
+                  <input type="text" id="pSubUaCustom" placeholder="自定义 UA（UA 选「自定义」时生效）" class="hidden" spellcheck="false">
+                  <button class="btn" type="button" style="margin-top:10px" onclick="addProxySub()">保存订阅</button>
+                </div>
               </div>
             </div>
           </div>
@@ -10539,7 +10569,7 @@ async function loadProxy(){
       box.appendChild(mk(n.id,n.name||n.host,addr,n.type));
     }
     if(!proxyNodes.length){
-      const tip=document.createElement('div'); tip.className='hint'; tip.textContent='还没有节点，填下面表单加一个 SOCKS5。';
+      const tip=document.createElement('div'); tip.className='hint'; tip.textContent='还没有节点，点下面「添加节点」填一个 SOCKS5。';
       box.appendChild(tip);
     }
   }catch(e){ box.innerHTML='<div class="dev-empty">'+esc(e&&e.message?e.message:'读取失败')+'</div>'; }
@@ -10565,6 +10595,14 @@ async function saveProxyNodes(list,okMsg){
     loadProxy();
   }catch(e){toast(e&&e.message?e.message:'保存失败',1)}
 }
+function toggleProxyAdd(force){
+  const box=$('#pxyAddBox'), btn=$('#pxyAddToggle');
+  if(!box)return;
+  const open=typeof force==='boolean'?force:box.classList.contains('hidden');
+  box.classList.toggle('hidden',!open);
+  if(btn)btn.textContent=open?'收起填写框':'＋ 添加节点';
+  if(open){const first=$('#pAddName'); if(first&&window.matchMedia&&window.matchMedia('(pointer:fine)').matches)first.focus()}
+}
 function addProxyNode(){
   const name=($('#pAddName').value||'').trim();
   const host=($('#pAddHost').value||'').trim();
@@ -10577,7 +10615,7 @@ function addProxyNode(){
   list.push(node);
   api('/api/proxy/nodes',{method:'POST',body:JSON.stringify({nodes:list})}).then(()=>{
     ['pAddName','pAddHost','pAddPort','pAddUser','pAddPass'].forEach(k=>{const el=$('#'+k);if(el)el.value=''});
-    toast('节点已添加'); loadProxy();
+    toggleProxyAdd(false); toast('节点已添加'); loadProxy();
   }).catch(e=>toast(e&&e.message?e.message:'添加失败',1));
 }
 function delProxyNode(id){
@@ -10609,6 +10647,10 @@ function renderPro(){
     badge.textContent=st.running?('内核运行中 · '+(st.flavor||'')+' · PID '+(st.pid||'-')):'内核未运行';
     badge.className='pxy-kstate'+(st.running?' on':'');
   }
+  const kBadge=$('#proKernelBadge');
+  if(kBadge)kBadge.textContent=(kernel.installed?(kernel.version||'已装'):'未安装')+(st.running?' · 运行中':'');
+  const nBadge=$('#proNodeBadge');
+  if(nBadge)nBadge.textContent=(data.nodes||[]).length+' 个';
   const box=$('#proKernels');
   if(box){
     box.replaceChildren();
@@ -10783,8 +10825,12 @@ async function materializePro(node){
   nodes.push({id:'',name:node.name||'订阅节点',link:node.link,local_port:0});
   try{
     proState=await api('/api/proxy/pro/nodes',{method:'POST',body:JSON.stringify({nodes})});
-    renderPro(); loadProxy(); toast('已加入本地节点并分配端口');
+    renderPro(); loadProxy(); openProFold('#proList'); toast('已加入本地节点并分配端口');
   }catch(e){toast(e&&e.message?e.message:'加入失败',1)}
+}
+function openProFold(sel){
+  const el=document.querySelector(sel); if(!el)return;
+  const fold=el.closest('.fold'); if(fold)fold.classList.add('open');
 }
 async function loadProxyPro(){
   try{ proState=await api('/api/proxy/pro'); renderPro(); }catch(e){}
