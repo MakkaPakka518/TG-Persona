@@ -38,6 +38,16 @@ CHROME_CANDIDATES = [
 
 CHROME_DEB_URL = "https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb"
 
+# Xvfb 里没有 GPU，Chrome 默认连 WebGL 都拿不到（getContext('webgl') 返回 null）。
+# Turnstile 要靠 WebGL/canvas 指纹判断真人，拿不到就一直卡在「Verifying...」或者
+# 弹了勾选框也永远拿不到 token。这里强制走 ANGLE 的 SwiftShader 软件渲染，
+# 实测同一台机器、同一个出口 IP，开与不开是「必失败」和「自动通过」的差别。
+GL_ARGS = [
+    "--use-gl=angle",
+    "--use-angle=swiftshader",
+    "--enable-unsafe-swiftshader",
+]
+
 # 与 Telegram Android 内置 webview 接近的 UA，避免一上来就被判成桌面自动化
 WEBAPP_UA = (
     "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 "
@@ -1228,6 +1238,7 @@ async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir
         ]
         if proxy_cfg:
             args.append("--proxy-server=%s" % proxy_cfg["server"])
+        args.extend(GL_ARGS)
         args.append("--app=" + url)
         env = dict(os.environ)
         env["DISPLAY"] = display
@@ -1281,6 +1292,128 @@ async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir
     raise RuntimeError("原生模式三次都没过验证：%s" % (str(last_error)[:80] if last_error else ""))
 
 
+class _SocksAuthRelay:
+    """把需要账号密码的上游 SOCKS5 包成本地免认证端口。
+
+    Chrome 的 --proxy-server 不支持代理认证（会弹系统认证框，自动化里等于卡死），
+    面板里的家宽节点基本都是带账号密码的，所以本地起一条 SOCKS5：
+    浏览器免认证连进来，这里再带着账号密码连上游，双向转发。
+    """
+
+    def __init__(self, host, port, username="", password=""):
+        self.host = str(host)
+        self.port = int(port)
+        self.username = username or ""
+        self.password = password or ""
+        self.listen_port = 0
+        self._server = None
+
+    @staticmethod
+    async def _pipe(reader, writer):
+        try:
+            while True:
+                data = await reader.read(65536)
+                if not data:
+                    break
+                writer.write(data)
+                await writer.drain()
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            try:
+                writer.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+    async def _handshake(self, reader, writer):
+        """和上游做 SOCKS5 协商（按需带 RFC1929 账号密码认证）。"""
+        method = 0x02 if self.username else 0x00
+        writer.write(bytes([5, 1, method]))
+        await writer.drain()
+        head = await asyncio.wait_for(reader.readexactly(2), timeout=20)
+        if head[0] != 5 or head[1] != method:
+            raise RuntimeError("上游不接受约定的认证方式")
+        if method == 0x02:
+            user = self.username.encode()
+            pwd = self.password.encode()
+            writer.write(bytes([1, len(user)]) + user + bytes([len(pwd)]) + pwd)
+            await writer.drain()
+            reply = await asyncio.wait_for(reader.readexactly(2), timeout=20)
+            if reply[1] != 0:
+                raise RuntimeError("上游代理认证失败")
+
+    async def _handle(self, creader, cwriter):
+        uwriter = None
+        try:
+            ver, count = await asyncio.wait_for(creader.readexactly(2), timeout=20)
+            if ver != 5:
+                raise RuntimeError("不是 SOCKS5 请求")
+            await creader.readexactly(count)
+            cwriter.write(bytes([5, 0]))  # 本地一律免认证
+            await cwriter.drain()
+
+            head = await asyncio.wait_for(creader.readexactly(4), timeout=20)
+            if head[1] != 0x01:  # 只支持 CONNECT
+                raise RuntimeError("只支持 CONNECT")
+            atyp = head[3]
+            if atyp == 0x01:
+                addr = await creader.readexactly(4)
+            elif atyp == 0x03:
+                size = await creader.readexactly(1)
+                addr = bytes([atyp]) + size + await creader.readexactly(size[0])
+            elif atyp == 0x04:
+                addr = await creader.readexactly(16)
+            else:
+                raise RuntimeError("不支持的目标地址类型")
+            port = await creader.readexactly(2)
+
+            ureader, uwriter = await asyncio.wait_for(
+                asyncio.open_connection(self.host, self.port), timeout=20)
+            await self._handshake(ureader, uwriter)
+            uwriter.write(bytes([5, 1, 0, atyp]) + addr + port)
+            await uwriter.drain()
+            upstream = await asyncio.wait_for(ureader.readexactly(4), timeout=20)
+            if upstream[1] != 0:
+                raise RuntimeError("上游拒绝连接（code=%d）" % upstream[1])
+            if upstream[3] == 0x01:
+                await ureader.readexactly(4)
+            elif upstream[3] == 0x03:
+                size = await ureader.readexactly(1)
+                await ureader.readexactly(size[0])
+            elif upstream[3] == 0x04:
+                await ureader.readexactly(16)
+            await ureader.readexactly(2)
+
+            cwriter.write(bytes([5, 0, 0, 1, 0, 0, 0, 0, 0, 0]))
+            await cwriter.drain()
+            await asyncio.gather(self._pipe(creader, uwriter), self._pipe(ureader, cwriter))
+        except Exception:  # noqa: BLE001
+            try:
+                cwriter.close()
+            except Exception:  # noqa: BLE001
+                pass
+        finally:
+            if uwriter is not None:
+                try:
+                    uwriter.close()
+                except Exception:  # noqa: BLE001
+                    pass
+
+    async def start(self):
+        self._server = await asyncio.start_server(self._handle, "127.0.0.1", 0)
+        self.listen_port = self._server.sockets[0].getsockname()[1]
+        return self.listen_port
+
+    async def stop(self):
+        if self._server is not None:
+            self._server.close()
+            try:
+                await self._server.wait_closed()
+            except Exception:  # noqa: BLE001
+                pass
+            self._server = None
+
+
 async def run_browser(url, target, proxy, log, shot_dir=None):
     """打开小程序页面 → 过 Turnstile → 点签到 → 回读结果。"""
     from playwright.async_api import async_playwright
@@ -1292,53 +1425,70 @@ async def run_browser(url, target, proxy, log, shot_dir=None):
     display = ensure_display()
     headless = not bool(display)
     proxy_cfg = _proxy_of(proxy)
+    relay = None
     log("环境：%s，浏览器 %s" % ("有头 + Xvfb" if display else "无头（没有 Xvfb）",
                              chromium_version(chrome) or chrome))
     if proxy_cfg:
-        log("出口：代理 %s" % (proxy_cfg.get("label") or proxy_cfg.get("server") or ""))
-    else:
+        label = proxy_cfg.get("server") or ""
+        if proxy_cfg.get("username"):
+            host_port = label.split("://", 1)[-1]
+            host, _, port_text = host_port.rpartition(":")
+            try:
+                relay = _SocksAuthRelay(host, int(port_text or 0),
+                                        proxy_cfg.get("username"), proxy_cfg.get("password"))
+                local = await relay.start()
+                proxy_cfg = {"server": "socks5://127.0.0.1:%d" % local}
+                log("出口：代理 %s（带账号密码，已转本地免认证 127.0.0.1:%d）" % (label, local))
+            except Exception as error:  # noqa: BLE001
+                relay = None
+                proxy_cfg = None
+                log("出口：代理 %s 转本地失败（%s），本次按本机直连" % (label, str(error)[:60]))
+        else:
+            log("出口：代理 %s" % label)
+    if not proxy_cfg:
         log("出口：本机直连")
     shots = []
-    async with async_playwright() as pw:
-        if display and not (proxy_cfg or {}).get("username"):
-            try:
-                return await _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir, shots)
-            except Exception as error:  # noqa: BLE001
-                log("原生模式没成（%s），退回 Playwright 启动" % str(error)[:60])
+    try:
+        async with async_playwright() as pw:
+            if display:
+                try:
+                    return await _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir, shots)
+                except Exception as error:  # noqa: BLE001
+                    log("原生模式没成（%s），退回 Playwright 启动" % str(error)[:60])
 
-        browser = await pw.chromium.launch(
-            executable_path=chrome,
-            headless=headless,
-            ignore_default_args=["--enable-automation"],
-            args=[
-                "--no-sandbox",
-                "--disable-dev-shm-usage",
-                "--disable-blink-features=AutomationControlled",
-                "--lang=zh-CN",
-                "--no-first-run",
-                "--no-default-browser-check",
-                "--window-size=1280,900",
-            ],
-        )
-        context_kwargs = {"locale": "zh-CN", "timezone_id": "Asia/Shanghai",
-                          "viewport": {"width": 1280, "height": 900}}
-        if proxy_cfg:
-            context_kwargs["proxy"] = proxy_cfg
-            log("浏览器走出口 %s" % proxy_cfg["server"])
-        else:
-            log("浏览器走本机直连")
-        context = await browser.new_context(**context_kwargs)
-        context.set_default_timeout(20000)
-        await context.add_init_script(
-            "Object.defineProperty(navigator,'webdriver',{get:()=>undefined});"
-            "window.chrome=window.chrome||{runtime:{}};"
-        )
-        page = await context.new_page()
-        try:
-            return await _drive_page(page, url, target, log, shot_dir, shots)
-        finally:
-            await context.close()
-            await browser.close()
+            browser = await pw.chromium.launch(
+                executable_path=chrome,
+                headless=headless,
+                ignore_default_args=["--enable-automation"],
+                args=[
+                    "--no-sandbox",
+                    "--disable-dev-shm-usage",
+                    "--disable-blink-features=AutomationControlled",
+                    "--lang=zh-CN",
+                    "--no-first-run",
+                    "--no-default-browser-check",
+                    "--window-size=1280,900",
+                ] + GL_ARGS,
+            )
+            context_kwargs = {"locale": "zh-CN", "timezone_id": "Asia/Shanghai",
+                              "viewport": {"width": 1280, "height": 900}}
+            if proxy_cfg:
+                context_kwargs["proxy"] = proxy_cfg
+            context = await browser.new_context(**context_kwargs)
+            context.set_default_timeout(20000)
+            await context.add_init_script(
+                "Object.defineProperty(navigator,'webdriver',{get:()=>undefined});"
+                "window.chrome=window.chrome||{runtime:{}};"
+            )
+            page = await context.new_page()
+            try:
+                return await _drive_page(page, url, target, log, shot_dir, shots)
+            finally:
+                await context.close()
+                await browser.close()
+    finally:
+        if relay is not None:
+            await relay.stop()
 
 
 async def _shot(page, shot_dir, tag):

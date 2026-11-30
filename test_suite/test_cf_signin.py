@@ -577,3 +577,78 @@ class CfScheduleTickTests(unittest.TestCase):
                       'ts': int(_time.time()) - 3600, 'tries': 2}}
         self._run([row], old, 12 * 60)
         self.assertEqual(self.started, [])
+
+
+class GlArgsTests(unittest.TestCase):
+    """Xvfb 里 Chrome 默认拿不到 WebGL，Turnstile 会因此永远过不去。"""
+
+    def test_gl_args_enable_software_webgl(self):
+        self.assertIn('--use-gl=angle', cf_signin.GL_ARGS)
+        self.assertIn('--use-angle=swiftshader', cf_signin.GL_ARGS)
+        self.assertIn('--enable-unsafe-swiftshader', cf_signin.GL_ARGS)
+
+    def test_both_launch_paths_use_gl_args(self):
+        source = Path('cf_signin.py').read_text(encoding='utf-8')
+        self.assertIn('args.extend(GL_ARGS)', source)
+        self.assertIn('] + GL_ARGS', source)
+
+
+class SocksRelayTests(unittest.TestCase):
+    """带账号密码的节点要转成本地免认证，Chrome 才能用。"""
+
+    def test_greeting_is_answered_without_auth(self):
+        import asyncio
+
+        async def go():
+            relay = cf_signin._SocksAuthRelay('127.0.0.1', 1, 'user', 'pass')
+            port = await relay.start()
+            try:
+                self.assertTrue(port > 0)
+                reader, writer = await asyncio.open_connection('127.0.0.1', port)
+                writer.write(bytes([5, 1, 0]))
+                await writer.drain()
+                self.assertEqual(await reader.readexactly(2), bytes([5, 0]))
+                writer.close()
+            finally:
+                await relay.stop()
+
+        asyncio.run(go())
+
+    def test_port_closed_after_stop(self):
+        import asyncio
+        import socket
+
+        async def go():
+            relay = cf_signin._SocksAuthRelay('127.0.0.1', 1, 'user', 'pass')
+            port = await relay.start()
+            await relay.stop()
+            probe = socket.socket()
+            probe.settimeout(1)
+            with self.assertRaises(OSError):
+                probe.connect(('127.0.0.1', port))
+            probe.close()
+
+        asyncio.run(go())
+
+    def test_handshake_uses_userpass_when_given(self):
+        import asyncio
+
+        async def go():
+            relay = cf_signin._SocksAuthRelay('127.0.0.1', 1, 'user', 'pass')
+            sent = []
+
+            class FakeWriter:
+                def write(self, data):
+                    sent.append(bytes(data))
+
+                async def drain(self):
+                    return None
+
+            reader = asyncio.StreamReader()
+            reader.feed_data(bytes([5, 2]))
+            reader.feed_data(bytes([1, 0]))
+            await relay._handshake(reader, FakeWriter())
+            self.assertEqual(sent[0], bytes([5, 1, 2]))
+            self.assertTrue(sent[1].startswith(bytes([1, 4]) + b'user'))
+
+        asyncio.run(go())
