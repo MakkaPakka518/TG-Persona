@@ -1350,6 +1350,24 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 .toast.err{border-color:var(--err);box-shadow:0 12px 30px -18px rgba(0,0,0,.85)}
 .toast.err::before{content:"!";background:var(--err);color:#fff}
 
+/* 5. 结果格子提示：一次多项目的逐项成败，一格一项 */
+.toast.grid{align-items:center;gap:11px;padding:11px 14px 12px;border-radius:14px;
+  max-width:calc(100vw - 32px);text-align:left}
+.toast.grid::before{display:none}
+.toast .tg-grid{display:grid;grid-template-columns:repeat(var(--tg-c,8),7px);gap:3px;flex:none;margin-top:1px}
+.toast .tg-grid i{width:7px;height:7px;border-radius:2px;background:var(--hair2);
+  animation:tgCell .34s cubic-bezier(.3,1.2,.5,1) both;animation-delay:calc(var(--i,0)*14ms)}
+.toast .tg-grid i.ok{background:var(--ok)}
+.toast .tg-grid i.bad{background:var(--err)}
+.toast .tg-grid i.skip{background:var(--hair2)}
+.toast .tg-grid i.live{background:var(--acc);animation:tgPulse 1.2s ease-in-out infinite}
+.toast .tg-box{display:flex;flex-direction:column;gap:1px;min-width:0}
+.toast .tg-t{font-size:12.5px;font-weight:600;line-height:1.35}
+.toast .tg-s{font-size:11px;color:var(--sub);line-height:1.4}
+@keyframes tgCell{from{opacity:0;transform:scale(.4)}to{opacity:1;transform:none}}
+@keyframes tgPulse{0%,100%{opacity:.35}50%{opacity:1}}
+@media(prefers-reduced-motion:reduce){.toast .tg-grid i,.toast .tg-grid i.live{animation:none}}
+
 /* 4. 细进度条（AI 试跑进行中） */
 .slim-prog{position:relative;height:4px;margin:12px 0 6px;border-radius:999px;background:var(--acc-soft);overflow:hidden}
 .slim-prog>i{position:absolute;top:0;bottom:0;left:-42%;width:42%;border-radius:999px;
@@ -4485,10 +4503,29 @@ const EMOJIS=["👍","👎","❤","🔥","🥰","👏","😁","🤔","🤯","�
 const DEFAULT_SIGNIN_IMAGE_PROMPT='你是一个高精度的验证码，图像识别和古诗填空助手。请仔细观察图片中的核心事物、场景、服装、物品或者古诗，并根据机器人题目说明给出最匹配名称或者古诗填空的字。必须且只能输出答案本身，严禁输出任何多余字符、标点符号、解释、理由或思考过程！';
 const DEFAULT_AI_FLOCK_PROMPT='你是群聊中的普通成员。结合最近聊天自然回复一句简短中文，不要解释身份，不要使用链接、命令、@提及或 Markdown，不要连续刷屏。';
 const DEFAULT_REGISTRATION_AI_FLOCK_PROMPT='你是刚抢到注册码的普通群友。说话像手机临时打字，随意、简短，每次6至18个字，不写完整说明文，不用客服腔，不复述对方的话。禁止回复速度过快，要模拟一个打字的过程。只处理三类消息，其余一律输出NO_REPLY：一、有人明确质疑你是脚本或手速不正常（如“是不是脚本”“怎么每次都是你”“机器吧”），轻松否认一句，如“哈哈真手点的”“正好一直盯着呢”；二、有人@你、回复你或点名你，但内容是打招呼、玩笑、调侃（如“大佬也在啊”“大佬手真快”“又来抢”），可以自然接一句，别自证别解释怎么抢的；别人直接回复你上一条消息，也算在跟你说话，要接；打招呼、玩笑、调侃是善意的，不是质疑脚本，别用自证或否认的口吻回；三、别人之间的对话、别人被质疑、普通闲聊、感叹、问别人、“人呢”“还得优化”等内容不要接话。第一次被质疑脚本时轻松否认一句；再次被质疑不要重复理由，可说“真不是，不信也没办法”；第三次仍追问就结束话题，不再争论。越解释越像脚本，不要长篇自证，不要连续重复“纯手速”。禁止使用“已收到”“正在优化”“感谢理解”“确实如此”“作为”“纯靠单身手速”等客服或AI措辞。“老板”“xxlb”“圆梦”各最多出现一次。允许偶尔省略标点、使用“哈哈”“啊”“吧”，但不要每句都有语气词。结束语只出现一次：北京时间工作日9点至18点说“先忙去了”；饭点说“吃饭去了”；凌晨0点至6点说“圆梦了睡觉”；其他休息时间说“追剧去了”。不要链接、命令、@、Markdown或引号，只输出聊天内容。';
+let toastTimer=null;
 function toast(msg,err){
   if(!msg)return;
   // 登录页已展示时不再弹「未登录面板」：反复弹窗会打断输入
-  try{if(msg==='未登录面板'){const g=document.querySelector('#loginGate');if(g&&!g.classList.contains('hidden'))return}}catch(e){}const t=$('#toast');t.textContent=msg;t.classList.add('show');t.classList.toggle('err',!!err);setTimeout(()=>t.classList.remove('show'),2600)}
+  try{if(msg==='未登录面板'){const g=document.querySelector('#loginGate');if(g&&!g.classList.contains('hidden'))return}}catch(e){}
+  const t=$('#toast');if(!t)return;
+  if(toastTimer){clearTimeout(toastTimer);toastTimer=null}
+  t.classList.remove('grid');t.innerHTML='';t.textContent=msg;t.classList.add('show');t.classList.toggle('err',!!err);toastTimer=setTimeout(()=>{t.classList.remove('show');toastTimer=null},2600)}
+// 结果格子：一格一项，ok/bad/skip/live，最多 48 格（6 行 × 8 列）
+function toastGrid(cfg){
+  const t=$('#toast');if(!t||!cfg)return;
+  const cells=(Array.isArray(cfg.cells)?cfg.cells:[]).filter(s=>s==='ok'||s==='bad'||s==='skip'||s==='live').slice(0,48);
+  if(!cells.length)return toast(cfg.title||cfg.sub||'',cfg.err);
+  if(toastTimer){clearTimeout(toastTimer);toastTimer=null}
+  const ok=cells.filter(s=>s==='ok').length,bad=cells.filter(s=>s==='bad').length,skip=cells.filter(s=>s==='skip').length;
+  const cols=cells.length<=4?cells.length:Math.min(8,Math.ceil(Math.sqrt(cells.length)));
+  const sub=cfg.sub!==undefined?String(cfg.sub):[bad&&bad+' 失败',skip&&skip+' 跳过'].filter(Boolean).join(' · ');
+  t.innerHTML='<div class="tg-grid" style="--tg-c:'+cols+'">'+cells.map((s,i)=>'<i class="'+s+'" style="--i:'+i+'"></i>').join('')+'</div>'
+    +'<div class="tg-box"><div class="tg-t">'+esc(cfg.title||'')+'</div>'+(sub?'<div class="tg-s">'+esc(sub)+'</div>':'')+'</div>';
+  t.classList.add('grid','show');
+  t.classList.toggle('err',cfg.err!==undefined?!!cfg.err:(bad>0&&!ok));
+  try{t.setAttribute('aria-label',String(cfg.title||'')+(sub?'，'+sub:''))}catch(e){}
+  toastTimer=setTimeout(()=>{t.classList.remove('show');toastTimer=null},Number(cfg.duration)||4200)}
 // ---------- 账号请求范围 ----------
 let selectedAccount='default', accountEpoch=0;
 let tgPhase='idle', tgBusy=false, tgBusyAccount='', tgBusyEpoch=0, tgBusyText='', tgPhoneDraft='', tgCodeDraft='', tgRemarkDraft='', tgAddMode=false, tgLoginAccountId='', tgAutoRename=false;
@@ -5304,7 +5341,10 @@ async function applyBatch(){
   try{
     const d=await api('/api/autos/batch',{method:'POST',body:JSON.stringify({...p.request,preview:false}),_account:p.c});
     if(!isCurrentAccount(p.c))return;
-    batchPreview=null;selectedAutoIds.clear();$('#batchResult').textContent='批量操作完成。\n'+batchSummary(d,p.request.patch);await loadAutos();
+    batchPreview=null;selectedAutoIds.clear();$('#batchResult').textContent='批量操作完成。\n'+batchSummary(d,p.request.patch);
+    const done=Array.isArray(d.updated)?d.updated.length:0,skipped=Array.isArray(d.skipped)?d.skipped.length:0;
+    if(done||skipped)toastGrid({title:`批量操作完成 · ${done+skipped} 项`,sub:[done&&done+' 项已提交',skipped&&skipped+' 项跳过'].filter(Boolean).join(' · '),cells:[...Array(done).fill('ok'),...Array(skipped).fill('skip')]});
+    await loadAutos();
   }catch(e){if(isCurrentAccount(p.c)){$('#batchResult').textContent='提交失败，可重新预览：'+e.message;batchPreview=null}}
   finally{if(isCurrentAccount(p.c)){batchBusy=false;$('#batchPreviewBtn').disabled=false;$('#batchApplyBtn').disabled=true}}
 }
@@ -6765,8 +6805,8 @@ function readableAIDraft(d){
  const rows=[d.summary||'任务草稿'];for(const [k,v] of Object.entries(d.draft||{})){if(v===''||v==null||(k==='signin_image_prompt'&&d.draft?.signin_recognition_mode!=='image'))continue;let value=v;if(k==='type')value=AUTO_TYPE[v]||v;if(k==='enabled')value='停用（复核后手动开启）';if(k==='custom_trigger')value=readableCustomTrigger(v);if(k==='custom_steps')value=readableCustomSteps(v);rows.push((AI_LABELS[k]||k)+'：'+String(value))}
  if(Array.isArray(d.warnings))rows.push('\n注意：\n'+d.warnings.map(String).join('\n'));rows.push('耗时：'+testElapsed(d.elapsed_ms));return rows.join('\n');
 }
-let aiRunId='',aiRunSeq=0,aiRunTimer=null,aiRunAccount='',aiRunLast=null;
-function resetAIRunUI(){aiRunSeq++;if(aiRunTimer){clearTimeout(aiRunTimer);aiRunTimer=null}aiRunId='';aiRunLast=null;$('#aiRunTrace').textContent='';$('#aiRunStart').disabled=false;$('#aiRunStop').disabled=true;$('#aiRunSave').disabled=true;$('#aiRunEdit').disabled=true}
+let aiRunId='',aiRunSeq=0,aiRunTimer=null,aiRunAccount='',aiRunLast=null,aiRunNotified=false;
+function resetAIRunUI(){aiRunSeq++;if(aiRunTimer){clearTimeout(aiRunTimer);aiRunTimer=null}aiRunId='';aiRunLast=null;aiRunNotified=false;$('#aiRunTrace').textContent='';$('#aiRunStart').disabled=false;$('#aiRunStop').disabled=true;$('#aiRunSave').disabled=true;$('#aiRunEdit').disabled=true}
 function aiRunObservationText(obs){
   if(!Array.isArray(obs)||!obs.length)return '（没有可读消息）';
   return obs.slice(-3).map(item=>{
@@ -6789,6 +6829,15 @@ function renderAIRunText(data){
   const orb=$('#aiRunOrb');if(orb)orb.classList.toggle('hidden',data.status!=='running');
   const prog=$('#aiRunProg');if(prog)prog.classList.toggle('hidden',data.status!=='running');
 }
+function aiRunFinishToast(data){
+  const steps=Array.isArray(data&&data.steps)?data.steps:[];
+  if(!steps.length)return;
+  const failed=data.status==='failed',stopped=data.status==='stopped';
+  const cells=steps.map((step,i)=>((failed||stopped)&&i===steps.length-1)?(failed?'bad':'skip'):'ok');
+  const title=(failed?'试跑中断':stopped?'试跑已停止':'试跑完成')+' · '+steps.length+' 步';
+  const sub=failed?String(data.error||'最后一步失败').slice(0,42):stopped?'已手动停止，前面的步骤已执行':'';
+  toastGrid({title,sub,cells,err:failed});
+}
 async function startAIRun(){
   const c=accountContext(),target=$('#aiRunTarget').value.trim(),goal=$('#aiRunGoal').value.trim();
   if(!target)return toast('先填写试跑目标',1);
@@ -6806,6 +6855,7 @@ async function startAIRun(){
         if(seq!==aiRunSeq||!isCurrentAccount(c))return;
         aiRunLast=data;renderAIRunText(data);
         const running=['starting','running','stopping'].includes(data.status);
+        if(!running&&!aiRunNotified){aiRunNotified=true;aiRunFinishToast(data)}
         $('#aiRunStop').disabled=!running;$('#aiRunSave').disabled=running||!data.steps?.length;$('#aiRunEdit').disabled=running||!data.steps?.length;
         if(running)aiRunTimer=setTimeout(poll,1200);else aiRunTimer=null;
       }catch(e){if(seq===aiRunSeq&&isCurrentAccount(c)){$('#aiRunTrace').textContent='读取试跑状态失败：'+e.message;aiRunTimer=setTimeout(poll,1500)}}
@@ -9870,7 +9920,9 @@ async function batchAddSelectedGroups(){
     results.forEach((r,i)=>{if(r.status==='fulfilled'){ok++;const g=allGroups.find(x=>String(x.chat_id)===ids[i]);if(g)g.watched=true;}});
     groupSelected.clear(); groupBatch=false;
     await loadWatched(); renderGroups(); await loadRuleGroups(); await loadPeople();
-    toast(ok===ids.length?`已加入 ${ok} 个群`:`已加入 ${ok} 个群，${ids.length-ok} 个失败`,ok===ids.length?0:1);
+    const cells=results.map(r=>r.status==='fulfilled'?'ok':'bad');
+    if(ok===ids.length)toastGrid({title:`已加入 ${ok} 个群`,cells});
+    else toastGrid({title:`加入 ${ok} / ${ids.length} 个群`,sub:`${ids.length-ok} 个失败，可重试`,cells,err:ok===0});
   }catch(e){if(isCurrentAccount(c))toast(e.message,1)}
   finally{groupBusy=false; if(isCurrentAccount(c))renderGroupBatch()}
 }

@@ -1807,6 +1807,13 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(html.includes('input[type="checkbox"]+.tick{width:22px;height:22px;border-radius:50%'));
     assert(html.includes('input[type="checkbox"]:checked+.tick{transform:scale(1.06)'));
     assert(html.includes('.toast::before{content:"\\2713"'));
+    // 1.30.9 结果格子提示
+    assert(html.includes('.toast.grid{align-items:center'));
+    assert(html.includes('@keyframes tgCell')&&html.includes('@keyframes tgPulse'));
+    assert(html.includes('function toastGrid(cfg)'));
+    assert(html.includes("t.classList.remove('grid')"));
+    assert(html.includes('aiRunFinishToast(data)'));
+    assert((html.match(/toastGrid\(\{/g)||[]).length>=4);
     assert(html.includes('.slim-prog>i{position:absolute'));
     assert(html.includes('class="slim-prog hidden" id="aiRunProg"'));
     assert(html.includes('.card.stat-card::before'));
@@ -1817,6 +1824,26 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(html.includes('.af-links{display:flex;align-items:center;justify-content:center'));
     // 页脚必须挂在 main 里、tabbar 之前，登录后的每个页面底部都能看到
     assert(html.indexOf('id="appFoot"')>html.indexOf('id="tab-settings"')&&html.indexOf('id="appFoot"')<html.indexOf('<div class="tabbar">'));
+  });
+  await test('结果格子提示：逐项上色、超过 48 格截断、普通提示清空格子',async()=>{
+    run(slice('let toastTimer=null;','// ---------- 账号请求范围'));
+    const t=element('#toast');
+    run("toastGrid({title:'加入 3 / 5 个群',sub:'2 个失败，可重试',cells:['ok','ok','ok','bad','bad']})");
+    assert(t.innerHTML.includes('class="tg-grid"')&&t.innerHTML.includes('--tg-c:3'));
+    assert((t.innerHTML.match(/class="ok"/g)||[]).length===3);
+    assert((t.innerHTML.match(/class="bad"/g)||[]).length===2);
+    assert(t.innerHTML.includes('加入 3 / 5 个群')&&t.innerHTML.includes('2 个失败，可重试'));
+    assert(t.classList.contains('grid')&&t.classList.contains('show'));
+    run("toastGrid({title:'全是失败',cells:['bad','bad']})");
+    assert(t.classList.contains('err')&&(t.innerHTML.match(/class="bad"/g)||[]).length===2);
+    assert(t.innerHTML.includes('--tg-c:2'));
+    const many=Array.from({length:60},(_,i)=>i%3?'ok':'skip');
+    run('toastGrid({title:"大批量",cells:'+JSON.stringify(many)+'})');
+    assert((t.innerHTML.match(/class="(ok|bad|skip|live)"/g)||[]).length===48);
+    run("toast('已保存')");
+    assert.strictEqual(t.innerHTML,'');
+    assert.strictEqual(t.textContent,'已保存');
+    assert(!t.classList.contains('grid'));
   });
   await test('观看保号最近执行与账号详情左对齐',async()=>{
     const code=slice('function renderEmbyAccounts(){','box.onclick=e=>');
