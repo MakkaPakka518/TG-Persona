@@ -1261,22 +1261,6 @@ async def _shot(page, shot_dir, tag):
 
 # ---------------- 对外入口 ----------------
 
-async def send_manual_link(client, url, name, log):
-    """验证过不去时，把签名地址发到自己的收藏夹，点开就能手动完成。"""
-    if not url:
-        return False
-    try:
-        await client.send_message(
-            "me",
-            "CF 验证没过（%s）。点下面这条链接，在 Telegram 里手动点一下签到即可：\n%s" % (name or "签到", url),
-            link_preview=True)
-        log("签名地址已发到收藏夹，可以点开手动完成")
-        return True
-    except Exception as error:  # noqa: BLE001
-        log("发送手动链接失败：%s" % type(error).__name__)
-        return False
-
-
 async def prepare(client, target, emit, allow_click=True):
     """Telegram 侧：找按钮 + 拿签名地址。浏览器侧不在这里做，避免长期占用账号锁。"""
     button = await _find_webapp_button(client, target, emit, allow_click=allow_click)

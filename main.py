@@ -14711,14 +14711,6 @@ async def _cf_run_worker(target, target_id, dry, emit):
     except Exception as error:  # noqa: BLE001
         emit("失败：%s" % str(error))
         result = {"ok": False, "text": str(error)[:300], "shots": []}
-        if job.get("url"):
-            runtime = get_runtime()
-            if runtime.client is not None:
-                try:
-                    await cf_signin.send_manual_link(runtime.client, job["url"],
-                                                     target.get("name") or target["bot"], emit)
-                except Exception:  # noqa: BLE001
-                    pass
     finally:
         shots = [name for name in (result.get("shots") or []) if name]
         job["shots"] = shots
