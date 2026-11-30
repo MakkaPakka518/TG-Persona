@@ -221,7 +221,7 @@ def system_resources(base_dir=""):
     }
 
 
-MIN_DISK_GB = 1.5
+MIN_DISK_GB = 1.0
 MIN_FREE_MEM_MB = 260
 
 
@@ -234,7 +234,7 @@ def resource_advice(res):
     disk = float(res.get("disk_free_gb") or 0)
 
     if disk < MIN_DISK_GB:
-        problems.append("磁盘只剩 %.1fGB，装 Chromium 至少要 %.1fGB（下载+解压）" % (disk, MIN_DISK_GB))
+        problems.append("磁盘只剩 %.1fGB，装 Chromium 约需 600MB–1GB（系统库+下载解压）" % disk)
     if mem_avail and mem_avail < MIN_FREE_MEM_MB:
         problems.append("当前可用内存只有 %dMB，浏览器起不来或会被系统杀掉" % mem_avail)
 
@@ -425,6 +425,13 @@ def install_env(target, log, base_dir=""):
         results["playwright"] = ok
 
     if "chromium" in want:
+        log("== 安装 Chromium 依赖系统库（libnss3 / libgbm / libatk 等）")
+        deps = ["libnss3", "libnspr4", "libatk1.0-0", "libatk-bridge2.0-0",
+                "libatspi2.0-0", "libcups2", "libdrm2", "libgbm1", "libxkbcommon0",
+                "libxcomposite1", "libxdamage1", "libxfixes3", "libxrandr2",
+                "libpango-1.0-0", "libcairo2", "libasound2", "libx11-xcb1"]
+        if not _apt_install(deps, log):
+            log("系统库安装不完整，浏览器可能起不来（继续尝试装浏览器本体）")
         log("== 安装 Chromium")
         browser_ok = False
         if playwright_ready():
