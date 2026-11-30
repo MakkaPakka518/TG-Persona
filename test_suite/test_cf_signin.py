@@ -128,5 +128,103 @@ class CfPayloadTests(unittest.TestCase):
         self.assertEqual(self.b['_cf_last'](), {})
 
 
+
+class CfEnvProgressTests(unittest.TestCase):
+    def test_parse_percent_and_speed(self):
+        info = cf_signin.parse_progress("Downloading playwright-1.64.1 |████░░| 45% 2.3 MB/s of 130.1 MB")
+        self.assertEqual(info["percent"], 45.0)
+        self.assertEqual(info["speed"], "2.3 MB/s")
+        self.assertEqual(info["total"], "130.1 MB")
+
+    def test_parse_rejects_out_of_range_and_empty(self):
+        self.assertIsNone(cf_signin.parse_progress("1000% done")["percent"])
+        self.assertIsNone(cf_signin.parse_progress("")["percent"])
+        self.assertEqual(cf_signin.parse_progress("Using cached wheel")["speed"], "")
+
+    def test_stage_plan_full_and_single(self):
+        self.assertEqual([stage for stage, _, _ in cf_signin.stage_plan("all")],
+                         ["playwright", "chromium", "xvfb"])
+        self.assertEqual(cf_signin.stage_plan("chromium"), [("chromium", 0, 100)])
+        self.assertEqual(cf_signin.stage_bounds("all", "chromium"), (25, 85))
+        self.assertEqual(cf_signin.stage_bounds("all", "unknown"), (0, 100))
+
+    def test_env_detail_shape(self):
+        detail = cf_signin.env_detail()
+        for key in ("playwright", "playwright_version", "chromium", "chromium_version",
+                    "xvfb", "root", "ready"):
+            self.assertIn(key, detail)
+        self.assertIsInstance(detail["ready"], bool)
+
+
+class CfEnvJobTests(unittest.TestCase):
+    def setUp(self):
+        self.b = load_backend()
+
+    def test_progress_maps_into_stage_range(self):
+        self.b['_cf_env_job']().update({"running": True, "target": "all", "stage": "", "percent": 0.0,
+                                        "speed": "", "total": "", "log": []})
+        note = self.b['_cf_env_note']
+        note("== 安装 Chromium")
+        note("45% 3.1 MB/s of 130 MB")
+        job = self.b['_cf_env_snapshot']()
+        self.assertEqual(job["stage"], "chromium")
+        self.assertAlmostEqual(job["percent"], 25 + 60 * 0.45, places=1)
+        self.assertEqual(job["speed"], "3.1 MB/s")
+        self.assertEqual(job["total"], "130 MB")
+
+    def test_progress_never_goes_backwards_on_new_stage(self):
+        job = self.b['_cf_env_job']()
+        job.update({"running": True, "target": "all", "stage": "chromium", "percent": 80.0, "log": []})
+        self.b['_cf_env_note']("== 安装 Xvfb（有头模式需要，缺了会自动退到无头）")
+        self.assertEqual(job["stage"], "xvfb")
+        self.assertGreaterEqual(job["percent"], 85.0)
+
+    def test_log_is_capped(self):
+        job = self.b['_cf_env_job']()
+        job.update({"running": True, "target": "all", "log": []})
+        for index in range(460):
+            self.b['_cf_env_note']("line %d" % index)
+        self.assertLessEqual(len(job["log"]), 400)
+
+
+class CfEnvResourceTests(unittest.TestCase):
+    def test_small_machine_suggests_swap(self):
+        problems, suggest = cf_signin.resource_advice({
+            "mem_total_mb": 964, "mem_available_mb": 400, "swap_total_mb": 0,
+            "disk_free_gb": 20})
+        self.assertEqual(problems, [])
+        self.assertGreaterEqual(suggest, 1)
+
+    def test_disk_and_memory_problems(self):
+        problems, _ = cf_signin.resource_advice({
+            "mem_total_mb": 964, "mem_available_mb": 120, "swap_total_mb": 1024,
+            "disk_free_gb": 0.8})
+        joined = "；".join(problems)
+        self.assertIn("磁盘", joined)
+        self.assertIn("可用内存", joined)
+
+    def test_big_machine_needs_nothing(self):
+        problems, suggest = cf_signin.resource_advice({
+            "mem_total_mb": 4096, "mem_available_mb": 3000, "swap_total_mb": 0,
+            "disk_free_gb": 40})
+        self.assertEqual((problems, suggest), ([], 0))
+
+    def test_suggest_is_capped_and_sane(self):
+        _, suggest = cf_signin.resource_advice({
+            "mem_total_mb": 512, "mem_available_mb": 200, "swap_total_mb": 0,
+            "disk_free_gb": 10})
+        self.assertIn(suggest, (1, 2))
+
+    def test_add_swap_rejects_bad_size(self):
+        out = cf_signin.add_swap(3, lambda _m: None)
+        self.assertFalse(out["ok"])
+
+    def test_add_swap_needs_root_when_not_root(self):
+        if hasattr(cf_signin.os, "geteuid") and cf_signin.os.geteuid() == 0:
+            self.skipTest("root 环境下略过非 root 分支")
+        out = cf_signin.add_swap(1, lambda _m: None)
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["reason"], "need-root")
+
 if __name__ == '__main__':
     unittest.main()

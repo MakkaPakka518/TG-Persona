@@ -3584,6 +3584,32 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <div class="hint">节点保存在服务器上，所有账号共用一个出口。「本机 IP」= VPS 直接出口，不挂代理，和升级前一样。<br>换出口后要在账号页重新连接（或重启服务）才对 Telegram 生效；手机建议挂同一个节点，免得两处 IP 差太远被风控。</div>
         </div>
       </div>
+    <div class="card fold" id="cfEnvCard">
+      <h3 class="fold-h" onclick="foldToggle(this);loadCfEnv()"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M4 6h16v12H4z"/><path d="M8 10h8M8 14h5"/></svg>CF验证环境</span><span class="cnt" id="cfEnvBadge" style="display:inline-flex">—</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+      <div class="fold-b">
+        <div class="hint">只有「签到任务 → CF 验证签到」会用到它，不装不影响面板其他功能。浏览器按需启动，点一次签到才起一个进程，跑完就退出，空闲不占内存。</div>
+        <div id="cfEnvList" class="pxy-list"><div class="dev-empty">展开后自动检测…</div></div>
+        <div id="cfEnvRes" class="pxy-list" style="margin-top:10px"></div>
+        <div class="hint hidden" id="cfEnvProblem" style="border-left:2px solid var(--acc,#e6a45f);padding-left:8px;margin-top:10px"></div>
+        <div class="hint" id="cfEnvMem" style="margin-top:10px">运行一次约占 300–450MB 内存，同一时间只跑一个；Xvfb 常驻约 30MB。内存紧张时可以先不装，测一次再决定。</div>
+        <div class="flex" style="gap:8px;flex-wrap:wrap;margin-top:10px">
+          <button class="btn" id="cfEnvInstallAll" type="button" onclick="installCfEnv('all')">一键安装缺失项</button>
+          <button class="ghost" type="button" onclick="installCfEnv('playwright')">装 Playwright</button>
+          <button class="ghost" type="button" onclick="installCfEnv('chromium')">装 Chromium</button>
+          <button class="ghost" type="button" onclick="installCfEnv('xvfb')">装 Xvfb</button>
+        </div>
+        <div class="flex hidden" id="cfEnvSwapRow" style="gap:8px;flex-wrap:wrap;margin-top:10px">
+          <button class="ghost" type="button" id="cfEnvSwap1" onclick="addCfEnvSwap(1)">加 1GB Swap</button>
+          <button class="ghost" type="button" id="cfEnvSwap2" onclick="addCfEnvSwap(2)">加 2GB Swap</button>
+        </div>
+        <div id="cfEnvProg" class="hidden" style="margin-top:14px">
+          <div class="flex" style="justify-content:space-between;font-size:11px;color:var(--dim);margin:0"><span id="cfEnvStage">安装中…</span><span id="cfEnvPct">0%</span></div>
+          <div style="height:6px;border-radius:999px;background:var(--hair);overflow:hidden;margin-top:6px"><div id="cfEnvBar" style="height:100%;width:0;background:var(--acc);transition:width .3s"></div></div>
+          <div class="hint" id="cfEnvSpeed" style="margin:6px 0 0">等待下载数据…</div>
+        </div>
+        <pre id="cfEnvLog" class="hint" style="white-space:pre-wrap;font-size:11px;line-height:1.6;max-height:240px;overflow:auto;margin:10px 0 0;padding:10px;border:1px solid var(--hair);border-radius:10px;display:none"></pre>
+      </div>
+    </div>
     <div class="card fold" id="configIoCard">
       <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M7 4v14m0 0-3-3m3 3 3-3"/><path d="M17 20V6m0 0-3 3m3-3 3 3"/></svg>导入与导出</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
@@ -6143,7 +6169,12 @@ function renderCf(){
   const list=cfData.targets||[];
   $('#aCntCf').textContent=list.length;
   const empty=$('#aEmptyCf');if(empty)empty.style.display=list.length?'none':'block';
-  const env=$('#cfEnv');if(env)env.textContent='环境：'+cfEnvText(cfData.env);
+  const env=$('#cfEnv');
+  if(env){
+    let text='环境：'+cfEnvText(cfData.env);
+    if(!cfData.env||!cfData.env.playwright||!cfData.env.chromium)text+='｜去「设置 → CF验证环境」安装后再试';
+    env.textContent=text;
+  }
   const last=cfData.last||{};
   box.innerHTML=list.map(t=>{
     const l=last[t.id]||{};
@@ -6257,6 +6288,121 @@ async function runCf(id,dry,btn){
     if(log)log.textContent+='\n失败：'+(e.message||'执行失败');
     if(st)st.fail('失败');toast(e.message||'执行失败',1);
   }finally{cfBusy=false;renderCf()}
+}
+// ---------- CF 验证环境（按需安装，带进度） ----------
+var cfEnvState={status:{},job:{}},cfEnvTimer=null;
+var CF_STAGE_NAMES={playwright:'Playwright 包',chromium:'Chromium 浏览器',xvfb:'Xvfb 虚拟屏'};
+async function loadCfEnv(){
+  try{cfEnvState=await api('/api/cf/env')}catch(e){cfEnvState={status:{},job:{}}}
+  renderCfEnv();ensureCfEnvPolling();
+}
+function cfEnvItem(name,ready,detail){
+  return `<div class="pxy-row"><div class="grow"><div class="pxy-name">${esc(name)}</div><div class="s">${esc(detail||'')}</div></div><span class="tag ${ready?'ok':'off'}">${ready?'就绪':'未安装'}</span></div>`;
+}
+function renderCfEnv(){
+  const st=cfEnvState.status||{},job=cfEnvState.job||{};
+  const box=$('#cfEnvList');
+  if(box){
+    const items=[
+      cfEnvItem('Playwright（Python 包）',!!st.playwright,st.playwright_version?('版本 '+st.playwright_version):'未检测到'),
+      cfEnvItem('Chromium 浏览器',!!st.chromium,st.chromium_version||st.chromium||'未找到可执行文件'),
+      cfEnvItem('Xvfb 虚拟屏',!!st.xvfb,'没有时自动用无头模式，验证通过率会低一些')
+    ];
+    box.innerHTML=items.join('');
+  }
+  const res=st.resources||{};
+  const resBox=$('#cfEnvRes');
+  if(resBox){
+    const rows=[
+      ['内存','总 '+(res.mem_total_mb||0)+'MB · 可用 '+(res.mem_available_mb||0)+'MB',(res.mem_total_mb||0)>=2048],
+      ['Swap','共 '+(res.swap_total_mb||0)+'MB · 可用 '+(res.swap_free_mb||0)+'MB',(res.swap_total_mb||0)>=((res.mem_total_mb||0)<2048?2048:1024)],
+      ['磁盘','剩余 '+(res.disk_free_gb||0)+'GB / 共 '+(res.disk_total_gb||0)+'GB',(res.disk_free_gb||0)>=1.5]
+    ];
+    resBox.innerHTML=rows.map(([name,detail,ok])=>`<div class="pxy-row"><div class="grow"><div class="pxy-name">${esc(name)}</div><div class="s">${esc(detail)}</div></div><span class="tag ${ok?'ok':'off'}">${ok?'够用':'偏小'}</span></div>`).join('');
+  }
+  const problem=$('#cfEnvProblem');
+  if(problem){
+    const list=st.problems||[];
+    problem.classList.toggle('hidden',!list.length);
+    problem.innerHTML=list.length?('注意：'+list.map(esc).join('；')):'';
+  }
+  const swapRow=$('#cfEnvSwapRow');
+  if(swapRow){
+    const suggest=Number(st.suggest_swap_gb)||0;
+    const lowSwap=!!(res.mem_total_mb&&res.mem_total_mb<2048&&(res.swap_total_mb||0)<1024);
+    const show=!!st.root&&(suggest>0||lowSwap||(res.swap_total_mb||0)===0);
+    swapRow.classList.toggle('hidden',!show);
+  }
+  const badge=$('#cfEnvBadge');
+  if(badge){
+    if(job&&job.running)badge.textContent='安装中 '+(job.percent?Math.round(job.percent)+'%':'…');
+    else if(st.ready&&st.xvfb)badge.textContent='就绪';
+    else if(st.ready)badge.textContent='可运行';
+    else badge.textContent='未安装';
+  }
+  const prog=$('#cfEnvProg');
+  const showProg=!!(job&&(job.running||job.finished));
+  if(prog)prog.classList.toggle('hidden',!showProg);
+  if(showProg){
+    const pct=Math.max(0,Math.min(100,Number(job.percent)||0));
+    const bar=$('#cfEnvBar');if(bar)bar.style.width=pct+'%';
+    const pctEl=$('#cfEnvPct');if(pctEl)pctEl.textContent=(pct?pct.toFixed(pct<10?1:0):0)+'%';
+    const stage=$('#cfEnvStage');
+    if(stage){
+      if(job.running)stage.textContent='正在安装：'+(CF_STAGE_NAMES[job.stage]||'准备中');
+      else if(job.ok)stage.textContent='安装完成';
+      else stage.textContent='安装未完成，请按日志处理';
+    }
+    const speed=$('#cfEnvSpeed');
+    if(speed){
+      const bits=[];
+      if(job.speed)bits.push('速度 '+job.speed);
+      if(job.total)bits.push('包体 '+job.total);
+      if(job.running&&!job.speed)bits.push('等待下载数据…');
+      if(!job.running&&job.finished)bits.push('结束于 '+fmt(job.finished));
+      speed.textContent=bits.join(' · ')||'—';
+    }
+  }
+  const log=$('#cfEnvLog');
+  if(log){
+    const lines=(job.log||[]).map(x=>`[${x.t}] ${x.msg}`);
+    log.textContent=lines.join('\n');
+    log.style.display=lines.length?'block':'none';
+    if(lines.length)log.scrollTop=log.scrollHeight;
+  }
+  const btn=$('#cfEnvInstallAll');
+  if(btn)btn.disabled=!!(job&&job.running);
+  document.querySelectorAll('#cfEnvCard button.ghost').forEach(b=>{b.disabled=!!(job&&job.running)});
+}
+function ensureCfEnvPolling(){
+  const running=!!(cfEnvState.job&&cfEnvState.job.running);
+  if(running&&!cfEnvTimer)cfEnvTimer=setInterval(pollCfEnv,2000);
+  if(!running&&cfEnvTimer){clearInterval(cfEnvTimer);cfEnvTimer=null}
+}
+async function pollCfEnv(){
+  try{
+    cfEnvState=await api('/api/cf/env');
+    renderCfEnv();ensureCfEnvPolling();
+    if(!cfEnvState.job.running&&cfEnvState.job.finished){
+      toast(cfEnvState.job.ok?'环境安装完成':'安装未完成，请看日志',cfEnvState.job.ok?0:1);
+      if(cfEnvState.job.ok)loadCf();
+    }
+  }catch(e){clearInterval(cfEnvTimer);cfEnvTimer=null}
+}
+async function addCfEnvSwap(gb){
+  if(!confirm('给这台机器追加 '+gb+'GB swap？文件会创建在根目录 /swapfile*，并写进 /etc/fstab。'))return;
+  try{
+    const d=await api('/api/cf/env/swap',{method:'POST',body:JSON.stringify({gb})});
+    cfEnvState=d;renderCfEnv();ensureCfEnvPolling();
+    toast('正在追加 swap');
+  }catch(e){toast(e.message||'加 swap 失败',1)}
+}
+async function installCfEnv(target){
+  try{
+    const d=await api('/api/cf/env/install',{method:'POST',body:JSON.stringify({target})});
+    cfEnvState=d;renderCfEnv();ensureCfEnvPolling();
+    toast('已开始安装，进度在下方显示');
+  }catch(e){toast(e.message||'安装失败',1)}
 }
 // ---------- 观看保号 ----------
 var embyAccounts=[],embyTemplates=[],embyEditingId=null,kaCenterTimer=null;
@@ -10404,7 +10550,7 @@ async function loadSettings(){
     if(s.theme_color)applyThemeColor(s.theme_color,false);
     if(s.ui_component&&!localStorage.getItem('tgp_component'))applyComponent(s.ui_component,false);
     renderThemeColor();
-    loadTz();loadSessions();loadDevices();loadProxy();loadProxyPro();loadProxySubs();loadAIProviders();loadWaterAIJobs();loadFlockActive();loadFlockSkill();loadKnowledge();loadAIUsage();loadAutoBackup();loadOwnerAISettings();
+    loadTz();loadSessions();loadDevices();loadProxy();loadProxyPro();loadProxySubs();loadCfEnv();loadAIProviders();loadWaterAIJobs();loadFlockActive();loadFlockSkill();loadKnowledge();loadAIUsage();loadAutoBackup();loadOwnerAISettings();
   }catch(e){}
 }
 async function saveSettings(){

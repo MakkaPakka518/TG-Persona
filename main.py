@@ -14712,6 +14712,124 @@ async def cf_run(body: dict):
             "shots": shots, "shot_urls": ["/api/cf/shot/%s" % name for name in shots], **payload}
 
 
+def _cf_env_job():
+    """安装任务的运行状态（懒加载，避免模块级可变对象）。"""
+    job = globals().get("_cf_env_state")
+    if job is None:
+        job = {"running": False, "target": "", "ok": None, "log": [], "started": 0,
+               "finished": 0, "stage": "", "percent": 0.0, "speed": "", "total": ""}
+        globals()["_cf_env_state"] = job
+    return job
+
+
+def _cf_env_set_stage(job, message):
+    for stage, keyword in (("playwright", "Playwright"), ("chromium", "Chromium"),
+                           ("xvfb", "Xvfb"), ("swap", "swap")):
+        if message.startswith("==") and keyword in message:
+            job["stage"] = stage
+            low, _ = cf_signin.stage_bounds(job.get("target"), stage)
+            if not job.get("percent") or job["percent"] < low:
+                job["percent"] = float(low)
+            break
+
+
+def _cf_env_note(message):
+    job = _cf_env_job()
+    text = str(message)
+    job["log"].append({"t": time.strftime("%H:%M:%S"), "msg": text[:300]})
+    if len(job["log"]) > 400:
+        del job["log"][:100]
+    _cf_env_set_stage(job, text)
+    info = cf_signin.parse_progress(text)
+    if info["speed"]:
+        job["speed"] = info["speed"]
+    if info["total"]:
+        job["total"] = info["total"]
+    if info["percent"] is not None and job.get("stage"):
+        low, high = cf_signin.stage_bounds(job.get("target"), job["stage"])
+        job["percent"] = round(low + (high - low) * info["percent"] / 100.0, 1)
+
+
+def _cf_env_snapshot():
+    job = _cf_env_job()
+    return {"running": job["running"], "target": job["target"], "ok": job["ok"],
+            "log": list(job["log"]), "started": job["started"], "finished": job["finished"],
+            "stage": job.get("stage", ""), "percent": job.get("percent", 0.0),
+            "speed": job.get("speed", ""), "total": job.get("total", "")}
+
+
+@app.get("/api/cf/env")
+async def cf_env_state():
+    status = await asyncio.to_thread(cf_signin.env_detail, str(BASE))
+    return {"status": status, "job": _cf_env_snapshot()}
+
+
+@app.post("/api/cf/env/install")
+async def cf_env_install(body: dict):
+    """按需安装浏览器环境：不装不影响其他功能，只有 CF 验证签到要用。"""
+    target = str((body or {}).get("target") or "all").strip().lower()
+    if target not in ("playwright", "chromium", "xvfb", "all"):
+        raise HTTPException(400, "安装项不正确")
+    job = _cf_env_job()
+    if job["running"]:
+        raise HTTPException(409, "已经有一个安装任务在执行")
+    job.update({"running": True, "target": target, "ok": None, "log": [],
+                "started": int(time.time()), "finished": 0, "stage": "", "percent": 0.0,
+                "speed": "", "total": ""})
+    _cf_env_note("开始安装：%s" % target)
+
+    def worker():
+        try:
+            result = cf_signin.install_env(target, _cf_env_note, str(BASE))
+            job["ok"] = bool(result.get("ok"))
+        except Exception as error:  # noqa: BLE001
+            _cf_env_note("安装失败：%s" % error)
+            job["ok"] = False
+        finally:
+            job["running"] = False
+            job["finished"] = int(time.time())
+            if job.get("ok"):
+                job["percent"] = 100.0
+                job["speed"] = ""
+
+    threading.Thread(target=worker, daemon=True).start()
+    return {"status": await asyncio.to_thread(cf_signin.env_detail, str(BASE)), "job": _cf_env_snapshot()}
+
+
+@app.post("/api/cf/env/swap")
+async def cf_env_swap(body: dict):
+    """内存小、swap 也小的时候，帮用户追加一块 swap（只加不 swapoff，避免把机器顶死）。"""
+    try:
+        size_gb = int((body or {}).get("gb") or 0)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "swap 大小不正确")
+    if size_gb not in (1, 2, 4):
+        raise HTTPException(400, "只支持加 1 / 2 / 4 GB")
+    job = _cf_env_job()
+    if job["running"]:
+        raise HTTPException(409, "已经有一个安装任务在执行")
+    job.update({"running": True, "target": "swap", "ok": None, "log": [],
+                "started": int(time.time()), "finished": 0, "stage": "swap", "percent": 0.0,
+                "speed": "", "total": ""})
+    _cf_env_note("开始追加 swap：%dGB" % size_gb)
+
+    def worker():
+        try:
+            result = cf_signin.add_swap(size_gb, _cf_env_note)
+            job["ok"] = bool(result.get("ok"))
+        except Exception as error:  # noqa: BLE001
+            _cf_env_note("加 swap 失败：%s" % error)
+            job["ok"] = False
+        finally:
+            job["running"] = False
+            job["finished"] = int(time.time())
+            if job.get("ok"):
+                job["percent"] = 100.0
+
+    threading.Thread(target=worker, daemon=True).start()
+    return {"status": await asyncio.to_thread(cf_signin.env_detail, str(BASE)), "job": _cf_env_snapshot()}
+
+
 @app.get("/api/cf/shot/{name}")
 async def cf_shot(name: str):
     if not re.fullmatch(r"cf-[0-9]{8}-[0-9]{6}-[a-z0-9]+\.png", name or ""):

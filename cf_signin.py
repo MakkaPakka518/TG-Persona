@@ -20,6 +20,8 @@ import json
 import os
 import re
 import shutil
+import subprocess
+import sys
 import time
 import uuid
 from pathlib import Path
@@ -141,6 +143,14 @@ def chrome_path():
     for path in CHROME_CANDIDATES:
         if os.path.exists(path):
             return path
+    # Playwright 自己下载的 chromium 放在用户缓存里
+    for base in (Path.home() / ".cache" / "ms-playwright", Path("/root/.cache/ms-playwright")):
+        try:
+            for item in sorted(base.glob("chromium-*/chrome-linux/chrome"), reverse=True):
+                if item.exists():
+                    return str(item)
+        except Exception:
+            continue
     return ""
 
 
@@ -158,6 +168,287 @@ def env_status():
         "playwright": playwright_ready(),
         "xvfb": bool(shutil.which("Xvfb")),
     }
+
+def playwright_version():
+    try:
+        from importlib.metadata import version
+        return version("playwright")
+    except Exception:
+        return ""
+
+
+def chromium_version(path=""):
+    binary = path or chrome_path()
+    if not binary:
+        return ""
+    try:
+        out = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=15)
+        return (out.stdout or out.stderr).strip().splitlines()[0][:60]
+    except Exception:
+        return ""
+
+
+def _meminfo():
+    info = {}
+    try:
+        for line in open("/proc/meminfo"):
+            key, _, rest = line.partition(":")
+            info[key.strip()] = int(rest.strip().split()[0]) // 1024  # MB
+    except Exception:
+        pass
+    return info
+
+
+def system_resources(base_dir=""):
+    """内存 / swap / 磁盘余量：装之前先看能不能装得下。"""
+    mem = _meminfo()
+    target = Path(base_dir or Path.home())
+    try:
+        usage = shutil.disk_usage(str(target))
+        disk_free_gb = round(usage.free / (1024 ** 3), 1)
+        disk_total_gb = round(usage.total / (1024 ** 3), 1)
+    except Exception:
+        disk_free_gb = disk_total_gb = 0.0
+    return {
+        "mem_total_mb": mem.get("MemTotal", 0),
+        "mem_available_mb": mem.get("MemAvailable", 0),
+        "swap_total_mb": mem.get("SwapTotal", 0),
+        "swap_free_mb": mem.get("SwapFree", 0),
+        "disk_free_gb": disk_free_gb,
+        "disk_total_gb": disk_total_gb,
+        "disk_path": str(target),
+        "root": hasattr(os, "geteuid") and os.geteuid() == 0,
+    }
+
+
+MIN_DISK_GB = 1.5
+MIN_FREE_MEM_MB = 260
+
+
+def resource_advice(res):
+    """返回 (问题列表, 建议追加的 swap GB)。0 表示不用动。"""
+    problems = []
+    mem_total = int(res.get("mem_total_mb") or 0)
+    mem_avail = int(res.get("mem_available_mb") or 0)
+    swap = int(res.get("swap_total_mb") or 0)
+    disk = float(res.get("disk_free_gb") or 0)
+
+    if disk < MIN_DISK_GB:
+        problems.append("磁盘只剩 %.1fGB，装 Chromium 至少要 %.1fGB（下载+解压）" % (disk, MIN_DISK_GB))
+    if mem_avail and mem_avail < MIN_FREE_MEM_MB:
+        problems.append("当前可用内存只有 %dMB，浏览器起不来或会被系统杀掉" % mem_avail)
+
+    suggest = 0
+    if mem_total and mem_total < 2048:
+        want = 2048 - mem_total
+        want_gb = 1 if want <= 1024 else 2
+        if swap < 1024:
+            suggest = max(suggest, want_gb)
+        elif swap < 2048 and mem_total < 1024:
+            suggest = max(suggest, 1)
+    return problems, suggest
+
+
+def add_swap(size_gb, log):
+    """追加一个 swap 文件（不 swapoff 现有 swap，避免内存不够时把机器顶死）。"""
+    if not (hasattr(os, "geteuid") and os.geteuid() == 0):
+        log("加 swap 需要 root 权限")
+        return {"ok": False, "reason": "need-root"}
+    try:
+        size_gb = int(size_gb)
+    except Exception:
+        size_gb = 1
+    if size_gb not in (1, 2, 4):
+        log("只支持加 1 / 2 / 4 GB")
+        return {"ok": False, "reason": "bad-size"}
+
+    res = system_resources()
+    need = size_gb + 0.3
+    if res["disk_free_gb"] < need:
+        log("磁盘不够：需要 %.1fGB，当前只剩 %.1fGB" % (need, res["disk_free_gb"]))
+        return {"ok": False, "reason": "disk"}
+
+    index = 1
+    while os.path.exists("/swapfile" if index == 1 else "/swapfile%d" % index):
+        index += 1
+    path = "/swapfile" if index == 1 else "/swapfile%d" % index
+    log("创建 %s（%dGB）" % (path, size_gb))
+    ok, _ = _run_step(["fallocate", "-l", "%dG" % size_gb, path], log, timeout=600)
+    if not ok:
+        log("fallocate 失败，改用 dd")
+        ok, _ = _run_step(["dd", "if=/dev/zero", "of=%s" % path, "bs=1M",
+                           "count=%d" % (size_gb * 1024), "status=progress"], log, timeout=900)
+    if not ok:
+        log("创建 swap 文件失败")
+        return {"ok": False, "reason": "create"}
+    _run_step(["chmod", "600", path], log)
+    ok, _ = _run_step(["mkswap", path], log)
+    if not ok:
+        return {"ok": False, "reason": "mkswap"}
+    ok, _ = _run_step(["swapon", path], log)
+    if not ok:
+        return {"ok": False, "reason": "swapon"}
+    try:
+        with open("/etc/fstab", "a", encoding="utf-8") as handle:
+            handle.write("\n# tg-persona CF 验证环境 swap\n%s none swap sw 0 0\n" % path)
+        log("已写入 /etc/fstab，重启后仍然生效")
+    except Exception as error:  # noqa: BLE001
+        log("写入 fstab 失败：%s（本次已生效，重启后失效）" % type(error).__name__)
+    after = system_resources()
+    log("完成：swap 现在共 %dMB" % after["swap_total_mb"])
+    return {"ok": True, "path": path, "resources": after}
+
+
+def env_detail(base_dir=""):
+    """给设置页用的详细状态：路径、版本、缺什么。"""
+    chrome = chrome_path()
+    resources = system_resources(base_dir)
+    problems, suggest = resource_advice(resources)
+    return {
+        "playwright": playwright_ready(),
+        "playwright_version": playwright_version(),
+        "chromium": chrome,
+        "chromium_version": chromium_version(chrome),
+        "xvfb": bool(shutil.which("Xvfb")),
+        "root": hasattr(os, "geteuid") and os.geteuid() == 0,
+        "ready": bool(playwright_ready() and chrome),
+        "resources": resources,
+        "problems": problems,
+        "suggest_swap_gb": suggest,
+    }
+
+
+_PERCENT_RE = re.compile(r"(?<![\d.])(\d{1,3}(?:\.\d+)?)\s*%")
+_SPEED_RE = re.compile(r"(\d+(?:\.\d+)?)\s*([KMGT]i?B)/s", re.I)
+_SIZE_RE = re.compile(r"of\s+(\d+(?:\.\d+)?)\s*([KMGT]i?B)", re.I)
+
+
+def parse_progress(line):
+    """从 pip / playwright / apt 的输出里抠百分比、速度、总量（纯解析，便于单测）。"""
+    text = str(line or "")
+    out = {"percent": None, "speed": "", "total": ""}
+    found = _PERCENT_RE.search(text)
+    if found:
+        value = float(found.group(1))
+        if 0 <= value <= 100:
+            out["percent"] = value
+    speed = _SPEED_RE.search(text)
+    if speed:
+        out["speed"] = "%s %s/s" % (speed.group(1), speed.group(2).replace("i", ""))
+    size = _SIZE_RE.search(text)
+    if size:
+        out["total"] = "%s %s" % (size.group(1), size.group(2).replace("i", ""))
+    return out
+
+
+def stage_plan(target):
+    """安装各阶段的整体进度区间（只装一项时占满 0–100）。"""
+    target = str(target or "all").lower()
+    if target == "playwright":
+        return [("playwright", 0, 100)]
+    if target == "chromium":
+        return [("chromium", 0, 100)]
+    if target == "xvfb":
+        return [("xvfb", 0, 100)]
+    if target == "swap":
+        return [("swap", 0, 100)]
+    return [("playwright", 0, 25), ("chromium", 25, 85), ("xvfb", 85, 100)]
+
+
+def stage_bounds(target, stage):
+    for name, low, high in stage_plan(target):
+        if name == stage:
+            return low, high
+    return 0, 100
+
+
+def _run_step(cmd, log, timeout=1500, env=None):
+    """流式跑一条安装命令，把每行输出回传，返回 (ok, code)。"""
+    log("$ " + " ".join(cmd))
+    try:
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, bufsize=1, env=env)
+    except FileNotFoundError:
+        log("命令不存在：%s" % cmd[0])
+        return False, 127
+    started = time.monotonic()
+    try:
+        for line in proc.stdout or []:
+            text = line.rstrip()
+            if text:
+                log(text[:300])
+            if time.monotonic() - started > timeout:
+                proc.kill()
+                log("步骤超时，已终止")
+                return False, -1
+        code = proc.wait(timeout=30)
+    except Exception as error:  # noqa: BLE001
+        try:
+            proc.kill()
+        except Exception:
+            pass
+        log("执行异常：%s" % type(error).__name__)
+        return False, -1
+    return code == 0, code
+
+
+def _apt_install(packages, log):
+    if hasattr(os, "geteuid") and os.geteuid() != 0:
+        log("当前不是 root，装系统包需要 root 权限")
+        return False
+    env = dict(os.environ)
+    env["DEBIAN_FRONTEND"] = "noninteractive"
+    ok, _ = _run_step(["apt-get", "update", "-qq"], log, timeout=600, env=env)
+    if not ok:
+        log("apt-get update 失败，继续尝试直接安装")
+    ok, code = _run_step(["apt-get", "install", "-y", "-qq"] + list(packages), log, timeout=1500, env=env)
+    return ok
+
+
+def install_env(target, log, base_dir=""):
+    """按需安装：target = playwright / chromium / xvfb / all。
+
+    只装用户点的那几样；没装 CF 验证签到的用户不会被塞这些东西。
+    """
+    target = str(target or "all").strip().lower()
+    if target not in ("playwright", "chromium", "xvfb", "all"):
+        raise ValueError("未知的安装项")
+    want = ["playwright", "chromium", "xvfb"] if target == "all" else [target]
+    results = {}
+
+    if "playwright" in want:
+        log("== 安装 Playwright（Python 包）")
+        ok, code = _run_step([sys.executable, "-m", "pip", "install", "--upgrade",
+                              "--progress-bar", "on", "playwright"], log)
+        if not ok:
+            log("pip 安装失败（退出码 %s）" % code)
+        results["playwright"] = ok
+
+    if "chromium" in want:
+        log("== 安装 Chromium")
+        browser_ok = False
+        if playwright_ready():
+            install_env_vars = dict(os.environ)
+            install_env_vars["PYTHONUNBUFFERED"] = "1"
+            browser_ok, _ = _run_step([sys.executable, "-m", "playwright", "install", "chromium"],
+                                      log, env=install_env_vars)
+            if browser_ok:
+                log("Chromium 已装到 Playwright 缓存")
+        if not browser_ok:
+            log("改用系统包安装 chromium")
+            browser_ok = _apt_install(["chromium"], log)
+        results["chromium"] = browser_ok
+
+    if "xvfb" in want:
+        log("== 安装 Xvfb（有头模式需要，缺了会自动退到无头）")
+        results["xvfb"] = _apt_install(["xvfb"], log)
+
+    status = env_detail(base_dir)
+    ok = status["ready"]
+    if "xvfb" in want and not status["xvfb"]:
+        ok = False
+    log("== 结果：%s" % ("环境就绪" if ok else "环境仍不完整，请按日志排查"))
+    return {"ok": ok, "results": results, "status": status}
 
 
 # ---------------- Telegram 侧 ----------------
