@@ -435,10 +435,21 @@ button.rb-fail{animation:rbShake .32s ease-in-out}
 .field-ctl .nf{flex:none;width:132px}
 .nf>input,.field-ctl .nf>input{flex:1 1 auto;width:auto!important;min-width:0;max-width:none!important;border:0!important;background:transparent!important;box-shadow:none!important;padding:10px 4px!important;text-align:center;font-variant-numeric:tabular-nums;appearance:textfield;-moz-appearance:textfield}
 .nf>input::-webkit-outer-spin-button,.nf>input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
-.nf-btn{flex:none;width:36px;border:0;background:transparent;color:var(--sub);font-size:17px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;-webkit-user-select:none;user-select:none;padding:0}
-.nf-btn:active,.nf-btn.hold{background:var(--acc-soft);color:var(--acc)}
+.nf-btn{flex:none;width:36px;border:0;background:transparent;color:var(--sub);font-size:17px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;-webkit-user-select:none;user-select:none;padding:0;position:relative;isolation:isolate}
+.nf-btn::before{content:"";position:absolute;inset:3px;border-radius:7px;z-index:0;
+  background:linear-gradient(180deg,var(--panel2),var(--panel));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -2px 0 rgba(0,0,0,.22),0 1px 1px rgba(0,0,0,.16);
+  transition:transform .1s ease,box-shadow .1s ease,background .12s}
+.nf-btn .nf-k{position:relative;z-index:1;display:flex;align-items:center;justify-content:center;width:100%;height:100%;transition:transform .1s ease,color .12s}
+.nf-btn:active,.nf-btn.hold{color:var(--acc)}
+.nf-btn:active::before,.nf-btn.hold::before{transform:translateY(1.5px);background:var(--acc-soft);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.18),inset 0 2px 5px rgba(0,0,0,.3),0 0 0 rgba(0,0,0,0)}
+.nf-btn:active .nf-k,.nf-btn.hold .nf-k{transform:translateY(1.5px) scale(.92)}
 .nf-btn:disabled{opacity:.4}
-@media(prefers-reduced-motion:no-preference){.nf-btn{transition:background .12s,color .12s}}
+.nf-btn:disabled::before{background:transparent;box-shadow:none}
+html[data-theme="light"] .nf-btn::before{box-shadow:inset 0 1px 0 #fff,inset 0 -2px 0 rgba(0,0,0,.06),0 1px 1px rgba(0,0,0,.08),inset 0 0 0 1px rgba(0,0,0,.05)}
+@media(prefers-reduced-motion:no-preference){.nf-btn{transition:color .12s}}
+@media(prefers-reduced-motion:reduce){.nf-btn::before,.nf-btn .nf-k{transition:none}.nf-btn:active::before,.nf-btn.hold::before{transform:none}}
 /* 思考指示：点阵斜波 + 流光文字 + 计时（BoardUI Agent Thinking 的交互，纯 CSS） */
 .think{display:flex;align-items:center;gap:10px;margin-top:12px;padding:11px 13px;border:1px solid var(--hair);border-radius:12px;background:var(--panel2)}
 .think-dots{display:grid;grid-template-columns:repeat(3,4px);gap:3px;flex:none}
@@ -492,6 +503,7 @@ input[type=time],input[type=date],input[type=datetime-local]{min-width:0}
 input[type=time],input[type=date],input[type=datetime-local]{max-width:100%;min-width:0}
 .hint{font-size:11.5px;color:var(--dim);margin-top:8px;line-height:1.6}
 .tg-login-loading{display:flex;align-items:center;gap:12px;padding:22px 4px;min-height:96px}
+.tg-login-loading .ringx{color:var(--acc)}
 .ai-orb-wrap{display:flex;align-items:center;gap:12px;margin:12px 0 6px}
 .ai-orb{width:58px;height:58px;flex:none;border-radius:50%;display:grid;place-items:center;font-size:10.5px;font-weight:750;letter-spacing:.06em;
   color:var(--on-acc);background:radial-gradient(circle at 50% 20%,var(--acc),var(--acc-deep) 68%,transparent 84%);
@@ -1381,14 +1393,18 @@ html[data-component="sketch"] #btnPanelOut::before{content:"";position:absolute;
 /* 1. 分段控件：滑动高亮胶囊（令牌驱动，随 8 套配色自动走） */
 .seg.segx{position:relative}
 .seg.segx .segx-hl{position:absolute;left:0;top:0;width:0;height:0;border-radius:999px;opacity:0;
-  background:var(--acc-soft);border:1px solid var(--acc-border-strong,var(--acc));
-  box-shadow:0 0 18px -7px var(--tg-glow),inset 0 1px 0 rgba(255,255,255,.08);
-  transition:left .3s cubic-bezier(.32,.72,0,1),width .3s cubic-bezier(.32,.72,0,1),top .18s ease,height .18s ease,opacity .22s ease;
+  background:linear-gradient(180deg,var(--acc-soft2,var(--acc-soft)),var(--acc-soft)),var(--panel2);
+  border:1px solid var(--acc-border-soft,var(--acc-soft2));
+  box-shadow:0 0 18px -7px var(--tg-glow),inset 0 1px 0 rgba(255,255,255,.1);
+  transform:translate3d(0,0,0);will-change:transform,width;
+  transition:transform .42s cubic-bezier(.4,0,.2,1),width .42s cubic-bezier(.4,0,.2,1),height .2s ease,opacity .22s ease;
   pointer-events:none;z-index:0}
 .seg.segx .segx-hl.ready{opacity:1}
-.seg.segx button{position:relative;z-index:1;background:transparent!important;border-color:transparent!important;box-shadow:none!important;transition:color .2s ease,transform .2s ease}
-.seg.segx button.on{background:transparent!important;border-color:transparent!important;color:var(--acc)!important}
-.seg.segx button.on:active{transform:none}
+.seg.segx button{position:relative;z-index:1;background:transparent!important;border-color:transparent!important;box-shadow:none!important;
+  transition:color .24s ease,transform .18s cubic-bezier(.4,0,.2,1)}
+.seg.segx button.on{background:transparent!important;border-color:transparent!important;color:var(--acc)!important;transform:translateY(-1px)}
+.seg.segx button.on:active{transform:translateY(-1px) scale(.92)}
+.seg.segx button:not(.on):active{transform:scale(.92)}
 .seg.segx button:not(.on){color:var(--dim)!important}
 .seg.segx button:not(.on):hover{color:var(--txt)!important}
 html[data-theme="light"] .seg.segx .segx-hl{background:var(--acc-soft2,var(--acc-soft));border-color:var(--acc-border,var(--acc));
@@ -1452,6 +1468,65 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
   .card.stat-card:hover::before,.card.stat-card:hover::after{opacity:.95;transform:scale(1.1)}
 }
 @media(prefers-reduced-motion:reduce){.card.stat-card{transition:none}.card.stat-card:hover{transform:none}}
+@media(prefers-reduced-motion:reduce){.seg.segx .segx-hl{transition:none}.seg.segx button{transition:color .2s ease}}
+
+/* ---------- 移植批次四：uiverse 二次选型（机械按压 / 键帽步进 / 四段弧形 loader） ---------- */
+
+/* 1. 机械按压（SupportHotline/odd-wasp-42）：按下即内凹，文字不缩放以避免重排 */
+.btn,.ghost,.danger{position:relative}
+.btn:active{transform:translateY(2px) scale(.985);filter:brightness(.94);
+  box-shadow:inset 0 4px 9px -2px rgba(0,0,0,.55),inset 0 -1px 0 rgba(255,255,255,.16),0 1px 0 rgba(0,0,0,.16)}
+.ghost:active{transform:translateY(2px) scale(.985);border-color:var(--acc-border,var(--acc));background:var(--acc-soft);
+  box-shadow:inset 0 2px 0 rgba(0,0,0,.55),inset 0 0 0 1px var(--acc-border,var(--acc)),inset 0 -1px 0 rgba(255,255,255,.06)}
+.danger:active{transform:translateY(2px);
+  box-shadow:inset 0 3px 8px -2px rgba(0,0,0,.4),inset 0 -1px 0 rgba(255,255,255,.14),0 1px 0 rgba(0,0,0,.1)}
+.btn:disabled:active,.ghost:disabled:active,.danger:disabled:active{transform:none;filter:none;box-shadow:none}
+@media(prefers-reduced-motion:reduce){.btn:active,.ghost:active,.danger:active{transform:none}}
+
+/* 2. 四段弧形 loader（Nawsome/young-goat-78）：4 段弧线接力，纯 CSS，无滤镜 */
+.ringx{display:block;flex:none;overflow:visible}
+.ringx circle{stroke:currentColor}
+.ringx-a{animation:ringxA 2s linear infinite}
+.ringx-b{animation:ringxB 2s linear infinite;opacity:.8}
+.ringx-c{animation:ringxC 2s linear infinite;opacity:.55}
+.ringx-d{animation:ringxD 2s linear infinite;opacity:.32}
+@keyframes ringxA{
+  from,4%{stroke-dasharray:0 660;stroke-width:20;stroke-dashoffset:-330}
+  12%{stroke-dasharray:60 600;stroke-width:30;stroke-dashoffset:-335}
+  32%{stroke-dasharray:60 600;stroke-width:30;stroke-dashoffset:-595}
+  40%,54%{stroke-dasharray:0 660;stroke-width:20;stroke-dashoffset:-660}
+  62%{stroke-dasharray:60 600;stroke-width:30;stroke-dashoffset:-665}
+  82%{stroke-dasharray:60 600;stroke-width:30;stroke-dashoffset:-925}
+  90%,to{stroke-dasharray:0 660;stroke-width:20;stroke-dashoffset:-990}
+}
+@keyframes ringxB{
+  from,12%{stroke-dasharray:0 220;stroke-width:20;stroke-dashoffset:-110}
+  20%{stroke-dasharray:20 200;stroke-width:30;stroke-dashoffset:-115}
+  40%{stroke-dasharray:20 200;stroke-width:30;stroke-dashoffset:-195}
+  48%,62%{stroke-dasharray:0 220;stroke-width:20;stroke-dashoffset:-220}
+  70%{stroke-dasharray:20 200;stroke-width:30;stroke-dashoffset:-225}
+  90%{stroke-dasharray:20 200;stroke-width:30;stroke-dashoffset:-305}
+  98%,to{stroke-dasharray:0 220;stroke-width:20;stroke-dashoffset:-330}
+}
+@keyframes ringxC{
+  from{stroke-dasharray:0 440;stroke-width:20;stroke-dashoffset:0}
+  8%{stroke-dasharray:40 400;stroke-width:30;stroke-dashoffset:-5}
+  28%{stroke-dasharray:40 400;stroke-width:30;stroke-dashoffset:-175}
+  36%,58%{stroke-dasharray:0 440;stroke-width:20;stroke-dashoffset:-220}
+  66%{stroke-dasharray:40 400;stroke-width:30;stroke-dashoffset:-225}
+  86%{stroke-dasharray:40 400;stroke-width:30;stroke-dashoffset:-395}
+  94%,to{stroke-dasharray:0 440;stroke-width:20;stroke-dashoffset:-440}
+}
+@keyframes ringxD{
+  from,8%{stroke-dasharray:0 440;stroke-width:20;stroke-dashoffset:0}
+  16%{stroke-dasharray:40 400;stroke-width:30;stroke-dashoffset:-5}
+  36%{stroke-dasharray:40 400;stroke-width:30;stroke-dashoffset:-175}
+  44%,50%{stroke-dasharray:0 440;stroke-width:20;stroke-dashoffset:-220}
+  58%{stroke-dasharray:40 400;stroke-width:30;stroke-dashoffset:-225}
+  78%{stroke-dasharray:40 400;stroke-width:30;stroke-dashoffset:-395}
+  86%,to{stroke-dasharray:0 440;stroke-width:20;stroke-dashoffset:-440}
+}
+@media(prefers-reduced-motion:reduce){.ringx circle{animation-duration:5s}}
 
 /* ---------- 移植批次三：ThreeUI 账号检测 HUD / 桌面邻近 Dock / 线框插图 ---------- */
 
@@ -5035,7 +5110,7 @@ function enhanceNumberFields(root){
       box.className='nf';
       if(inp.dataset)inp.dataset.nf='1';
       parent.insertBefore(box,inp);
-      const mk=(txt,label,dir)=>{const b=document.createElement('button');b.type='button';b.className='nf-btn';b.textContent=txt;b.tabIndex=-1;b.setAttribute('aria-label',label);
+      const mk=(txt,label,dir)=>{const b=document.createElement('button');b.type='button';b.className='nf-btn';b.innerHTML='<span class="nf-k">'+txt+'</span>';b.tabIndex=-1;b.setAttribute('aria-label',label);
         if(b.addEventListener){b.addEventListener('pointerdown',e=>nfHoldStart(b,dir,e));['pointerup','pointercancel','pointerleave'].forEach(t=>b.addEventListener(t,()=>nfHoldStop(b)))}
         return b};
       box.appendChild(mk('−','减少',-1));
@@ -5043,6 +5118,16 @@ function enhanceNumberFields(root){
       box.appendChild(mk('+','增加',1));
     }catch(e){}
   });
+}
+// ---------- 环形 loader（uiverse loader-five-dots 的四段弧，纯 CSS 接力） ----------
+function ringHTML(size){
+  const s=Math.max(12,Math.min(64,Math.round(Number(size)||18)));
+  return '<svg class="ringx" width="'+s+'" height="'+s+'" viewBox="0 0 240 240" aria-hidden="true" focusable="false">'
+    +'<circle class="ringx-a" cx="120" cy="120" r="105" fill="none" stroke-width="20" stroke-dasharray="0 660" stroke-dashoffset="-330" stroke-linecap="round"></circle>'
+    +'<circle class="ringx-b" cx="120" cy="120" r="35" fill="none" stroke-width="20" stroke-dasharray="0 220" stroke-dashoffset="-110" stroke-linecap="round"></circle>'
+    +'<circle class="ringx-c" cx="85" cy="120" r="70" fill="none" stroke-width="20" stroke-dasharray="0 440" stroke-dashoffset="0" stroke-linecap="round"></circle>'
+    +'<circle class="ringx-d" cx="155" cy="120" r="70" fill="none" stroke-width="20" stroke-dasharray="0 440" stroke-dashoffset="0" stroke-linecap="round"></circle>'
+    +'</svg>';
 }
 // ---------- 思考指示 ----------
 function thinkingHTML(label){
@@ -5377,9 +5462,11 @@ async function autoCheckVersion(){
   try{await loadUpd(true)}catch(e){try{await loadUpd(false)}catch(_){}}
 }
 async function checkUpdate(){
-  $('#updCheck').disabled=true;
+  const btn=$('#updCheck'),label=btn?btn.innerHTML:'';
+  if(btn){btn.disabled=true;btn.innerHTML=ringHTML(20)+'<span>检查中…</span>'}
   try{ await loadUpd(true); toast('已检查最新版本'); }
-  catch(e){ toast(e.message,true); $('#updCheck').disabled=false; }
+  catch(e){ toast(e.message,true); }
+  finally{ if(btn){btn.disabled=false;btn.innerHTML=label} }
 }
 async function doUpdate(){
   const s=await api('/api/version').catch(()=>({available:false}));
@@ -7857,14 +7944,14 @@ async function renderTgCard(){
   if(tgIsBusy()){
     el.innerHTML=`
       <div class="tg-login-loading" role="status" aria-live="polite">
-        <span class="tg-spinner" aria-hidden="true"></span>
+        ${ringHTML(40)}
         <div><div class="tg-loading-title">${esc(tgBusyText||'正在处理…')}</div><div class="tg-loading-sub">请稍候，不要重复点击</div></div>
       </div>`;
     return;
   }
   if(tgQrId){
     if(tgQrStatus==='finalizing'){
-      el.innerHTML=`<div class="tg-login-loading" role="status" aria-live="polite"><span class="tg-spinner" aria-hidden="true"></span><div><div class="tg-loading-title">正在完成扫码登录…</div><div class="tg-loading-sub">正在保存会话，请稍候</div></div></div>`;
+      el.innerHTML=`<div class="tg-login-loading" role="status" aria-live="polite">${ringHTML(40)}<div><div class="tg-loading-title">正在完成扫码登录…</div><div class="tg-loading-sub">正在保存会话，请稍候</div></div></div>`;
       return;
     }
     if(tgQrStatus==='need_2fa'){
@@ -11001,7 +11088,7 @@ bootstrap();
         var w=on.offsetWidth,h=on.offsetHeight;
         if(!w||!h)return;
         if(!animate)hl.style.transition='none';
-        hl.style.left=on.offsetLeft+'px';hl.style.top=on.offsetTop+'px';
+        hl.style.transform='translate3d('+on.offsetLeft+'px,'+on.offsetTop+'px,0)';
         hl.style.width=w+'px';hl.style.height=h+'px';
         if(!hl.classList.contains('ready'))hl.classList.add('ready');
         if(!animate){void hl.offsetWidth;hl.style.transition='';}

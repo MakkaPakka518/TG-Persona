@@ -2521,6 +2521,50 @@ async function test(name,fn){
     assert(html.includes("autocomplete',secret?'new-password':'off'"));
     assert(html.includes("if(el.value)el.value=''"));
   });
+
+  await test('分段滑块改用 transform 定位并保留原版缓动与按下反馈',async()=>{
+    assert(html.includes('.seg.segx .segx-hl{position:absolute'));
+    assert(html.includes('transform:translate3d(0,0,0)'));
+    assert(html.includes('transition:transform .42s cubic-bezier(.4,0,.2,1)'));
+    assert(html.includes("hl.style.transform='translate3d('"));
+    assert(!html.includes('hl.style.left=')&&!html.includes('hl.style.top='));
+    assert(html.includes('color:var(--acc)!important;transform:translateY(-1px)'));
+    assert(html.includes('.seg.segx button.on:active{transform:translateY(-1px) scale(.92)}'));
+    assert(html.includes('.seg.segx button:not(.on):active{transform:scale(.92)}'));
+    assert(html.includes("seg.classList.add('segx')"));
+    assert(html.includes('prefers-reduced-motion:reduce){.seg.segx .segx-hl{transition:none}'));
+  });
+  await test('按钮按下态改为内凹下沉，禁用与减少动效时不动',async()=>{
+    assert(html.includes('.btn:active{transform:translateY(2px) scale(.985)'));
+    assert(html.includes('inset 0 4px 9px -2px rgba(0,0,0,.55)'));
+    assert(html.includes('.ghost:active{transform:translateY(2px) scale(.985)'));
+    assert(html.includes('.danger:active{transform:translateY(2px)'));
+    assert(html.includes('.btn:disabled:active,.ghost:disabled:active,.danger:disabled:active{transform:none'));
+    assert(html.includes('prefers-reduced-motion:reduce){.btn:active,.ghost:active,.danger:active{transform:none}}'));
+    assert(html.includes('.ghost:hover::before,.ghost:active::before'));
+  });
+  await test('数字步进按钮做成键帽，按下只动 transform 不改高度',async()=>{
+    assert(html.includes('.nf-btn::before{content:""'));
+    assert(html.includes('inset:3px;border-radius:7px'));
+    assert(html.includes('.nf-btn .nf-k{'));
+    assert(html.includes('.nf-btn:active::before,.nf-btn.hold::before{transform:translateY(1.5px)'));
+    assert(html.includes('.nf-btn:active .nf-k,.nf-btn.hold .nf-k{transform:translateY(1.5px) scale(.92)}'));
+    assert(html.includes("b.innerHTML='<span class=\"nf-k\">'+txt+'</span>'"));
+    assert(!/\.nf-btn[^{]*:active[^}]*\bheight:/.test(html));
+    assert(html.includes('html[data-theme="light"] .nf-btn::before'));
+    assert(html.includes('.nf-btn:disabled::before{background:transparent;box-shadow:none}'));
+  });
+  await test('环形 loader 输出四段弧并接入两处等待位',async()=>{
+    const svg=ex('ringHTML(20)');
+    assert.strictEqual((svg.match(/<circle/g)||[]).length,4);
+    assert(svg.includes('viewBox="0 0 240 240"')&&svg.includes('width="20"')&&svg.includes('height="20"'));
+    assert(ex('ringHTML(4)').includes('width="12"')&&ex('ringHTML(999)').includes('width="64"'));
+    for(const k of ['ringxA','ringxB','ringxC','ringxD'])assert(html.includes('@keyframes '+k+'{'));
+    assert(html.includes('.ringx circle{stroke:currentColor}'));
+    assert((html.match(/ringHTML\(/g)||[]).length>=3);
+    assert(html.includes('.tg-login-loading .ringx{color:var(--acc)}'));
+    assert(html.includes('btn.innerHTML=ringHTML(20)'));
+  });
   const declared=(fs.readFileSync(__filename,'utf8').match(/^\s*await test\(/gm)||[]).length;
   if(failures.length)throw new Error('前端回归失败 '+failures.length+' 项：'+failures.map(([n])=>n).join('；'));
   if(count!==declared)throw new Error('前端回归只执行了 '+count+' 项，文件里共 '+declared+' 项，有用例被静默跳过');
