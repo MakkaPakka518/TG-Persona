@@ -6293,7 +6293,7 @@ async function runCf(id,dry,btn){
 var cfEnvState={status:{},job:{}},cfEnvTimer=null;
 var CF_STAGE_NAMES={playwright:'Playwright 包',chromium:'Chromium 浏览器',xvfb:'Xvfb 虚拟屏'};
 async function loadCfEnv(){
-  try{cfEnvState=await api('/api/cf/env')}catch(e){cfEnvState={status:{},job:{}}}
+  try{cfEnvState=await api('/api/cf/env')}catch(e){cfEnvState={status:{},job:{}};toast('环境状态读取失败：'+(e.message||'接口异常'),1)}
   renderCfEnv();ensureCfEnvPolling();
 }
 function cfEnvItem(name,ready,detail){
@@ -6310,9 +6310,11 @@ function renderCfEnv(){
     ];
     box.innerHTML=items.join('');
   }
-  const res=st.resources||{};
+  const hasRes=!!st.resources,res=st.resources||{};
   const resBox=$('#cfEnvRes');
-  if(resBox){
+  if(resBox&&!hasRes){
+    resBox.innerHTML='<div class="hint">资源信息读取失败，点卡片标题重新加载</div>';
+  }else if(resBox){
     const rows=[
       ['内存','总 '+(res.mem_total_mb||0)+'MB · 可用 '+(res.mem_available_mb||0)+'MB',(res.mem_total_mb||0)>=2048],
       ['Swap','共 '+(res.swap_total_mb||0)+'MB · 可用 '+(res.swap_free_mb||0)+'MB',(res.swap_total_mb||0)>=((res.mem_total_mb||0)<2048?2048:1024)],

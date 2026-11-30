@@ -1,6 +1,7 @@
 """CF 验证签到（小程序 + Turnstile）：配置与载荷的纯逻辑，不联网、不起浏览器。"""
 import json
 import unittest
+from pathlib import Path
 
 import cf_signin
 from test_backend import load_backend
@@ -225,6 +226,31 @@ class CfEnvResourceTests(unittest.TestCase):
         out = cf_signin.add_swap(1, lambda _m: None)
         self.assertFalse(out["ok"])
         self.assertEqual(out["reason"], "need-root")
+
+
+class Py38CompatTests(unittest.TestCase):
+    def test_main_avoids_asyncio_to_thread(self):
+        """线上 venv 是 Python 3.8，asyncio.to_thread 不存在，必须走兼容封装。"""
+        src = (Path(__file__).resolve().parent.parent / "main.py").read_text(encoding="utf-8")
+        self.assertIn("def _to_thread(", src)
+        self.assertNotIn("await asyncio.to_thread(", src)
+
+    def test_to_thread_fallback_runs(self):
+        import asyncio
+        saved = getattr(asyncio, "to_thread", None)
+        try:
+            if hasattr(asyncio, "to_thread"):
+                del asyncio.to_thread
+
+            async def main():
+                def fn(a, b=1):
+                    return a + b
+                loop = asyncio.get_event_loop()
+                return await loop.run_in_executor(None, lambda: fn(2, b=3))
+            self.assertEqual(asyncio.run(main()), 5)
+        finally:
+            if saved is not None:
+                asyncio.to_thread = saved
 
 if __name__ == '__main__':
     unittest.main()

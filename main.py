@@ -87,6 +87,15 @@ from custom_workflow import (canonical_steps, canonical_trigger, group_matches, 
 from account_runtime import (AccountError, AccountRegistry, account_locked,
                              get_runtime, open_database, secure_directory, secure_files, use_runtime)
 
+
+def _to_thread(func, *args, **kwargs):
+    """兼容 Python 3.8：没有 asyncio.to_thread 时退回线程池执行。"""
+    if hasattr(asyncio, "to_thread"):
+        return asyncio.to_thread(func, *args, **kwargs)
+    loop = asyncio.get_event_loop()
+    return loop.run_in_executor(None, lambda: func(*args, **kwargs))
+
+
 BASE = Path(__file__).resolve().parent
 _MIGRATION_BOOT = data_migration.prepare_startup_restore(BASE)
 DATA = BASE / "data"
@@ -14760,7 +14769,7 @@ def _cf_env_snapshot():
 
 @app.get("/api/cf/env")
 async def cf_env_state():
-    status = await asyncio.to_thread(cf_signin.env_detail, str(BASE))
+    status = await _to_thread(cf_signin.env_detail, str(BASE))
     return {"status": status, "job": _cf_env_snapshot()}
 
 
@@ -14793,7 +14802,7 @@ async def cf_env_install(body: dict):
                 job["speed"] = ""
 
     threading.Thread(target=worker, daemon=True).start()
-    return {"status": await asyncio.to_thread(cf_signin.env_detail, str(BASE)), "job": _cf_env_snapshot()}
+    return {"status": await _to_thread(cf_signin.env_detail, str(BASE)), "job": _cf_env_snapshot()}
 
 
 @app.post("/api/cf/env/swap")
@@ -14827,7 +14836,7 @@ async def cf_env_swap(body: dict):
                 job["percent"] = 100.0
 
     threading.Thread(target=worker, daemon=True).start()
-    return {"status": await asyncio.to_thread(cf_signin.env_detail, str(BASE)), "job": _cf_env_snapshot()}
+    return {"status": await _to_thread(cf_signin.env_detail, str(BASE)), "job": _cf_env_snapshot()}
 
 
 @app.get("/api/cf/shot/{name}")
@@ -15236,7 +15245,7 @@ async def install_proxy_pro_kernel():
     """点按钮才下载官方 release；装到项目自己的 relay 目录，不碰系统里的内核。"""
     flavor = proxy_pro_kernel()
     try:
-        result = await asyncio.to_thread(proxy_kernel.install_kernel, BASE, flavor)
+        result = await _to_thread(proxy_kernel.install_kernel, BASE, flavor)
     except Exception as error:
         raise HTTPException(502, "安装失败：%s" % str(error)[:200]) from None
     try:
@@ -15310,7 +15319,7 @@ async def test_proxy_pro_node(body: dict):
         raise HTTPException(409, "内核没在跑，先安装/启动内核")
     started = time.time()
     try:
-        ip = await asyncio.to_thread(proxy_kernel.test_local_port, int(node["local_port"]))
+        ip = await _to_thread(proxy_kernel.test_local_port, int(node["local_port"]))
     except Exception as error:
         raise HTTPException(502, str(error)[:200]) from None
     return {"ok": True, "ip": ip, "ms": int((time.time() - started) * 1000),
@@ -15376,7 +15385,7 @@ async def fetch_proxy_sub(body: dict):
         raise HTTPException(400, "先选一个订阅或填链接")
     ua = proxy_kernel.ua_for(ua_key or "default", ua_custom)
     try:
-        nodes = await asyncio.to_thread(proxy_kernel.fetch_subscription, url, ua)
+        nodes = await _to_thread(proxy_kernel.fetch_subscription, url, ua)
     except Exception as error:
         raise HTTPException(502, str(error)[:200]) from None
     supported = [n for n in nodes if n.get("supported")]
