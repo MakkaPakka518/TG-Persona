@@ -113,7 +113,7 @@ def load_backend():
                         'TEXT_CAPTCHA_PROMPT', 'TEXT_CAPTCHA_WORDS', 'TEXT_CAPTCHA_ACTION_WORDS',
                         '_REDPACKET_REPEAT_WORDS', '_REDPACKET_BLOCK_WORDS', '_REDPACKET_EXPIRED_WORDS',
                         '_REDPACKET_SUCCESS_WORDS', '_REDPACKET_HINT_WORDS', '_REDPACKET_RESULT_LABELS',
-                        'EMOJI_SEQ_WORDS', '_EMOJI_CHAR_RE', '_EMOJI_SPLIT_RE'}
+                        'EMOJI_SEQ_WORDS', '_EMOJI_CHAR_RE', '_EMOJI_SPLIT_RE', 'SESSION_PROBE_GRACE'}
     selected = []
     for node in tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -353,6 +353,7 @@ class BackendBase(unittest.IsolatedAsyncioTestCase):
             self.b['client'].get_entity.assert_awaited_with(expected)
 
     async def test_health_temporary_failure_not_session_revoked(self):
+        self.b['SESSION_PROBE_GRACE'] = 0
         self.b['client'].get_me.side_effect = TimeoutError()
         await self.b['_health_check_once']()
         self.assertEqual(self.b['tg_state']['phase'], 'ready')
@@ -360,6 +361,7 @@ class BackendBase(unittest.IsolatedAsyncioTestCase):
         self.b['send_notify'].assert_not_called()
 
     async def test_health_rpc_error_not_cached_as_revoked(self):
+        self.b['SESSION_PROBE_GRACE'] = 0
         # 回归 Telethon is_user_authorized 把任意 RPCError 缓存成 False 的误判。
         self.b['client'].get_me.side_effect = RPCError('gateway')
         await self.b['_health_check_once']()
@@ -372,6 +374,7 @@ class BackendBase(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.b['session_fail_streak'], 0)
 
     async def test_health_explicit_unauthorized_error_rechecks_and_recovers(self):
+        self.b['SESSION_PROBE_GRACE'] = 0
         # 漏报优先级低于误报：要连续 3 次确认失效才推送，前两次只记复核中。
         self.b['client'].get_me.return_value = None
         with patch.object(asyncio, 'sleep', new=AsyncMock()):
@@ -391,6 +394,7 @@ class BackendBase(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.b['_session_alerted'])
 
     async def test_health_known_revoked_exception_vs_rpc_failure(self):
+        self.b['SESSION_PROBE_GRACE'] = 0
         self.b['client'].get_me.side_effect = Unauthorized()
         with patch.object(asyncio, 'sleep', new=AsyncMock()):
             for _ in range(3):
@@ -402,6 +406,7 @@ class BackendBase(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.b['send_notify'].call_count, 1)
 
     async def test_health_alert_is_deduped_within_six_hours(self):
+        self.b['SESSION_PROBE_GRACE'] = 0
         self.b['client'].get_me.side_effect = Unauthorized()
         with patch.object(asyncio, 'sleep', new=AsyncMock()):
             for _ in range(3):
@@ -417,12 +422,14 @@ class BackendBase(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.b['tg_state']['phase'], 'error')
 
     async def test_health_does_not_overwrite_logout_during_check(self):
+        self.b['SESSION_PROBE_GRACE'] = 0
         async def logout_during_check():
             self.b['client'] = None
             self.b['tg_state']['phase'] = 'idle'
             return None
         self.b['client'].get_me.side_effect = logout_during_check
-        await self.b['_health_check_once']()
+        with patch.object(asyncio, 'sleep', new=AsyncMock()):
+            await self.b['_health_check_once']()
         self.assertEqual(self.b['tg_state']['phase'], 'idle')
         self.b['send_notify'].assert_not_called()
 

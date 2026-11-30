@@ -985,6 +985,11 @@ DEFAULT_SIGNIN_IMAGE_PROMPT = (
     "并根据机器人题目说明给出最匹配的名称。必须且只能输出答案本身，严禁输出任何多余字符、"
     "标点符号、解释、理由或思考过程！"
 )
+DEFAULT_TEXT_CAPTCHA_IMAGE_PROMPT = (
+    "这是一张机器人防机器签到的验证图片，题目可能是算术题或中文文字题。"
+    "请先读清图中的题目，算出或推导出答案，最后只输出要回复给机器人的答案本身："
+    "不要复述题目、不要解释、不要标点以外的任何多余字符。"
+)
 DEFAULT_AI_FLOCK_PROMPT = (
     "你在群里就是号主本人，不是什么助手。有想法就说，没想法就看。\n"
     "不硬凑长度：一句话能说完就一句，别为了显得热情硬加后半句。\n"
@@ -7822,13 +7827,18 @@ def _signin_recognition_mode(task):
 
 
 def _signin_captcha_source(task):
-    """验证来源：image / text 可同时勾选；旧任务没有这一列时按图片处理。"""
+    """验证来源：image / text 可同时勾选，验证码识别与文本验证都支持。
+
+    旧任务没有这一列：验证码识别按图片处理，文本验证按文本处理（跟升级前一致）。
+    """
     try:
         raw = str(task["signin_captcha_source"] or "").strip().lower()
     except (KeyError, IndexError, TypeError):
         raw = ""
     picked = {part for part in re.split(r"[,，+\s]+", raw) if part in ("image", "text")}
-    return picked or {"image"}
+    if picked:
+        return picked
+    return {"text"} if _signin_recognition_mode(task) == "text" else {"image"}
 
 
 async def run_signin(a):
@@ -7961,24 +7971,35 @@ async def run_signin(a):
         log.info("签到表情顺序验证已依次点击: %s", cap_ans)
     elif recognition_mode != "none":
         source = _signin_captcha_source(a)
-        want_text = recognition_mode == "text" or (recognition_mode == "captcha" and "text" in source)
-        want_image = recognition_mode in ("image", "poem") or (recognition_mode == "captcha" and "image" in source)
         img = None
-        if want_image:
-            if recognition_mode == "captcha":
-                cap_m, img = await _await_signin_captcha(ent, 25, min_id=captcha_min_id, baseline=captcha_baseline)
-            elif recognition_mode == "poem":
-                cap_m, poem_text, poem_options = await _await_signin_poem(
+        if recognition_mode == "text":
+            # 文本验证的题可能是纯文字，也可能是图片里的算式/文字题：按验证来源依次试。
+            if "text" in source:
+                cap_m, text_question = await _await_signin_text_captcha(
                     ent, 25, min_id=captcha_min_id, baseline=captcha_baseline)
-                if not cap_m:
-                    return _task_failure(a, "本轮未收到古诗填空题目；机器人可能没发题或题目还没出现，未提交答案", cmd)
-            else:
-                cap_m, img, image_context = await _await_signin_image(ent, 25, min_id=captcha_min_id, baseline=captcha_baseline)
-        if not img and not poem_text and want_text:
-            cap_m, text_question = await _await_signin_text_captcha(
-                ent, 25, min_id=captcha_min_id, baseline=captcha_baseline)
+            if not text_question and "image" in source:
+                cap_m, img, image_context = await _await_signin_image(
+                    ent, 25, min_id=captcha_min_id, baseline=captcha_baseline)
             if not cap_m:
                 return _task_failure(a, "本轮未收到文本验证题；机器人可能没发题或题目还没出现，未提交答案", cmd)
+        else:
+            want_text = recognition_mode == "captcha" and "text" in source
+            want_image = recognition_mode in ("image", "poem") or (recognition_mode == "captcha" and "image" in source)
+            if want_image:
+                if recognition_mode == "captcha":
+                    cap_m, img = await _await_signin_captcha(ent, 25, min_id=captcha_min_id, baseline=captcha_baseline)
+                elif recognition_mode == "poem":
+                    cap_m, poem_text, poem_options = await _await_signin_poem(
+                        ent, 25, min_id=captcha_min_id, baseline=captcha_baseline)
+                    if not cap_m:
+                        return _task_failure(a, "本轮未收到古诗填空题目；机器人可能没发题或题目还没出现，未提交答案", cmd)
+                else:
+                    cap_m, img, image_context = await _await_signin_image(ent, 25, min_id=captcha_min_id, baseline=captcha_baseline)
+            if not img and not poem_text and want_text:
+                cap_m, text_question = await _await_signin_text_captcha(
+                    ent, 25, min_id=captcha_min_id, baseline=captcha_baseline)
+                if not cap_m:
+                    return _task_failure(a, "本轮未收到文本验证题；机器人可能没发题或题目还没出现，未提交答案", cmd)
         if recognition_mode != "poem" and not img and not text_question:
             message = ("本轮未收到带验证提示的新图片或文本题" if recognition_mode == "captcha"
                        else "本轮未收到可识别的验证内容")
@@ -8001,6 +8022,10 @@ async def run_signin(a):
             if text_question:
                 cap_ans, text_channel = await solve_text_captcha(text_question, a["ai_provider_ids"])
                 log.info("签到文本验证：%s（%s）", cap_ans, text_channel)
+            elif recognition_mode == "text" and img:
+                cap_ans = await recognize_image_answer(
+                    img, DEFAULT_TEXT_CAPTCHA_IMAGE_PROMPT, image_context, a["ai_provider_ids"])
+                log.info("签到文本验证（图片题）：%s", cap_ans)
             elif recognition_mode == "captcha":
                 cap_ans = await recognize_image_text(img, provider_ids=a["ai_provider_ids"])
             elif recognition_mode == "poem":
@@ -8013,11 +8038,13 @@ async def run_signin(a):
                     img, a["signin_image_prompt"] or DEFAULT_SIGNIN_IMAGE_PROMPT,
                     image_context, a["ai_provider_ids"], image_options)
         except Exception as error:
-            label = ("文本验证" if text_question else "验证码" if recognition_mode == "captcha"
+            label = ("文本验证" if (text_question or (recognition_mode == "text" and img))
+                     else "验证码" if recognition_mode == "captcha"
                      else "古诗填空" if recognition_mode == "poem" else "图片")
             return _task_failure(a, label + "识别失败：" + _safe_ai_error(error), cmd)
         if not cap_ans:
-            return _task_failure(a, ("文本验证" if text_question else "验证码" if recognition_mode == "captcha" else "图片") + "识别为空", cmd)
+            return _task_failure(a, ("文本验证" if (text_question or (recognition_mode == "text" and img))
+                                     else "验证码" if recognition_mode == "captcha" else "图片") + "识别为空", cmd)
         try:
             outcome_baseline = await _message_snapshot(ent)
             if image_action == "click":
@@ -11105,6 +11132,9 @@ async def _session_probe(client):
     return "ok", me
 
 
+SESSION_PROBE_GRACE = 180
+
+
 @account_locked
 async def _health_check_once():
     """用 get_me 做严格授权探测；连续三次确认未授权才判定失效。
@@ -11117,17 +11147,39 @@ async def _health_check_once():
     checked_client = runtime.client
     if checked_client is None or runtime.tg_state["phase"] not in ("ready", "error"):
         return
+    # 刚启动/刚登录的阶段先不做严格判定：此时连接和会话文件都还在初始化，
+    # 一上来就 get_me 很容易被误判成失效。
+    started = float(getattr(runtime, "started_at", 0.0) or 0.0)
+    if not started:
+        runtime.started_at = started = time.time()
+    if time.time() - started < SESSION_PROBE_GRACE:
+        runtime.session_retry_at = time.monotonic() + 30
+        return
     status, detail = await _session_probe(checked_client)
     if status == "dead":
-        # 自愈：先尝试重连再复查一次，避免把「掉线」当成「会话被吊销」。
+        # 自愈：彻底断开再重连（只调 connect 时连接对象还在，等于没重连），
+        # 重连后隔 10 秒再独立探一次，两次都死才计数。
         try:
-            await asyncio.sleep(3)
+            runtime.session_retry_at = time.monotonic() + 10
+            await checked_client.disconnect()
+        except Exception:
+            pass
+        try:
+            await asyncio.sleep(1)
             await asyncio.wait_for(checked_client.connect(), timeout=15)
         except Exception:
             pass
         retry_status, retry_detail = await _session_probe(checked_client)
         if retry_status != "dead":
             status, detail = retry_status, retry_detail
+        else:
+            try:
+                await asyncio.sleep(10)
+                retry_status, retry_detail = await _session_probe(checked_client)
+            except Exception:
+                retry_status, retry_detail = "dead", detail
+            if retry_status != "dead":
+                status, detail = retry_status, retry_detail
     # 心跳期间用户可能退出/重新登录;不能覆盖新客户端的状态。
     if runtime.client is not checked_client or runtime.tg_state["phase"] not in ("ready", "error"):
         return
@@ -11165,7 +11217,8 @@ async def _health_check_once():
                     pass
                 label = str(getattr(runtime, "label", "") or runtime.id)
                 send_notify("⚠️ TG 会话失效",
-                            "账号 %s 连续 3 次授权确认失败（%s）,请打开面板重新登录" % (label, detail))
+                            "账号 %s 连续 3 次授权确认失败（%s）,请打开面板重新登录。"
+                            "若同一账号在别的机器/脚本上也登录了，会互相把旧会话踢掉。" % (label, detail))
                 log.warning("会话失效,已推送提醒 账号=%s", label)
             else:
                 log.warning("会话失效,6 小时内已提醒过,本次不再推送 账号=%s", runtime.id)
@@ -13185,7 +13238,8 @@ def _auto_vals(body: AutoIn, extra=None):
         body.success_reply_enabled, body.success_reply_text.strip(), body.success_reply_delay,
         body.announcement_kw.strip(), body.announcement_button.strip(), body.ai_provider_ids.strip(),
         body.signin_recognition_mode.strip(), body.signin_image_prompt.strip(), body.signin_image_action,
-        body.signin_captcha_source.strip() if body.signin_recognition_mode.strip() == "captcha" else "",
+        (body.signin_captcha_source.strip()
+         if body.signin_recognition_mode.strip() in ("captcha", "text") else ""),
         body.keep_window,
         body.ai_flock_enabled, body.ai_flock_minutes, body.ai_flock_prompt.strip(),
         body.ai_flock_provider_ids.strip(), body.ai_flock_reaction.strip(),

@@ -61,6 +61,11 @@ class SourceFieldTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(source({}), {'image'})
         self.assertEqual(source({'signin_captcha_source': 'image,text'}), {'image', 'text'})
         self.assertEqual(source({'signin_captcha_source': 'text'}), {'text'})
+        # 文本验证没填来源时按文本处理（旧任务跟升级前一致），验证码识别才默认图片
+        self.assertEqual(source({'signin_captcha_source': '', 'signin_recognition_mode': 'text'}), {'text'})
+        self.assertEqual(source({'signin_recognition_mode': 'text'}), {'text'})
+        self.assertEqual(source({'signin_recognition_mode': 'captcha'}), {'image'})
+        self.assertEqual(source({'signin_recognition_mode': 'text', 'signin_captcha_source': 'image,text'}), {'image', 'text'})
 
     def test_text_mode_accepted(self):
         mode = self.b['_signin_recognition_mode']

@@ -2620,8 +2620,9 @@ async function test(name,fn){
     editSignin({signin_recognition_mode:'none'});
     assert.strictEqual(element('#sCaptchaSourceWrap').classList.contains('hidden'),true);
     editSignin({signin_recognition_mode:'text'});
-    assert.strictEqual(element('#sCaptchaSourceWrap').classList.contains('hidden'),true);
-    assert.strictEqual(element('#sSourceText').checked,false);
+    // 文本验证也支持验证来源：旧任务没有字段时按文本回填
+    assert.strictEqual(element('#sCaptchaSourceWrap').classList.contains('hidden'),false);
+    assert.strictEqual(element('#sSourceText').checked,true);
     assert.strictEqual(element('#sSourceImage').checked,false);
     editSignin({signin_recognition_mode:'emoji'});
     assert.strictEqual(element('#sCaptchaSourceWrap').classList.contains('hidden'),true);
@@ -2673,9 +2674,10 @@ async function test(name,fn){
     assert(run('AI_LABELS.signin_recognition_mode')==='验证处理');
     assert(run('AI_TASK_FIELDS.includes("signin_captcha_source")'));
     assert(run('AI_TEXT_FIELDS.includes("signin_captcha_source")'));
-    assert.strictEqual(run("normalizeDraftRecognition({type:'signin',signin_recognition_mode:'text'}).signin_captcha_source"),'');
+    assert.strictEqual(run("normalizeDraftRecognition({type:'signin',signin_recognition_mode:'text'}).signin_captcha_source"),'text');
     assert.strictEqual(run("normalizeDraftRecognition({type:'signin',signin_recognition_mode:'emoji',signin_captcha_source:'image'}).signin_recognition_mode"),'emoji');
     assert.strictEqual(run("normalizeDraftRecognition({type:'signin',signin_recognition_mode:'emoji',signin_captcha_source:'image'}).signin_captcha_source"),'');
+    assert.strictEqual(run("normalizeDraftRecognition({type:'signin',signin_recognition_mode:'text',signin_captcha_source:'image,text'}).signin_captcha_source"),'image,text');
     const kept=run("normalizeDraftRecognition({type:'signin',signin_recognition_mode:'captcha',signin_captcha_source:'image,text'})");
     assert.strictEqual(kept.signin_captcha_source,'image,text');assert.strictEqual(kept.signin_captcha,1);
     assert.strictEqual(run("normalizeDraftRecognition({type:'signin'}).signin_recognition_mode"),'none');

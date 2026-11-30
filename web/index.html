@@ -2546,9 +2546,9 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
               <label class="custom-check"><input type="checkbox" id="sSourceImage" checked> 图片验证（验证码图片 / 图片题）</label>
               <label class="custom-check"><input type="checkbox" id="sSourceText"> 文本验证（数学题 / 文字题）</label>
             </div>
-            <div class="hint">都不勾按图片处理。旧任务没有这一项，等同于只勾图片；文本验证先本地算数学题，算不出来再用所选 AI。</div>
+            <div class="hint">验证码识别默认只勾图片，文本验证默认只勾文本；两个都勾就两种都试（文字题先本地算，算不出来再走 AI；图片题交给 AI 读图）。旧任务没有这一项，行为与升级前一致。</div>
           </div>
-          <div id="sEmojiHintWrap" class="hidden hint" style="margin:12px 0 18px">适用于「请在 60 秒内按顺序点击：🐙 → 🦊」这类防机器签到：本地从机器人文字里读出表情顺序，按顺序点对应表情按钮，点完一个等提示更新再点下一个，不需要图片或 AI。验证来源只对验证码识别有意义，这里不显示。</div>
+          <div id="sEmojiHintWrap" class="hidden hint" style="margin:12px 0 18px">适用于「请在 60 秒内按顺序点击：🐙 → 🦊」这类防机器签到：本地从机器人文字里读出表情顺序，按顺序点对应表情按钮，点完一个等提示更新再点下一个，不需要图片或 AI。验证来源只对验证码识别、文本验证有意义，这里不显示。</div>
           <div id="sPoemHintWrap" class="hidden hint">适用于「补全诗句」这类防机器签到：直接读取机器人发来的诗句文字（不依赖图片），补齐方框/空白处的缺字，再按顺序点下方候选按钮。本地诗库优先，冷门篇目自动走 AI；答案必须命中按钮。古诗填空两个缺字之间至少等待 5.5 秒，避免点太快被机器人吞掉；其余情况用上面的「按钮后等待」。</div>
           <div id="sCaptchaProviderWrap" class="hidden" style="margin-top:18px">
             <label>识别使用的 AI API（可多选）</label>
@@ -6124,7 +6124,7 @@ function autoDesc(a){
   if(a.type==='button_register')return `群：${esc(a.groups||'全部监听群')}；开注：${esc(a.announcement_kw)}；群按钮：${esc(a.announcement_button)}；${buttonModeLabel(a.button_mode)}；指令：${esc(a.command||'/start')}；${a.link_credential_set?'账号信息已保存':'请填写账号信息'}${a.success_reply_enabled?'；成功后 '+esc(String(a.success_reply_delay??5))+' 秒向原群发送 '+esc(a.success_reply_text):''}${a.ai_flock_enabled?'；AI 水群 '+esc(String(a.ai_flock_minutes??5))+' 分钟':''}`;
   if(['signin','signin_poem'].includes(a.type)){
     const capSrc=signinCaptchaSource(a),capSrcTxt=capSrc.includes('image')&&capSrc.includes('text')?'图片+文本':capSrc.includes('text')?'文本':'图片';
-    const mode=signinRecognitionMode(a),recognition=mode==='captcha'?(' · 验证码识别（'+capSrcTxt+'）'):mode==='text'?' · 文本验证':mode==='emoji'?' · 表情顺序验证':mode==='poem'?' · 古诗填空点选':mode==='image'?(a.signin_image_action==='click'?' · 图片识别点选':' · 图片识别回复'):'';
+    const mode=signinRecognitionMode(a),recognition=mode==='captcha'?(' · 验证码识别（'+capSrcTxt+'）'):mode==='text'?(' · 文本验证'+(capSrc.includes('image')?'（图片题）':'')):mode==='emoji'?' · 表情顺序验证':mode==='poem'?' · 古诗填空点选':mode==='image'?(a.signin_image_action==='click'?' · 图片识别点选':' · 图片识别回复'):'';
     if(a.type==='signin_poem'){
       const daily=Number(a.signin_total_slots||1)>1?' · 今日 '+Number(a.signin_done_slots||0)+'/'+Number(a.signin_total_slots)+' 次':a.signed_today?' · 今日已签':(a.last_at?' · 上次成功 '+esc(a.last_at):'');
       return `诗词群签到 · 群 ${esc(a.target)} · 内置诗库随机整联 · 触发「${esc(a.keywords)}」${a.click_btn?' · 只领取我们消息的盲盒（'+esc(a.btn_text||'盲盒')+'）':''}${a.poem_delete_on_success?' · 成功后删前两句':''} · 间隔 ${esc(String(a.command_delay??1.6))}秒 · 等回复 ${esc(String(a.result_timeout??30))}秒${a.points_pat?' · 提取积分':''}${daily}`;
@@ -7027,7 +7027,13 @@ async function toggleAuto(id){
   try{await api('/api/autos/'+id+'/toggle',{method:'POST'});loadAutos()}catch(e){toast(e.message,1)}
 }
 $('#sClickBtn').addEventListener('change',function(){$('#sBtnWrap').classList.toggle('hidden',!this.checked)});
-$('#sRecognitionMode').addEventListener('change',syncSigninRecognitionFields);
+$('#sRecognitionMode').addEventListener('change',()=>{
+  // 手动切换模式时把来源重置成该模式的默认值；编辑回填不触发 change，不会覆盖已存设置
+  const mode=$('#sRecognitionMode').value;
+  if(mode==='captcha'){$('#sSourceImage').checked=true;$('#sSourceText').checked=false}
+  else if(mode==='text'){$('#sSourceText').checked=true;$('#sSourceImage').checked=false}
+  syncSigninRecognitionFields();
+});
 $('#kWinOn').addEventListener('change',function(){$('#kWinWrap').classList.toggle('hidden',!this.checked)});
 function toggleClosedRetryFields(){$('#trClosedRetryFields').classList.toggle('hidden',!$('#trClosedRetry').checked)}
 $('#trClosedRetry').addEventListener('change',toggleClosedRetryFields);
@@ -7362,8 +7368,8 @@ function normalizeDraftRecognition(draft){
   const mode=['none','captcha','text','emoji'].includes(String(draft.signin_recognition_mode||''))?String(draft.signin_recognition_mode):'none';
   draft.signin_recognition_mode=mode;
   draft.signin_captcha=mode==='captcha'?1:0;
-  const src=signinCaptchaSource(draft).filter(x=>x==='image'||x==='text');
-  draft.signin_captcha_source=mode==='captcha'?(src.length?src.join(','):'image'):'';
+  const src=String(draft.signin_captcha_source||'').toLowerCase().split(/[,，+\s]+/).filter(x=>x==='image'||x==='text');
+  draft.signin_captcha_source=(mode==='captcha'||mode==='text')?(src.length?[...new Set(src)].join(','):(mode==='text'?'text':'image')):'';
   return draft;
 }
 function applyDraftToForm(d){
@@ -9036,9 +9042,12 @@ function syncSigninRecognitionFields(){
   $('#sPoemHintWrap').classList.toggle('hidden',mode!=='poem');
   $('#sEmojiHintWrap').classList.toggle('hidden',mode!=='emoji');
   const sourceWrap=$('#sCaptchaSourceWrap');
-  if(sourceWrap)sourceWrap.classList.toggle('hidden',mode!=='captcha');
-  if(mode!=='captcha'){$('#sSourceImage').checked=false;$('#sSourceText').checked=false}
-  else if(!$('#sSourceImage').checked&&!$('#sSourceText').checked){$('#sSourceImage').checked=true}
+  const useSource=mode==='captcha'||mode==='text';
+  if(sourceWrap)sourceWrap.classList.toggle('hidden',!useSource);
+  if(!useSource){$('#sSourceImage').checked=false;$('#sSourceText').checked=false}
+  else if(!$('#sSourceImage').checked&&!$('#sSourceText').checked){
+    if(mode==='text')$('#sSourceText').checked=true;else $('#sSourceImage').checked=true;
+  }
 }
 async function loadAIProviders(){
   const c=accountContext(),seq=++aiProvidersSeq;
