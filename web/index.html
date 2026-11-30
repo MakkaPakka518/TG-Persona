@@ -53,8 +53,9 @@ a{color:var(--acc);text-decoration:none}
 header{position:sticky;top:0;z-index:50;display:flex;align-items:center;gap:10px;padding:12px 16px;
   background:rgba(8,9,13,.72);backdrop-filter:saturate(160%) blur(14px);border-bottom:1px solid var(--hair)}
 .logo{display:flex;align-items:center;gap:9px;font-weight:700;font-size:15px;letter-spacing:.4px}
-.logo .dot{width:8px;height:8px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 3px var(--acc-soft)}
-.logo .dot.on{background:var(--ok);box-shadow:0 0 0 3px var(--ok-soft);animation:pulse 2s infinite}
+.logo .dot{width:8px;height:8px;border-radius:50%;background:var(--dim);box-shadow:0 0 0 3px transparent}
+/* 在线呼吸点跟随主题色，和「退出面板」前面那点一致；离线态用暗色区分 */
+.logo .dot.on{background:var(--acc);box-shadow:0 0 0 3px var(--acc-soft);animation:pulse 2s infinite}
 .logo small{color:var(--dim);font-weight:400;font-size:11px;letter-spacing:1.4px}
 .spacer{flex:1}
 @media(max-width:560px){header{gap:6px;padding:10px}.logo{font-size:12px;gap:5px}.logo small{display:none}#accountTop{max-width:112px!important;min-width:0;padding:7px}#btnPanelOut{padding:8px;font-size:11px}#btnTheme{flex-shrink:0}}
@@ -794,8 +795,8 @@ button:disabled:hover{transform:none!important}.grow,.flex>*{min-width:0}pre{max
 
 /* 应用顶栏与仪表板导航 */
 header{min-height:62px;padding:10px max(16px,calc((100vw - 1120px)/2));background:var(--header-bg);border-color:var(--hair);backdrop-filter:saturate(130%) blur(18px)}
-.logo{font-weight:760;letter-spacing:.065em}.logo .dot,.lg-logo .dot{background:var(--acc);box-shadow:0 0 0 4px var(--acc-soft)}
-.logo .dot.on{background:var(--ok);box-shadow:0 0 0 4px var(--ok-soft)}
+.logo{font-weight:760;letter-spacing:.065em}.logo .dot{background:var(--acc);box-shadow:0 0 0 3px var(--acc-soft)}.lg-logo .dot{background:var(--acc);box-shadow:0 0 0 4px var(--acc-soft)}
+.logo .dot.on{background:var(--acc);box-shadow:0 0 0 3px var(--acc-soft)}
 #accountTop{background-color:var(--panel);border-color:var(--hair2);font-weight:600}
 /* 顶部三段统一为像素开关的玻璃胶囊风格 */
 #accountTop,#btnPanelOut{

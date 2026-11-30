@@ -200,7 +200,7 @@ async function test(name,fn){
     assert(html.includes('html.is-android .tabbar{left:28px;right:28px;bottom:28px'));
     assert(html.includes('html.is-android main{padding-bottom:calc(92px + 64px)}'));
     assert(html.includes('M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2')&&html.includes('M22 21v-2a4 4 0 0 0-3-3.87'));
-    assert(html.includes('.logo .dot.on{background:var(--ok);box-shadow:0 0 0 3px var(--ok-soft);animation:pulse 2s infinite}'));
+    assert(html.includes('.logo .dot.on{background:var(--acc);box-shadow:0 0 0 3px var(--acc-soft);animation:pulse 2s infinite}'));
     assert(html.includes('id="t-autos" onclick="goTab(\'autos\')"')&&html.includes('</svg></span>自动</div>'));
   });
   await test('自动化分类筛选与AI试跑合并，导出入移到设置',async()=>{
