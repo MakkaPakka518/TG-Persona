@@ -41,6 +41,7 @@ import persona_store
 import proxy_kernel
 import persona_features
 import emby_keepalive
+import cf_signin
 from telethon.extensions import markdown as telethon_markdown
 from account_runtime import AIRequestScheduler
 from custom_workflow import (_has_extended_step, canonical_steps, canonical_trigger, group_matches, parse_steps,
@@ -128,7 +129,7 @@ def load_backend():
             selected.append(node)
     names = {name: globals()[name] for name in ('quote', 'ast', 'asyncio', 'base64', 'OrderedDict', 'datetime',
              'timezone', 'timedelta', 'hashlib', 'hmac', 'ipaddress', 'json', 'math', 'random', 're',
-               'secrets', 'socket', 'sqlite3', 'struct', 'time', 'zlib', 'difflib', 'threading', 'gzip', 'itertools', 'ContextVar', 'uuid', 'shutil', 'telethon_markdown', 'persona_store', 'proxy_kernel', 'persona_features', 'emby_keepalive')}
+               'secrets', 'socket', 'sqlite3', 'struct', 'time', 'zlib', 'difflib', 'threading', 'gzip', 'itertools', 'ContextVar', 'uuid', 'shutil', 'telethon_markdown', 'persona_store', 'proxy_kernel', 'persona_features', 'emby_keepalive', 'cf_signin')}
     names.update(__file__=str(SOURCE), BaseModel=Model, Optional=Optional, List=List, Field=lambda default=None, **kw: default, Request=SimpleNamespace,
                   HTTPException=HTTPException, JSONResponse=Response, Response=Response, os=os, io=io,
                   log=Mock(), errors=SimpleNamespace(FloodWaitError=FloodWait, RPCError=RPCError,

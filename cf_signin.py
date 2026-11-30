@@ -1,0 +1,472 @@
+"""CF 验证签到：Telegram 小程序 + Cloudflare Turnstile。
+
+有些 Telegram bot 的「签到」不是回调按钮，而是打开一个 Mini App（小程序），
+页面里嵌了 Cloudflare Turnstile（自动通过或需手动勾选，没有图片题）。
+这类签到无法只靠 MTProto 完成，必须在真实浏览器里把页面跑起来。
+
+流程：
+1. Telethon 给 bot 发 /start，从面板消息里找到「签到」的 webview 按钮，拿到页面地址；
+2. 调 messages.requestWebView 让 Telegram 签发带 tgWebAppData 的地址（签名由 TG 服务端出，不伪造）；
+3. 本地 Chromium 打开该地址，处理 Turnstile（自动过就直接往下，出现勾选框就点一下）；
+4. 点「立即签到」，回读页面结果。
+
+本模块只做技术执行，不参与账号调度；由 main.py 提供设置、出口与接口。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import shutil
+import time
+import uuid
+from pathlib import Path
+
+CHROME_CANDIDATES = [
+    "/usr/local/bin/chromium",
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+    "/usr/bin/google-chrome",
+    "/usr/bin/google-chrome-stable",
+]
+
+# 与 Telegram Android 内置 webview 接近的 UA，避免一上来就被判成桌面自动化
+WEBAPP_UA = (
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
+)
+
+TARGET_FIELDS = ("id", "name", "bot", "start_cmd", "panel_kw", "btn_kw", "confirm", "success_kw")
+
+DEFAULTS = {
+    "name": "",
+    "bot": "",
+    "start_cmd": "/start",
+    "panel_kw": "请选择功能,用户面板",
+    "btn_kw": "签到",
+    "confirm": "立即签到",
+    "success_kw": "签到成功,今日已签到,已签到",
+}
+
+# 默认预置（只作为「填入示例」，不自动落库）
+PRESETS = [
+    {
+        "key": "levilde",
+        "label": "Levilde Luminia",
+        "target": {
+            "name": "Levilde Luminia",
+            "bot": "@Levildebot",
+            "start_cmd": "/start",
+            "panel_kw": "请选择功能,用户面板",
+            "btn_kw": "签到",
+            "confirm": "立即签到",
+            "success_kw": "签到成功,今日已签到",
+        },
+    },
+]
+
+MAX_TARGETS = 20
+
+
+# ---------------- 配置 ----------------
+
+def _split(text) -> list:
+    return [part.strip() for part in re.split(r"[,，|]", str(text or "")) if part.strip()]
+
+
+def _text(raw, key, default, limit):
+    value = str(raw.get(key) or "").strip()
+    return (value or default)[:limit]
+
+
+def normalize_target(raw, existing_id=""):
+    """把一条前端提交的配置整理成可入库的结构；非法直接抛 ValueError。"""
+    raw = raw if isinstance(raw, dict) else {}
+    row = {}
+    row["name"] = str(raw.get("name") or "").strip()[:60]
+    bot = str(raw.get("bot") or "").strip()
+    if not bot:
+        raise ValueError("缺少目标机器人")
+    bot = bot if bot.startswith("@") else "@" + bot
+    if not re.fullmatch(r"@[A-Za-z][A-Za-z0-9_]{3,31}", bot):
+        raise ValueError("机器人用户名不合法")
+    row["bot"] = bot
+    row["start_cmd"] = _text(raw, "start_cmd", DEFAULTS["start_cmd"], 60)
+    row["panel_kw"] = _text(raw, "panel_kw", DEFAULTS["panel_kw"], 120)
+    row["btn_kw"] = _text(raw, "btn_kw", DEFAULTS["btn_kw"], 40)
+    row["confirm"] = _text(raw, "confirm", DEFAULTS["confirm"], 40)
+    row["success_kw"] = _text(raw, "success_kw", DEFAULTS["success_kw"], 200)
+    row["name"] = row["name"] or row["bot"].lstrip("@")
+    row["id"] = existing_id or uuid.uuid4().hex[:10]
+    return row
+
+
+def load_targets(blob):
+    """settings 里的 JSON 字符串 → 列表（丢弃坏数据，不抛异常）。"""
+    try:
+        rows = json.loads(blob) if isinstance(blob, str) else (blob or [])
+    except Exception:
+        return []
+    out = []
+    for item in rows if isinstance(rows, list) else []:
+        try:
+            out.append(normalize_target(item, existing_id=str(item.get("id") or "")))
+        except Exception:
+            continue
+    return out[:MAX_TARGETS]
+
+
+def upsert_target(targets, row):
+    """按 id 覆盖或追加，返回新列表（不改原对象）。"""
+    rows = [dict(item) for item in (targets or [])]
+    for index, item in enumerate(rows):
+        if item.get("id") == row.get("id"):
+            rows[index] = row
+            return rows
+    if len(rows) >= MAX_TARGETS:
+        raise ValueError("最多保存 %d 个目标" % MAX_TARGETS)
+    rows.append(row)
+    return rows
+
+
+def drop_target(targets, target_id):
+    return [dict(item) for item in (targets or []) if item.get("id") != target_id]
+
+
+# ---------------- 环境探测 ----------------
+
+def chrome_path():
+    for path in CHROME_CANDIDATES:
+        if os.path.exists(path):
+            return path
+    return ""
+
+
+def playwright_ready():
+    try:
+        import playwright  # noqa: F401
+    except Exception:
+        return False
+    return True
+
+
+def env_status():
+    return {
+        "chromium": chrome_path(),
+        "playwright": playwright_ready(),
+        "xvfb": bool(shutil.which("Xvfb")),
+    }
+
+
+# ---------------- Telegram 侧 ----------------
+
+async def _find_webapp_button(client, target, log):
+    """发 /start，在最近几条消息里找带 webview 地址的「签到」按钮。"""
+    entity = await client.get_entity(target["bot"])
+    await client.send_message(entity, target["start_cmd"])
+    log("已发送 %s 给 %s" % (target["start_cmd"], target["bot"]))
+    keywords = _split(target.get("btn_kw"))
+    panel_words = _split(target.get("panel_kw"))
+    deadline = time.monotonic() + 25
+    last_text = ""
+    while time.monotonic() < deadline:
+        await asyncio.sleep(2)
+        messages = await client.get_messages(entity, limit=6)
+        for message in messages:
+            text = (getattr(message, "text", "") or "")[:400]
+            if text:
+                last_text = text
+            markup = getattr(message, "reply_markup", None)
+            for row in (getattr(markup, "rows", None) or []):
+                for button in (getattr(row, "buttons", None) or []):
+                    label = str(getattr(button, "text", "") or "")
+                    if not any(word in label for word in keywords):
+                        continue
+                    url = str(getattr(button, "url", "") or "")
+                    if not url:
+                        continue
+                    if panel_words and text and not any(word in text for word in panel_words):
+                        # 面板文案没命中时不硬拦，仍返回，交给上层记录
+                        log("按钮命中但面板文案未匹配（%s）" % text[:40].replace("\n", " "))
+                    log("找到签到按钮：%s" % label)
+                    return {"url": url, "text": label, "panel": text}
+    if last_text:
+        raise RuntimeError("没找到带地址的签到按钮，bot 最后回复：%s" % last_text[:120].replace("\n", " "))
+    raise RuntimeError("没找到带地址的签到按钮（bot 未回复或按钮是回调类型）")
+
+
+async def _signed_url(client, target, button_url, log):
+    """让 Telegram 服务端签发带 tgWebAppData 的小程序地址。"""
+    from telethon.tl.functions.messages import RequestWebViewRequest
+
+    entity = await client.get_entity(target["bot"])
+    bot = await client.get_input_entity(entity)
+    me = await client.get_input_entity("me")
+    attempts = [("me", me), ("bot", bot)]
+    last_error = None
+    for label, peer in attempts:
+        try:
+            result = await client(RequestWebViewRequest(peer=peer, bot=bot, platform="android", url=button_url))
+            url = str(getattr(result, "url", "") or "")
+            if not url:
+                raise RuntimeError("Telegram 未返回地址")
+            signed = "tgWebAppData" in url
+            log("拿到小程序地址（peer=%s，%s）" % (label, "含签名" if signed else "无签名参数"))
+            return url, signed
+        except Exception as error:  # noqa: BLE001
+            last_error = error
+            log("requestWebView(peer=%s) 失败：%s" % (label, type(error).__name__))
+    raise RuntimeError("获取小程序地址失败：%s" % (type(last_error).__name__ if last_error else "未知"))
+
+
+# ---------------- 浏览器侧 ----------------
+
+_DISPLAY = {"value": "", "proc": None}
+
+
+def ensure_display():
+    """尽量用 Xvfb 跑有头 Chromium：Turnstile 对无头环境更敏感。"""
+    if os.environ.get("DISPLAY"):
+        return os.environ["DISPLAY"]
+    if _DISPLAY["value"]:
+        return _DISPLAY["value"]
+    if not shutil.which("Xvfb"):
+        return ""
+    display = ":99"
+    try:
+        import subprocess
+
+        proc = subprocess.Popen(
+            ["Xvfb", display, "-screen", "0", "480x960x24", "-nolisten", "tcp"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        time.sleep(1.2)
+        os.environ["DISPLAY"] = display
+        _DISPLAY.update(value=display, proc=proc)
+        return display
+    except Exception:
+        return ""
+
+
+def _proxy_of(node):
+    if not node:
+        return None
+    kind = str(node.get("type") or "socks5").lower()
+    scheme = "socks5" if kind.startswith("socks") else "http"
+    proxy = {"server": "%s://%s:%s" % (scheme, node.get("host"), int(node.get("port") or 0))}
+    if node.get("user"):
+        proxy["username"] = str(node["user"])
+        proxy["password"] = str(node.get("pass") or "")
+    return proxy
+
+
+async def _turnstile_state(page):
+    """只看 Turnstile 自己的 iframe，避免被页面里「签到成功」之类的历史文案误导。"""
+    frames = []
+    for frame in page.frames:
+        url = getattr(frame, "url", "") or ""
+        if "challenges.cloudflare.com" in url:
+            frames.append(frame)
+    if not frames:
+        return "none", ""
+    for frame in frames:
+        try:
+            text = re.sub(r"\s+", " ", await frame.inner_text("body"))
+        except Exception:
+            continue
+        if re.search(r"(成功|Success|已验证|Verified)", text):
+            return "ok", text[:80]
+        if re.search(r"(失败|错误|Error|重试|Troubleshoot)", text):
+            return "fail", text[:80]
+    return "wait", ""
+
+
+async def _confirm_button(page, confirm_text):
+    """只认真正的按钮，避免匹配到包着按钮的大容器。"""
+    for selector in ("button", "[role=button]"):
+        locator = page.locator(selector).filter(has_text=confirm_text).first
+        try:
+            if await locator.count():
+                return locator
+        except Exception:
+            continue
+    return None
+
+
+async def _confirm_enabled(page, confirm_text):
+    button = await _confirm_button(page, confirm_text)
+    if not button:
+        return False
+    try:
+        return await button.is_enabled() and await button.is_visible()
+    except Exception:
+        return False
+
+
+async def _wait_confirm_ready(page, confirm_text, log, timeout=45):
+    """等 Turnstile 通过并让「立即签到」可用；卡住时点一次勾选框。"""
+    clicked = False
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        state, _ = await _turnstile_state(page)
+        enabled = await _confirm_enabled(page, confirm_text)
+        if state == "ok":
+            log("Turnstile 已通过")
+            return True
+        if state == "none" and enabled:
+            log("页面没有 Turnstile，按钮已可用")
+            return True
+        if state == "fail":
+            log("Turnstile 返回失败提示")
+        if enabled and state != "wait":
+            return True
+        if not clicked:
+            iframe = page.locator('iframe[src*="challenges.cloudflare.com"]').first
+            try:
+                if await iframe.count():
+                    box = await iframe.bounding_box()
+                    if box:
+                        await page.mouse.move(box["x"] + 24, box["y"] + box["height"] / 2, steps=6)
+                        await page.mouse.click(box["x"] + 24, box["y"] + box["height"] / 2)
+                        clicked = True
+                        log("检测到人机验证勾选框，已点击一次")
+            except Exception as error:  # noqa: BLE001
+                log("点击勾选框失败：%s" % type(error).__name__)
+        await asyncio.sleep(2)
+    return False
+
+
+async def _click_confirm(page, confirm_text, log):
+    button = await _confirm_button(page, confirm_text)
+    if not button:
+        return False
+    try:
+        if not await button.is_enabled():
+            log("「%s」仍是禁用状态" % confirm_text)
+            return False
+        await button.click(timeout=8000)
+        log("已点击「%s」" % confirm_text)
+        return True
+    except Exception as error:  # noqa: BLE001
+        log("点击「%s」失败：%s" % (confirm_text, type(error).__name__))
+        return False
+
+
+async def run_browser(url, target, proxy, log, shot_dir=None):
+    """打开小程序页面 → 过 Turnstile → 点签到 → 回读结果。"""
+    from playwright.async_api import async_playwright
+
+    chrome = chrome_path()
+    if not chrome:
+        raise RuntimeError("没有可用的 Chromium（检查 /usr/local/bin/chromium）")
+    display = ensure_display()
+    headless = not bool(display)
+    log("启动 Chromium（%s）" % ("有头 + Xvfb" if display else "无头"))
+
+    shots = []
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch(
+            executable_path=chrome,
+            headless=headless,
+            args=[
+                "--no-sandbox",
+                "--disable-dev-shm-usage",
+                "--disable-blink-features=AutomationControlled",
+                "--lang=zh-CN",
+            ],
+        )
+        context_kwargs = {
+            "user_agent": WEBAPP_UA,
+            "locale": "zh-CN",
+            "timezone_id": "Asia/Shanghai",
+            "viewport": {"width": 412, "height": 860},
+            "is_mobile": True,
+            "has_touch": True,
+            "device_scale_factor": 2,
+        }
+        proxy_cfg = _proxy_of(proxy)
+        if proxy_cfg:
+            context_kwargs["proxy"] = proxy_cfg
+            log("浏览器走出口 %s" % proxy_cfg["server"])
+        else:
+            log("浏览器走本机直连")
+        context = await browser.new_context(**context_kwargs)
+        context.set_default_timeout(20000)
+        await context.add_init_script(
+            "Object.defineProperty(navigator,'webdriver',{get:()=>undefined});"
+            "window.chrome=window.chrome||{runtime:{}};"
+        )
+        page = await context.new_page()
+        try:
+            await page.goto(url, wait_until="domcontentloaded", timeout=45000)
+            log("小程序页面已加载")
+            await page.wait_for_timeout(2500)
+            if shot_dir:
+                shots.append(await _shot(page, shot_dir, "1-open"))
+
+            ready = await _wait_confirm_ready(page, target["confirm"], log, timeout=50)
+            if shot_dir:
+                shots.append(await _shot(page, shot_dir, "2-turnstile"))
+            if not ready:
+                body = re.sub(r"\s+", " ", await page.inner_text("body"))[:160]
+                raise RuntimeError("人机验证没通过：%s" % body)
+
+            clicked = await _click_confirm(page, target["confirm"], log)
+            if not clicked:
+                raise RuntimeError("没找到「%s」按钮" % target["confirm"])
+            await page.wait_for_timeout(4000)
+            if shot_dir:
+                shots.append(await _shot(page, shot_dir, "3-result"))
+            text = re.sub(r"\s+", " ", await page.inner_text("body"))[:400]
+            log("页面结果：%s" % text[:120])
+            success_words = _split(target.get("success_kw"))
+            ok = any(word in text for word in success_words) if success_words else True
+            return {"ok": ok, "text": text, "shots": shots}
+        finally:
+            await context.close()
+            await browser.close()
+
+
+async def _shot(page, shot_dir, tag):
+    try:
+        Path(shot_dir).mkdir(parents=True, exist_ok=True)
+        name = "cf-%s-%s.png" % (time.strftime("%Y%m%d-%H%M%S"), tag)
+        await page.screenshot(path=str(Path(shot_dir) / name))
+        return name
+    except Exception:
+        return ""
+
+
+# ---------------- 对外入口 ----------------
+
+async def prepare(client, target, emit):
+    """Telegram 侧：找按钮 + 拿签名地址。浏览器侧不在这里做，避免长期占用账号锁。"""
+    button = await _find_webapp_button(client, target, emit)
+    url, signed = await _signed_url(client, target, button["url"], emit)
+    if not signed:
+        emit("警告：地址里没有 tgWebAppData，页面可能认不出登录态")
+    return {"url": url, "signed": signed, "button": button}
+
+
+async def run_target(client, target, proxy=None, shot_dir=None, dry=False, log=None):
+    """完整跑一次：Telegram 取地址 →（可选）浏览器执行。"""
+    steps = []
+
+    def emit(message):
+        steps.append({"t": time.strftime("%H:%M:%S"), "msg": str(message)[:300]})
+        if log:
+            log(message)
+
+    emit("开始：%s（%s）" % (target.get("name") or target.get("bot"), target.get("bot")))
+    prepared = await prepare(client, target, emit)
+    if dry:
+        emit("仅取地址，不打开浏览器")
+        return {"ok": True, "steps": steps, "url": prepared["url"], "signed": prepared["signed"],
+                "text": "", "shots": []}
+    result = await run_browser(prepared["url"], target, proxy, emit, shot_dir=shot_dir)
+    emit("完成：%s" % ("签到成功" if result["ok"] else "未命中成功关键词"))
+    result.update({"steps": steps, "url": prepared["url"], "signed": prepared["signed"]})
+    return result

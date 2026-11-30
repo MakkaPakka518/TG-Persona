@@ -79,6 +79,7 @@ import data_migration
 import persona_store
 import persona_features
 import emby_keepalive
+import cf_signin
 from custom_workflow import (canonical_steps, canonical_trigger, group_matches, _has_extended_step,
                              parse_steps, parse_trigger, redact as redact_custom,
                              render_template, search_pattern, uses_credentials,
@@ -14584,6 +14585,141 @@ async def run_web_signin(wid: int):
     result = await asyncio.get_running_loop().run_in_executor(None, _web_signin_once, dict(row))
     _web_signin_record(wid, result)
     return {"result": result}
+
+
+# ---------------- CF 验证签到（Telegram 小程序 + Cloudflare Turnstile） ----------------
+
+CF_SHOTS = DATA / "cf_shots"
+
+
+def _cf_guard():
+    """懒加载一把锁：避免模块级 asyncio 对象在导入期绑定事件循环。"""
+    lock = globals().get("_cf_lock")
+    if lock is None:
+        lock = asyncio.Lock()
+        globals()["_cf_lock"] = lock
+    return lock
+
+
+def _cf_targets():
+    return cf_signin.load_targets(get_setting("cf_targets"))
+
+
+def _cf_store(rows):
+    set_setting("cf_targets", json.dumps(rows, ensure_ascii=False))
+
+
+def _cf_last():
+    try:
+        data = json.loads(get_setting("cf_last") or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _cf_payload():
+    last = {}
+    for key, value in _cf_last().items():
+        item = dict(value or {})
+        shots = item.get("shots") or []
+        item["shot_urls"] = ["/api/cf/shot/%s" % name for name in shots]
+        last[key] = item
+    return {"targets": _cf_targets(), "last": last, "env": cf_signin.env_status(),
+            "presets": cf_signin.PRESETS, "busy": _cf_guard().locked()}
+
+
+@app.get("/api/cf")
+async def cf_state():
+    return _cf_payload()
+
+
+@app.post("/api/cf/targets")
+async def cf_save_target(body: dict):
+    body = body or {}
+    try:
+        row = cf_signin.normalize_target(body, existing_id=str(body.get("id") or ""))
+        rows = cf_signin.upsert_target(_cf_targets(), row)
+    except ValueError as error:
+        raise HTTPException(400, str(error))
+    _cf_store(rows)
+    return {"ok": True, "id": row["id"], **_cf_payload()}
+
+
+@app.post("/api/cf/targets/remove")
+async def cf_remove_target(body: dict):
+    target_id = str((body or {}).get("id") or "")
+    _cf_store(cf_signin.drop_target(_cf_targets(), target_id))
+    return {"ok": True, **_cf_payload()}
+
+
+@app.post("/api/cf/run")
+async def cf_run(body: dict):
+    body = body or {}
+    target_id = str(body.get("id") or "")
+    dry = bool(body.get("dry"))
+    target = next((item for item in _cf_targets() if item["id"] == target_id), None)
+    if not target:
+        raise HTTPException(404, "目标不存在，请先保存")
+    runtime = get_runtime()
+    if runtime.client is None or runtime.tg_state["phase"] != "ready":
+        raise HTTPException(409, "TG 尚未登录")
+    if _cf_guard().locked():
+        raise HTTPException(409, "已有一次 CF 签到在执行")
+
+    steps = []
+
+    def emit(message):
+        steps.append({"t": time.strftime("%H:%M:%S"), "msg": str(message)[:300]})
+
+    result = {"ok": False, "text": "", "shots": []}
+    async with _cf_guard():
+        try:
+            emit("开始：%s（%s）" % (target.get("name") or target["bot"], target["bot"]))
+            async with runtime.lifecycle():
+                prepared = await cf_signin.prepare(runtime.client, target, emit)
+            if dry:
+                emit("仅取地址，不打开浏览器")
+                emit("签名参数：%s" % ("有" if prepared["signed"] else "无"))
+                result = {"ok": True, "text": "", "shots": []}
+            else:
+                proxy = proxy_for_account(runtime.id)
+                result = await asyncio.wait_for(
+                    cf_signin.run_browser(prepared["url"], target, proxy, emit, shot_dir=str(CF_SHOTS)),
+                    timeout=180)
+        except asyncio.TimeoutError:
+            emit("超时：浏览器流程超过 180 秒")
+            result = {"ok": False, "text": "执行超时", "shots": []}
+        except Exception as error:  # noqa: BLE001
+            emit("失败：%s" % str(error))
+            result = {"ok": False, "text": str(error)[:300], "shots": []}
+
+    shots = [name for name in (result.get("shots") or []) if name]
+    last = _cf_last()
+    last[target_id] = {"ts": int(time.time()), "ok": bool(result.get("ok")),
+                       "text": str(result.get("text") or "")[:400], "shots": shots,
+                       "dry": dry, "steps": steps[-12:]}
+    set_setting("cf_last", json.dumps(last, ensure_ascii=False))
+    payload = _cf_payload()
+    webapp_url = ""
+    signed = False
+    try:
+        webapp_url = str(prepared.get("url") or "")
+        signed = bool(prepared.get("signed"))
+    except NameError:
+        pass
+    return {"ok": bool(result.get("ok")), "steps": steps, "text": result.get("text") or "",
+            "url": webapp_url, "signed": signed,
+            "shots": shots, "shot_urls": ["/api/cf/shot/%s" % name for name in shots], **payload}
+
+
+@app.get("/api/cf/shot/{name}")
+async def cf_shot(name: str):
+    if not re.fullmatch(r"cf-[0-9]{8}-[0-9]{6}-[a-z0-9]+\.png", name or ""):
+        raise HTTPException(404, "截图不存在")
+    path = CF_SHOTS / name
+    if not path.exists():
+        raise HTTPException(404, "截图不存在")
+    return FileResponse(path)
 
 
 def _latest_auto_results():

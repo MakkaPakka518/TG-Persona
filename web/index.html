@@ -2782,7 +2782,35 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         </form></div></div>
       </div>
     </div>
-<div class="fold sub-fold">
+<div class="fold sub-fold" id="cfFold">
+      <h3 class="fold-h" onclick="foldToggle(this);loadCf()"><span class="lbl">CF 验证签到</span><span class="cnt" id="aCntCf">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+      <div class="fold-b">
+        <div class="hint">适用于点「签到」会弹出 Telegram 小程序、页面里嵌 Cloudflare Turnstile 的站（自动通过，或需要点一下勾，没有图片题）。流程：Telegram 取带签名的地址 → 本机 Chromium 打开 → 处理人机验证 → 点「立即签到」→ 回读结果。这一步只影响本账号这次签到，不动别的东西。</div>
+        <div class="hint" id="cfEnv">环境检测中…</div>
+        <button class="btn addtask" type="button" onclick="openCfForm()">＋ 添加 CF 签到</button>
+        <div id="aListCf"></div>
+        <div class="empty" id="aEmptyCf">还没有 CF 签到目标，点上面按钮添加</div>
+        <div class="autof" id="af-cf"><div class="autof-card"><div class="autof-head"><b>新增 / 编辑 CF 签到</b><button class="ghost" type="button" onclick="closeCfForm()">关闭</button></div><form onsubmit="saveCfTarget();return false">
+          <label for="cfName">名称</label><input type="text" id="cfName" maxlength="60" placeholder="如: Levilde Luminia">
+          <label for="cfBot">目标机器人</label><input type="text" id="cfBot" maxlength="40" placeholder="@Levildebot" required>
+          <div class="flex">
+            <div><label for="cfBtn">签到按钮关键词</label><input type="text" id="cfBtn" maxlength="40" value="签到" required></div>
+            <div><label for="cfConfirm">确认按钮文字</label><input type="text" id="cfConfirm" maxlength="40" value="立即签到" required></div>
+          </div>
+          <label for="cfPanel">面板关键词（逗号分隔，用于确认拿到的是功能面板）</label><input type="text" id="cfPanel" maxlength="120" value="请选择功能,用户面板">
+          <label for="cfStart">开始命令</label><input type="text" id="cfStart" maxlength="60" value="/start">
+          <label for="cfSuccess">成功关键词（逗号分隔）</label><input type="text" id="cfSuccess" maxlength="200" value="签到成功,今日已签到">
+          <div class="hint">只对「签到按钮是打开小程序的 webview 按钮」有效；纯回调按钮的站用上面的「BOT 签到」。验证 token 一次性，失败请重跑一次，不要连点。</div>
+          <div class="flex" style="margin-top:14px"><button class="btn" type="submit">保存</button><button class="ghost" type="button" onclick="closeCfForm()">取消</button><button class="ghost" type="button" onclick="fillCfPreset()">填入 Levilde 示例</button></div>
+        </form></div></div>
+        <div id="cfRunBox" class="hidden" style="margin-top:12px">
+          <div class="hint" id="cfRunHead" style="margin:0 0 6px"></div>
+          <pre id="cfRunLog" class="hint" style="white-space:pre-wrap;font-size:11px;line-height:1.6;max-height:260px;overflow:auto;margin:0;padding:10px;border:1px solid var(--hair);border-radius:10px"></pre>
+          <div id="cfRunShots" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"></div>
+        </div>
+      </div>
+    </div>
+    <div class="fold sub-fold">
       <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl">WEB 签到（账号密码站）</span><span class="cnt" id="aCntWeb">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
         <div class="hint">适用于有网页版登录入口的站点。后台自动登录 → 取算术验证码 → 算答案 → 提交签到。点「执行」可立即试跑一次，结果显示在下方和日志里。</div><div class="hint" style="border-left:2px solid var(--accent,#e6a45f);padding-left:8px"><b>当前阶段仅支持「叶子 emby」这类站点</b>（账号密码登录 + 算术题验证码）。登录、验证码、签到三类接口路径和返回字段是按这类站写死的，其他站点大概率跑不通；遇到新站请先反馈站点信息，不要直接配上去。</div>
@@ -5048,7 +5076,7 @@ function switchAccount(id){
   tgPhase='idle';tgBusy=false;tgBusyAccount='';tgBusyEpoch=0;tgBusyText='';tgPhoneDraft='';tgCodeDraft='';tgRemarkDraft='';tgAddMode=false;tgLoginAccountId='';tgAutoRename=false;tgUseCustomApi=false;
   try{localStorage.setItem('tgp_selected_id',id)}catch(e){}
   resetAccountCaches();renderAccounts();
-  loadState();loadSettings();loadAutos();loadWebSignins();loadRules();loadRuleGroups();loadDialogs();loadLogs();renderTgCard();loadEmbyTemplates();loadEmbyAccounts();
+  loadState();loadSettings();loadAutos();loadWebSignins();loadCf();loadRules();loadRuleGroups();loadDialogs();loadLogs();renderTgCard();loadEmbyTemplates();loadEmbyAccounts();
 }
 async function manageAccount(action){
   if(accountsBusy)return;
@@ -6095,6 +6123,140 @@ async function delWebSignin(id){
   if(!confirm('删除这条网页签到？'))return;
   try{await api('/api/web-signins/'+id,{method:'DELETE'});toast('已删除');await loadWebSignins()}
   catch(e){toast(e.message||'删除失败',1)}
+}
+// ---------- CF 验证签到（小程序 + Turnstile） ----------
+var cfData={targets:[],last:{},env:{},presets:[]},cfBusy=false,cfEditingId=null;
+async function loadCf(){
+  try{cfData=await api('/api/cf')}catch(e){renderCf();return}
+  renderCf();
+}
+function cfEnvText(env){
+  if(!env)return '环境未知';
+  const parts=[];
+  parts.push(env.chromium?'Chromium 就绪':'缺 Chromium');
+  parts.push(env.playwright?'Playwright 就绪':'缺 Playwright');
+  if(!env.xvfb)parts.push('无 Xvfb，走无头模式，验证通过率会低');
+  return parts.join(' · ');
+}
+function renderCf(){
+  const box=$('#aListCf');if(!box)return;
+  const list=cfData.targets||[];
+  $('#aCntCf').textContent=list.length;
+  const empty=$('#aEmptyCf');if(empty)empty.style.display=list.length?'none':'block';
+  const env=$('#cfEnv');if(env)env.textContent='环境：'+cfEnvText(cfData.env);
+  const last=cfData.last||{};
+  box.innerHTML=list.map(t=>{
+    const l=last[t.id]||{};
+    const when=l.ts?fmt(l.ts):'尚未执行';
+    const state=l.ts?(l.ok?'<span class="tag ok">成功</span>':'<span class="tag off">失败</span>'):'';
+    const detail=l.text?String(l.text).slice(0,90):'';
+    return `<div class="card auto-card">
+      <div class="auto-top">
+        <div class="grow"><div class="auto-title">${esc(t.name||t.bot)}</div>
+          <div class="s" style="font-size:10px">${esc(t.bot)} · 按钮「${esc(t.btn_kw)}」→「${esc(t.confirm)}」</div>
+          <div class="s" style="font-size:10px">${when} ${state}${detail?(' · '+esc(detail)):''}</div>
+        </div>
+      </div>
+      <div class="auto-actions">
+        <button type="button" class="ghost" data-cf-action="run" data-cf-id="${esc(t.id)}" ${cfBusy?'disabled':''}>立即签到</button>
+        <button type="button" class="ghost" data-cf-action="probe" data-cf-id="${esc(t.id)}" ${cfBusy?'disabled':''}>只取地址</button>
+        <button type="button" class="ghost" data-cf-action="edit" data-cf-id="${esc(t.id)}">编辑</button>
+        <button type="button" class="danger" data-cf-action="delete" data-cf-id="${esc(t.id)}">删除</button>
+      </div>
+    </div>`;
+  }).join('');
+  box.onclick=e=>{
+    const btn=e.target.closest('[data-cf-action]');if(!btn)return;
+    const id=btn.dataset.cfId,action=btn.dataset.cfAction;
+    if(action==='run')runCf(id,false,btn);
+    else if(action==='probe')runCf(id,true,btn);
+    else if(action==='edit')openCfForm(id);
+    else if(action==='delete')delCfTarget(id);
+  };
+}
+function openCfForm(id){
+  const t=id?(cfData.targets||[]).find(x=>x.id===id):null;
+  cfEditingId=id||null;
+  $('#cfName').value=t?t.name:'';
+  $('#cfBot').value=t?t.bot:'';
+  $('#cfBtn').value=t?t.btn_kw:'签到';
+  $('#cfConfirm').value=t?t.confirm:'立即签到';
+  $('#cfPanel').value=t?t.panel_kw:'请选择功能,用户面板';
+  $('#cfStart').value=t?t.start_cmd:'/start';
+  $('#cfSuccess').value=t?t.success_kw:'签到成功,今日已签到';
+  $('#af-cf').classList.add('show');
+}
+function closeCfForm(){
+  const el=$('#af-cf');if(el)el.classList.remove('show');
+  cfEditingId=null;
+}
+function fillCfPreset(){
+  const preset=(cfData.presets||[])[0];
+  if(!preset){toast('没有可用的示例',1);return}
+  const t=preset.target||{};
+  $('#cfName').value=t.name||'';
+  $('#cfBot').value=t.bot||'';
+  $('#cfBtn').value=t.btn_kw||'签到';
+  $('#cfConfirm').value=t.confirm||'立即签到';
+  $('#cfPanel').value=t.panel_kw||'请选择功能,用户面板';
+  $('#cfStart').value=t.start_cmd||'/start';
+  $('#cfSuccess').value=t.success_kw||'签到成功,今日已签到';
+}
+async function saveCfTarget(){
+  const body={
+    id:cfEditingId||'',
+    name:$('#cfName').value.trim(),
+    bot:$('#cfBot').value.trim(),
+    start_cmd:$('#cfStart').value.trim()||'/start',
+    panel_kw:$('#cfPanel').value.trim(),
+    btn_kw:$('#cfBtn').value.trim(),
+    confirm:$('#cfConfirm').value.trim(),
+    success_kw:$('#cfSuccess').value.trim()
+  };
+  const wasEditing=!!cfEditingId;
+  try{
+    await api('/api/cf/targets',{method:'POST',body:JSON.stringify(body)});
+    closeCfForm();toast(wasEditing?'已更新':'已添加');await loadCf();
+  }catch(e){toast(e.message||'保存失败',1)}
+}
+async function delCfTarget(id){
+  if(!confirm('删除这条 CF 签到目标？'))return;
+  try{await api('/api/cf/targets/remove',{method:'POST',body:JSON.stringify({id})});toast('已删除');await loadCf()}
+  catch(e){toast(e.message||'删除失败',1)}
+}
+function renderCfRun(d){
+  const log=$('#cfRunLog');if(log){
+    const lines=(d.steps||[]).map(x=>`[${x.t}] ${x.msg}`);
+    if(d.url)lines.push('小程序地址：'+d.url);
+    if(d.text)lines.push('页面结果：'+d.text);
+    log.textContent=lines.join('\n')||'（没有步骤输出）';
+    log.scrollTop=log.scrollHeight;
+  }
+  const shots=$('#cfRunShots');
+  if(shots){
+    const urls=d.shot_urls||[];
+    shots.innerHTML=urls.map(u=>`<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="签到截图" style="width:104px;border-radius:8px;border:1px solid var(--hair)"></a>`).join('');
+  }
+}
+async function runCf(id,dry,btn){
+  if(cfBusy){toast('已有一次 CF 签到在跑',1);return}
+  const t=(cfData.targets||[]).find(x=>x.id===id)||{};
+  cfBusy=true;renderCf();
+  const box=$('#cfRunBox');if(box)box.classList.remove('hidden');
+  const head=$('#cfRunHead');if(head)head.textContent=(dry?'正在取签名地址：':'正在执行：')+(t.name||t.bot||'');
+  const log=$('#cfRunLog');if(log)log.textContent='连接 Telegram…（完整流程最长约 2 分钟）';
+  const shots=$('#cfRunShots');if(shots)shots.innerHTML='';
+  const st=btn?runButton(btn):null;
+  try{
+    const d=await api('/api/cf/run',{method:'POST',body:JSON.stringify({id,dry:!!dry})});
+    renderCfRun(d);
+    if(d.ok){if(st)st.done(dry?'已取到':'成功');toast(dry?'已取到签名地址':'签到完成')}
+    else{if(st)st.fail('失败');toast(String(d.text||'未签到成功').slice(0,60),1)}
+    await loadCf();
+  }catch(e){
+    if(log)log.textContent+='\n失败：'+(e.message||'执行失败');
+    if(st)st.fail('失败');toast(e.message||'执行失败',1);
+  }finally{cfBusy=false;renderCf()}
 }
 // ---------- 观看保号 ----------
 var embyAccounts=[],embyTemplates=[],embyEditingId=null,kaCenterTimer=null;
