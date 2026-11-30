@@ -1851,6 +1851,31 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(code.includes('margin-top:2px'));
     assert(code.lastIndexOf('auto-actions')>code.indexOf('最近执行'));
   });
+  await test('任务表单两列字段用栅格等宽且 URL 输入框走统一控件样式',async()=>{
+    const html=fs.readFileSync('web/index.html','utf8');
+    assert(html.includes('.autof-card form>.flex:has(>div>label){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))'));
+    assert(html.includes('.autof-card .empty{display:block;width:100%'));
+    assert(html.includes('input[type=url],input[type=tel],input[type=search]'));
+    assert(html.includes('#tab-settings input[type=number]:not([style*=width])'));
+    assert(html.includes('id="trTime"')&&html.includes('id="trSecond"'));
+  });
+  await test('执行按钮按下后转圈、成功后打勾并可恢复',async()=>{
+    const draw=id=>ex("document.querySelector('#autoCats').innerHTML='<button id=\""+id+"\" class=\"ghost\" type=\"button\">▶ 执行</button>'");
+    draw('rbTest');
+    const busy=JSON.parse(ex("(()=>{const b=document.getElementById('rbTest');window.__rb=runButton(b);return JSON.stringify({busy:b.classList.contains('rb-busy'),dis:b.disabled,aria:b.getAttribute('aria-busy'),html:b.innerHTML})})()"));
+    assert(busy.busy);assert.strictEqual(busy.dis,true);assert.strictEqual(busy.aria,'true');assert(busy.html.includes('rb-spin'));assert(busy.html.includes('执行中'));
+    assert.strictEqual(ex("runButton(document.getElementById('rbTest'))"),null);
+    const done=JSON.parse(ex("(()=>{window.__rb.done('已触发');const b=document.getElementById('rbTest');return JSON.stringify({done:b.classList.contains('rb-done'),busy:b.classList.contains('rb-busy'),dis:b.disabled,html:b.innerHTML})})()"));
+    assert(done.done);assert(!done.busy);assert.strictEqual(done.dis,false);assert(done.html.includes('已触发'));
+    draw('rbTest2');
+    const fail=JSON.parse(ex("(()=>{const b=document.getElementById('rbTest2');const st=runButton(b);st.fail('触发失败');return JSON.stringify({fail:b.classList.contains('rb-fail'),html:b.innerHTML})})()"));
+    assert(fail.fail);assert(fail.html.includes('触发失败'));
+    const html=fs.readFileSync('web/index.html','utf8');
+    assert(html.includes('prefers-reduced-motion:reduce){.rb-spin{animation:none'));
+    assert(html.includes("else if(action==='run')runAuto(id,button)"));
+    assert(html.includes("if(action==='run')runWebSignin(id,btn)"));
+    assert(html.includes("if(action==='run')runEmbyAccount(id,false,btn)"));
+  });
   await test('共享库修改后旧图标选择失效，重新加载再选择',async()=>{
     ex('openIconPicker();acceptIcons(iconsFixture)');const old=q('#iconGrid').children[0];const before=q('#sIconUrl').value;app.api=async()=>({libraries:[{id:'l',enabled:false}],ok:true});await ex("updateIconLibrary('l',{enabled:false})");old.listeners.click();assert.strictEqual(q('#sIconUrl').value,before);assert.strictEqual(ex('iconsLoaded'),false);assert.strictEqual(q('#iconGrid').children.length,0);
   });
