@@ -6162,6 +6162,7 @@ var cfData={targets:[],last:{},env:{},presets:[]},cfBusy=false,cfEditingId=null;
 async function loadCf(){
   try{cfData=await api('/api/cf')}catch(e){renderCf();return}
   renderCf();
+  if((cfData.run||{}).running)resumeCfRun();
 }
 function cfEnvText(env){
   if(!env)return '环境未知';
@@ -6276,25 +6277,49 @@ function renderCfRun(d){
     shots.innerHTML=urls.map(u=>`<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="签到截图" style="width:104px;border-radius:8px;border:1px solid var(--hair)"></a>`).join('');
   }
 }
+var cfRunPolling=false;
 async function runCf(id,dry,btn){
-  if(cfBusy){toast('已有一次 CF 签到在跑',1);return}
+  if(cfBusy||((cfData.run||{}).running)){toast('已有一次 CF 签到在跑',1);return}
   const t=(cfData.targets||[]).find(x=>x.id===id)||{};
   cfBusy=true;renderCf();
   const box=$('#cfRunBox');if(box)box.classList.remove('hidden');
   const head=$('#cfRunHead');if(head)head.textContent=(dry?'正在取签名地址：':'正在执行：')+(t.name||t.bot||'');
-  const log=$('#cfRunLog');if(log)log.textContent='连接 Telegram…（完整流程最长约 2 分钟）';
+  const log=$('#cfRunLog');if(log)log.textContent='已交给后台执行，可以关掉页面，回来还在跑…';
   const shots=$('#cfRunShots');if(shots)shots.innerHTML='';
   const st=btn?runButton(btn):null;
   try{
-    const d=await api('/api/cf/run',{method:'POST',body:JSON.stringify({id,dry:!!dry})});
-    renderCfRun(d);
-    if(d.ok){if(st)st.done(dry?'已取到':'成功');toast(dry?'已取到签名地址':'签到完成')}
-    else{if(st)st.fail('失败');toast(String(d.text||'未签到成功').slice(0,60),1)}
+    await api('/api/cf/run',{method:'POST',body:JSON.stringify({id,dry:!!dry})});
+    const job=await watchCfRun();
+    if(job&&job.ok){if(st)st.done(dry?'已取到':'成功');toast(dry?'已取到签名地址':'签到完成')}
+    else{if(st)st.fail('失败');toast(String((job&&job.text)||'未签到成功').slice(0,60),1)}
     await loadCf();
   }catch(e){
     if(log)log.textContent+='\n失败：'+(e.message||'执行失败');
     if(st)st.fail('失败');toast(e.message||'执行失败',1);
   }finally{cfBusy=false;renderCf()}
+}
+async function watchCfRun(){
+  if(cfRunPolling)return null;
+  cfRunPolling=true;
+  try{
+    for(;;){
+      const d=await api('/api/cf/run/status');
+      const job=d.job||{};
+      renderCfRun({steps:job.steps||[],url:job.url||'',text:job.text||'',ok:job.ok,shot_urls:job.shot_urls||[]});
+      const head=$('#cfRunHead');
+      if(head&&job.running)head.textContent='正在后台执行…（可以离开页面）';
+      if(!job.running)return job;
+      await new Promise(r=>setTimeout(r,1500));
+    }
+  }finally{cfRunPolling=false}
+}
+async function resumeCfRun(){
+  const job=(cfData.run||{});
+  if(!job.running||cfRunPolling)return;
+  const box=$('#cfRunBox');if(box)box.classList.remove('hidden');
+  const head=$('#cfRunHead');if(head)head.textContent='正在后台执行…（可以离开页面）';
+  try{await watchCfRun()}catch(e){}
+  await loadCf();
 }
 // ---------- CF 验证环境（按需安装，带进度） ----------
 var cfEnvState={status:{},job:{}},cfEnvTimer=null;
@@ -11252,7 +11277,7 @@ function openProFold(sel){
   const fold=el.closest('.fold'); if(fold)fold.classList.add('open');
 }
 async function loadProxyPro(){
-  try{ proState=await api('/api/proxy/pro'); renderPro(); }catch(e){}
+  try{ proState=await api('/api/proxy/pro'); renderPro(); if(proState&&proState.job&&proState.job.running)resumeProInstall(); }catch(e){}
 }
 async function selectProKernel(flavor){
   try{ proState=await api('/api/proxy/pro/kernel',{method:'POST',body:JSON.stringify({flavor})}); renderPro(); toast('已选 '+flavor); }
@@ -11263,12 +11288,36 @@ async function installProKernel(){
   const title=(kernel.meta||{})[kernel.flavor]?kernel.meta[kernel.flavor].title:kernel.flavor;
   if(!window.confirm('从官方 release 下载并安装 '+title+' 到项目自己的 relay 目录？\n不会覆盖系统里已有的 xray / 3x-ui，也不需要重启服务器。'))return;
   const btn=$('#proInstall'); if(btn){btn.disabled=true;btn.textContent='安装中…'}
-  toast('正在下载安装 '+title+'，可能要几十秒…');
+  toast('正在后台下载安装 '+title+'，可以离开这个页面');
   try{
-    proState=await api('/api/proxy/pro/install',{method:'POST',body:'{}'});
-    renderPro(); toast(title+' 装好了');
+    await api('/api/proxy/pro/install',{method:'POST',body:'{}'});
+    const job=await watchProInstall();
+    if(job&&job.ok){toast(title+' 装好了')}else{toast((job&&job.log&&job.log.length?job.log[job.log.length-1].msg:'安装失败'),1)}
   }catch(e){toast(e&&e.message?e.message:'安装失败',1)}
-  finally{ if(btn){btn.disabled=false} }
+  finally{ if(btn){btn.disabled=false;btn.textContent='安装所选内核'} }
+}
+var proInstallPolling=false;
+async function watchProInstall(){
+  if(proInstallPolling)return null;
+  proInstallPolling=true;
+  const btn=$('#proInstall');
+  try{
+    for(;;){
+      const d=await api('/api/proxy/pro/install/status');
+      const job=d.job||{};
+      if(btn&&job.running){btn.disabled=true;btn.textContent='安装中…'}
+      if(d.pro)proState=d.pro;
+      if(!job.running)return job;
+      await new Promise(r=>setTimeout(r,1500));
+    }
+  }finally{proInstallPolling=false}
+}
+async function resumeProInstall(){
+  const job=(proState&&proState.job)||{};
+  if(!job.running||proInstallPolling)return;
+  const job2=await watchProInstall();
+  if(job2&&job2.ok)toast('内核装好了');
+  try{ proState=await api('/api/proxy/pro'); renderPro(); }catch(e){}
 }
 async function reloadProKernel(){
   try{ proState=await api('/api/proxy/pro/nodes',{method:'POST',body:JSON.stringify({nodes:(proState&&proState.nodes||[]).map(n=>({id:n.id,name:n.name,link:n.link||'',local_port:n.local_port||0}))})}); renderPro(); toast('内核已重建配置并重启'); }

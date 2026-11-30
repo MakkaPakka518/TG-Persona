@@ -612,39 +612,88 @@ def install_env(target, log, base_dir=""):
 
 # ---------------- Telegram 侧 ----------------
 
+def _button_url(button):
+    """尽量从各种按钮对象里抠出网页地址（web_app / simple webview / url）。"""
+    value = getattr(button, "url", None)
+    if isinstance(value, str) and value.startswith("http"):
+        return value
+    for attr in ("button", "web_app", "webview"):
+        nested = getattr(button, attr, None)
+        inner = getattr(nested, "url", None)
+        if isinstance(inner, str) and inner.startswith("http"):
+            return inner
+    return ""
+
+
+def _iter_buttons(message):
+    markup = getattr(message, "reply_markup", None)
+    for row in (getattr(markup, "rows", None) or []):
+        for button in (getattr(row, "buttons", None) or []):
+            yield button
+    single = getattr(message, "button", None)
+    if single is not None:
+        yield single
+
+
 async def _find_webapp_button(client, target, log):
-    """发 /start，在最近几条消息里找带 webview 地址的「签到」按钮。"""
+    """发 /start，在最近的消息里找带 webview 地址的「签到」按钮。
+
+    Levilde 这类站的按钮有时是回调按钮：点下去 bot 再补发一条带 web_app 的按钮。
+    所以命中但没地址时会替用户点一次，然后继续等新消息，并把每个候选按钮打出来。
+    """
     entity = await client.get_entity(target["bot"])
     await client.send_message(entity, target["start_cmd"])
     log("已发送 %s 给 %s" % (target["start_cmd"], target["bot"]))
     keywords = _split(target.get("btn_kw"))
     panel_words = _split(target.get("panel_kw"))
-    deadline = time.monotonic() + 25
+    deadline = time.monotonic() + 40
     last_text = ""
+    clicked = set()
+    seen = set()
     while time.monotonic() < deadline:
         await asyncio.sleep(2)
-        messages = await client.get_messages(entity, limit=6)
+        messages = await client.get_messages(entity, limit=12)
         for message in messages:
-            text = (getattr(message, "text", "") or "")[:400]
+            text = (getattr(message, "text", "") or getattr(message, "message", "") or "")[:400]
             if text:
                 last_text = text
-            markup = getattr(message, "reply_markup", None)
-            for row in (getattr(markup, "rows", None) or []):
-                for button in (getattr(row, "buttons", None) or []):
-                    label = str(getattr(button, "text", "") or "")
-                    if not any(word in label for word in keywords):
-                        continue
-                    url = str(getattr(button, "url", "") or "")
-                    if not url:
-                        continue
+            for button in _iter_buttons(message):
+                label = str(getattr(button, "text", "") or "")
+                url = _button_url(button)
+                kind = type(button).__name__
+                key = (label, url, kind)
+                if text and key not in seen:
+                    seen.add(key)
+                    log("候选按钮：%s ｜类型 %s ｜地址 %s" % (label or "(无文字)", kind, url or "无"))
+                if not any(word in label for word in keywords):
+                    continue
+                if url:
                     if panel_words and text and not any(word in text for word in panel_words):
-                        # 面板文案没命中时不硬拦，仍返回，交给上层记录
                         log("按钮命中但面板文案未匹配（%s）" % text[:40].replace("\n", " "))
                     log("找到签到按钮：%s" % label)
                     return {"url": url, "text": label, "panel": text}
+                if label in clicked:
+                    continue
+                clicked.add(label)
+                log("「%s」是 %s（没有网页地址），替你点一次，等它补发带地址的按钮" % (label, kind))
+                try:
+                    if hasattr(button, "click"):
+                        answer = await button.click()
+                    else:
+                        answer = await message.click(text=label)
+                except Exception as error:  # noqa: BLE001
+                    log("点击失败：%s" % type(error).__name__)
+                    continue
+                answer_url = str(getattr(answer, "url", "") or "")
+                answer_text = str(getattr(answer, "message", "") or "")
+                if answer_text:
+                    log("点击回执：%s" % answer_text[:60])
+                if answer_url.startswith("http"):
+                    log("点击后拿到小程序地址（回调返回）")
+                    return {"url": answer_url, "text": label, "panel": text}
     if last_text:
         raise RuntimeError("没找到带地址的签到按钮，bot 最后回复：%s" % last_text[:120].replace("\n", " "))
-    raise RuntimeError("没找到带地址的签到按钮（bot 未回复或按钮是回调类型）")
+    raise RuntimeError("没找到带地址的签到按钮（bot 未回复或没有可用按钮）")
 
 
 async def _signed_url(client, target, button_url, log):

@@ -14634,7 +14634,7 @@ def _cf_payload():
         item["shot_urls"] = ["/api/cf/shot/%s" % name for name in shots]
         last[key] = item
     return {"targets": _cf_targets(), "last": last, "env": cf_signin.env_status(),
-            "presets": cf_signin.PRESETS, "busy": _cf_guard().locked()}
+            "presets": cf_signin.PRESETS, "busy": _cf_guard().locked(), "run": _cf_run_snapshot()}
 
 
 @app.get("/api/cf")
@@ -14661,6 +14661,70 @@ async def cf_remove_target(body: dict):
     return {"ok": True, **_cf_payload()}
 
 
+def _cf_run_state():
+    """一次签到任务的运行状态（懒加载，页面关掉也继续跑）。"""
+    job = globals().get("_cf_run_job")
+    if job is None:
+        job = {"running": False, "id": "", "dry": False, "ok": None, "steps": [], "text": "",
+               "url": "", "signed": False, "shots": [], "started": 0, "finished": 0}
+        globals()["_cf_run_job"] = job
+    return job
+
+
+def _cf_run_snapshot():
+    job = _cf_run_state()
+    return {"running": job["running"], "id": job["id"], "dry": job["dry"], "ok": job["ok"],
+            "steps": list(job["steps"]), "text": job["text"], "url": job["url"],
+            "signed": job["signed"], "shots": list(job["shots"]),
+            "shot_urls": ["/api/cf/shot/%s" % name for name in job["shots"]],
+            "started": job["started"], "finished": job["finished"]}
+
+
+async def _cf_run_worker(target, target_id, dry, emit):
+    """真正的签到流程，跑在后台任务里：关掉网页也不会中断。"""
+    job = _cf_run_state()
+    result = {"ok": False, "text": "", "shots": []}
+    prepared = {}
+    try:
+        async with _cf_guard():
+            runtime = get_runtime()
+            emit("开始：%s（%s）" % (target.get("name") or target["bot"], target["bot"]))
+            async with runtime.lifecycle():
+                prepared = await cf_signin.prepare(runtime.client, target, emit)
+            job["url"] = str(prepared.get("url") or "")
+            job["signed"] = bool(prepared.get("signed"))
+            if dry:
+                emit("仅取地址，不打开浏览器")
+                emit("签名参数：%s" % ("有" if prepared["signed"] else "无"))
+                result = {"ok": True, "text": "", "shots": []}
+            else:
+                proxy = proxy_for_account(runtime.id)
+                result = await asyncio.wait_for(
+                    cf_signin.run_browser(prepared["url"], target, proxy, emit, shot_dir=str(CF_SHOTS)),
+                    timeout=180)
+    except asyncio.TimeoutError:
+        emit("超时：浏览器流程超过 180 秒")
+        result = {"ok": False, "text": "执行超时", "shots": []}
+    except Exception as error:  # noqa: BLE001
+        emit("失败：%s" % str(error))
+        result = {"ok": False, "text": str(error)[:300], "shots": []}
+    finally:
+        shots = [name for name in (result.get("shots") or []) if name]
+        job["shots"] = shots
+        job["text"] = str(result.get("text") or "")[:400]
+        job["ok"] = bool(result.get("ok"))
+        job["running"] = False
+        job["finished"] = int(time.time())
+        try:
+            last = _cf_last()
+            last[target_id] = {"ts": int(time.time()), "ok": bool(result.get("ok")),
+                               "text": str(result.get("text") or "")[:400], "shots": shots,
+                               "dry": dry, "steps": job["steps"][-12:]}
+            set_setting("cf_last", json.dumps(last, ensure_ascii=False))
+        except Exception:  # noqa: BLE001
+            pass
+
+
 @app.post("/api/cf/run")
 async def cf_run(body: dict):
     body = body or {}
@@ -14674,51 +14738,27 @@ async def cf_run(body: dict):
         raise HTTPException(409, "TG 尚未登录")
     if _cf_guard().locked():
         raise HTTPException(409, "已有一次 CF 签到在执行")
+    job = _cf_run_state()
+    if job["running"]:
+        raise HTTPException(409, "已有一次 CF 签到在执行")
 
-    steps = []
+    job.update({"running": True, "id": target_id, "dry": dry, "ok": None, "steps": [],
+                "text": "", "url": "", "signed": False, "shots": [],
+                "started": int(time.time()), "finished": 0})
 
     def emit(message):
+        steps = job["steps"]
         steps.append({"t": time.strftime("%H:%M:%S"), "msg": str(message)[:300]})
+        if len(steps) > 400:
+            del steps[:100]
 
-    result = {"ok": False, "text": "", "shots": []}
-    async with _cf_guard():
-        try:
-            emit("开始：%s（%s）" % (target.get("name") or target["bot"], target["bot"]))
-            async with runtime.lifecycle():
-                prepared = await cf_signin.prepare(runtime.client, target, emit)
-            if dry:
-                emit("仅取地址，不打开浏览器")
-                emit("签名参数：%s" % ("有" if prepared["signed"] else "无"))
-                result = {"ok": True, "text": "", "shots": []}
-            else:
-                proxy = proxy_for_account(runtime.id)
-                result = await asyncio.wait_for(
-                    cf_signin.run_browser(prepared["url"], target, proxy, emit, shot_dir=str(CF_SHOTS)),
-                    timeout=180)
-        except asyncio.TimeoutError:
-            emit("超时：浏览器流程超过 180 秒")
-            result = {"ok": False, "text": "执行超时", "shots": []}
-        except Exception as error:  # noqa: BLE001
-            emit("失败：%s" % str(error))
-            result = {"ok": False, "text": str(error)[:300], "shots": []}
+    asyncio.create_task(_cf_run_worker(target, target_id, dry, emit))
+    return {"started": True, "job": _cf_run_snapshot()}
 
-    shots = [name for name in (result.get("shots") or []) if name]
-    last = _cf_last()
-    last[target_id] = {"ts": int(time.time()), "ok": bool(result.get("ok")),
-                       "text": str(result.get("text") or "")[:400], "shots": shots,
-                       "dry": dry, "steps": steps[-12:]}
-    set_setting("cf_last", json.dumps(last, ensure_ascii=False))
-    payload = _cf_payload()
-    webapp_url = ""
-    signed = False
-    try:
-        webapp_url = str(prepared.get("url") or "")
-        signed = bool(prepared.get("signed"))
-    except NameError:
-        pass
-    return {"ok": bool(result.get("ok")), "steps": steps, "text": result.get("text") or "",
-            "url": webapp_url, "signed": signed,
-            "shots": shots, "shot_urls": ["/api/cf/shot/%s" % name for name in shots], **payload}
+
+@app.get("/api/cf/run/status")
+async def cf_run_status():
+    return {"job": _cf_run_snapshot(), **_cf_payload()}
 
 
 def _cf_env_job():
@@ -15233,6 +15273,7 @@ def _pro_payload():
                    "local_port": n.get("local_port") or 0} for n in nodes],
         "ports": [{"id": n["id"], "name": n["name"], "port": n.get("local_port") or 0} for n in nodes],
         "active": proxy_active_id(),
+        "job": _pro_install_snapshot(),
     }
 
 
@@ -15251,21 +15292,62 @@ async def set_proxy_pro_kernel(body: dict):
     return _pro_payload()
 
 
+def _pro_install_job():
+    """内核安装任务：后台跑，关掉网页也不会中断。"""
+    job = globals().get("_pro_install_state")
+    if job is None:
+        job = {"running": False, "flavor": "", "ok": None, "log": [], "started": 0, "finished": 0}
+        globals()["_pro_install_state"] = job
+    return job
+
+
+def _pro_install_snapshot():
+    job = _pro_install_job()
+    return {"running": job["running"], "flavor": job["flavor"], "ok": job["ok"],
+            "log": list(job["log"]), "started": job["started"], "finished": job["finished"]}
+
+
 @app.post("/api/proxy/pro/install")
 async def install_proxy_pro_kernel():
     """点按钮才下载官方 release；装到项目自己的 relay 目录，不碰系统里的内核。"""
+    job = _pro_install_job()
+    if job["running"]:
+        raise HTTPException(409, "内核正在安装，等它跑完")
     flavor = proxy_pro_kernel()
-    try:
-        result = await _to_thread(proxy_kernel.install_kernel, BASE, flavor)
-    except Exception as error:
-        raise HTTPException(502, "安装失败：%s" % str(error)[:200]) from None
-    try:
-        proxy_pro_apply(force=True)
-    except Exception as error:
-        log.warning("Pro 内核启动失败: %s", error)
+    job.update({"running": True, "flavor": flavor, "ok": None, "log": [],
+                "started": int(time.time()), "finished": 0})
+
+    def note(message):
+        job["log"].append({"t": time.strftime("%H:%M:%S"), "msg": str(message)[:200]})
+        if len(job["log"]) > 200:
+            del job["log"][:50]
+
+    def worker():
+        try:
+            note("开始下载 %s" % flavor)
+            proxy_kernel.install_kernel(BASE, flavor)
+            note("下载解压完成，准备启动")
+            try:
+                proxy_pro_apply(force=True)
+            except Exception as error:  # noqa: BLE001
+                note("内核启动失败：%s" % error)
+            job["ok"] = True
+        except Exception as error:  # noqa: BLE001
+            note("安装失败：%s" % error)
+            job["ok"] = False
+        finally:
+            job["running"] = False
+            job["finished"] = int(time.time())
+
+    threading.Thread(target=worker, daemon=True).start()
     payload = _pro_payload()
-    payload["installed"] = result
+    payload["job"] = _pro_install_snapshot()
     return payload
+
+
+@app.get("/api/proxy/pro/install/status")
+async def proxy_pro_install_status():
+    return {"job": _pro_install_snapshot(), "pro": _pro_payload()}
 
 
 @app.post("/api/proxy/pro/nodes")

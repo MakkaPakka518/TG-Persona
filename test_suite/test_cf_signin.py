@@ -1,6 +1,7 @@
 """CF 验证签到（小程序 + Turnstile）：配置与载荷的纯逻辑，不联网、不起浏览器。"""
 import json
 import unittest
+from types import SimpleNamespace
 from pathlib import Path
 
 import cf_signin
@@ -332,6 +333,25 @@ class SwapPlanTests(unittest.TestCase):
         self.assertFalse(cf_signin._swap_ours("/swapfile"))
         self.assertFalse(cf_signin._swap_ours("/swapfile1"))
         self.assertFalse(cf_signin._swap_ours("/dev/sda5"))
+
+
+class ButtonPickTests(unittest.TestCase):
+    class Btn:
+        def __init__(self, text, url=None, nested=None):
+            self.text = text
+            if url is not None:
+                self.url = url
+            if nested is not None:
+                self.button = SimpleNamespace(url=nested)
+
+    def test_url_from_plain_url(self):
+        self.assertEqual(cf_signin._button_url(self.Btn("签到", "https://x.test/a")), "https://x.test/a")
+
+    def test_url_from_nested_button(self):
+        self.assertEqual(cf_signin._button_url(self.Btn("签到", None, "https://x.test/b")), "https://x.test/b")
+
+    def test_callback_button_has_no_url(self):
+        self.assertEqual(cf_signin._button_url(self.Btn("签到")), "")
 
 if __name__ == '__main__':
     unittest.main()
