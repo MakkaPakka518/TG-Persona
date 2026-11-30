@@ -181,3 +181,77 @@ class KernalRuntimeTests(unittest.TestCase):
         node = dict(px.parse_link(VLESS), id="p1", local_port=21002)
         self.assertTrue(px.apply_nodes(self.base, "xray", [node])["running"])
         self.assertFalse(px.apply_nodes(self.base, "xray", [])["running"])
+
+
+class SubscriptionTests(unittest.TestCase):
+    def test_ua_presets(self):
+        self.assertIn("clash.meta", px.ua_for("clash-meta"))
+        self.assertEqual(px.ua_for("shadowrocket"), "Shadowrocket/2.2.20")
+        self.assertEqual(px.ua_for("custom", "MyUA/1.0"), "MyUA/1.0")
+        self.assertTrue(px.ua_for("nope"))  # 未知预设回落默认
+
+    def test_base64_link_list(self):
+        body = base64.b64encode((VLESS + "\n" + VMESS + "\n").encode()).decode()
+        nodes = px.parse_subscription_text(body)
+        self.assertEqual([n["protocol"] for n in nodes], ["vless", "vmess"])
+        self.assertTrue(all(n["supported"] for n in nodes))
+        self.assertTrue(all("local_port" not in n for n in nodes))  # 候选不占端口
+
+    def test_plain_list_marks_unsupported(self):
+        body = "vless://" + "a" * 8 + "-1111-2222-3333-" + "b" * 12 + "@h.example.com:443?encryption=none&security=tls#A\n" \
+               "trojan://pw@t.example.com:443#T\nss://YWVzOnB3@1.2.3.4:8388#S\n"
+        nodes = px.parse_subscription_text(body)
+        self.assertEqual(len(nodes), 3)
+        self.assertTrue(nodes[0]["supported"])
+        self.assertFalse(nodes[1]["supported"])
+        self.assertEqual(nodes[1]["protocol"], "trojan")
+
+    def test_clash_yaml(self):
+        text = """
+proxies:
+  - name: 日本 WS
+    type: vless
+    server: jp.example.com
+    port: 443
+    uuid: 11111111-2222-3333-4444-555555555555
+    network: ws
+    tls: true
+    servername: jp.example.com
+    ws-opts:
+      path: /ray
+      headers:
+        Host: jp.example.com
+  - name: 美国 VM
+    type: vmess
+    server: us.example.com
+    port: 8443
+    uuid: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
+    alterId: 0
+    cipher: auto
+    network: ws
+    tls: true
+    ws-opts:
+      path: /ws
+  - name: 备用 SS
+    type: ss
+    server: ss.example.com
+    port: 8388
+    cipher: aes-128-gcm
+    password: pw
+"""
+        nodes = px.parse_clash_proxies(text)
+        self.assertEqual([n["protocol"] for n in nodes], ["vless", "vmess", "ss"])
+        self.assertTrue(nodes[0]["supported"] and nodes[1]["supported"])
+        self.assertFalse(nodes[2]["supported"])
+        parsed = px.parse_link(nodes[0]["link"])
+        self.assertEqual(parsed["host"], "jp.example.com")
+        self.assertEqual(parsed["network"], "ws")
+        self.assertEqual(parsed["ws_path"], "/ray")
+        self.assertEqual(parsed["security"], "tls")
+        vm = px.parse_link(nodes[1]["link"])
+        self.assertEqual(vm["host"], "us.example.com")
+        self.assertEqual(vm["port"], 8443)
+
+    def test_subscription_text_with_bom(self):
+        nodes = px.parse_subscription_text("\ufeff" + VLESS)
+        self.assertEqual(len(nodes), 1)

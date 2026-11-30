@@ -1289,6 +1289,15 @@ html[data-palette="capsule"][data-theme="dark"]{
 .pxy-ops .pxy-del:hover{color:#ff8a8a;border-color:rgba(255,120,120,.45)}
 .pxy-add{margin-top:14px;padding-top:12px;border-top:1px solid var(--hair2)}
 .pxy-pro{margin-top:16px;padding-top:14px;border-top:1px solid var(--hair2)}
+.pxy-sub{margin-top:16px;padding-top:14px;border-top:1px dashed var(--hair2)}
+.pxy-sub .pxy-add{border-top:none;padding-top:8px}
+.pxy-submeta{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end}
+.pxy-submeta>div{min-width:0}
+.pxy-submeta select,:is(.pxy-submeta>div)>select{width:100%;min-width:0;text-overflow:ellipsis}
+.pxy-tag{font-size:9.5px;padding:1px 6px;border-radius:999px;border:1px solid var(--hair2);color:var(--dim)}
+.pxy-tag.ok{color:var(--acc);border-color:var(--acc-border,rgba(143,125,255,.35))}
+.pxy-search{margin:8px 0}
+.pxy-cand{max-height:340px;overflow:auto;display:flex;flex-direction:column;gap:6px}
 .pxy-pro-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
 .pxy-pro-head b{font-size:12.5px;color:var(--txt)}
 .pxy-kstate{font-size:10.5px;padding:2px 8px;border-radius:999px;border:1px solid var(--hair2);color:var(--dim)}
@@ -3478,6 +3487,22 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
               <button class="btn" type="button" style="margin-top:10px" onclick="addProNode()">添加 Pro 节点</button>
             </div>
             <div class="hint" id="proPorts"></div>
+            <div class="pxy-sub">
+              <div class="pxy-pro-head"><b>机场订阅</b><span class="pxy-kstate" id="subCount">0 个</span></div>
+              <div class="hint" style="margin-top:6px">存订阅链接，拉取后只得到「候选节点」列表：不占端口、不进内核配置。只有你点「加入」的那一个才会分配本地端口、变成可用出口。部分机场按 UA 做白名单，拉不动就换一个 UA 再拉。</div>
+              <div id="subList" class="pxy-list" style="margin-top:10px"></div>
+              <div id="subCandidates"></div>
+              <div class="pxy-add">
+                <div class="pxy-submeta">
+                  <div><label for="pSubName">备注名</label><input type="text" id="pSubName" placeholder="机场 A" maxlength="40"></div>
+                  <div><label for="pSubUa">拉取 UA</label><select id="pSubUa"></select></div>
+                </div>
+                <label for="pSubUrl">订阅链接</label>
+                <input type="text" id="pSubUrl" placeholder="https://example.com/api/v1/client/subscribe?token=…" spellcheck="false">
+                <input type="text" id="pSubUaCustom" placeholder="自定义 UA（UA 选「自定义」时生效）" class="hidden" spellcheck="false">
+                <button class="btn" type="button" style="margin-top:10px" onclick="addProxySub()">保存订阅</button>
+              </div>
+            </div>
           </div>
           <div class="hint">节点保存在服务器上，所有账号共用一个出口。「本机 IP」= VPS 直接出口，不挂代理，和升级前一样。<br>换出口后要在账号页重新连接（或重启服务）才对 Telegram 生效；手机建议挂同一个节点，免得两处 IP 差太远被风控。</div>
         </div>
@@ -10168,7 +10193,7 @@ async function loadSettings(){
     if(s.theme_color)applyThemeColor(s.theme_color,false);
     if(s.ui_component&&!localStorage.getItem('tgp_component'))applyComponent(s.ui_component,false);
     renderThemeColor();
-    loadTz();loadSessions();loadDevices();loadProxy();loadProxyPro();loadAIProviders();loadWaterAIJobs();loadFlockActive();loadFlockSkill();loadKnowledge();loadAIUsage();loadAutoBackup();loadOwnerAISettings();
+    loadTz();loadSessions();loadDevices();loadProxy();loadProxyPro();loadProxySubs();loadAIProviders();loadWaterAIJobs();loadFlockActive();loadFlockSkill();loadKnowledge();loadAIUsage();loadAutoBackup();loadOwnerAISettings();
   }catch(e){}
 }
 async function saveSettings(){
@@ -10624,6 +10649,127 @@ function renderPro(){
   }
   const btn=$('#proInstall');
   if(btn)btn.textContent=kernel.installed?'更新到最新版':'安装所选内核';
+}
+let proxySubs=[], subPresets=[], subCandidates=[], subSource='';
+async function loadProxySubs(){
+  try{
+    const d=await api('/api/proxy/subs');
+    proxySubs=d.subs||[]; subPresets=d.presets||[];
+    const sel=$('#pSubUa');
+    if(sel){
+      const keep=sel.value;
+      sel.replaceChildren();
+      for(const p of subPresets){const o=document.createElement('option');o.value=p.key;o.textContent=p.label+'（'+p.ua+'）';sel.appendChild(o);}
+      const c=document.createElement('option');c.value='custom';c.textContent='自定义 UA';sel.appendChild(c);
+      if(keep)sel.value=keep;
+      sel.onchange=()=>{const box=$('#pSubUaCustom');if(box)box.classList.toggle('hidden',sel.value!=='custom')};
+    }
+    renderSubs();
+  }catch(e){}
+}
+function renderSubs(){
+  const box=$('#subList'); if(!box)return;
+  box.replaceChildren();
+  const badge=$('#subCount'); if(badge)badge.textContent=proxySubs.length+' 个';
+  for(const sub of proxySubs){
+    const row=document.createElement('div');
+    row.className='pxy-row';
+    const uaLabel=(subPresets.find(p=>p.key===sub.ua_key)||{}).label||(sub.ua_key==='custom'?'自定义':sub.ua_key);
+    row.innerHTML='<div class="pxy-ico"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></div>'+
+      '<div class="pxy-main"><div class="pxy-name">'+esc(sub.name)+'</div>'+
+      '<div class="pxy-addr">'+esc(sub.url_masked)+'</div>'+
+      '<div class="pxy-addr">UA '+esc(uaLabel)+'</div></div>';
+    const ops=document.createElement('div'); ops.className='pxy-ops';
+    const f=document.createElement('button'); f.type='button'; f.textContent='拉取';
+    f.onclick=(ev)=>{ev.stopPropagation();fetchSub(sub.id)};
+    const del=document.createElement('button'); del.type='button'; del.className='pxy-del'; del.textContent='删除';
+    del.onclick=(ev)=>{ev.stopPropagation();delProxySub(sub.id)};
+    ops.append(f,del); row.appendChild(ops);
+    box.appendChild(row);
+  }
+  if(!proxySubs.length){
+    const tip=document.createElement('div'); tip.className='hint'; tip.textContent='还没有订阅；填下面的链接存一个，再点「拉取」。';
+    box.appendChild(tip);
+  }
+}
+function renderCandidates(){
+  const box=$('#subCandidates'); if(!box)return;
+  if(!subCandidates.length){box.replaceChildren();return}
+  const ok=subCandidates.filter(n=>n.supported).length;
+  box.innerHTML='<div class="pxy-pro-head" style="margin-top:12px"><b>候选节点 · '+esc(subSource||'订阅')+'</b><span class="pxy-kstate on">'+ok+' / '+subCandidates.length+' 可转</span></div>'+
+    '<div class="pxy-search"><input type="text" id="subSearch" placeholder="搜索节点名 / 地址" oninput="filterCandidates()"></div>'+
+    '<div class="pxy-cand" id="subCandList"></div>';
+  fillCandidates('');
+}
+function fillCandidates(keyword){
+  const list=$('#subCandList'); if(!list)return;
+  list.replaceChildren();
+  const kw=(keyword||'').toLowerCase();
+  const rows=subCandidates.filter(n=>!kw||((n.name||'')+' '+(n.remote||'')).toLowerCase().includes(kw));
+  for(const n of rows.slice(0,120)){
+    const row=document.createElement('div');
+    row.className='pxy-row';
+    row.innerHTML='<div class="pxy-main"><div class="pxy-name">'+esc(n.name||'节点')+
+      '<span class="pxy-tag'+(n.supported?' ok':'')+'">'+esc((n.protocol||'').toUpperCase())+'</span></div>'+
+      '<div class="pxy-addr">'+esc(n.remote||'-')+(n.params?' · '+esc(n.params):'')+'</div></div>';
+    const ops=document.createElement('div'); ops.className='pxy-ops';
+    const btn=document.createElement('button'); btn.type='button';
+    btn.textContent=n.supported?'加入':'不支持';
+    btn.disabled=!n.supported;
+    if(n.supported)btn.onclick=()=>materializePro(n);
+    ops.appendChild(btn); row.appendChild(ops);
+    list.appendChild(row);
+  }
+  if(!rows.length){
+    const tip=document.createElement('div'); tip.className='hint'; tip.textContent='没有匹配的节点。';
+    list.appendChild(tip);
+  }
+}
+function filterCandidates(){
+  const box=$('#subSearch');
+  fillCandidates(box?box.value:'');
+}
+async function fetchSub(id){
+  const sub=proxySubs.find(s=>s.id===id);
+  toast('拉取订阅中…');
+  try{
+    const d=await api('/api/proxy/subs/fetch',{method:'POST',body:JSON.stringify({id})});
+    subCandidates=d.nodes||[]; subSource=sub?sub.name:'订阅';
+    renderCandidates();
+    toast('拉到 '+d.total+' 个节点，其中 '+d.supported+' 个可转成本地出口');
+  }catch(e){toast(e&&e.message?e.message:'拉取失败',1)}
+}
+async function addProxySub(){
+  const name=($('#pSubName').value||'').trim();
+  const url=($('#pSubUrl').value||'').trim();
+  const uaKey=$('#pSubUa').value||'default';
+  const uaCustom=uaKey==='custom'?($('#pSubUaCustom').value||'').trim():'';
+  if(!url)return toast('先填订阅链接',1);
+  if(uaKey==='custom'&&!uaCustom)return toast('选了自定义 UA 就填一下内容',1);
+  const list=proxySubs.map(s=>({id:s.id,name:s.name,url:'',ua_key:s.ua_key,ua_custom:s.ua_custom}));
+  list.push({id:'',name:name||'机场订阅',url,ua_key:uaKey,ua_custom:uaCustom});
+  try{
+    await api('/api/proxy/subs',{method:'POST',body:JSON.stringify({subs:list})});
+    $('#pSubName').value='';$('#pSubUrl').value='';$('#pSubUaCustom').value='';
+    await loadProxySubs(); toast('订阅已保存');
+  }catch(e){toast(e&&e.message?e.message:'保存失败',1)}
+}
+async function delProxySub(id){
+  if(!window.confirm('删除这个订阅？'))return;
+  const list=proxySubs.filter(s=>s.id!==id).map(s=>({id:s.id,name:s.name,url:'',ua_key:s.ua_key,ua_custom:s.ua_custom}));
+  try{ await api('/api/proxy/subs',{method:'POST',body:JSON.stringify({subs:list})}); await loadProxySubs(); toast('已删除'); }
+  catch(e){toast(e&&e.message?e.message:'删除失败',1)}
+}
+async function materializePro(node){
+  if(!proState)await loadProxyPro();
+  if(!proState||!proState.kernel||!proState.kernel.installed)return toast('先装内核再加节点',1);
+  const nodes=(proState.nodes||[]).map(n=>({id:n.id,name:n.name,link:n.link||'',local_port:n.local_port||0}));
+  if(nodes.some(n=>n.name===node.name))return toast('同名节点已在列表里',1);
+  nodes.push({id:'',name:node.name||'订阅节点',link:node.link,local_port:0});
+  try{
+    proState=await api('/api/proxy/pro/nodes',{method:'POST',body:JSON.stringify({nodes})});
+    renderPro(); loadProxy(); toast('已加入本地节点并分配端口');
+  }catch(e){toast(e&&e.message?e.message:'加入失败',1)}
 }
 async function loadProxyPro(){
   try{ proState=await api('/api/proxy/pro'); renderPro(); }catch(e){}

@@ -1105,6 +1105,36 @@ def proxy_pro_nodes():
     return nodes[:20]
 
 
+def proxy_subs():
+    """机场订阅列表：只存链接和 UA，节点候选每次拉取时现解析，不占端口。"""
+    try:
+        raw = json.loads(get_setting("proxy_subs", "") or "[]")
+    except Exception:
+        raw = []
+    subs = []
+    for item in raw if isinstance(raw, list) else []:
+        if not isinstance(item, dict):
+            continue
+        url = str(item.get("url") or "").strip()
+        if not url:
+            continue
+        subs.append({"id": str(item.get("id") or "")[:32] or "s" + secrets.token_hex(4),
+                     "name": str(item.get("name") or "机场订阅")[:40],
+                     "url": url,
+                     "ua_key": str(item.get("ua_key") or "default")[:20],
+                     "ua_custom": str(item.get("ua_custom") or "")[:200]})
+    return subs[:10]
+
+
+def mask_url(url):
+    match = re.match(r"^(https?://[^/]+)(/.*)?$", url or "", re.I)
+    if not match:
+        return url
+    tail = match.group(2) or ""
+    keep = tail[:8]
+    return match.group(1) + keep + ("…" if len(tail) > 8 else "")
+
+
 def proxy_pro_kernel():
     flavor = (get_setting("proxy_pro_kernel", "xray") or "xray").strip().lower()
     return flavor if flavor in proxy_kernel.KERNEL_FLAVORS else "xray"
@@ -14638,7 +14668,7 @@ SETTING_KEYS = ["tz", "log_keep_days", "cooldown", "delay", "ignore_bots", "api_
                 "notify_bark", "notify_bt", "notify_bc", "notify_on_success", "notify_on_fail",
                 "notify_digest", "notify_digest_time", "notify_quiet", "notify_quiet_start", "notify_quiet_end",
                 "proxy_nodes", "proxy_active",
-                "proxy_pro_kernel", "proxy_pro_nodes",
+                "proxy_pro_kernel", "proxy_pro_nodes", "proxy_subs",
                 "ai_base", "ai_key", "ai_model", "ai_enabled", "ocr_enabled",
                 "flock_enabled", "flock_count", "flock_minutes", "flock_pool", "task_concurrency",
                 "water_ai_enabled", "water_ai_groups", "water_ai_start", "water_ai_end", "water_ai_prompt",
@@ -14657,7 +14687,7 @@ DEFAULTS = {"cooldown": "20", "delay": "1.0 3.0", "ignore_bots": "1", "theme": "
             "notify_digest": "0", "notify_digest_time": "22:00",
             "notify_quiet": "0", "notify_quiet_start": "23:30", "notify_quiet_end": "07:30",
             "proxy_nodes": "[]", "proxy_active": "",
-            "proxy_pro_kernel": "xray", "proxy_pro_nodes": "[]"}
+            "proxy_pro_kernel": "xray", "proxy_pro_nodes": "[]", "proxy_subs": "[]"}
 
 
 def migrate_theme_default():
@@ -14935,6 +14965,73 @@ async def test_proxy_pro_node(body: dict):
         raise HTTPException(502, str(error)[:200]) from None
     return {"ok": True, "ip": ip, "ms": int((time.time() - started) * 1000),
             "label": "%s · 本地 %d" % (node["name"], int(node["local_port"]))}
+
+
+@app.get("/api/proxy/subs")
+async def get_proxy_subs():
+    """机场订阅：链接只回掩码，UA 预设在这里一并给出。"""
+    return {"subs": [{"id": s["id"], "name": s["name"], "url_masked": mask_url(s["url"]),
+                      "ua_key": s["ua_key"], "ua_custom": s["ua_custom"]} for s in proxy_subs()],
+            "presets": [{"key": k, "label": v["label"], "ua": v["ua"]}
+                        for k, v in proxy_kernel.UA_PRESETS.items()]}
+
+
+@app.post("/api/proxy/subs")
+async def save_proxy_subs(body: dict):
+    incoming = body.get("subs")
+    if not isinstance(incoming, list):
+        raise HTTPException(400, "订阅列表格式不正确")
+    if len(incoming) > 10:
+        raise HTTPException(400, "最多保存 10 个订阅")
+    previous = {s["id"]: s for s in proxy_subs()}
+    subs, seen = [], set()
+    for index, item in enumerate(incoming, 1):
+        if not isinstance(item, dict):
+            raise HTTPException(400, "第 %d 个订阅格式不对" % index)
+        sub_id = str(item.get("id") or "").strip()[:32]
+        if sub_id and not re.fullmatch(r"[A-Za-z0-9_\-]{1,32}", sub_id):
+            raise HTTPException(400, "订阅 ID 不合法")
+        url = str(item.get("url") or "").strip()
+        if not url and sub_id and sub_id in previous:
+            url = previous[sub_id]["url"]  # 留空沿用已保存链接
+        if not re.match(r"^https?://", url, re.I):
+            raise HTTPException(400, "第 %d 个订阅链接要以 http:// 或 https:// 开头" % index)
+        sub_id = sub_id or "s" + secrets.token_hex(5)
+        if sub_id in seen:
+            raise HTTPException(400, "订阅 ID 重复")
+        seen.add(sub_id)
+        ua_key = str(item.get("ua_key") or "default").strip().lower()[:20]
+        if ua_key not in proxy_kernel.UA_PRESETS and ua_key != "custom":
+            ua_key = "default"
+        subs.append({"id": sub_id, "name": str(item.get("name") or "机场订阅").strip()[:40] or "机场订阅",
+                     "url": url[:1000], "ua_key": ua_key,
+                     "ua_custom": str(item.get("ua_custom") or "").strip()[:200]})
+    set_setting("proxy_subs", json.dumps(subs, ensure_ascii=False))
+    return await get_proxy_subs()
+
+
+@app.post("/api/proxy/subs/fetch")
+async def fetch_proxy_sub(body: dict):
+    """拉订阅并解析出候选节点：只返回列表，不占端口、不进内核配置。"""
+    sub_id = str(body.get("id") or "").strip()
+    url = str(body.get("url") or "").strip()
+    ua_key = str(body.get("ua_key") or "").strip().lower()
+    ua_custom = str(body.get("ua_custom") or "").strip()
+    saved = next((s for s in proxy_subs() if s["id"] == sub_id), None) if sub_id else None
+    if saved:
+        url = url or saved["url"]
+        ua_key = ua_key or saved["ua_key"]
+        ua_custom = ua_custom or saved["ua_custom"]
+    if not url:
+        raise HTTPException(400, "先选一个订阅或填链接")
+    ua = proxy_kernel.ua_for(ua_key or "default", ua_custom)
+    try:
+        nodes = await asyncio.to_thread(proxy_kernel.fetch_subscription, url, ua)
+    except Exception as error:
+        raise HTTPException(502, str(error)[:200]) from None
+    supported = [n for n in nodes if n.get("supported")]
+    return {"ok": True, "ua": ua, "total": len(nodes), "supported": len(supported),
+            "nodes": nodes}
 
 
 @app.post("/api/settings")

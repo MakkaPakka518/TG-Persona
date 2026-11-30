@@ -22,7 +22,7 @@ import threading
 import time
 import zipfile
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 import httpx
 
@@ -505,3 +505,192 @@ def test_local_port(port: int, timeout=15):
         return match.group(0)
 
     return asyncio.run(probe())
+
+
+# ---------------------------------------------------------------- 机场订阅
+
+UA_PRESETS = {
+    "default": {"label": "默认（Clash Meta）", "ua": "clash.meta/1.18.0"},
+    "clash": {"label": "Clash", "ua": "Clash/v1.18.0"},
+    "clash-meta": {"label": "Clash Meta", "ua": "clash.meta/1.18.0"},
+    "v2rayn": {"label": "v2rayN", "ua": "v2rayN/6.31"},
+    "shadowrocket": {"label": "Shadowrocket", "ua": "Shadowrocket/2.2.20"},
+    "sing-box": {"label": "sing-box", "ua": "sing-box/1.9.3"},
+    "surge": {"label": "Surge", "ua": "Surge/1951"},
+    "openwrt": {"label": "OpenWrt / v2rayA", "ua": "v2rayA/v2.2.5"},
+}
+
+MAX_SUB_BYTES = 2 * 1024 * 1024
+SUPPORTED_PROTOCOLS = ("vless", "vmess")
+
+
+def ua_for(preset: str, custom: str = "") -> str:
+    """机场常用 UA 白名单：预设名或自定义 UA 字符串，留空走默认。"""
+    preset = (preset or "").strip().lower()
+    if preset == "custom":
+        return (custom or "").strip() or UA_PRESETS["default"]["ua"]
+    return (UA_PRESETS.get(preset) or UA_PRESETS["default"])["ua"]
+
+
+def _decode_body(text: str) -> str:
+    """订阅正文常见两种：base64 包裹的链接列表，或直接就是链接/Clash YAML。"""
+    body = (text or "").strip()
+    if "://" in body or "proxies:" in body or "\n" in body:
+        return body
+    if re.fullmatch(r"[A-Za-z0-9+/=\s]+", body) and len(body) > 16:
+        return _b64(body)
+    return body
+
+
+def _vmess_link(cfg: dict) -> str:
+    payload = {"v": "2", "ps": cfg.get("name") or "", "add": cfg.get("host") or "",
+               "port": str(cfg.get("port") or ""), "id": cfg.get("uuid") or "",
+               "aid": str(cfg.get("aid") or 0), "scy": cfg.get("cipher") or "auto",
+               "net": cfg.get("network") or "tcp", "type": "none",
+               "host": cfg.get("ws_host") or "", "path": cfg.get("ws_path") or "/",
+               "tls": "" if (cfg.get("security") or "none") == "none" else "tls",
+               "sni": cfg.get("sni") or ""}
+    return "vmess://" + base64.b64encode(json.dumps(payload, ensure_ascii=False).encode()).decode()
+
+
+def _vless_link(cfg: dict) -> str:
+    from urllib.parse import urlencode
+    query = {"encryption": "none", "security": cfg.get("security") or "none",
+             "type": cfg.get("network") or "tcp"}
+    if cfg.get("sni"):
+        query["sni"] = cfg["sni"]
+    if cfg.get("ws_path"):
+        query["path"] = cfg["ws_path"]
+    if cfg.get("ws_host"):
+        query["host"] = cfg["ws_host"]
+    if cfg.get("flow"):
+        query["flow"] = cfg["flow"]
+    if cfg.get("pbk"):
+        query["pbk"] = cfg["pbk"]
+    if cfg.get("sid"):
+        query["sid"] = cfg["sid"]
+    if cfg.get("fp"):
+        query["fp"] = cfg["fp"]
+    name = cfg.get("name") or cfg.get("host") or ""
+    return "vless://%s@%s:%s?%s#%s" % (cfg.get("uuid") or "", cfg.get("host") or "",
+                                       cfg.get("port") or 443, urlencode(query), quote(name))
+
+
+def parse_clash_proxies(text: str):
+    """把 Clash 订阅里的 proxies 转成统一节点；vless/vmess 才能转成本地节点。"""
+    try:
+        import yaml
+    except ImportError:
+        raise RuntimeError("服务器缺 PyYAML，读不了 Clash 配置；换成链接版订阅或先装 pyyaml") from None
+    try:
+        data = yaml.safe_load(text) or {}
+    except Exception as error:
+        raise ValueError("Clash 配置解析失败：%s" % str(error)[:80]) from None
+    proxies = data.get("proxies") if isinstance(data, dict) else None
+    if not isinstance(proxies, list):
+        return []
+    nodes = []
+    for item in proxies:
+        if not isinstance(item, dict):
+            continue
+        ptype = str(item.get("type") or "").lower()
+        server = str(item.get("server") or "")
+        port = item.get("port")
+        name = str(item.get("name") or server)[:40]
+        ws = ((item.get("ws-opts") or {}).get("headers") or {}).get("Host") or ""
+        ws_path = (item.get("ws-opts") or {}).get("path") or (item.get("ws-path") or "/")
+        cfg = {"name": name, "host": server, "port": int(port or 443),
+               "network": str(item.get("network") or "tcp").lower(),
+               "sni": str(item.get("servername") or item.get("sni") or ""),
+               "ws_host": ws, "ws_path": ws_path,
+               "skip_cert": item.get("skip-cert-verify"), "uuid": str(item.get("uuid") or "")}
+        tls = bool(item.get("tls")) or ptype in ("trojan",)
+        reality = item.get("reality-opts") or {}
+        cfg["security"] = "reality" if reality else ("tls" if tls else "none")
+        if reality:
+            cfg["pbk"] = str(reality.get("public-key") or "")
+            cfg["sid"] = str(reality.get("short-id") or "")
+        if ptype == "vless":
+            cfg["flow"] = str(item.get("flow") or "")
+            cfg["fp"] = str((item.get("client-fingerprint") or ""))
+            nodes.append({"link": _vless_link(cfg), "name": name, "protocol": "vless",
+                          "remote": "%s:%s" % (server, cfg["port"]), "supported": True})
+        elif ptype == "vmess":
+            cfg["uuid"] = str(item.get("uuid") or "")
+            cfg["aid"] = int(item.get("alterId") or item.get("alter-id") or 0)
+            cfg["cipher"] = str(item.get("cipher") or "auto")
+            nodes.append({"link": _vmess_link(cfg), "name": name, "protocol": "vmess",
+                          "remote": "%s:%s" % (server, cfg["port"]), "supported": True})
+        else:
+            nodes.append({"link": "", "name": name, "protocol": ptype or "unknown",
+                          "remote": "%s:%s" % (server, cfg["port"]), "supported": False})
+    return nodes
+
+
+def _generic_remote(link: str):
+    """不支持转换的协议也尽量把地址和备注显示出来，别让用户只看到一个「-」。"""
+    body = link.split("://", 1)[-1]
+    frag = ""
+    if "#" in body:
+        body, frag = body.split("#", 1)
+    name = unquote(frag).strip()
+    if "?" in body:
+        body = body.split("?", 1)[0]
+    tail = body.rsplit("@", 1)[-1].strip("/")
+    remote = tail if ":" in tail else (tail + ":443" if tail else "")
+    return name, remote
+
+
+def parse_subscription_text(text: str):
+    """订阅正文 → 节点候选列表（不分配端口、不进内核配置）。"""
+    body = _decode_body(text).lstrip("\ufeff")
+    if "proxies:" in body:
+        return parse_clash_proxies(body)
+    nodes = []
+    for line in body.replace("\r", "\n").split("\n"):
+        link = line.strip()
+        if not link or link.startswith("#"):
+            continue
+        proto = link.split("://", 1)[0].lower() if "://" in link else ""
+        if proto not in ("vless", "vmess", "trojan", "ss", "ssr", "hysteria", "hysteria2", "tuic"):
+            continue
+        supported = proto in SUPPORTED_PROTOCOLS
+        if supported:
+            try:
+                parsed = parse_link(link)
+                nodes.append({"link": link, "name": parsed["name"],
+                              "protocol": proto, "remote": "%s:%s" % (parsed["host"], parsed["port"]),
+                              "params": node_summary(parsed)["params"], "supported": True})
+                continue
+            except ValueError:
+                supported = False
+        name, remote = _generic_remote(link)
+        nodes.append({"link": link if supported else "", "name": name or ("%s 节点" % proto.upper()),
+                      "protocol": proto, "remote": remote, "supported": False})
+    return nodes
+
+
+def fetch_subscription(url: str, ua: str = "", timeout=20):
+    if not re.match(r"^https?://", (url or "").strip(), re.I):
+        raise ValueError("订阅链接要以 http:// 或 https:// 开头")
+    headers = {"User-Agent": ua or UA_PRESETS["default"]["ua"],
+               "Accept": "*/*", "Accept-Encoding": "gzip, deflate"}
+    with httpx.stream("GET", url.strip(), headers=headers, follow_redirects=True, timeout=timeout) as resp:
+        resp.raise_for_status()
+        chunks, size = [], 0
+        for chunk in resp.iter_bytes(1 << 14):
+            size += len(chunk)
+            if size > MAX_SUB_BYTES:
+                raise RuntimeError("订阅内容超过 2 MB，先精简一下")
+            chunks.append(chunk)
+        raw = b"".join(chunks)
+        content_type = resp.headers.get("content-type", "")
+    if "clash" in content_type and b"proxies:" not in raw[:4000]:
+        pass
+    text = raw.decode("utf-8", "replace")
+    nodes = parse_subscription_text(text)
+    if not nodes:
+        raise ValueError("没解析出节点：确认订阅还在有效期内，或换一个 UA 再试")
+    for index, node in enumerate(nodes):
+        node["key"] = "c%d_" % index + (node["protocol"] or "x")
+    return nodes
