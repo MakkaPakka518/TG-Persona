@@ -33,7 +33,7 @@ SAFE_COLUMNS = tuple((
     "type,name,target,command,win_start,win_end,click_btn,btn_text,btn_emoji,click_times,click_interval,"
     "success_kw,fail_kw,points_pat,is_chat,retries,signin_captcha,groups,keywords,action,reply_text,"
     "poll_interval,custom_steps,custom_trigger,chain_retry,cooldown,cooldown_unlimited,success_window_seconds,enabled,command_delay,button_delay,refresh_buttons,button_mode,popup_success_kw,popup_fail_kw,signin_independent,signin_second_enabled,signin_second_start,signin_second_end,icon_url,result_delay,result_timeout,scheduled_at,history_first,"
-    "link_mode,link_limit,link_wait,existing_kw,success_reply_enabled,success_reply_text,success_reply_delay,announcement_kw,announcement_button,ai_provider_ids,signin_recognition_mode,signin_image_prompt,signin_image_action,ai_flock_enabled,ai_flock_minutes,ai_flock_prompt,ai_flock_provider_ids,ai_flock_reaction,ai_flock_context_messages,ai_flock_message_chars,ai_flock_skill_chars,ai_flock_max_tokens,ai_flock_knowledge_chars,ai_flock_knowledge_on_demand,cc_username,cc_email,cc_last_code,signin_poem_mode,poem_box_wait,poem_delete_on_success"
+    "link_mode,link_limit,link_wait,existing_kw,success_reply_enabled,success_reply_text,success_reply_delay,announcement_kw,announcement_button,ai_provider_ids,signin_recognition_mode,signin_image_prompt,signin_image_action,signin_captcha_source,keep_window,ai_flock_enabled,ai_flock_minutes,ai_flock_prompt,ai_flock_provider_ids,ai_flock_reaction,ai_flock_context_messages,ai_flock_message_chars,ai_flock_skill_chars,ai_flock_max_tokens,ai_flock_knowledge_chars,ai_flock_knowledge_on_demand,cc_username,cc_email,cc_last_code,signin_poem_mode,poem_box_wait,poem_delete_on_success"
 ).split(","))
 # Credentials are stored per-account in settings, never in task rows/exports.
 INTEGER_LIMITS = {
@@ -41,7 +41,7 @@ INTEGER_LIMITS = {
     "enabled": (0, 1), "refresh_buttons": (0, 1), "click_times": (1, 20),
     "click_interval": (50, 3000), "retries": (0, 5), "chain_retry": (1, 5),
     "cooldown": (0, 86400), "cooldown_unlimited": (0, 1), "success_window_seconds": (10, 600),
-    "poll_interval": (0, 90 * 86400), "result_timeout": (1, 300),
+    "poll_interval": (0, 90 * 86400), "result_timeout": (1, 300), "keep_window": (0, 1),
     "history_first": (0, 1), "link_mode": (0, 1), "link_limit": (2, 4), "link_wait": (2, 15),
     "success_reply_enabled": (0, 1), "success_reply_delay": (0, 300),
     "ai_flock_enabled": (0, 1), "ai_flock_minutes": (1, 60),
@@ -55,7 +55,9 @@ INTEGER_LIMITS = {
 # Only effective fields are applied; custom windows/delays are NOT scheduled.
 SIGNIN_TYPES = {"signin", "signin_poem"}
 APPLICABILITY = {
-    **{k: SIGNIN_TYPES for k in ("win_start", "win_end", "command_delay", "button_delay", "result_delay",
+    "win_start": SIGNIN_TYPES | {"keepalive"}, "win_end": SIGNIN_TYPES | {"keepalive"},
+    "signin_captcha_source": SIGNIN_TYPES, "keep_window": {"keepalive"},
+    **{k: SIGNIN_TYPES for k in ("command_delay", "button_delay", "result_delay",
                                "refresh_buttons", "click_btn", "btn_text", "btn_emoji",
                                "click_times", "click_interval")},
     "button_mode": {"signin", "signin_poem", "scheduled_register", "link_register", "button_register", "code_register", "redpacket"},
@@ -176,8 +178,13 @@ def _check_fields(data, allowed):
                 _bad("未知任务类型")
             if key == "action" and value not in ("reply", "send"):
                 _bad("任务 action 必须为 reply/send")
-            if key == "signin_recognition_mode" and value not in ("", "none", "captcha", "image"):
-                _bad("图片处理模式无效")
+            if key == "signin_recognition_mode" and value not in ("", "none", "captcha", "image", "poem", "text"):
+                _bad("验证处理模式无效")
+            if key == "signin_captcha_source":
+                picked = {part.strip().lower() for part in re.split(r"[,，+\s]+", value) if part.strip()}
+                if picked - {"image", "text"}:
+                    _bad("验证来源只能为图片或文本")
+                result[key] = ",".join(sorted(picked))
             if key == "signin_image_action" and value not in ("reply", "click"):
                 _bad("图片识别结果动作无效")
             if key in ("win_start", "win_end") and not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", value):

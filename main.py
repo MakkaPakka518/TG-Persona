@@ -413,6 +413,8 @@ def db_init(database=None):
         ("signin_recognition_mode", "TEXT DEFAULT ''"),
         ("signin_image_prompt", "TEXT DEFAULT ''"),
         ("signin_image_action", "TEXT DEFAULT 'reply'"),
+        ("signin_captcha_source", "TEXT DEFAULT ''"),
+        ("keep_window", "INTEGER DEFAULT 0"),
         ("ai_flock_enabled", "INTEGER DEFAULT 0"),
         ("ai_flock_minutes", "INTEGER DEFAULT 5"),
         ("ai_flock_prompt", "TEXT DEFAULT ''"),
@@ -7782,12 +7784,22 @@ def _signin_recognition_mode(task):
         mode = str(task["signin_recognition_mode"] or "").strip()
     except (KeyError, IndexError, TypeError):
         mode = ""
-    if mode in ("none", "captcha", "image", "poem"):
+    if mode in ("none", "captcha", "image", "poem", "text"):
         return mode
     try:
         return "captcha" if task["signin_captcha"] else "none"
     except (KeyError, IndexError, TypeError):
         return "none"
+
+
+def _signin_captcha_source(task):
+    """验证来源：image / text 可同时勾选；旧任务没有这一列时按图片处理。"""
+    try:
+        raw = str(task["signin_captcha_source"] or "").strip().lower()
+    except (KeyError, IndexError, TypeError):
+        raw = ""
+    picked = {part for part in re.split(r"[,，+\s]+", raw) if part in ("image", "text")}
+    return picked or {"image"}
 
 
 async def run_signin(a):
@@ -7899,27 +7911,38 @@ async def run_signin(a):
                 return _task_unconfirmed(a, "按钮回调失效，未能确认结果；本日停止自动重发，请查看机器人", cmd, response)
             return _task_failure(a, f"签到点按钮失败: {e}", cmd)
 
-    # 可选：识别本轮新图片并回复，验证码与普通图片模式互斥。
+    # 可选：识别本轮新图片 / 文本验证题并回复。来源可同时勾选图片与文本。
     cap_ans, cap_m, image_context, image_btn_clicked = "", None, "", ""
     poem_text = ""
+    text_question = ""
     recognition_mode = _signin_recognition_mode(a)
     if recognition_mode != "none":
-        if recognition_mode == "captcha":
-            cap_m, img = await _await_signin_captcha(ent, 25, min_id=captcha_min_id, baseline=captcha_baseline)
-        elif recognition_mode == "poem":
-            img = None
-            cap_m, poem_text, poem_options = await _await_signin_poem(
+        source = _signin_captcha_source(a)
+        want_text = recognition_mode == "text" or (recognition_mode == "captcha" and "text" in source)
+        want_image = recognition_mode in ("image", "poem") or (recognition_mode == "captcha" and "image" in source)
+        img = None
+        if want_image:
+            if recognition_mode == "captcha":
+                cap_m, img = await _await_signin_captcha(ent, 25, min_id=captcha_min_id, baseline=captcha_baseline)
+            elif recognition_mode == "poem":
+                cap_m, poem_text, poem_options = await _await_signin_poem(
+                    ent, 25, min_id=captcha_min_id, baseline=captcha_baseline)
+                if not cap_m:
+                    return _task_failure(a, "本轮未收到古诗填空题目；机器人可能没发题或题目还没出现，未提交答案", cmd)
+            else:
+                cap_m, img, image_context = await _await_signin_image(ent, 25, min_id=captcha_min_id, baseline=captcha_baseline)
+        if not img and not poem_text and want_text:
+            cap_m, text_question = await _await_signin_text_captcha(
                 ent, 25, min_id=captcha_min_id, baseline=captcha_baseline)
             if not cap_m:
-                return _task_failure(a, "本轮未收到古诗填空题目；机器人可能没发题或题目还没出现，未提交答案", cmd)
-        else:
-            cap_m, img, image_context = await _await_signin_image(ent, 25, min_id=captcha_min_id, baseline=captcha_baseline)
-        if recognition_mode != "poem" and not img:
-            message = ("本轮未收到带验证提示的新图片" if recognition_mode == "captcha" else "本轮未收到可识别的新图片")
+                return _task_failure(a, "本轮未收到文本验证题；机器人可能没发题或题目还没出现，未提交答案", cmd)
+        if recognition_mode != "poem" and not img and not text_question:
+            message = ("本轮未收到带验证提示的新图片或文本题" if recognition_mode == "captcha"
+                       else "本轮未收到可识别的验证内容")
             return _task_failure(a, message + "；已忽略欢迎图和旧图，未提交识别结果", cmd)
         image_buttons, image_options = [], []
         image_action = "click" if recognition_mode == "poem" else (
-            str(a["signin_image_action"] or "reply") if recognition_mode == "image" else "reply")
+            str(a["signin_image_action"] or "reply") if (recognition_mode == "image" and img) else "reply")
         if image_action == "click":
             try:
                 image_buttons = await cap_m.get_buttons() or []
@@ -7932,7 +7955,10 @@ async def run_signin(a):
                 return _task_failure(a, "图片识别未找到可选择的机器人按钮", cmd)
         poem_answers = []
         try:
-            if recognition_mode == "captcha":
+            if text_question:
+                cap_ans, text_channel = await solve_text_captcha(text_question, a["ai_provider_ids"])
+                log.info("签到文本验证：%s（%s）", cap_ans, text_channel)
+            elif recognition_mode == "captcha":
                 cap_ans = await recognize_image_text(img, provider_ids=a["ai_provider_ids"])
             elif recognition_mode == "poem":
                 poem = await recognize_poem_text(poem_text, image_options, a["ai_provider_ids"])
@@ -7944,10 +7970,11 @@ async def run_signin(a):
                     img, a["signin_image_prompt"] or DEFAULT_SIGNIN_IMAGE_PROMPT,
                     image_context, a["ai_provider_ids"], image_options)
         except Exception as error:
-            label = "验证码" if recognition_mode == "captcha" else "古诗填空" if recognition_mode == "poem" else "图片"
+            label = ("文本验证" if text_question else "验证码" if recognition_mode == "captcha"
+                     else "古诗填空" if recognition_mode == "poem" else "图片")
             return _task_failure(a, label + "识别失败：" + _safe_ai_error(error), cmd)
         if not cap_ans:
-            return _task_failure(a, ("验证码" if recognition_mode == "captcha" else "图片") + "识别为空", cmd)
+            return _task_failure(a, ("文本验证" if text_question else "验证码" if recognition_mode == "captcha" else "图片") + "识别为空", cmd)
         try:
             outcome_baseline = await _message_snapshot(ent)
             if image_action == "click":
@@ -8011,7 +8038,10 @@ async def run_signin(a):
     if a["click_btn"]:
         desc += " + 点按钮"
     if cap_ans:
-        desc += f" + {'验证码' if recognition_mode == 'captcha' else '古诗填空' if recognition_mode == 'poem' else '图片选项' if image_btn_clicked else '图片答案'}「{cap_ans}」"
+        cap_label = ("文本验证" if text_question else "验证码" if recognition_mode == "captcha"
+                     else "古诗填空" if recognition_mode == "poem"
+                     else "图片选项" if image_btn_clicked else "图片答案")
+        desc += f" + {cap_label}「{cap_ans}」"
     if points:
         desc += f" · 积分 {points}"
     if fail:
@@ -8030,7 +8060,7 @@ async def run_signin(a):
                     "button_source": button_source,
                     "clicks": (int(a["click_times"] or 1) if a["click_btn"] else 0), "captcha": cap_ans,
                     "captcha_message_id": cap_m.id if cap_m is not None else None,
-                    "captcha_prompt": image_context[:160] or str(getattr(cap_m, "raw_text", "") or "")[:160],
+                    "captcha_prompt": (text_question or image_context)[:160] if (text_question or image_context) else str(getattr(cap_m, "raw_text", "") or "")[:160],
                     "recognition_mode": recognition_mode,
                     "image_action": (a["signin_image_action"] if recognition_mode == "image" else ""),
                     "image_button": image_btn_clicked,
@@ -8603,6 +8633,135 @@ async def _await_signin_captcha(ent, timeout=25, min_id=0, baseline=None):
     return message, image
 
 
+# ---------------- 文本验证（数学题 / 文字题） ----------------
+TEXT_CAPTCHA_PROMPT = ("你正在处理 Telegram 机器人的签到验证题。直接给出机器人要的答案："
+                       "计算题只输出最终结果（纯数字，不带算式、单位或解释，负数保留负号）；"
+                       "文字题只输出要提交的词或短语。不要解释、不要引号、不要输出第二行。")
+TEXT_CAPTCHA_WORDS = ("验证", "校验", "captcha", "verification", "请回答", "请计算", "答题")
+TEXT_CAPTCHA_ACTION_WORDS = ("回答", "回复", "输入", "填写", "发送", "answer", "reply", "send", "type")
+
+
+def _text_math_answer(text):
+    """本地解数学验证题；支持全角数字与 × ÷ x 乘号，算不出来返回空串。"""
+    raw = str(text or "")
+    table = str.maketrans("０１２３４５６７８９＋－×÷＝（）　．", "0123456789+-x/=() .")
+    body = raw.translate(table)
+    question = any(mark in body for mark in ("?", "？", "=")) or any(
+        word in raw for word in ("计算", "多少", "等于"))
+    if not question:
+        return ""
+    for match in re.finditer(r"(?<![\d.])(-?\d+(?:\.\d+)?)\s*([+\-*/xX])\s*(\d+(?:\.\d+)?)", body):
+        left, op, right = match.group(1), match.group(2).lower(), match.group(3)
+        if op == "x":
+            op = "*"
+        tail = body[match.end():match.end() + 16]
+        if op == "-" and not any(mark in tail for mark in ("=", "?", "？")):
+            continue  # 2024-11 这类日期/版本号不是算式
+        try:
+            a, b = float(left), float(right)
+        except ValueError:
+            continue
+        if op == "+":
+            value = a + b
+        elif op == "-":
+            value = a - b
+        elif op == "*":
+            value = a * b
+        else:
+            if not b:
+                continue
+            value = a / b
+        if abs(value - round(value)) < 1e-9:
+            return str(int(round(value)))
+        return ("%.6f" % value).rstrip("0").rstrip(".")
+    return ""
+
+
+def _text_captcha_prompt(text):
+    raw = str(text or "").strip()
+    if not raw or _non_challenge_image(raw):
+        return False
+    if _text_math_answer(raw):
+        return True
+    low = raw.lower()
+    return (any(word in low for word in TEXT_CAPTCHA_WORDS)
+            and any(word in low for word in TEXT_CAPTCHA_ACTION_WORDS))
+
+
+async def _await_signin_text_captcha(ent, timeout=25, min_id=0, baseline=None):
+    """取本轮新出现或刚被编辑的文本验证题；欢迎语与结果通知不算题目。"""
+    deadline = time.monotonic() + timeout
+    polls = 0
+    while time.monotonic() < deadline and polls < max(1, math.ceil(timeout) + 1):
+        polls += 1
+        try:
+            for m in list(await get_runtime().client.get_messages(ent, limit=12)):
+                if not _fresh_reply(m, min_id, baseline):
+                    continue
+                text = str(getattr(m, "raw_text", "") or "").strip()
+                if text and _text_captcha_prompt(text):
+                    return m, text
+        except errors.FloodWaitError as error:
+            raise _RetryLater(error.seconds) from error
+        except Exception:
+            pass
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        await asyncio.sleep(min(1.0, remaining))
+    return None, ""
+
+
+async def solve_text_captcha(question, provider_ids=None):
+    """文本验证求解：本地算式优先（不花额度），算不了再按所选 AI 轮询。"""
+    local = _text_math_answer(question)
+    if local:
+        return local, "local"
+    providers = _ordered_ai_providers(provider_ids)
+    if not providers:
+        raise ValueError("本机没算出答案，且没有可用的 AI API")
+    content = [{"type": "text",
+                "text": TEXT_CAPTCHA_PROMPT + "\n\n机器人题目：\n" + str(question)[:1500]}]
+    errors = []
+    for provider in providers:
+        try:
+            reply = await _call_ai(provider, content)
+        except Exception as error:
+            errors.append(_safe_ai_error(error, provider.get("key", "")))
+            continue
+        answer = ""
+        for line in str(reply or "").splitlines():
+            line = re.sub(r"^(答案|answer)\s*[:：]?\s*", "", line.strip(), flags=re.I).strip()
+            if line:
+                answer = line.strip("。.,，、：:；;\"'“”‘’")
+                break
+        if answer:
+            return answer[:64], "ai"
+        errors.append("AI 返回为空")
+    raise ValueError("文本验证识别失败：" + ("；".join(errors)[:220] or "没有可用的识别结果"))
+
+
+async def _custom_captcha_lookup(step, entity, min_id, baseline):
+    """自定义步骤取验证：图片 / 文本 / 两者，返回 (消息, 答案)。"""
+    source = str(step.get("source") or "image").strip().lower()
+    if source not in ("image", "text", "both"):
+        source = "image"
+    message, answer = None, ""
+    if source in ("image", "both"):
+        message, image, _ = await _await_signin_image(entity, timeout=25, min_id=min_id, baseline=baseline)
+        if image:
+            answer = await recognize_image_text(image, step.get("length") or 0)
+    if not answer and source in ("text", "both"):
+        message, question = await _await_signin_text_captcha(entity, timeout=25, min_id=min_id, baseline=baseline)
+        if question:
+            answer, _channel = await solve_text_captcha(question)
+    if message is None:
+        raise ValueError("未找到本轮验证题（" + {"image": "图片", "text": "文本", "both": "图片或文本"}[source] + "）")
+    if not answer:
+        raise ValueError("验证识别失败")
+    return message, answer
+
+
 def _custom_context(trigger_context, credential):
     trigger = {key: "" for key in ("text", "chat_id", "message_id", "sender", "button_text",
                                            "button_url", "bot", "payload")}
@@ -8873,13 +9032,8 @@ async def _run_custom_extended(a, steps, trigger_context=None):
                     log_desc.append("extract: ok")
                 elif kind == "captcha":
                     dest, entity, _ = await destination(step["from"])
-                    captcha_message, image, _ = await _await_signin_image(
-                        entity, timeout=25, min_id=watermarks[dest], baseline=baselines[dest])
-                    if not image:
-                        raise ValueError("未找到本轮验证码图片")
-                    answer = await recognize_image_text(image, step["length"])
-                    if not answer:
-                        raise ValueError("验证码识别失败")
+                    captcha_message, answer = await _custom_captcha_lookup(
+                        step, entity, watermarks[dest], baselines[dest])
                     context["captcha"] = answer
                     context["code"] = answer
                     watermarks[dest] = max(watermarks[dest], captcha_message.id)
@@ -9122,13 +9276,8 @@ async def run_custom(a, trigger_context=None):
                     log_desc.append("extract: ok")
                 elif kind == "captcha":
                     dest, entity, _ = await destination(step["from"])
-                    captcha_message, image, _ = await _await_signin_image(
-                        entity, timeout=25, min_id=watermarks[dest], baseline=baselines[dest])
-                    if not image:
-                        raise ValueError("未找到本轮验证码图片")
-                    answer = await recognize_image_text(image, step["length"])
-                    if not answer:
-                        raise ValueError("验证码识别失败")
+                    captcha_message, answer = await _custom_captcha_lookup(
+                        step, entity, watermarks[dest], baselines[dest])
                     context["captcha"] = answer
                     context["code"] = answer
                     watermarks[dest] = max(watermarks[dest], captcha_message.id)
@@ -9279,6 +9428,41 @@ def _forget_auto_schedule(aid):
             get_runtime().auto_last_ts.pop(key, None)
 
 
+def _keepalive_window_pick(base_ts, start, end):
+    """在 base_ts 当天（面板时区）的 start-end 时间段里随机挑一个时刻；不可用返回 0。"""
+    if not (_win_minutes(start) is not None and _win_minutes(end) is not None):
+        return 0
+    if _win_minutes(start) >= _win_minutes(end):
+        return 0
+    try:
+        day = datetime.fromtimestamp(int(base_ts), tzinfo())
+        begin = day.replace(hour=_win_minutes(start) // 60, minute=_win_minutes(start) % 60, second=0, microsecond=0)
+        finish = day.replace(hour=_win_minutes(end) // 60, minute=_win_minutes(end) % 60, second=0, microsecond=0)
+    except (OverflowError, OSError, ValueError):
+        return 0
+    low = max(int(begin.timestamp()), int(time.time()) + 60)
+    high = int(finish.timestamp())
+    if high <= low:
+        return 0
+    return random.randint(low, high)
+
+
+def _keepalive_next_at(a, base_ts):
+    """群聊保号下次发送：固定间隔；配了自定义时间段就在到期日那段时间里随机。"""
+    interval = max(60, int(a["poll_interval"] or 60))
+    due = int(base_ts) + interval
+    if interval < 86400:
+        return due
+    try:
+        if not int(a["keep_window"] or 0):
+            return due
+        start, end = str(a["win_start"] or "").strip(), str(a["win_end"] or "").strip()
+    except (KeyError, IndexError, TypeError, ValueError):
+        return due
+    picked = _keepalive_window_pick(due, start, end)
+    return picked or due
+
+
 def _reset_auto_schedule(aid, clear_success=False):
     _forget_auto_schedule(aid)
     db = get_account_db()
@@ -9296,7 +9480,7 @@ def _reset_auto_schedule(aid, clear_success=False):
         elif a["type"] == "keepalive":
             interval = max(60, int(a["poll_interval"] or 60))
             if a["last_status"] == "success":
-                next_at = max(now, int(last or now) + interval)
+                next_at = max(now, _keepalive_next_at(a, int(last or now)))
             elif a["retry_count"] >= _retry_limit(a):
                 next_at = max(next_at, int(a["last_attempt"]) + interval)
         db.execute("UPDATE automations SET next_run_at=? WHERE id=?", (next_at, aid))
@@ -9308,7 +9492,7 @@ def _reset_auto_schedule(aid, clear_success=False):
             base = int(last) if last else now
         except ValueError:
             base, last = now, ""
-        next_at = max(now, base + max(60, int(a["poll_interval"] or 60)))
+        next_at = max(now, _keepalive_next_at(a, base))
     db.execute("UPDATE automations SET last_at=?,last_attempt=0,retry_count=0,retry_day='',signin_attempt_slot=-1,"
                "signin_success_mask=CASE WHEN ? THEN 0 ELSE signin_success_mask END,"
                "next_run_at=?,last_status='',failure_notified='' WHERE id=?",
@@ -9710,7 +9894,7 @@ async def _execute_auto_body(aid, manual=False, trigger_context=None):
                 get_account_db().execute("UPDATE automations SET next_run_at=0,last_status='stopped' WHERE id=?", (aid,))
             elif ok:
                 stamp = now_local().strftime("%Y-%m-%d") if _is_signin_type(a["type"]) else str(finished)
-                next_at = finished + max(60, int(a["poll_interval"] or 60)) if a["type"] == "keepalive" else 0
+                next_at = max(finished, _keepalive_next_at(a, finished)) if a["type"] == "keepalive" else 0
                 if _is_signin_type(a["type"]):
                     previous_mask = _signin_mask(a, today)
                     success_mask = previous_mask | (1 << max(0, signin_slot))
@@ -12551,6 +12735,8 @@ class AutoIn(BaseModel):
     signin_recognition_mode: str = "" # signin: 空兼容旧字段；none | captcha | image
     signin_image_prompt: str = Field(DEFAULT_SIGNIN_IMAGE_PROMPT, max_length=2000)
     signin_image_action: str = "reply" # signin image: reply | click
+    signin_captcha_source: str = ""    # signin captcha: image | text，可写 image,text；空=图片（兼容旧任务）
+    keep_window: int = Field(0, ge=0, le=1)  # keepalive: 1=按 win_start/win_end 时间段随机发送
 
 
 def _valid_auto(body: AutoIn):
@@ -12616,12 +12802,17 @@ def _valid_auto(body: AutoIn):
         if second_start is None or second_end is None or second_start >= second_end:
             raise HTTPException(400, "第二时间段须为同日且开始早于结束")
         mode = body.signin_recognition_mode.strip()
-        if mode not in ("", "none", "captcha", "image", "poem"):
-            raise HTTPException(400, "图片处理模式只能为不识别、验证码识别、图片识别或古诗填空")
+        if mode not in ("", "none", "captcha", "image", "poem", "text"):
+            raise HTTPException(400, "验证处理只能为不识别、验证码识别、图片识别、古诗填空或文本验证")
         if mode == "image" and not body.signin_image_prompt.strip():
             raise HTTPException(400, "图片识别需要填写提示词")
         if mode in ("none", "image") and body.signin_captcha:
             raise HTTPException(400, "图片识别和验证码识别不能同时启用")
+        source = {part.strip().lower() for part in re.split(r"[,，+\s]+", body.signin_captcha_source.strip()) if part.strip()}
+        if source - {"image", "text"}:
+            raise HTTPException(400, "验证来源只能勾选图片或文本")
+        if source and mode not in ("captcha", "text", ""):
+            raise HTTPException(400, "只有验证码识别和文本验证需要选择验证来源")
         if body.signin_image_action not in ("reply", "click"):
             raise HTTPException(400, "图片识别结果动作只能为回复答案或点击选项")
         ids = [part.strip() for part in body.ai_provider_ids.split(",") if part.strip()]
@@ -12636,6 +12827,15 @@ def _valid_auto(body: AutoIn):
             raise HTTPException(400, "发送间隔需在 60 秒 - 90 天之间")
         if body.cooldown < 0 or body.cooldown > 86400:
             raise HTTPException(400, "删除延迟需在 0-86400 秒之间")
+        if body.keep_window not in (0, 1):
+            raise HTTPException(400, "随机时间段开关只能为 0 或 1")
+        if body.keep_window:
+            if _win_minutes(body.win_start) is None or _win_minutes(body.win_end) is None:
+                raise HTTPException(400, "随机时间段格式需为 hh:mm")
+            if _win_minutes(body.win_start) >= _win_minutes(body.win_end):
+                raise HTTPException(400, "随机时间段须同日开始早于结束")
+            if int(body.poll_interval or 0) < 86400:
+                raise HTTPException(400, "随机时间段需要按天设置间隔（至少 1 天）")
     if body.type == "scheduled_register":
         if not all(value.strip() for value in (body.target, body.command, body.btn_text, body.keywords,
                                                 body.reply_text, body.success_kw)):
@@ -12735,7 +12935,7 @@ def _valid_auto(body: AutoIn):
 _AUTO_COLS = ("type,name,target,command,win_start,win_end,click_btn,btn_text,btn_emoji,click_times,click_interval,"
               "success_kw,fail_kw,points_pat,is_chat,retries,signin_captcha,"
               "groups,keywords,action,reply_text,poll_interval,custom_steps,custom_trigger,chain_retry,cooldown,cooldown_unlimited,success_window_seconds,enabled,command_delay,button_delay,refresh_buttons,button_mode,popup_success_kw,popup_fail_kw,signin_independent,signin_second_enabled,signin_second_start,signin_second_end,icon_url,result_delay,result_timeout,scheduled_at,history_first,"
-              "link_mode,link_limit,link_wait,existing_kw,success_reply_enabled,success_reply_text,success_reply_delay,announcement_kw,announcement_button,ai_provider_ids,signin_recognition_mode,signin_image_prompt,signin_image_action,ai_flock_enabled,ai_flock_minutes,ai_flock_prompt,ai_flock_provider_ids,ai_flock_reaction,ai_flock_context_messages,ai_flock_message_chars,ai_flock_skill_chars,ai_flock_max_tokens,ai_flock_knowledge_chars,ai_flock_knowledge_on_demand,cc_username,cc_email,cc_last_code,signin_poem_mode,poem_box_wait,poem_delete_on_success")
+              "link_mode,link_limit,link_wait,existing_kw,success_reply_enabled,success_reply_text,success_reply_delay,announcement_kw,announcement_button,ai_provider_ids,signin_recognition_mode,signin_image_prompt,signin_image_action,signin_captcha_source,keep_window,ai_flock_enabled,ai_flock_minutes,ai_flock_prompt,ai_flock_provider_ids,ai_flock_reaction,ai_flock_context_messages,ai_flock_message_chars,ai_flock_skill_chars,ai_flock_max_tokens,ai_flock_knowledge_chars,ai_flock_knowledge_on_demand,cc_username,cc_email,cc_last_code,signin_poem_mode,poem_box_wait,poem_delete_on_success")
 
 
 def _auto_vals(body: AutoIn, extra=None):
@@ -12762,6 +12962,8 @@ def _auto_vals(body: AutoIn, extra=None):
         body.success_reply_enabled, body.success_reply_text.strip(), body.success_reply_delay,
         body.announcement_kw.strip(), body.announcement_button.strip(), body.ai_provider_ids.strip(),
         body.signin_recognition_mode.strip(), body.signin_image_prompt.strip(), body.signin_image_action,
+        body.signin_captcha_source.strip(),
+        body.keep_window,
         body.ai_flock_enabled, body.ai_flock_minutes, body.ai_flock_prompt.strip(),
         body.ai_flock_provider_ids.strip(), body.ai_flock_reaction.strip(),
         body.ai_flock_context_messages, body.ai_flock_message_chars,

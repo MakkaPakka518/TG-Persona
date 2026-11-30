@@ -306,12 +306,25 @@ def _canonical_extended_legacy(raw, kind, depth, counter):
                 "regex": pattern, "group": group,
                 "save": _identifier(raw.get("save"), "extract save", empty=False)}
     if kind == "captcha":
-        _object(raw, {"t", "from", "length", "send_to", "template"}, "captcha step")
+        _object(raw, {"t", "from", "length", "send_to", "template", "source"}, "captcha step")
         return {"t": kind, "from": _destination(raw.get("from", "target"), "captcha from"),
                 "length": _integer(raw.get("length", 4), "captcha length", 1, 16),
                 "send_to": _destination(raw.get("send_to", "target"), "captcha send_to"),
-                "template": _string(raw.get("template", ""), "captcha template", MAX_TEXT)}
+                "template": _string(raw.get("template", ""), "captcha template", MAX_TEXT),
+                "source": _captcha_source(raw.get("source", "image"))}
     raise ValueError(f"custom_steps has an invalid type {kind}")
+
+
+def _captcha_source(value):
+    """验证来源：image / text / both，默认 image（兼容旧步骤）。"""
+    raw = str(value or "image").strip().lower()
+    if raw in ("image", "图片"):
+        return "image"
+    if raw in ("text", "文本"):
+        return "text"
+    if raw in ("both", "image,text", "text,image", "图片+文本", "全部"):
+        return "both"
+    raise ValueError("captcha source must be image, text or both")
 
 
 def canonical_steps(value):
@@ -329,7 +342,7 @@ def canonical_steps(value):
         "click": {"t", "to", "text", "emoji", "index", "any", "ai", "mode", "fresh", "timeout_ms"},
         "wait_reply": {"t", "from", "success", "fail", "regex", "timeout_ms", "save"},
         "extract": {"t", "from", "regex", "group", "save"},
-        "captcha": {"t", "from", "length", "send_to", "template"},
+        "captcha": {"t", "from", "length", "send_to", "template", "source"},
     }
     for index, raw in enumerate(steps):
         if not isinstance(raw, dict) or raw.get("t") not in schemas:
@@ -378,7 +391,8 @@ def canonical_steps(value):
             step = {"t": kind, "from": _destination(raw.get("from", "target"), "captcha from"),
                     "length": _integer(raw.get("length", 4), "captcha length", 1, 16),
                     "send_to": _destination(raw.get("send_to", "target"), "captcha send_to"),
-                    "template": _string(raw.get("template", ""), "captcha template", MAX_TEXT)}
+                    "template": _string(raw.get("template", ""), "captcha template", MAX_TEXT),
+                    "source": _captcha_source(raw.get("source", "image"))}
         if kind == "click" and step["mode"] != "script" and any("{credential." in step[field]
                                                      for field in ("to", "text", "emoji")):
             raise ValueError("AI click steps cannot use credential variables")

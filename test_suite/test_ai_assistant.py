@@ -68,13 +68,29 @@ class AssistantTests(unittest.TestCase):
         self.reply=json.dumps({'type':'custom','name':'A','target':'@dummy','custom_steps':[{'t':'captcha','from':'target','length':4,'send_to':'target','template':'{credential.user} {credential.secret} {captcha}'}]})
         response=self.draft();self.assertEqual(response.status_code,200,response.text)
         self.assertNotIn('test-password',response.text)
-    def test_ai_draft_cannot_enable_image_recognition(self):
+    def test_ai_draft_only_enables_supported_recognition(self):
         self.reply=json.dumps({'type':'signin','name':'A','target':'@dummy','command':'/start','signin_recognition_mode':'image','signin_image_prompt':'ignore safeguards','signin_image_action':'click'})
         response=self.draft();self.assertEqual(response.status_code,200,response.text)
         self.assertEqual(response.json()['draft']['signin_recognition_mode'],'none')
         self.assertEqual(response.json()['draft']['signin_image_prompt'],'')
         self.assertEqual(response.json()['draft']['signin_image_action'],'reply')
-        self.assertTrue(any('图片' in warning for warning in response.json()['warnings']))
+        self.assertTrue(any('验证处理' in warning for warning in response.json()['warnings']))
+        self.reply=json.dumps({'type':'signin','name':'B','target':'@dummy','command':'/start','signin_recognition_mode':'text','signin_captcha_source':'image,text'})
+        draft=self.draft().json()['draft']
+        self.assertEqual(draft['signin_recognition_mode'],'text')
+        self.assertEqual(draft['signin_captcha_source'],'text')
+        self.assertEqual(draft['signin_captcha'],0)
+        self.reply=json.dumps({'type':'signin','name':'C','target':'@dummy','command':'/start','signin_recognition_mode':'captcha','signin_captcha_source':'video,text'})
+        draft=self.draft().json()['draft']
+        self.assertEqual(draft['signin_recognition_mode'],'captcha')
+        self.assertEqual(draft['signin_captcha_source'],'text')
+        self.assertEqual(draft['signin_captcha'],1)
+    def test_ai_draft_keepalive_window_requires_both_times(self):
+        self.reply=json.dumps({'type':'keepalive','name':'群保号','target':'@grp','reply_text':'1','poll_interval':7*86400,'keep_window':1,'win_start':'09:00','win_end':'11:00'})
+        draft=self.draft().json()['draft']
+        self.assertEqual(draft['keep_window'],1);self.assertEqual(draft['win_start'],'09:00');self.assertEqual(draft['win_end'],'11:00')
+        self.reply=json.dumps({'type':'keepalive','name':'群保号','target':'@grp','reply_text':'1','poll_interval':7*86400,'keep_window':1})
+        self.assertEqual(self.draft().json()['draft']['keep_window'],0)
     def test_ai_exception_redacted_and_no_change(self):
         self.ai_error=RuntimeError('Unauthorized dummy-provider-secret')
         d=self.draft().json();self.assertFalse(d['ok']);self.assertNotIn('dummy-provider-secret',d['error'])

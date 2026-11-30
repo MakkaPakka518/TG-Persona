@@ -87,11 +87,21 @@ run(slice('// ---------- 输入框防浏览器自动填充','// ---------- 数�
 run(slice('// ---------- 数字步进','// ---------- 思考指示'));
 run(slice('function thinkingHTML(label){','function goTab(t){'));
 run(slice('function editAutoItem(id){','function pickGrabAct(v){'));
+run(js.split('\n').find(line=>line.startsWith('const AI_TASK_FIELDS=')));
+run(js.split('\n').find(line=>line.startsWith('const AI_LABELS=')));
+run(js.split('\n').find(line=>line.startsWith('const AI_TEXT_FIELDS=')));
+run(slice('function readableCustomSteps(value){','function readableAIDraft(d){'));
+run(slice('function normalizeDraftRecognition(draft){','function applyDraftToForm(d){'));
 run(slice('function openAutoForm(type){','async function toggleAuto(id){'));
 function prepareSignin(overrides={}){
   run("cancelAutoEdit('signin')");
   element('#sName').value='假签到任务';element('#sTarget').value='@dummy_bot';element('#sCmd').value='/sign';
   for(const [id,value] of Object.entries(overrides))element(id).value=value;
+}
+function prepareKeepalive(){
+  run("cancelAutoEdit('keepalive')");
+  element('#kName').value='群保号';element('#kTarget').value='@grp';element('#kText').value='1';
+  element('#kEvery').value='7';element('#kUnit').value='86400';element('#kDel').value='3';
 }
 function editSignin(delays={}){
   context.signinInput={id:42,type:'signin',name:'假签到任务',target:'@dummy_bot',command:'/sign',win_start:'08:00',win_end:'12:00',enabled:0,...delays};
@@ -516,7 +526,7 @@ async function test(name,fn){
       for(const id of ['#sIsChat','#sClickBtn'])element(id).checked=true;element('#sRecognitionMode').value='captcha';
       let request;context.api=async(p,o)=>{request=[p,o];return {}};await run("saveAuto('signin')");
       assert.strictEqual(request[0],editing?'/api/autos/42':'/api/autos');assert.strictEqual(request[1].method,editing?'PUT':'POST');
-      const expected={type:'signin',name:'完整任务',target:'@dummy_bot',command:'/checkin',icon_url:'https://dummy.invalid/icon.png',is_chat:1,win_start:'09:00',win_end:'10:00',signin_independent:0,signin_second_enabled:0,signin_second_start:'12:00',signin_second_end:'12:30',click_btn:1,btn_text:'签到',btn_emoji:'✅',click_times:3,click_interval:500,refresh_buttons:0,button_mode:'script',popup_success_kw:'',popup_fail_kw:'',command_delay:0,button_delay:2.7,result_delay:delay,result_timeout:timeout,success_kw:'成功',fail_kw:'明确失败',points_pat:'积分:(\\d+)',retries:0,signin_recognition_mode:'captcha',signin_image_prompt:run('DEFAULT_SIGNIN_IMAGE_PROMPT'),signin_image_action:'reply',signin_captcha:1};
+      const expected={type:'signin',name:'完整任务',target:'@dummy_bot',command:'/checkin',icon_url:'https://dummy.invalid/icon.png',is_chat:1,win_start:'09:00',win_end:'10:00',signin_independent:0,signin_second_enabled:0,signin_second_start:'12:00',signin_second_end:'12:30',click_btn:1,btn_text:'签到',btn_emoji:'✅',click_times:3,click_interval:500,refresh_buttons:0,button_mode:'script',popup_success_kw:'',popup_fail_kw:'',command_delay:0,button_delay:2.7,result_delay:delay,result_timeout:timeout,success_kw:'成功',fail_kw:'明确失败',points_pat:'积分:(\\d+)',retries:0,signin_recognition_mode:'captcha',signin_image_prompt:run('DEFAULT_SIGNIN_IMAGE_PROMPT'),signin_image_action:'reply',signin_captcha_source:'image',signin_captcha:1};
       if(editing)expected.enabled=0;assert.deepStrictEqual(JSON.parse(request[1].body),expected);
     }
   });
@@ -1119,7 +1129,7 @@ async function test(name,fn){
   await test('六类步骤卡展示全部新类型，秒数精确转成毫秒并可排序删除',async()=>{
     ex("setVisualSteps('[]')");for(const type of ['send','wait','click','wait_reply','extract','captcha'])ex("fillStep('"+type+"')");
     let list=JSON.parse(q('#cSteps').value);assert.deepStrictEqual(list.map(step=>step.t),['send','wait','click','wait_reply','extract','captcha']);
-    assert.deepStrictEqual(q('#stepCards').children.map(card=>card.children[0].textContent),['第 1 步 · 发一句话','第 2 步 · 等一会儿','第 3 步 · 点一下按钮','第 4 步 · 等对方回复','第 5 步 · 从回复里取内容','第 6 步 · 识别验证码/图片']);
+    assert.deepStrictEqual(q('#stepCards').children.map(card=>card.children[0].textContent),['第 1 步 · 发一句话','第 2 步 · 等一会儿','第 3 步 · 点一下按钮','第 4 步 · 等对方回复','第 5 步 · 从回复里取内容','第 6 步 · 识别验证码/文本题']);
     const waitInput=q('#stepCards').children[1].children[2].children[0];waitInput.value='0.125';waitInput.listeners.input();assert.strictEqual(JSON.parse(q('#cSteps').value)[1].ms,125);
     ex('moveStep(visualSteps,1,1)');assert.strictEqual(JSON.parse(q('#cSteps').value)[2].ms,125);ex('removeStep(visualSteps,2)');assert.strictEqual(JSON.parse(q('#cSteps').value).length,5);
   });
@@ -2564,6 +2574,108 @@ async function test(name,fn){
     assert((html.match(/ringHTML\(/g)||[]).length>=3);
     assert(html.includes('.tg-login-loading .ringx{color:var(--acc)}'));
     assert(html.includes('btn.innerHTML=ringHTML(20)'));
+  });
+  await test('签到表单改名为验证处理并新增文本验证与默认图片来源',async()=>{
+    assert(html.includes('<label for="sRecognitionMode">验证处理</label>'));
+    assert(!html.includes('<label for="sRecognitionMode">图片处理</label>'));
+    const select=html.match(/<select id="sRecognitionMode">([\s\S]*?)<\/select>/)[1];
+    assert(select.includes('<option value="text">文本验证（数学题 / 文字题）</option>'));
+    assert(select.includes('<option value="captcha">验证码识别</option>'));
+    assert(select.includes('<option value="image">图片识别并回复物体名称</option>'));
+    assert(html.includes('<input type="checkbox" id="sSourceImage" checked>'));
+    assert(html.includes('<input type="checkbox" id="sSourceText">'));
+    prepareSignin();assert.strictEqual(element('#sSourceImage').checked,true);
+    assert.strictEqual(element('#sSourceText').checked,false);
+  });
+  await test('文本验证模式保存文本来源且关闭旧验证码开关',async()=>{
+    prepareSignin();element('#sRecognitionMode').value='text';element('#sSourceText').checked=true;
+    let request;context.api=async(p,o)=>{request=[p,o];return {}};await run("saveAuto('signin')");
+    const body=JSON.parse(request[1].body);
+    assert.strictEqual(body.signin_recognition_mode,'text');
+    assert.strictEqual(body.signin_captcha_source,'text');
+    assert.strictEqual(body.signin_captcha,0);
+  });
+  await test('验证码识别按勾选提交图片文本来源，都不勾回退图片',async()=>{
+    for(const [image,text,expected] of [[true,false,'image'],[false,true,'text'],[true,true,'image,text'],[false,false,'image']]){
+      prepareSignin();element('#sRecognitionMode').value='captcha';element('#sSourceImage').checked=image;element('#sSourceText').checked=text;
+      let request;context.api=async(p,o)=>{request=[p,o];return {}};await run("saveAuto('signin')");
+      const body=JSON.parse(request[1].body);
+      assert.strictEqual(body.signin_captcha_source,expected);
+      assert.strictEqual(body.signin_captcha,1);
+    }
+  });
+  await test('旧签到任务没有来源字段时按图片回填且不显示来源勾选',async()=>{
+    editSignin({signin_recognition_mode:'captcha'});
+    assert.strictEqual(element('#sSourceImage').checked,true);
+    assert.strictEqual(element('#sSourceText').checked,false);
+    assert.strictEqual(element('#sCaptchaSourceWrap').classList.contains('hidden'),false);
+    editSignin({signin_recognition_mode:'none'});
+    assert.strictEqual(element('#sCaptchaSourceWrap').classList.contains('hidden'),true);
+    editSignin({signin_recognition_mode:'text'});
+    assert.strictEqual(element('#sSourceText').checked,true);
+    assert.strictEqual(element('#sSourceImage').checked,false);
+  });
+  await test('签到摘要显示文本验证与图片加文本来源',async()=>{
+    context.autoInput={type:'signin',target:'@b',command:'/sign',signin_recognition_mode:'text'};
+    assert(run('autoDesc(autoInput)').includes('· 文本验证'));
+    context.autoInput={type:'signin',target:'@b',command:'/sign',signin_recognition_mode:'captcha',signin_captcha_source:'image,text'};
+    assert(run('autoDesc(autoInput)').includes('验证码识别（图片+文本）'));
+  });
+  await test('步骤编辑器验证来源默认图片且旧步骤不需要该字段',async()=>{
+    assert.strictEqual(run('STEP_HINTS.captcha.source'),'image');
+    assert.strictEqual(ex("stepIssue([{t:'captcha',from:'target',length:4,send_to:'target',template:'{captcha}'}],true)"),'');
+    assert.strictEqual(ex("stepIssue([{t:'captcha',from:'target',length:4,send_to:'target',template:'{captcha}',source:'both'}],true)"),'');
+    assert(ex("stepIssue([{t:'captcha',from:'target',length:4,send_to:'target',template:'{captcha}',source:'video'}],true)").includes('验证来源'));
+    ex("setVisualSteps('[{\"t\":\"wait\",\"ms\":1}]')");ex("fillStep('captcha')");
+    const step=JSON.parse(q('#cSteps').value)[1];assert.strictEqual(step.source,'image');
+  });
+  await test('步骤摘要显示验证来源中文说明',async()=>{
+    const text=run("readableCustomSteps(JSON.stringify([{t:'captcha',from:'target',send_to:'target',template:'{captcha}',source:'both'}]))");
+    assert(text.includes('图片+文本'));
+    const legacy=run("readableCustomSteps(JSON.stringify([{t:'captcha',from:'target',send_to:'target',template:'{captcha}'}]))");
+    assert(legacy.includes('图片 ·'));
+  });
+  await test('AI 建任务字段表支持验证处理与来源',async()=>{
+    assert(run('AI_LABELS.signin_recognition_mode')==='验证处理');
+    assert(run('AI_TASK_FIELDS.includes("signin_captcha_source")'));
+    assert(run('AI_TEXT_FIELDS.includes("signin_captcha_source")'));
+    assert.strictEqual(run("normalizeDraftRecognition({type:'signin',signin_recognition_mode:'text'}).signin_captcha_source"),'text');
+    const kept=run("normalizeDraftRecognition({type:'signin',signin_recognition_mode:'captcha',signin_captcha_source:'image,text'})");
+    assert.strictEqual(kept.signin_captcha_source,'image,text');assert.strictEqual(kept.signin_captcha,1);
+    assert.strictEqual(run("normalizeDraftRecognition({type:'signin'}).signin_recognition_mode"),'none');
+  });
+  await test('群聊保号默认不随机，开启后保存时间段',async()=>{
+    prepareKeepalive();
+    const requests=[];context.api=async(p,o)=>{requests.push([p,JSON.parse(o.body)]);return {}};
+    await run("saveAuto('keepalive')");
+    const plain=requests.find(item=>item[0]==='/api/autos')[1];
+    assert.strictEqual(plain.keep_window,0);assert.strictEqual(plain.win_start,'');assert.strictEqual(plain.win_end,'');
+    prepareKeepalive();element('#kWinOn').checked=true;element('#kWinStart').value='09:00';element('#kWinEnd').value='11:30';
+    const requests2=[];context.api=async(p,o)=>{requests2.push([p,JSON.parse(o.body)]);return {}};await run("saveAuto('keepalive')");
+    const saved=requests2.find(item=>item[0]==='/api/autos')[1];
+    assert.strictEqual(saved.keep_window,1);
+    assert.strictEqual(saved.win_start,'09:00');assert.strictEqual(saved.win_end,'11:30');
+  });
+  await test('群聊保号时间段缺失倒置或间隔不足一天时拒绝提交',async()=>{
+    for(const [every,start,end] of [['7','09:00',''],['7','','11:30'],['7','12:00','09:00'],['6','09:00','11:00']]){
+      prepareKeepalive();element('#kWinOn').checked=true;element('#kEvery').value=every;
+      if(every==='6')element('#kUnit').value='3600';
+      element('#kWinStart').value=start;element('#kWinEnd').value=end;
+      let sent=0;context.api=async()=>{sent++;return {}};await run("saveAuto('keepalive')");
+      assert.strictEqual(sent,0,'时间段不合法时不能提交');
+    }
+  });
+  await test('群聊保号回填并显示随机时间段',async()=>{
+    context.keepaliveInput={id:7,type:'keepalive',name:'群保号',target:'@grp',reply_text:'1',poll_interval:7*86400,keep_window:1,win_start:'20:00',win_end:'22:00',cooldown:3,enabled:1};
+    run('autos=[keepaliveInput];editAutoItem(7)');
+    assert.strictEqual(element('#kWinOn').checked,true);
+    assert.strictEqual(element('#kWinStart').value,'20:00');assert.strictEqual(element('#kWinEnd').value,'22:00');
+    assert(run('autoDesc(keepaliveInput)').includes('随机时段 20:00–22:00'));
+    context.keepaliveInput.keep_window=0;
+    assert(!run('autoDesc(keepaliveInput)').includes('随机时段'));
+    run("cancelAutoEdit('keepalive')");
+    assert.strictEqual(element('#kWinOn').checked,false);
+    assert.strictEqual(element('#kWinStart').value,'09:00');
   });
   const declared=(fs.readFileSync(__filename,'utf8').match(/^\s*await test\(/gm)||[]).length;
   if(failures.length)throw new Error('前端回归失败 '+failures.length+' 项：'+failures.map(([n])=>n).join('；'));
