@@ -1238,6 +1238,8 @@ html[data-palette="capsule"][data-theme="dark"]{
 .uiv-sw:active::after{width:22px}
 
 /* ---------- 账号限流冷却条 ---------- */
+.fb-ico svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;animation:fbSpin 6s linear infinite}
+@keyframes fbSpin{to{transform:rotate(360deg)}}
 .flood-bar{display:flex;align-items:center;gap:9px;margin:10px 0 0;padding:8px 11px;border-radius:12px;
   border:1px solid var(--acc-border,rgba(143,125,255,.35));background:var(--acc-soft);color:var(--txt);
   font-size:12.5px;position:relative;overflow:hidden}
@@ -1260,7 +1262,8 @@ html[data-palette="capsule"][data-theme="dark"]{
 .dev-empty{padding:14px;text-align:center;font-size:12px;color:var(--dim);border:1px dashed var(--hair2);border-radius:12px}
 .dev-item{display:flex;align-items:center;gap:10px;padding:10px 11px;border:1px solid var(--hair2);border-radius:12px;background:var(--panel2)}
 .dev-item.self{border-color:var(--acc-border,rgba(143,125,255,.4));background:var(--acc-soft)}
-.dev-ico{flex:none;width:30px;height:30px;display:grid;place-items:center;border-radius:9px;background:rgba(255,255,255,.05);color:var(--acc);font-size:14px}
+.dev-ico{flex:none;width:30px;height:30px;display:grid;place-items:center;border-radius:9px;background:rgba(255,255,255,.05);color:var(--acc)}
+.dev-ico svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 .dev-main{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}
 .dev-name{font-size:12.5px;font-weight:650;color:var(--txt);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .dev-name em{font-style:normal;font-size:10px;padding:1px 6px;border-radius:999px;background:var(--acc-soft);color:var(--acc);border:1px solid var(--acc-border,rgba(143,125,255,.35))}
@@ -1852,7 +1855,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       </div>
     </div>
     <div class="flood-bar hidden" id="floodBar" role="status" aria-live="polite">
-      <span class="fb-ico">⏳</span>
+      <span class="fb-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/></svg></span>
       <span class="fb-text"><b id="floodLabel">账号限流冷却</b><small id="floodTime">--</small></span>
       <span class="fb-track"><i id="floodFill"></i></span>
     </div>
@@ -10363,12 +10366,20 @@ function fmtAgo(ts){
   if(diff<86400)return Math.floor(diff/3600)+' 小时前';
   return Math.floor(diff/86400)+' 天前';
 }
+/* 设备图标：lucide 线性图标（内联 SVG，跟随 --acc，不用 emoji） */
+const DEV_ICONS={
+  phone:'<rect x="5" y="2" width="14" height="20" rx="2.5"/><path d="M11 18.5h2"/>',
+  desktop:'<rect x="2" y="3" width="20" height="14" rx="2.5"/><path d="M8 21h8M12 17v4"/>',
+  globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.4 4 5.6 4 9s-1.4 6.6-4 9c-2.6-2.4-4-5.6-4-9s1.4-6.6 4-9z"/>',
+  radio:'<circle cx="12" cy="12" r="2"/><path d="M7.8 16.2a6 6 0 0 1 0-8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 19.1a10 10 0 0 1 0-14.2M19.1 4.9a10 10 0 0 1 0 14.2"/>'
+};
 function deviceIcon(platform){
   const p=String(platform||'').toLowerCase();
-  if(p.includes('android')||p.includes('ios')||p.includes('iphone'))return '📱';
-  if(p.includes('windows')||p.includes('mac')||p.includes('linux'))return '💻';
-  if(p.includes('web')||p.includes('browser'))return '🌐';
-  return '📡';
+  let key='radio';
+  if(p.includes('android')||p.includes('ios')||p.includes('iphone')||p.includes('ipad'))key='phone';
+  else if(p.includes('windows')||p.includes('mac')||p.includes('linux'))key='desktop';
+  else if(p.includes('web')||p.includes('browser'))key='globe';
+  return '<svg viewBox="0 0 24 24" aria-hidden="true">'+DEV_ICONS[key]+'</svg>';
 }
 async function loadDevices(manual){
   const box=$('#devList'); if(!box)return;
