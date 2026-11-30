@@ -352,6 +352,14 @@ class ButtonPickTests(unittest.TestCase):
 
     def test_callback_button_has_no_url(self):
         self.assertEqual(cf_signin._button_url(self.Btn("签到")), "")
+    def test_url_from_layer229_type_webview(self):
+        btn = SimpleNamespace(text="签到", type=SimpleNamespace(url="https://x.test/web"))
+        self.assertEqual(cf_signin._button_url(btn), "https://x.test/web")
+
+    def test_kind_shows_inner_type(self):
+        btn = SimpleNamespace(text="签到", type=SimpleNamespace(url=""))
+        self.assertTrue(cf_signin._button_kind(btn).endswith("SimpleNamespace"))
+
 
 if __name__ == '__main__':
     unittest.main()

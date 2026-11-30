@@ -612,16 +612,30 @@ def install_env(target, log, base_dir=""):
 
 # ---------------- Telegram 侧 ----------------
 
+def _button_kind(button):
+    """把按钮内部真正的类型名带出来（新图层是 KeyboardInlineButton + type 子对象）。"""
+    inner = getattr(button, "type", None) or getattr(button, "button", None)
+    name = type(button).__name__
+    if inner is not None:
+        name = "%s/%s" % (name, type(inner).__name__)
+    return name
+
+
 def _button_url(button):
-    """尽量从各种按钮对象里抠出网页地址（web_app / simple webview / url）。"""
-    value = getattr(button, "url", None)
-    if isinstance(value, str) and value.startswith("http"):
-        return value
-    for attr in ("button", "web_app", "webview"):
+    """尽量从各种按钮对象里抠出网页地址（webview / simple webview / url）。"""
+    candidates = [button]
+    for attr in ("button", "web_app", "webview", "type"):
         nested = getattr(button, attr, None)
-        inner = getattr(nested, "url", None)
-        if isinstance(inner, str) and inner.startswith("http"):
-            return inner
+        if nested is not None:
+            candidates.append(nested)
+            for deep in ("button", "web_app", "webview", "type"):
+                deeper = getattr(nested, deep, None)
+                if deeper is not None:
+                    candidates.append(deeper)
+    for item in candidates:
+        value = getattr(item, "url", None)
+        if isinstance(value, str) and value.startswith("http"):
+            return value
     return ""
 
 
@@ -684,7 +698,7 @@ async def _find_webapp_button(client, target, log, allow_click=True):
             for button in _iter_buttons(message):
                 label = str(getattr(button, "text", "") or "")
                 url = _button_url(button)
-                kind = type(button).__name__
+                kind = _button_kind(button)
                 if text or url:
                     key = (int(getattr(message, "id", 0) or 0), label, url, kind)
                     if key not in seen:
