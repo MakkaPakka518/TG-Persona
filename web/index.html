@@ -1270,6 +1270,24 @@ html[data-palette="capsule"][data-theme="dark"]{
 .dev-name{font-size:12.5px;font-weight:650;color:var(--txt);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .dev-name em{font-style:normal;font-size:10px;padding:1px 6px;border-radius:999px;background:var(--acc-soft);color:var(--acc);border:1px solid var(--acc-border,rgba(143,125,255,.35))}
 .dev-meta{font-size:10.5px;color:var(--dim);line-height:1.45;overflow-wrap:anywhere}
+/* 出口 IP：节点列表 */
+.pxy-now{display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:12px;border:1px solid var(--acc-border,rgba(143,125,255,.35));background:var(--acc-soft);margin-bottom:10px}
+.pxy-now span{font-size:11px;color:var(--dim)}
+.pxy-now b{font-size:12.5px;color:var(--acc);font-weight:650;overflow-wrap:anywhere}
+.pxy-list{display:flex;flex-direction:column;gap:8px}
+.pxy-row{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:12px;border:1px solid var(--hair2);background:rgba(255,255,255,.02);cursor:pointer;transition:.2s}
+.pxy-row.on{border-color:var(--acc-border,rgba(143,125,255,.45));background:var(--acc-soft)}
+.pxy-ico{flex:none;width:28px;height:28px;display:grid;place-items:center;border-radius:9px;background:rgba(255,255,255,.05);color:var(--acc)}
+.pxy-ico svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.pxy-main{min-width:0;flex:1}
+.pxy-name{font-size:12.5px;font-weight:650;color:var(--txt);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.pxy-name em{font-style:normal;font-size:10px;padding:1px 6px;border-radius:999px;background:var(--acc-soft);color:var(--acc);border:1px solid var(--acc-border,rgba(143,125,255,.35))}
+.pxy-addr{font-size:10.5px;color:var(--dim);overflow-wrap:anywhere}
+.pxy-ops{flex:none;display:flex;gap:6px}
+.pxy-ops button{height:26px;padding:0 9px;border-radius:8px;border:1px solid var(--hair2);background:transparent;color:var(--dim);font-size:11px;cursor:pointer;transition:.2s}
+.pxy-ops button:hover{color:var(--txt);border-color:var(--acc-border,rgba(143,125,255,.35))}
+.pxy-ops .pxy-del:hover{color:#ff8a8a;border-color:rgba(255,120,120,.45)}
+.pxy-add{margin-top:14px;padding-top:12px;border-top:1px solid var(--hair2)}
 /* 踢出：参考 uiverse.io/vinodjangid07/smart-emu-83 的圆形图标按钮，悬停展开文字 */
 .dev-kick{flex:none;display:inline-flex;align-items:center;gap:0;height:32px;padding:0 8px;border-radius:16px;border:1px solid var(--hair2);
   background:rgba(255,90,90,.08);color:#ff8a8a;cursor:pointer;font-size:11px;font-weight:600;overflow:hidden;transition:.28s}
@@ -3349,6 +3367,29 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           </div>
           <div id="devList" class="dev-list"><div class="dev-empty">展开后自动读取…</div></div>
           <div class="hint">「本面板」那一条不能踢；踢掉别的设备后如果 Telegram 提示新登录，说明有脚本正在反复登录。</div>
+        </div>
+      </div>
+      <div class="fold sub-fold">
+        <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.4 4 5.6 4 9s-1.4 6.6-4 9c-2.6-2.4-4-5.6-4-9s1.4-6.6 4-9"/></svg>出口 IP</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+        <div class="fold-b">
+          <div class="pxy-now"><span>当前出口</span><b id="pxyNow">-</b></div>
+          <div id="pxyList" class="pxy-list"><div class="dev-empty">展开后自动读取…</div></div>
+          <div class="pxy-add">
+            <div class="flex">
+              <div><label for="pAddName">备注名</label><input type="text" id="pAddName" placeholder="香港 SOCKS5" maxlength="40"></div>
+              <div><label for="pAddType">类型</label><select id="pAddType"><option value="socks5">SOCKS5</option><option value="socks4">SOCKS4</option><option value="http">HTTP</option></select></div>
+            </div>
+            <div class="flex">
+              <div><label for="pAddHost">地址</label><input type="text" id="pAddHost" placeholder="1.2.3.4 或 域名" maxlength="120"></div>
+              <div><label for="pAddPort">端口</label><input type="text" id="pAddPort" inputmode="numeric" placeholder="1080" maxlength="5"></div>
+            </div>
+            <div class="flex">
+              <div><label for="pAddUser">用户名(选填)</label><input type="text" id="pAddUser" maxlength="80"></div>
+              <div><label for="pAddPass">密码(选填)</label><input type="password" id="pAddPass" autocomplete="new-password" maxlength="200"></div>
+            </div>
+            <button class="btn" type="button" style="margin-top:10px" onclick="addProxyNode()">添加节点</button>
+          </div>
+          <div class="hint">节点保存在服务器上，所有账号共用一个出口。「本机 IP」= VPS 直接出口，不挂代理，和升级前一样。<br>换出口后要在账号页重新连接（或重启服务）才对 Telegram 生效；手机建议挂同一个节点，免得两处 IP 差太远被风控。</div>
         </div>
       </div>
       <div class="fold sub-fold">
@@ -10092,7 +10133,7 @@ async function loadSettings(){
     if(s.theme_color)applyThemeColor(s.theme_color,false);
     if(s.ui_component&&!localStorage.getItem('tgp_component'))applyComponent(s.ui_component,false);
     renderThemeColor();
-    loadTz();loadSessions();loadDevices();loadAIProviders();loadWaterAIJobs();loadFlockActive();loadFlockSkill();loadKnowledge();loadAIUsage();loadAutoBackup();loadOwnerAISettings();
+    loadTz();loadSessions();loadDevices();loadProxy();loadAIProviders();loadWaterAIJobs();loadFlockActive();loadFlockSkill();loadKnowledge();loadAIUsage();loadAutoBackup();loadOwnerAISettings();
   }catch(e){}
 }
 async function saveSettings(){
@@ -10393,6 +10434,89 @@ function deviceIcon(row){
   else if(/web|makka/.test(all))key='browser';
   else key='radio';
   return '<svg viewBox="0 0 24 24" aria-hidden="true">'+DEV_ICONS[key]+'</svg>';
+}
+let proxyNodes=[], proxyActiveId='';
+function proxyNodeIcon(type){
+  const t=String(type||'').toLowerCase();
+  if(t==='http')return '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.4 4 5.6 4 9s-1.4 6.6-4 9c-2.6-2.4-4-5.6-4-9s1.4-6.6 4-9"/></svg>';
+  return '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.01M7 17.5h.01"/></svg>';
+}
+async function loadProxy(){
+  const box=$('#pxyList'); if(!box)return;
+  try{
+    const d=await api('/api/proxy');
+    proxyNodes=d.nodes||[]; proxyActiveId=d.active||'';
+    $('#pxyNow').textContent=d.active_label||'本机 IP（VPS 直连）';
+    box.replaceChildren();
+    const mk=(id,name,addr,type)=>{
+      const row=document.createElement('div');
+      row.className='pxy-row'+(id===proxyActiveId?' on':'');
+      row.innerHTML='<div class="pxy-ico">'+proxyNodeIcon(type)+'</div>'+
+        '<div class="pxy-main"><div class="pxy-name">'+esc(name)+(id===proxyActiveId?'<em>当前</em>':'')+'</div><div class="pxy-addr">'+esc(addr)+'</div></div>';
+      const ops=document.createElement('div'); ops.className='pxy-ops';
+      const t=document.createElement('button'); t.type='button'; t.textContent='测速';
+      t.onclick=(ev)=>{ev.stopPropagation();testProxyNode(id)};
+      ops.appendChild(t);
+      if(id){
+        const del=document.createElement('button'); del.type='button'; del.className='pxy-del'; del.textContent='删除';
+        del.onclick=(ev)=>{ev.stopPropagation();delProxyNode(id)};
+        ops.appendChild(del);
+      }
+      row.appendChild(ops);
+      row.onclick=()=>setProxyActive(id);
+      return row;
+    };
+    box.appendChild(mk('','本机 IP（VPS 直连）','不挂代理，用服务器的真实出口','local'));
+    for(const n of proxyNodes){
+      const addr=n.type+'://'+n.host+':'+n.port+(n.user?' · 认证 '+n.user:'');
+      box.appendChild(mk(n.id,n.name||n.host,addr,n.type));
+    }
+    if(!proxyNodes.length){
+      const tip=document.createElement('div'); tip.className='hint'; tip.textContent='还没有节点，填下面表单加一个 SOCKS5。';
+      box.appendChild(tip);
+    }
+  }catch(e){ box.innerHTML='<div class="dev-empty">'+esc(e&&e.message?e.message:'读取失败')+'</div>'; }
+}
+async function setProxyActive(id){
+  try{
+    const d=await api('/api/proxy/active',{method:'POST',body:JSON.stringify({id:id||''})});
+    proxyActiveId=d.active||''; $('#pxyNow').textContent=d.label||'-';
+    loadProxy(); toast(id?'出口已切换到 '+d.label:'出口已切回本机 IP');
+  }catch(e){toast(e&&e.message?e.message:'切换失败',1)}
+}
+async function testProxyNode(id){
+  toast('测出口中…');
+  try{
+    const d=await api('/api/proxy/test',{method:'POST',body:JSON.stringify({id:id||''})});
+    toast('出口 '+d.ip+' · '+d.ms+'ms');
+  }catch(e){toast(e&&e.message?e.message:'测试失败',1)}
+}
+async function saveProxyNodes(list,okMsg){
+  try{
+    await api('/api/proxy/nodes',{method:'POST',body:JSON.stringify({nodes:list})});
+    if(okMsg)toast(okMsg);
+    loadProxy();
+  }catch(e){toast(e&&e.message?e.message:'保存失败',1)}
+}
+function addProxyNode(){
+  const name=($('#pAddName').value||'').trim();
+  const host=($('#pAddHost').value||'').trim();
+  const port=($('#pAddPort').value||'').trim();
+  if(!host)return toast('先填节点地址',1);
+  if(!/^[0-9]{1,5}$/.test(port))return toast('端口要填数字',1);
+  const node={id:'',name:name||host,type:$('#pAddType').value,host:host,port:+port,
+    user:($('#pAddUser').value||'').trim(),pass:$('#pAddPass').value||''};
+  const list=proxyNodes.map(n=>({id:n.id,name:n.name,type:n.type,host:n.host,port:n.port,user:n.user,pass:''}));
+  list.push(node);
+  api('/api/proxy/nodes',{method:'POST',body:JSON.stringify({nodes:list})}).then(()=>{
+    ['pAddName','pAddHost','pAddPort','pAddUser','pAddPass'].forEach(k=>{const el=$('#'+k);if(el)el.value=''});
+    toast('节点已添加'); loadProxy();
+  }).catch(e=>toast(e&&e.message?e.message:'添加失败',1));
+}
+function delProxyNode(id){
+  if(!window.confirm('删除这个出口节点？'))return;
+  const list=proxyNodes.filter(n=>n.id!==id).map(n=>({id:n.id,name:n.name,type:n.type,host:n.host,port:n.port,user:n.user,pass:''}));
+  saveProxyNodes(list,'节点已删除');
 }
 async function loadDevices(manual){
   const box=$('#devList'); if(!box)return;

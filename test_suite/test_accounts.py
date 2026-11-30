@@ -30,9 +30,10 @@ class FakeTelegramClient:
     simultaneous = 0
     max_simultaneous = 0
 
-    def __init__(self, session, api_id, api_hash):
+    def __init__(self, session, api_id, api_hash, proxy=None, **kwargs):
         self.session = session
         self.api_id, self.api_hash = api_id, api_hash
+        self.proxy = proxy
         self.connected = False
         self.handlers = []
         self.codes, self.signins, self.sent = [], [], []

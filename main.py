@@ -36,6 +36,7 @@ import os
 import gzip
 import subprocess
 import hashlib
+from urllib.parse import quote
 import hmac
 import csv
 import difflib
@@ -604,7 +605,7 @@ GLOBAL_SETTING_KEYS = {"tz", "theme", "theme_color", "ui_component", "theme_defa
 
 def setting_db(key):
     # Do not duplicate AI/OCR/notification config or panel secrets into profiles.
-    if key in GLOBAL_SETTING_KEYS or key.startswith(("panel_", "notify_", "ai_")):
+    if key in GLOBAL_SETTING_KEYS or key.startswith(("panel_", "notify_", "ai_", "proxy_")):
         return conn
     return get_account_db()
 
@@ -1012,6 +1013,128 @@ def notify_event(kind, name, detail="", force=False):
     if get_setting("notify_digest", "0") == "1":
         notify_digest_record("fail", name, detail)
     send_notify(f"{'✅' if kind=='success' else '❌'} {name}", detail)
+
+
+PROXY_TYPES = ("socks5", "socks4", "http")
+PROXY_MAX_NODES = 20
+
+
+def proxy_nodes():
+    """出口节点列表（项目级，存全局 settings）：[{id,name,type,host,port,user,pass}]。"""
+    try:
+        raw = json.loads(get_setting("proxy_nodes", "") or "[]")
+    except Exception:
+        raw = []
+    nodes = []
+    for item in raw if isinstance(raw, list) else []:
+        if not isinstance(item, dict):
+            continue
+        host = str(item.get("host") or "").strip()
+        port = str(item.get("port") or "").strip()
+        if not re.fullmatch(r"[0-9]{1,5}", port) or not 0 < int(port) < 65536:
+            continue
+        ptype = str(item.get("type") or "socks5").strip().lower()
+        if ptype not in PROXY_TYPES:
+            ptype = "socks5"
+        nodes.append({
+            "id": str(item.get("id") or "")[:32],
+            "name": str(item.get("name") or host)[:40],
+            "type": ptype,
+            "host": host[:120],
+            "port": int(port),
+            "user": str(item.get("user") or "")[:80],
+            "pass": str(item.get("pass") or "")[:200],
+        })
+    return nodes[:PROXY_MAX_NODES]
+
+
+def proxy_active_id():
+    return (get_setting("proxy_active", "") or "").strip()
+
+
+def proxy_active_node():
+    """当前选中的出口节点；空 = 走本机 IP（VPS 直接出口，不用代理）。"""
+    active = proxy_active_id()
+    if not active:
+        return None
+    for node in proxy_nodes():
+        if node["id"] == active:
+            return node
+    return None
+
+
+def tg_proxy(node=None, use_active=True):
+    """Telethon 的 proxy 参数；未选节点（或节点失效）返回 None = 本机 IP 直连。"""
+    cfg = node if node is not None else (proxy_active_node() if use_active else None)
+    if not cfg:
+        return None
+    proxy = {"proxy_type": cfg["type"], "addr": cfg["host"], "port": int(cfg["port"]), "rdns": True}
+    if cfg.get("user"):
+        proxy["username"] = cfg["user"]
+        proxy["password"] = cfg.get("pass") or ""
+    return proxy
+
+
+def proxy_label():
+    node = proxy_active_node()
+    if not node:
+        return "本机 IP（VPS 直连）"
+    return "%s · %s:%d" % (node["name"], node["host"], node["port"])
+
+
+def proxy_url(node):
+    auth = ""
+    if node.get("user"):
+        auth = "%s:%s@" % (node["user"], quote(node.get("pass") or "", safe=""))
+    return "%s://%s%s:%d" % (node["type"], auth, node["host"], int(node["port"]))
+
+
+PROXY_IP_ENDPOINTS = ("https://api.ipify.org", "https://ifconfig.me/ip", "https://ip.sb", "http://ip-api.com/line/?fields=query")
+
+
+def _pick_ip(text):
+    match = re.search(r"\b(?:\d{1,3}\.){3}\d{1,3}\b|\b[0-9a-f:]{6,}\b", text or "", re.I)
+    return match.group(0) if match else ""
+
+
+async def proxy_exit_ip(node=None):
+    """探测出口 IP：node 为空时测 VPS 本机出口，否则经该节点读取。"""
+    started = time.time()
+    if not node:
+        errors = []
+        async with httpx.AsyncClient(timeout=12, follow_redirects=True) as client:
+            for url in PROXY_IP_ENDPOINTS:
+                try:
+                    resp = await client.get(url)
+                    ip = _pick_ip(resp.text)
+                    if resp.status_code == 200 and ip:
+                        return ip, int((time.time() - started) * 1000)
+                    errors.append("%s → HTTP %s" % (url, resp.status_code))
+                except Exception as error:
+                    errors.append("%s → %s" % (url, str(error)[:60]))
+        raise RuntimeError("读不到本机出口 IP：" + "；".join(errors[:3]))
+    try:
+        from python_socks.async_.asyncio import Proxy as SocksProxy
+    except Exception:
+        raise RuntimeError("服务器缺少 python-socks，请先 pip install 'python-socks[asyncio]'") from None
+    proxy = SocksProxy.from_url(proxy_url(node))
+    sock = await proxy.connect(dest_host="api.ipify.org", dest_port=80, timeout=15)
+    reader, writer = await asyncio.open_connection(sock=sock)
+    try:
+        writer.write(b"GET / HTTP/1.1\r\nHost: api.ipify.org\r\nUser-Agent: tg-persona\r\nConnection: close\r\n\r\n")
+        await writer.drain()
+        raw = await asyncio.wait_for(reader.read(-1), 15)
+    finally:
+        writer.close()
+        try:
+            await writer.wait_closed()
+        except Exception:
+            pass
+    body = raw.decode("utf-8", "replace").split("\r\n\r\n")[-1].strip()
+    ip = _pick_ip(body)
+    if not ip:
+        raise RuntimeError("代理已连通，但没读回出口 IP：%s" % body[:60])
+    return ip, int((time.time() - started) * 1000)
 
 
 def load_ai_cfg():
@@ -11993,7 +12116,7 @@ async def ensure_client():
         else:
             api_id = int(api_id)
         runtime.check_live()
-        runtime.client = TelegramClient(runtime.session_path, api_id, api_hash)
+        runtime.client = TelegramClient(runtime.session_path, api_id, api_hash, proxy=tg_proxy())
         await runtime.client.connect()
         secure_files(runtime.directory)
         if await runtime.client.is_user_authorized():
@@ -12139,7 +12262,7 @@ async def _finalize_qr_login(item):
 
         async with runtime.lifecycle():
             await runtime.stop(secure_storage=False)
-            runtime.client = TelegramClient(runtime.session_path, int(api_id), str(api_hash))
+            runtime.client = TelegramClient(runtime.session_path, int(api_id), str(api_hash), proxy=tg_proxy())
         await runtime.client.connect()
         if not await runtime.client.is_user_authorized():
             raise HTTPException(500, "扫码授权未写入会话，请重新扫码")
@@ -12217,7 +12340,7 @@ async def tg_qr_start(body: QrStart):
     session_file = str(qr_dir / qr_id)
     client = None
     try:
-        client = TelegramClient(session_file, int(api_id), str(api_hash))
+        client = TelegramClient(session_file, int(api_id), str(api_hash), proxy=tg_proxy())
         await client.connect()
         qr_login = await client.qr_login()
     except Exception as error:
@@ -14444,6 +14567,7 @@ SETTING_KEYS = ["tz", "log_keep_days", "cooldown", "delay", "ignore_bots", "api_
                 "tg_api_mode", "tg_api_id", "tg_api_hash",
                 "notify_bark", "notify_bt", "notify_bc", "notify_on_success", "notify_on_fail",
                 "notify_digest", "notify_digest_time", "notify_quiet", "notify_quiet_start", "notify_quiet_end",
+                "proxy_nodes", "proxy_active",
                 "ai_base", "ai_key", "ai_model", "ai_enabled", "ocr_enabled",
                 "flock_enabled", "flock_count", "flock_minutes", "flock_pool", "task_concurrency",
                 "water_ai_enabled", "water_ai_groups", "water_ai_start", "water_ai_end", "water_ai_prompt",
@@ -14460,7 +14584,8 @@ DEFAULTS = {"cooldown": "20", "delay": "1.0 3.0", "ignore_bots": "1", "theme": "
             "auto_backup_caption_password": "0", "auto_backup_last_run": "", "auto_backup_last_error": "",
             "auto_backup_last_file": "",
             "notify_digest": "0", "notify_digest_time": "22:00",
-            "notify_quiet": "0", "notify_quiet_start": "23:30", "notify_quiet_end": "07:30"}
+            "notify_quiet": "0", "notify_quiet_start": "23:30", "notify_quiet_end": "07:30",
+            "proxy_nodes": "[]", "proxy_active": ""}
 
 
 def migrate_theme_default():
@@ -14526,6 +14651,91 @@ async def get_settings():
     values["ai_key_present"] = bool(values.get("ai_key"))
     values["ai_key"] = ""
     return values
+
+
+def _clean_proxy_node(item, previous=None):
+    if not isinstance(item, dict):
+        raise HTTPException(400, "节点格式不正确")
+    host = str(item.get("host") or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9.\-]{1,120}", host):
+        raise HTTPException(400, "节点地址只能填域名或 IP")
+    port_raw = str(item.get("port") or "").strip()
+    if not re.fullmatch(r"[0-9]{1,5}", port_raw) or not 0 < int(port_raw) < 65536:
+        raise HTTPException(400, "节点端口须为 1-65535")
+    ptype = str(item.get("type") or "socks5").strip().lower()
+    if ptype not in PROXY_TYPES:
+        raise HTTPException(400, "节点类型只能是 socks5 / socks4 / http")
+    node_id = str(item.get("id") or "").strip()[:32]
+    if not re.fullmatch(r"[A-Za-z0-9_\-]{0,32}", node_id):
+        raise HTTPException(400, "节点 ID 不合法")
+    if not node_id:
+        node_id = "n" + secrets.token_hex(5)
+    password = str(item.get("pass") or "")
+    if password == "" and previous and previous.get("id") == node_id:
+        password = previous.get("pass") or ""  # 留空 = 沿用旧密码，不回显
+    return {"id": node_id, "name": str(item.get("name") or host).strip()[:40] or host,
+            "type": ptype, "host": host, "port": int(port_raw),
+            "user": str(item.get("user") or "").strip()[:80], "pass": password[:200]}
+
+
+@app.get("/api/proxy")
+async def get_proxy():
+    """出口节点列表；密码只回 has_pass，不回显明文。"""
+    nodes = [{"id": n["id"], "name": n["name"], "type": n["type"], "host": n["host"],
+              "port": n["port"], "user": n["user"], "has_pass": bool(n["pass"])} for n in proxy_nodes()]
+    return {"nodes": nodes, "active": proxy_active_id(), "active_label": proxy_label(),
+            "local_label": "本机 IP（VPS 直连）"}
+
+
+@app.post("/api/proxy/nodes")
+async def save_proxy_nodes(body: dict):
+    incoming = body.get("nodes")
+    if not isinstance(incoming, list):
+        raise HTTPException(400, "节点列表格式不正确")
+    if len(incoming) > PROXY_MAX_NODES:
+        raise HTTPException(400, "最多保存 %d 个节点" % PROXY_MAX_NODES)
+    previous = {n["id"]: n for n in proxy_nodes()}
+    nodes, seen = [], set()
+    for item in incoming:
+        node = _clean_proxy_node(item, previous.get(str((item or {}).get("id") or "").strip()))
+        if node["id"] in seen:
+            raise HTTPException(400, "节点 ID 重复")
+        seen.add(node["id"])
+        nodes.append(node)
+    set_setting("proxy_nodes", json.dumps(nodes, ensure_ascii=False))
+    active = proxy_active_id()
+    if active and active not in seen:
+        set_setting("proxy_active", "")
+    return {"ok": True, "nodes": len(nodes), "active": proxy_active_id()}
+
+
+@app.post("/api/proxy/active")
+async def set_proxy_active(body: dict):
+    target = str(body.get("id") or "").strip()
+    if target:
+        if not any(n["id"] == target for n in proxy_nodes()):
+            raise HTTPException(404, "节点不存在")
+        set_setting("proxy_active", target)
+    else:
+        set_setting("proxy_active", "")  # 空 = 本机 IP 直连
+    return {"ok": True, "active": proxy_active_id(), "label": proxy_label()}
+
+
+@app.post("/api/proxy/test")
+async def test_proxy(body: dict):
+    """测出口 IP：不传 id 测 VPS 本机出口，传 id 测该节点。"""
+    target = str(body.get("id") or "").strip()
+    node = None
+    if target:
+        node = next((n for n in proxy_nodes() if n["id"] == target), None)
+        if node is None:
+            raise HTTPException(404, "节点不存在")
+    try:
+        ip, ms = await proxy_exit_ip(node)
+    except Exception as error:
+        raise HTTPException(502, str(error)[:200]) from None
+    return {"ok": True, "ip": ip, "ms": ms,
+            "label": ("%s · %s:%d" % (node["name"], node["host"], node["port"])) if node else "本机 IP（VPS 直连）"}
 
 
 @app.post("/api/settings")
@@ -16289,6 +16499,7 @@ async def get_state():
         "tz": tz_name(),
         "now": now_local().strftime("%Y-%m-%d %H:%M"),
         "flood": flood_status(),
+        "proxy": proxy_label(),
     }
 
 
