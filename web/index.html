@@ -431,6 +431,42 @@ button.rb-fail{border-color:var(--err);color:var(--err)}
 button.rb-fail{animation:rbShake .32s ease-in-out}
 @keyframes rbShake{0%,100%{transform:translateX(0)}30%{transform:translateX(-3px)}70%{transform:translateX(3px)}}
 @media(prefers-reduced-motion:reduce){.rb-spin{animation:none;border-top-color:currentColor;opacity:.45}button.rb-fail{animation:none}}
+.nf{display:inline-flex;align-items:stretch;max-width:179px;min-width:0;border:1px solid var(--hair2);border-radius:9px;background:var(--input-bg);overflow:hidden}
+.field-ctl .nf{flex:none;width:132px}
+.nf>input,.field-ctl .nf>input{flex:1 1 auto;width:auto!important;min-width:0;max-width:none!important;border:0!important;background:transparent!important;box-shadow:none!important;padding:10px 4px!important;text-align:center;font-variant-numeric:tabular-nums;appearance:textfield;-moz-appearance:textfield}
+.nf>input::-webkit-outer-spin-button,.nf>input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.nf-btn{flex:none;width:36px;border:0;background:transparent;color:var(--sub);font-size:17px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;-webkit-user-select:none;user-select:none;padding:0}
+.nf-btn:active,.nf-btn.hold{background:var(--acc-soft);color:var(--acc)}
+.nf-btn:disabled{opacity:.4}
+@media(prefers-reduced-motion:no-preference){.nf-btn{transition:background .12s,color .12s}}
+/* 思考指示：点阵斜波 + 流光文字 + 计时（BoardUI Agent Thinking 的交互，纯 CSS） */
+.think{display:flex;align-items:center;gap:10px;margin-top:12px;padding:11px 13px;border:1px solid var(--hair);border-radius:12px;background:var(--panel2)}
+.think-dots{display:grid;grid-template-columns:repeat(3,4px);gap:3px;flex:none}
+.think-dots i{width:4px;height:4px;border-radius:50%;background:var(--acc);opacity:.22;animation:thinkWave 1.7s linear infinite}
+@keyframes thinkWave{0%,58%,100%{opacity:.2;transform:scale(.85)}10%{opacity:1;transform:scale(1.3)}22%{opacity:.45;transform:scale(1)}}
+.think-lbl{font-size:12.5px;font-weight:600;background:linear-gradient(90deg,var(--dim) 0%,var(--txt) 42%,var(--dim) 72%);background-size:240% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:thinkShine 2.4s linear infinite}
+@keyframes thinkShine{0%{background-position:120% 0}100%{background-position:-120% 0}}
+.think-time{margin-left:auto;font-size:11.5px;color:var(--dim);font-variant-numeric:tabular-nums}
+@media(prefers-reduced-motion:reduce){.think-dots i{animation:none;opacity:.6}.think-lbl{animation:none;color:var(--sub);background:none;-webkit-text-fill-color:currentColor}}
+.act-tabs{margin-top:2px}
+.act-badge{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:18px;padding:0 6px;margin-left:8px;
+  border-radius:999px;background:var(--acc);color:var(--on-acc,#0b0d12);font-size:11px;font-weight:700;line-height:1;vertical-align:1px}
+.act-list{margin-top:10px;display:flex;flex-direction:column}
+.act-day{font-size:11px;font-weight:600;color:var(--dim);letter-spacing:.04em;margin:12px 0 2px}
+.act-day:first-child{margin-top:2px}
+.act-row{display:flex;align-items:flex-start;gap:9px;padding:10px 2px;border-bottom:1px solid var(--hair);cursor:pointer}
+.act-row:last-child{border-bottom:0}
+.act-row .dot{width:7px;height:7px;border-radius:50%;margin-top:6px;flex:none;background:var(--dim)}
+.act-row.fail .dot{background:var(--err)}
+.act-row.pending .dot{background:var(--warn)}
+.act-main{min-width:0;flex:1}
+.act-title{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--txt);line-height:1.35}
+.act-title b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.act-sub{margin-top:2px;font-size:11.5px;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.act-meta{flex:none;display:flex;align-items:center;gap:6px;font-size:11px;color:var(--dim);margin-left:auto;padding-top:1px}
+.act-new{width:6px;height:6px;border-radius:50%;background:var(--acc);flex:none}
+.act-foot{display:flex;align-items:center;gap:10px;margin-top:10px}
+.act-foot .hint{flex:1;min-width:0;font-size:11.5px;color:var(--dim)}
 /* 任务弹窗里的两列字段行：原来是 .flex + 两个裸 div，输入框 184px 会溢出 3px、左右不等宽，这里统一成 grid */
 .autof-card form>.flex:has(>div>label){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px 12px;align-items:start;margin-top:14px;margin-bottom:2px}
 .autof-card form>.flex:has(>div>label)>div{min-width:0;display:flex;flex-direction:column}
@@ -2332,6 +2368,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <label for="waterAiTestGroup">发送到哪个群</label><select id="waterAiTestGroup"></select>
           <label for="waterAiTestText">让 AI 表达的内容</label><textarea id="waterAiTestText" maxlength="2000" rows="3" placeholder="例如：用我的语气跟大家打个招呼，再问问今晚有什么安排"></textarea>
           <div class="form-actions"><button class="btn" type="button" id="waterAiTestSend" onclick="runWaterAITest()">AI 生成并发送测试</button><button class="ghost" type="button" id="waterAiTestClose" onclick="closeWaterAITest()">收起</button></div>
+          <div id="waterAiTestThink" class="think hidden" aria-hidden="true"></div>
           <div id="waterAiTestResult" role="status" aria-live="polite"></div>
         </div>
         <div class="hint" style="margin-top:12px">水群任务会继承当前账号在「设置 → AI 学习」中的学习记忆。</div>
@@ -2854,6 +2891,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <textarea id="aiDraftText" rows="4" maxlength="2000" placeholder="每天 08:00–09:00 给 @xxxbot 发 /start，等 2 秒点签到按钮，点完再等 3 秒，成功回复包含签到成功。" oninput="invalidateAIDraft()"></textarea>
           <div class="hint">使用设置中已启用的 AI API，按列表轮询并在失败时自动切换。描述会发送给 AI，可能产生费用，请勿填写密码、密钥或登录码。只生成配置，不会发 Telegram 消息。</div>
           <button type="button" class="btn" id="aiDraftBtn" onclick="generateAIDraft()">生成预览</button>
+          <div id="aiDraftThink" class="think hidden" aria-hidden="true"></div>
           <pre class="hint" id="aiDraftResult" role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
           <div class="flex" style="gap:8px;flex-wrap:wrap">
             <button class="ghost" type="button" id="aiDraftFill" disabled onclick="fillAIDraft()">填入新建表单</button>
@@ -2965,6 +3003,18 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         <div id="personaStatus" class="hint" role="status" aria-live="polite">选择功能查看当前账号记录</div>
         <div id="personaBody"></div>
         <pre id="personaDetail" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:600px;overflow:auto"></pre>
+      </div>
+    </div>
+    <div class="card fold" id="actCenterCard">
+      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10.3 21a2 2 0 0 0 3.4 0"/></svg>活动中心</span><span class="act-badge hidden" id="actUnread" aria-label="未读活动">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+      <div class="fold-b">
+        <div class="seg act-tabs" id="actTabs" role="tablist" aria-label="活动筛选">
+          <button type="button" class="on" data-act="all" onclick="pickActFilter('all')">全部</button>
+          <button type="button" data-act="fail" onclick="pickActFilter('fail')">失败</button>
+          <button type="button" data-act="pending" onclick="pickActFilter('pending')">待确认</button>
+        </div>
+        <div id="actList" class="act-list" role="list"></div>
+        <div class="act-foot"><span class="hint" id="actHint">最近需要处理的任务结果集中在这里</span><button class="ghost" type="button" id="actReadBtn" onclick="markActivityRead()">全部已读</button></div>
       </div>
     </div>
     <div class="log-toolbar">
@@ -4800,17 +4850,230 @@ async function loadPersona(view=personaView){
 
 // ---------- Tab ----------
 let activeTab='overview';
+// ---------- 活动中心（BoardUI Notification Center 的思路，数据仍走 /api/logs） ----------
+let actItems=[],actFilter='all',actBusy=false,actSeq=0,actLoadedFor='';
+function actReadKey(){
+  const c=accountContext();
+  return 'tgp_act_read_'+(c&&c.id?String(c.id):'default');
+}
+function actReadAt(){
+  try{return Number(localStorage.getItem(actReadKey())||0)||0}catch(e){return 0}
+}
+function pickActFilter(f){
+  actFilter=f;
+  document.querySelectorAll('#actTabs button').forEach(b=>b.classList.toggle('on',b.dataset.act===f));
+  renderActivityCenter();
+}
+function actDayLabel(ts){
+  const d=new Date((Number(ts)||0)*1000),now=new Date();
+  const sameDay=(a,b)=>a.getFullYear()===b.getFullYear()&&a.getMonth()===b.getMonth()&&a.getDate()===b.getDate();
+  if(sameDay(d,now))return '今天';
+  const y=new Date(now.getTime()-86400000);
+  if(sameDay(d,y))return '昨天';
+  return (d.getMonth()+1)+'月'+d.getDate()+'日';
+}
+function actRel(ts){
+  const diff=Math.max(0,Math.round(Date.now()/1000-(Number(ts)||0)));
+  if(diff<60)return diff+'秒前';
+  if(diff<3600)return Math.round(diff/60)+'分钟前';
+  if(diff<86400)return Math.round(diff/3600)+'小时前';
+  if(diff<86400*7)return Math.round(diff/86400)+'天前';
+  const d=new Date((Number(ts)||0)*1000);
+  return (d.getMonth()+1)+'/'+d.getDate();
+}
+function actRowState(h){
+  if(h.ok===0||h.ok===false)return 'fail';
+  if(h.ok===null||h.ok===undefined||h.ok==='')return 'pending';
+  return 'ok';
+}
+function actTitle(h){
+  const d=h.detail||{};
+  const kind=(typeof LOG_KINDS!=='undefined'&&LOG_KINDS[h.action])||h.action||'记录';
+  const who=d.task||d.bot||d.account||h.grp_name||(h.chat_id?String(h.chat_id):'');
+  return {kind,who:String(who||'').slice(0,40)};
+}
+function actSummary(h){
+  const d=h.detail||{};
+  const text=String(d.error||h.reply||h.content||d.message||'').replace(/\s+/g,' ').trim();
+  return text.slice(0,80)||'没有更多说明';
+}
+function renderActivityCenter(){
+  const list=document.getElementById('actList'),badge=document.getElementById('actUnread');
+  if(!list)return;
+  const read=actReadAt(),all=actItems||[];
+  const cnt={all:all.length,fail:all.filter(i=>i.state==='fail').length,pending:all.filter(i=>i.state==='pending').length};
+  if(badge){
+    const unread=all.filter(i=>Number(i.ts||0)>read).length;
+    badge.textContent=unread>99?'99+':String(unread);
+    badge.classList.toggle('hidden',unread===0);
+  }
+  document.querySelectorAll('#actTabs button').forEach(b=>{
+    const k=b.dataset.act,base={all:'全部',fail:'失败',pending:'待确认'}[k]||k;
+    b.textContent=base+' '+cnt[k];
+  });
+  const items=all.filter(i=>actFilter==='all'||i.state===actFilter);
+  if(!items.length){
+    list.innerHTML='<div class="empty" style="margin-top:10px">'+(actLoadedFor?'这一类最近没有需要处理的事':'正在读取最近的活动…')+'</div>';
+    return;
+  }
+  let html='',day='';
+  for(const item of items){
+    const label=actDayLabel(item.ts);
+    if(label!==day){day=label;html+='<div class="act-day">'+esc(label)+'</div>'}
+    const fresh=Number(item.ts||0)>read;
+    html+='<div class="act-row '+esc(item.state)+'" role="listitem" onclick="actJump(\''+esc(item.action)+'\')">'+
+      '<span class="dot" aria-hidden="true"></span>'+
+      '<div class="act-main">'+
+        '<div class="act-title"><b>'+esc(item.kind)+'</b>'+(item.who?('<span class="hint">'+esc(item.who)+'</span>'):'')+'</div>'+
+        '<div class="act-sub">'+esc(item.text)+'</div>'+
+      '</div>'+
+      '<div class="act-meta">'+(fresh?'<span class="act-new" aria-label="未读"></span>':'')+esc(actRel(item.ts))+'</div>'+
+    '</div>';
+  }
+  list.innerHTML=html;
+}
+function actJump(kind){
+  if(!kind||typeof pickLogKind!=='function')return;
+  pickLogKind(kind);
+  const seg=document.getElementById('logSeg');
+  if(seg&&seg.scrollIntoView)seg.scrollIntoView({behavior:'smooth',block:'center'});
+}
+function markActivityRead(){
+  try{localStorage.setItem(actReadKey(),String(Date.now()))}catch(e){}
+  renderActivityCenter();
+  toast('活动已全部标记为已读');
+}
+async function loadActivityCenter(force){
+  const c=accountContext();
+  if(!c){actItems=[];actLoadedFor='';renderActivityCenter();return}
+  const key=String(c.id||'default');
+  if(actBusy&&!force)return;
+  if(!force&&actLoadedFor===key&&actItems.length)return;
+  const seq=++actSeq;actBusy=true;
+  try{
+    const d=await api('/api/logs?n=120',{_account:c});
+    if(seq!==actSeq||!isCurrentAccount(c))return;
+    const hits=(d&&d.hits)||[];
+    actItems=hits.filter(h=>h&&actRowState(h)!=='ok').sort((a,b)=>Number(b.ts||0)-Number(a.ts||0)).map(h=>{
+      const t=actTitle(h);
+      return {id:h.id,ts:h.ts,action:h.action||'',state:actRowState(h),kind:t.kind,who:t.who,text:actSummary(h)};
+    });
+    actLoadedFor=key;
+  }catch(e){actItems=[]}
+  finally{actBusy=false;renderActivityCenter()}
+}
+// ---------- 输入框防浏览器自动填充 ----------
+// iOS / 安卓会把上一次在别的输入框填过的网址（例如 Bark 通知地址）回填到搜索框，
+// 这里统一补 autocomplete，并在进入日志页时清掉不是用户自己输入的内容。
+function hardenInputAutofill(root){
+  const scope=root||document;
+  if(!scope.querySelectorAll)return;
+  let list;try{list=scope.querySelectorAll('input')}catch(e){return}
+  (list||[]).forEach(el=>{
+    if(!el||el.dataset&&el.dataset.af)return;
+    try{
+      if(el.dataset)el.dataset.af='1';
+      const t=String(el.type||'text').toLowerCase();
+      if(t==='checkbox'||t==='radio'||t==='file'||t==='range')return;
+      const secret=/key|token|secret|pass|bark|webhook|whitelist|api/i.test(el.id||'')||t==='password';
+      el.setAttribute('autocomplete',secret?'new-password':'off');
+      el.setAttribute('autocorrect','off');
+      el.setAttribute('autocapitalize','none');
+      el.setAttribute('spellcheck','false');
+    }catch(e){}
+  });
+}
+function clearAutofilledLogSearch(){
+  const el=document.getElementById&&document.getElementById('logQ');
+  if(!el||logQ)return;
+  if(el.value)el.value='';
+}
+// ---------- 数字步进（BoardUI Number Field 的原生实现） ----------
+let nfHoldTimer=null,nfHoldDelay=null;
+function nfStep(btn,dir){
+  const box=btn&&btn.closest&&btn.closest('.nf');
+  const inp=box&&box.querySelector('input');
+  if(!inp||inp.disabled||inp.readOnly)return;
+  const step=Math.abs(parseFloat(inp.step||'1'))||1;
+  const min=inp.min===''||inp.min==null?null:parseFloat(inp.min);
+  const max=inp.max===''||inp.max==null?null:parseFloat(inp.max);
+  let v=parseFloat(inp.value);
+  if(!isFinite(v))v=min!==null&&isFinite(min)?min:0;
+  v+=dir*step;
+  const dec=(String(step).split('.')[1]||'').length;
+  v=Number(v.toFixed(Math.min(dec,4)));
+  if(min!==null&&isFinite(min)&&v<min)v=min;
+  if(max!==null&&isFinite(max)&&v>max)v=max;
+  inp.value=String(v);
+  try{inp.dispatchEvent(new Event('input',{bubbles:true}));inp.dispatchEvent(new Event('change',{bubbles:true}))}catch(e){}
+}
+function nfHoldStart(btn,dir,ev){
+  if(ev&&ev.preventDefault)ev.preventDefault();
+  if(btn.classList)btn.classList.add('hold');
+  nfStep(btn,dir);
+  clearTimeout(nfHoldDelay);
+  nfHoldDelay=setTimeout(()=>{nfHoldTimer=setInterval(()=>nfStep(btn,dir),110)},420);
+}
+function nfHoldStop(btn){
+  if(btn&&btn.classList)btn.classList.remove('hold');
+  clearTimeout(nfHoldDelay);nfHoldDelay=null;
+  if(nfHoldTimer){clearInterval(nfHoldTimer);nfHoldTimer=null}
+}
+function enhanceNumberFields(root){
+  const scope=root||document;
+  if(!scope||!scope.querySelectorAll)return;
+  let list;try{list=scope.querySelectorAll('input[type=number]')}catch(e){return}
+  (list||[]).forEach(inp=>{
+    try{
+      if(!inp||inp.dataset&&inp.dataset.nf)return;
+      if(typeof inp.closest!=='function')return;
+      if(inp.closest('.nf')){if(inp.dataset)inp.dataset.nf='1';return}
+      const parent=inp.parentNode;
+      if(!parent||typeof parent.insertBefore!=='function'||typeof document.createElement!=='function')return;
+      const box=document.createElement('div');
+      if(!box||typeof box.appendChild!=='function')return;
+      box.className='nf';
+      if(inp.dataset)inp.dataset.nf='1';
+      parent.insertBefore(box,inp);
+      const mk=(txt,label,dir)=>{const b=document.createElement('button');b.type='button';b.className='nf-btn';b.textContent=txt;b.tabIndex=-1;b.setAttribute('aria-label',label);
+        if(b.addEventListener){b.addEventListener('pointerdown',e=>nfHoldStart(b,dir,e));['pointerup','pointercancel','pointerleave'].forEach(t=>b.addEventListener(t,()=>nfHoldStop(b)))}
+        return b};
+      box.appendChild(mk('−','减少',-1));
+      box.appendChild(inp);
+      box.appendChild(mk('+','增加',1));
+    }catch(e){}
+  });
+}
+// ---------- 思考指示 ----------
+function thinkingHTML(label){
+  const dots=[];for(let r=0;r<3;r++)for(let c=0;c<3;c++)dots.push('<i style="animation-delay:'+(((r+c)*0.09).toFixed(2))+'s"></i>');
+  return '<div class="think-dots" aria-hidden="true">'+dots.join('')+'</div><span class="think-lbl">'+esc(label||'思考中')+'</span><span class="think-time">0.0s</span>';
+}
+function showThinking(el,label){
+  if(!el)return;
+  if(el._thinkTimer){clearInterval(el._thinkTimer);el._thinkTimer=null}
+  const t0=Date.now();
+  el.innerHTML=thinkingHTML(label);
+  el.classList.remove('hidden');
+  try{el._thinkTimer=setInterval(()=>{const node=el.querySelector&&el.querySelector('.think-time');if(node)node.textContent=((Date.now()-t0)/1000).toFixed(1)+'s'},200)}catch(e){}
+}
+function stopThinking(el){
+  if(!el)return;
+  if(el._thinkTimer){clearInterval(el._thinkTimer);el._thinkTimer=null}
+  el.classList.add('hidden');
+  el.innerHTML='';
+}
 function goTab(t){
   activeTab=t;
   ['overview','autos','groups','rules','logs','settings'].forEach(x=>{
     $('#tab-'+x).classList.toggle('act',x===t);
     $('#t-'+x).classList.toggle('act',x===t);
   });
-  if(t==='autos'){loadAutos();loadEmbyAccounts();}
+  if(t==='autos'){loadAutos();loadEmbyAccounts();enhanceNumberFields()}
   if(t==='groups')loadDialogs();
-  if(t==='logs')loadLogs();
+  if(t==='logs'){clearAutofilledLogSearch();loadLogs();loadActivityCenter()}
   if(t==='overview')maybeLoadDashboard(true);
-  if(t==='settings'){renderTgCard();loadUpd(false);loadGithubToken();loadPeople()}
+  if(t==='settings'){renderTgCard();loadUpd(false);loadGithubToken();loadPeople();enhanceNumberFields()}
 }
 function foldToggle(el){
   el.closest('.fold').classList.toggle('open');
@@ -6369,6 +6632,7 @@ function openAutoForm(type){
   if(type==='custom'){readStepJSON();renderAutoGroups('custom')}
   if(type==='code_register')renderCodeGroupOptions();
   if(type==='cc_register')renderAutoGroups('cc_register');
+  enhanceNumberFields(el);
   document.body.style.overflow='hidden';
 }
 function closeAutoForm(type){
@@ -6953,7 +7217,7 @@ async function generateAIDraft(){
   if(!text)return toast('先描述你想做的任务',1);
   if(text.length>2000)return toast('描述太长，请精简到 2000 字以内',1);
   const seq=++aiDraftSeq;
-  aiDraftBusy=true;syncAIDraftButtons();$('#aiDraftResult').textContent='正在解析描述…';
+  aiDraftBusy=true;syncAIDraftButtons();$('#aiDraftResult').textContent='';showThinking($('#aiDraftThink'),'AI 正在生成任务配置');
   try{
     const body={text,...currentAIConfig()};
     const d=await api('/api/ai/task-draft',{method:'POST',body:JSON.stringify(body),_account:c});
@@ -6962,7 +7226,7 @@ async function generateAIDraft(){
       aiDraft={account:c,draft:d.draft};$('#aiDraftResult').textContent=readableAIDraft(d);
     }else{aiDraft=null;$('#aiDraftResult').textContent='生成失败：'+(d?.error||'AI 未返回可用任务，请明确目标、指令和时间。')}
   }catch(e){if(seq===aiDraftSeq&&isCurrentAccount(c)){aiDraft=null;$('#aiDraftResult').textContent='生成失败：'+e.message}}
-  finally{if(isCurrentAccount(c))aiDraftBusy=false;syncAIDraftButtons()}
+  finally{if(isCurrentAccount(c)){aiDraftBusy=false;stopThinking($('#aiDraftThink'));syncAIDraftButtons()}}
 }
 function applyDraftToForm(d){
   const type=d.type;
@@ -8840,7 +9104,9 @@ async function mutateWaterAIJob(id,action,c=accountContext()){
 function syncWaterAITestButtons(){for(const id of ['waterAiTestGroup','waterAiTestText','waterAiTestSend'])$('#'+id).disabled=waterAITestBusy;$('#waterAiTestClose').disabled=false}
 function flockProgressText(data){const call=data.call||{},stage=data.stage==='generating'&&call.stage==='budget_queue'?'budget_queue':data.stage==='generating'&&call.stage==='learning_queue'?'learning_queue':data.stage,label={queued:'已提交后台',context:'读取群消息',queue:'等待水群队列',budget_queue:'等待每日预算检查',learning_queue:'学习任务占用线路，等待聊天请求',waiting_frequency:'等待水群频率',waiting_wake:'等它自己决定下次开口',resting:'活跃额度用完，先歇一会',generating:'模型生成中',sending:'发送到 Telegram',sent:'已发送',skipped:'未发送',error:'失败',idle:'暂无记录'}[stage]||stage||'';return label+(call.provider?'，线路 '+call.provider:'')+(call.model?' / '+call.model:'')+(data.running&&data.started_at?'，已等待 '+Math.max(0,Math.round(Date.now()/1000-data.started_at))+' 秒':'')+(data.reason?'：'+data.reason:'')}
 function stopWaterAITestPolling(){if(waterAITestTimer)clearInterval(waterAITestTimer);waterAITestTimer=null}
-function showWaterAITestStatus(data){$('#waterAiTestResult').textContent=flockProgressText(data)+(data.sent?'\n实际回复：'+String(data.reply||''):'')+(data.warning?'\n'+data.warning:'');waterAITestBusy=!!data.running;syncWaterAITestButtons();const job=waterAIJobs.find(item=>String(item.id)===String(waterAITestJobId));if(job)job.last_test=data}
+function showWaterAITestStatus(data){
+  if(data&&data.running)showThinking($('#waterAiTestThink'),'AI 正在生成回复');else stopThinking($('#waterAiTestThink'));
+  $('#waterAiTestResult').textContent=flockProgressText(data)+(data.sent?'\n实际回复：'+String(data.reply||''):'')+(data.warning?'\n'+data.warning:'');waterAITestBusy=!!data.running;syncWaterAITestButtons();const job=waterAIJobs.find(item=>String(item.id)===String(waterAITestJobId));if(job)job.last_test=data}
 async function pollWaterAITest(){
   if(waterAITestPolling||waterAITestJobId===null||pageIsHidden())return;const c=waterAITestAccount,seq=waterAITestSeq,jobId=waterAITestJobId;if(!c||!isCurrentAccount(c))return;waterAITestPolling=true;
   try{const data=await api('/api/ai/flock/jobs/'+jobId+'/test-status',{_account:c});if(!isCurrentAccount(c)||seq!==waterAITestSeq)return;
@@ -8864,19 +9130,19 @@ function openWaterAITest(id){
   if(job.last_test){$('#waterAiTestGroup').value=job.last_test.chat_id||$('#waterAiTestGroup').value;watchWaterAITest(job.last_test);pollWaterAITest()}
 }
 function closeWaterAITest(){resetWaterAITest()}
-function resetWaterAITest(){stopWaterAITestPolling();waterAITestSeq++;waterAITestBusy=false;waterAITestPolling=false;waterAITestRunId='';waterAITestJobId=null;waterAITestAccount=null;$('#waterAiTestForm').classList.add('hidden');$('#waterAiTestGroup').replaceChildren();$('#waterAiTestText').value='';$('#waterAiTestResult').textContent='';syncWaterAITestButtons()}
+function resetWaterAITest(){stopWaterAITestPolling();stopThinking($('#waterAiTestThink'));waterAITestSeq++;waterAITestBusy=false;waterAITestPolling=false;waterAITestRunId='';waterAITestJobId=null;waterAITestAccount=null;$('#waterAiTestForm').classList.add('hidden');$('#waterAiTestGroup').replaceChildren();$('#waterAiTestText').value='';$('#waterAiTestResult').textContent='';syncWaterAITestButtons()}
 async function runWaterAITest(){
   if(waterAITestBusy||waterAITestJobId===null)return;const c=waterAITestAccount;if(!c||!isCurrentAccount(c))return;
   const job=waterAIJobs.find(item=>String(item.id)===String(waterAITestJobId)),chat_id=$('#waterAiTestGroup').value,text=$('#waterAiTestText').value.trim();
   if(!job||!csvValues(job.groups).includes(chat_id)||!watchedGroups.some(group=>String(group.chat_id)===chat_id))return toast('请选择此任务的监听群',1);
   if(!text||text.length>2000)return toast('请填写 1–2000 字的测试内容',1);
-  const seq=++waterAITestSeq;let queued=false;waterAITestBusy=true;syncWaterAITestButtons();$('#waterAiTestResult').textContent='正在提交后台测试…';
+  const seq=++waterAITestSeq;let queued=false;waterAITestBusy=true;syncWaterAITestButtons();$('#waterAiTestResult').textContent='正在提交后台测试…';showThinking($('#waterAiTestThink'),'AI 正在生成回复');
   try{const data=await api('/api/ai/flock/jobs/'+encodeURIComponent(job.id)+'/test',{method:'POST',body:JSON.stringify({chat_id,text}),_account:c});if(!isCurrentAccount(c)||seq!==waterAITestSeq)return;
     if(data.queued){queued=true;watchWaterAITest(data);return}
     $('#waterAiTestResult').textContent=data.sent===true?'AI 已发送到「'+waterAIGroupName(chat_id)+'」：\n'+String(data.reply||'')+(data.warning?'\n'+String(data.warning):''):'未发送：'+String(data.reason||'本次没有可发送的 AI 回复');
     if(data.sent===true)await loadWaterAIJobs();
   }catch(e){if(isCurrentAccount(c)&&seq===waterAITestSeq)$('#waterAiTestResult').textContent='测试失败：'+e.message+'\n若连接中断，请先查看群内是否已收到消息。'}
-  finally{if(isCurrentAccount(c)&&seq===waterAITestSeq&&!queued){waterAITestBusy=false;syncWaterAITestButtons()}}
+  finally{if(isCurrentAccount(c)&&seq===waterAITestSeq&&!queued){waterAITestBusy=false;stopThinking($('#waterAiTestThink'));syncWaterAITestButtons()}}
 }
 function settingEnabled(value){return value===true||value===1||value==='1'}
 function syncFlockLearningUnlimited(){const disabled=$('#waterAiSkillUnlimited').checked;for(const [suffix] of AI_FLOCK_LEARNING_LIMIT_SPECS)$('#waterAiSkill'+suffix).disabled=disabled}
@@ -10342,7 +10608,7 @@ async function clearLogs(days){
   const c=accountContext();
   try{
     const d=await api('/api/logs/clear',{method:'POST',body:JSON.stringify(days?{days:days}:{}),_account:c});
-    if(!isCurrentAccount(c))return;resetLogOpenState();toast('已删除 '+d.deleted+' 条');loadLogs();
+    if(!isCurrentAccount(c))return;resetLogOpenState();toast('已删除 '+d.deleted+' 条');loadLogs();loadActivityCenter(true);
   }catch(e){if(isCurrentAccount(c))toast(e.message,1)}
 }
 let logBefore=0,logMoreBusy=false,logHasMore=false;
@@ -10600,6 +10866,8 @@ async function bootstrap(){
   try{await api('/api/state',{_account:c})}catch(e){if(e.message==='未登录面板')return}
   if(!isCurrentAccount(c))return;
   panelAuthed=true;
+  hardenInputAutofill();
+  try{setTimeout(()=>{hardenInputAutofill();enhanceNumberFields();clearAutofilledLogSearch()},900)}catch(e){}
   renderEmojis();renderAIFlockReactionPickers();pickAction('reply');pickGrabAct('reply');
   renderAccounts();loadAccounts();loadState();loadSettings();loadRules();loadAutos();loadWebSignins();loadGameTasks();loadRuleGroups();
   applyTheme((localStorage.getItem('tgp_theme'))||'dark');
