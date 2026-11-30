@@ -209,7 +209,9 @@ def system_resources(base_dir=""):
         disk_total_gb = round(usage.total / (1024 ** 3), 1)
     except Exception:
         disk_free_gb = disk_total_gb = 0.0
+    entries = _swap_entries()
     return {
+        "swap_min_mb": sum(int(e["size_mb"]) for e in entries if not _swap_ours(e["path"])),
         "mem_total_mb": mem.get("MemTotal", 0),
         "mem_available_mb": mem.get("MemAvailable", 0),
         "swap_total_mb": mem.get("SwapTotal", 0),
@@ -297,6 +299,156 @@ def add_swap(size_gb, log):
     after = system_resources()
     log("完成：swap 现在共 %dMB" % after["swap_total_mb"])
     return {"ok": True, "path": path, "resources": after}
+
+
+def _swap_entries():
+    """读 /proc/swaps：当前挂了哪些 swap、各多大、用了多少。"""
+    entries = []
+    try:
+        with open("/proc/swaps", "r", encoding="utf-8") as handle:
+            lines = handle.read().splitlines()[1:]
+    except Exception:  # noqa: BLE001
+        return entries
+    for line in lines:
+        parts = line.split()
+        if len(parts) < 4:
+            continue
+        try:
+            size_mb = int(parts[2]) // 1024
+            used_mb = int(parts[3]) // 1024
+        except (TypeError, ValueError):
+            continue
+        entries.append({"path": parts[0], "kind": parts[1],
+                        "size_mb": size_mb, "used_mb": used_mb})
+    return entries
+
+
+def _swap_ours(path):
+    """只认为面板自己加的 /swapfileN（N>=2）可以回收，系统原有的 /swapfile 不动。"""
+    found = re.fullmatch(r"/swapfile(\d+)", str(path or ""))
+    return bool(found) and int(found.group(1)) >= 2
+
+
+def plan_swap(entries, target_gb):
+    """纯计算：把 swap 总量调整到 target_gb 该加多少、该删哪些（便于单测）。"""
+    total_mb = sum(int(e.get("size_mb") or 0) for e in entries)
+    target_mb = int(target_gb) * 1024
+    if target_mb > total_mb:
+        return {"action": "add", "add_mb": target_mb - total_mb, "total_mb": total_mb}
+    if target_mb == total_mb:
+        return {"action": "none", "total_mb": total_mb}
+    removable = sorted([e for e in entries if _swap_ours(e["path"])],
+                       key=lambda e: int(re.sub(r"\D", "", e["path"])), reverse=True)
+    picked, freed = [], 0
+    for entry in removable:
+        if total_mb - freed <= target_mb:
+            break
+        picked.append(entry)
+        freed += int(entry["size_mb"])
+    left = total_mb - freed
+    if left > target_mb + 256:
+        return {"action": "refuse", "reason": "too-large", "left_mb": left, "total_mb": total_mb}
+    return {"action": "remove", "files": picked, "left_mb": left, "total_mb": total_mb}
+
+
+def _fstab_drop(path):
+    try:
+        with open("/etc/fstab", "r", encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+    except Exception:  # noqa: BLE001
+        return
+    kept = [line for line in lines if line.split()[:1] != [path]]
+    if len(kept) != len(lines):
+        with open("/etc/fstab", "w", encoding="utf-8") as handle:
+            handle.write("\n".join(kept) + "\n")
+
+
+def set_swap(target_gb, log):
+    """把 swap 总量改成 target_gb：多了删面板自己加的，少了补一块。"""
+    if not (hasattr(os, "geteuid") and os.geteuid() == 0):
+        log("修改 swap 需要 root 权限")
+        return {"ok": False, "reason": "need-root"}
+    try:
+        target_gb = int(target_gb)
+    except Exception:  # noqa: BLE001
+        return {"ok": False, "reason": "bad-size"}
+    if target_gb < 0 or target_gb > 32:
+        log("swap 总量只支持 0–32 GB")
+        return {"ok": False, "reason": "bad-size"}
+
+    entries = _swap_entries()
+    plan = plan_swap(entries, target_gb)
+    log("当前 swap %dMB，目标 %dGB（%dMB）" % (plan["total_mb"], target_gb, target_gb * 1024))
+    if plan["action"] == "none":
+        log("已经就是这个大小，不用改")
+        return {"ok": True, "changed": False, "resources": system_resources()}
+    if plan["action"] == "refuse":
+        log("没法降到 %dGB：系统原有的 /swapfile 不能动，面板能回收的部分最小只到 %dMB"
+            % (target_gb, plan["left_mb"]))
+        return {"ok": False, "reason": "too-large"}
+
+    if plan["action"] == "add":
+        add_mb = plan["add_mb"]
+        res = system_resources()
+        need_gb = add_mb / 1024.0 + 0.3
+        if res["disk_free_gb"] < need_gb:
+            log("磁盘不够：需要 %.1fGB，当前只剩 %.1fGB" % (need_gb, res["disk_free_gb"]))
+            return {"ok": False, "reason": "disk"}
+        index = 2
+        while os.path.exists("/swapfile%d" % index):
+            index += 1
+        path = "/swapfile%d" % index
+        log("创建 %s（%dMB）" % (path, add_mb))
+        ok, _ = _run_step(["fallocate", "-l", "%dM" % add_mb, path], log, timeout=900)
+        if not ok:
+            log("fallocate 失败，改用 dd")
+            ok, _ = _run_step(["dd", "if=/dev/zero", "of=%s" % path, "bs=1M",
+                               "count=%d" % add_mb, "status=progress"], log, timeout=1200)
+        if not ok:
+            log("创建 swap 文件失败")
+            return {"ok": False, "reason": "create"}
+        log("调整 swap 40%")
+        _run_step(["chmod", "600", path], log)
+        ok, _ = _run_step(["mkswap", path], log)
+        if not ok:
+            return {"ok": False, "reason": "mkswap"}
+        ok, _ = _run_step(["swapon", path], log)
+        if not ok:
+            return {"ok": False, "reason": "swapon"}
+        try:
+            with open("/etc/fstab", "a", encoding="utf-8") as handle:
+                handle.write("\n# tg-persona CF 验证环境 swap\n%s none swap sw 0 0\n" % path)
+        except Exception as error:  # noqa: BLE001
+            log("写入 fstab 失败：%s（本次已生效，重启后失效）" % type(error).__name__)
+        log("调整 swap 90%")
+    else:
+        picked = plan["files"]
+        kept = [e for e in entries if e not in picked]
+        headroom = system_resources()["mem_available_mb"]
+        headroom += sum(int(e["size_mb"]) - int(e["used_mb"]) for e in kept)
+        need = sum(int(e["used_mb"]) for e in picked) + 128
+        if headroom < need:
+            log("不能缩：这些 swap 里还有 %dMB 在用，内存+剩余 swap 只有 %dMB，先等占用降下来再试"
+                % (sum(int(e["used_mb"]) for e in picked), headroom))
+            return {"ok": False, "reason": "busy"}
+        for entry in picked:
+            path = entry["path"]
+            log("回收 %s（%dMB，占用 %dMB）" % (path, entry["size_mb"], entry["used_mb"]))
+            ok, _ = _run_step(["swapoff", path], log, timeout=600)
+            if not ok:
+                log("swapoff 失败，停止缩容（已生效的部分保留）")
+                return {"ok": False, "reason": "swapoff"}
+            try:
+                os.remove(path)
+            except Exception as error:  # noqa: BLE001
+                log("删除文件失败：%s" % type(error).__name__)
+            _fstab_drop(path)
+        log("调整 swap 90%")
+
+    log("调整 swap 100%")
+    after = system_resources()
+    log("完成：swap 现在共 %dMB" % after["swap_total_mb"])
+    return {"ok": True, "changed": True, "resources": after}
 
 
 def env_detail(base_dir=""):

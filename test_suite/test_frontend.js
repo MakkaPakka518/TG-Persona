@@ -2715,6 +2715,31 @@ async function test(name,fn){
     assert.strictEqual(element('#kWinOn').checked,false);
     assert.strictEqual(element('#kWinStart').value,'09:00');
   });
+  await test('CF验证环境徽章按状态取色',async()=>{
+    assert(html.includes('#cfEnvBadge.ok{'),'就绪态需要有绿色样式');
+    assert(html.includes('#cfEnvBadge.live{'),'安装中需要有主题色样式');
+    const render=js.slice(js.indexOf('function renderCfEnv('),js.indexOf('function installCfEnv('));
+    assert(render.includes("badge.classList.remove('ok','live')"),'每次渲染先清状态类');
+    const okBlock=render.slice(render.indexOf("badge.textContent='就绪'"),render.indexOf("badge.textContent='未安装'"));
+    assert(okBlock.includes("classList.add('ok')"),'就绪时挂绿色');
+    const runBlock=render.slice(render.indexOf("badge.textContent='安装中"),render.indexOf("badge.textContent='就绪'"));
+    assert(runBlock.includes("classList.add('live')"),'安装中挂主题色');
+  });
+  await test('CF验证环境支持手动设定 swap 总量',async()=>{
+    assert(html.includes('id="cfSwapGb"'),'需要手动输入 swap 总量的输入框');
+    assert(html.includes('onclick="setCfEnvSwap()"'),'需要应用按钮');
+    assert(js.includes('async function setCfEnvSwap()'),'缺少 setCfEnvSwap 实现');
+    assert(js.includes("mode:'set'"),'手动调整要以 set 模式提交');
+    const fn=js.slice(js.indexOf('async function setCfEnvSwap('),js.indexOf('async function installCfEnv('));
+    assert(fn.includes('gb<0||gb>32'),'前端需挡掉 0–32 之外的值');
+    assert(fn.includes('confirm('),'调整前要二次确认');
+    assert(html.includes('系统原有 swap'),'提示里要说明系统原有 swap 不动');
+  });
+  await test('Swap 行用小字标注虚拟内存',async()=>{
+    assert(html.includes('Swap\'+note'),'Swap 行拼接小字备注');
+    assert(!html.includes('Swap（虚拟内存）'),'不要用括号写法');
+    assert(html.includes('虚拟内存</span>'),'备注要用小字 span');
+  });
   const declared=(fs.readFileSync(__filename,'utf8').match(/^\s*await test\(/gm)||[]).length;
   if(failures.length)throw new Error('前端回归失败 '+failures.length+' 项：'+failures.map(([n])=>n).join('；'));
   if(count!==declared)throw new Error('前端回归只执行了 '+count+' 项，文件里共 '+declared+' 项，有用例被静默跳过');

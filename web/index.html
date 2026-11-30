@@ -824,6 +824,8 @@ section>.sub{display:block;color:var(--sub);font-size:12px;margin:0 2px 16px;pad
 /* 卡片、任务、折叠与状态 */
 .card{background:linear-gradient(145deg,rgba(255,255,255,.018),transparent 52%),var(--panel);border-color:var(--hair);padding:15px;margin-bottom:10px;box-shadow:var(--sh)}
 .card:hover{border-color:var(--hair2)}.card h3{font-weight:650}.card h3 .lbl svg,.qbtn svg{stroke:var(--acc)}
+#cfEnvBadge.ok{color:var(--ok);background:var(--ok-soft);border-color:transparent}
+#cfEnvBadge.live{color:var(--acc);background:var(--acc-soft);border-color:transparent}
 .card h3 .cnt{border:1px solid var(--hair);border-radius:6px;background:var(--panel2);padding:1px 7px}
 .id-card{background:linear-gradient(120deg,var(--acc-soft),transparent 52%),var(--panel)}
 .avatar{border-radius:13px;background:linear-gradient(145deg,var(--acc),var(--acc-grad2));color:var(--on-acc);box-shadow:inset 0 0 0 1px rgba(255,255,255,.28)}
@@ -3602,6 +3604,11 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <button class="ghost" type="button" id="cfEnvSwap1" onclick="addCfEnvSwap(1)">加 1GB Swap</button>
           <button class="ghost" type="button" id="cfEnvSwap2" onclick="addCfEnvSwap(2)">加 2GB Swap</button>
         </div>
+        <div class="flex hidden" id="cfSwapManual" style="gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px">
+          <input type="number" id="cfSwapGb" min="0" max="32" step="1" inputmode="numeric" placeholder="GB" style="width:104px;flex:0 0 auto">
+          <button class="ghost" type="button" id="cfSwapApply" onclick="setCfEnvSwap()">设为该大小</button>
+        </div>
+        <div class="hint hidden" id="cfSwapHint" style="margin:6px 0 0"></div>
         <div id="cfEnvProg" class="hidden" style="margin-top:14px">
           <div class="flex" style="justify-content:space-between;font-size:11px;color:var(--dim);margin:0"><span id="cfEnvStage">安装中…</span><span id="cfEnvPct">0%</span></div>
           <div style="height:6px;border-radius:999px;background:var(--hair);overflow:hidden;margin-top:6px"><div id="cfEnvBar" style="height:100%;width:0;background:var(--acc);transition:width .3s"></div></div>
@@ -6315,12 +6322,13 @@ function renderCfEnv(){
   if(resBox&&!hasRes){
     resBox.innerHTML='<div class="hint">资源信息读取失败，点卡片标题重新加载</div>';
   }else if(resBox){
+    const note='<span style="font-size:11px;font-weight:400;color:var(--dim);margin-left:6px">虚拟内存</span>';
     const rows=[
       ['内存','总 '+(res.mem_total_mb||0)+'MB · 可用 '+(res.mem_available_mb||0)+'MB',(res.mem_total_mb||0)>=2048],
-      ['Swap','共 '+(res.swap_total_mb||0)+'MB · 可用 '+(res.swap_free_mb||0)+'MB',(res.swap_total_mb||0)>=((res.mem_total_mb||0)<2048?2048:1024)],
+      ['Swap'+note,'共 '+(res.swap_total_mb||0)+'MB · 可用 '+(res.swap_free_mb||0)+'MB',(res.swap_total_mb||0)>=((res.mem_total_mb||0)<2048?2048:1024)],
       ['磁盘','剩余 '+(res.disk_free_gb||0)+'GB / 共 '+(res.disk_total_gb||0)+'GB',(res.disk_free_gb||0)>=1.5]
     ];
-    resBox.innerHTML=rows.map(([name,detail,ok])=>`<div class="pxy-row"><div class="grow"><div class="pxy-name">${esc(name)}</div><div class="s">${esc(detail)}</div></div><span class="tag ${ok?'ok':'off'}">${ok?'够用':'偏小'}</span></div>`).join('');
+    resBox.innerHTML=rows.map(([name,detail,ok])=>`<div class="pxy-row"><div class="grow"><div class="pxy-name">${name}</div><div class="s">${esc(detail)}</div></div><span class="tag ${ok?'ok':'off'}">${ok?'够用':'偏小'}</span></div>`).join('');
   }
   const problem=$('#cfEnvProblem');
   if(problem){
@@ -6335,11 +6343,28 @@ function renderCfEnv(){
     const show=!!st.root&&(suggest>0||lowSwap||(res.swap_total_mb||0)===0);
     swapRow.classList.toggle('hidden',!show);
   }
+  const manual=$('#cfSwapManual'),manualHint=$('#cfSwapHint');
+  if(manual){
+    manual.classList.toggle('hidden',!st.root);
+    if(manualHint){
+      manualHint.classList.toggle('hidden',!st.root);
+      if(st.root){
+        const minMb=Number(res.swap_min_mb)||0;
+        manualHint.textContent='当前合计 '+(res.swap_total_mb||0)+'MB 虚拟内存，填 0–32 的整数 GB。'
+          +'只能调整面板自己加的 /swapfileN，系统原有 swap（'+minMb+'MB）不动，所以最低约 '+minMb+'MB。';
+      }
+    }
+    const busy=!!(job&&job.running);
+    const input=$('#cfSwapGb'),apply=$('#cfSwapApply');
+    if(input)input.disabled=busy;
+    if(apply)apply.disabled=busy;
+  }
   const badge=$('#cfEnvBadge');
   if(badge){
-    if(job&&job.running)badge.textContent='安装中 '+(job.percent?Math.round(job.percent)+'%':'…');
-    else if(st.ready&&st.xvfb)badge.textContent='就绪';
-    else if(st.ready)badge.textContent='可运行';
+    badge.classList.remove('ok','live');
+    if(job&&job.running){badge.textContent='安装中 '+(job.percent?Math.round(job.percent)+'%':'…');badge.classList.add('live')}
+    else if(st.ready&&st.xvfb){badge.textContent='就绪';badge.classList.add('ok')}
+    else if(st.ready){badge.textContent='可运行';badge.classList.add('ok')}
     else badge.textContent='未安装';
   }
   const prog=$('#cfEnvProg');
@@ -6398,6 +6423,20 @@ async function addCfEnvSwap(gb){
     cfEnvState=d;renderCfEnv();ensureCfEnvPolling();
     toast('正在追加 swap');
   }catch(e){toast(e.message||'加 swap 失败',1)}
+}
+async function setCfEnvSwap(){
+  const raw=($('#cfSwapGb')&&$('#cfSwapGb').value||'').trim();
+  if(raw==='')return toast('先填一个目标总量（GB）',1);
+  const gb=Number(raw);
+  if(!Number.isInteger(gb)||gb<0||gb>32)return toast('填 0–32 的整数 GB',1);
+  const now=Number((cfEnvState.status||{}).resources&&cfEnvState.status.resources.swap_total_mb||0);
+  if(gb*1024===now)return toast('现在就是 '+gb+'GB，不用改');
+  if(!confirm('把 swap 总量改成 '+gb+'GB？\n现在 '+now+'MB。变大就新建一块，变小就回收面板自己加的 /swapfileN，系统原有 swap 不动。'))return;
+  try{
+    const d=await api('/api/cf/env/swap',{method:'POST',body:JSON.stringify({gb,mode:'set'})});
+    cfEnvState=d;renderCfEnv();ensureCfEnvPolling();
+    toast('正在调整 swap');
+  }catch(e){toast(e.message||'调整 swap 失败',1)}
 }
 async function installCfEnv(target){
   try{

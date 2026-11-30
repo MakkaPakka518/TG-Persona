@@ -337,6 +337,7 @@ location / {
 - 设置页新增独立卡片「CF验证环境」：检测 Playwright / Chromium / Xvfb 三项，按需安装（一键装缺失项，或单独装某一项）。不装不影响面板其他功能，只有这个签到方式要用。
 - 安装过程带进度：阶段名（Playwright 包 / Chromium 浏览器 / Xvfb）、总进度百分比、实时下载速度和包体大小、逐行日志；卡片折叠时头部也显示「安装中 xx%」，装完变「就绪」。
 - 同一张卡片会先体检机器：内存总量/可用、swap 总量/可用、磁盘剩余。内存或磁盘不够时直接标出问题，不会闷头装到一半失败。
+- 支持手动把 swap 总量改成任意 0–32GB：变大多建一块 `/swapfileN`，变小先 `swapoff` 再删文件并清掉 fstab 行；系统原有的 `/swapfile` 一律不动，缩容前会核对「内存+剩余 swap 是否够接住在用页」才动手。
 - 内存小、swap 也小的机器（例如 1GB 内存只配了 1GB swap），卡片会建议并允许直接追加 swap：只新建 `/swapfile*` 再 `swapon`，不 `swapoff` 现有 swap，避免扩容瞬间把机器顶死；写入 `/etc/fstab`，重启后仍生效。
 - 内存占用：装好后空闲不占内存，浏览器只在点「立即签到」时起进程、跑完退出；单次运行约 300–450MB，同一时间只跑一个（有锁，重复点会提示已有任务在执行）。
 - 部署依赖：Python 侧需要 `playwright`，浏览器由面板自动装（Chromium 本体 + libnss3/libgbm 等系统库）（`/usr/local/bin/chromium` 或 `/usr/bin/chromium`）。VPS 上没有 Chromium 时先 `apt install -y chromium`，或用 `python3 -m playwright install --with-deps chromium`；面板顶部环境自检会直接告诉你缺哪一样。

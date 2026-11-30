@@ -252,5 +252,86 @@ class Py38CompatTests(unittest.TestCase):
             if saved is not None:
                 asyncio.to_thread = saved
 
+
+class SwapAdjustTests(unittest.TestCase):
+    ENTRIES = [{"path": "/swapfile", "size_mb": 1024, "used_mb": 800},
+               {"path": "/swapfile2", "size_mb": 1024, "used_mb": 0}]
+
+    def test_plan_none(self):
+        self.assertEqual(cf_signin.plan_swap(self.ENTRIES, 2)["action"], "none")
+
+    def test_plan_add(self):
+        plan = cf_signin.plan_swap(self.ENTRIES, 4)
+        self.assertEqual(plan["action"], "add")
+        self.assertEqual(plan["add_mb"], 2048)
+
+    def test_plan_remove_picks_panel_files(self):
+        plan = cf_signin.plan_swap(self.ENTRIES, 1)
+        self.assertEqual(plan["action"], "remove")
+        self.assertEqual([e["path"] for e in plan["files"]], ["/swapfile2"])
+
+    def test_plan_refuses_below_system_swap(self):
+        plan = cf_signin.plan_swap(self.ENTRIES, 0)
+        self.assertEqual(plan["action"], "refuse")
+
+    def test_plan_keeps_system_file(self):
+        for entry in cf_signin.plan_swap(self.ENTRIES, 1)["files"]:
+            self.assertTrue(cf_signin._swap_ours(entry["path"]))
+        self.assertFalse(cf_signin._swap_ours("/swapfile"))
+        self.assertTrue(cf_signin._swap_ours("/swapfile12"))
+
+    def test_set_swap_rejects_out_of_range(self):
+        for gb in (-1, 33):
+            out = cf_signin.set_swap(gb, lambda _m: None)
+            self.assertFalse(out["ok"])
+
+    def test_set_swap_needs_root(self):
+        if hasattr(cf_signin.os, "geteuid") and cf_signin.os.geteuid() == 0:
+            self.skipTest("root 环境下略过非 root 分支")
+        out = cf_signin.set_swap(2, lambda _m: None)
+        self.assertEqual(out["reason"], "need-root")
+
+    def test_resources_expose_swap_min(self):
+        res = cf_signin.system_resources()
+        self.assertIn("swap_min_mb", res)
+
+
+class SwapPlanTests(unittest.TestCase):
+    def entries(self, *rows):
+        return [{"path": p, "size_mb": s, "used_mb": u} for p, s, u in rows]
+
+    def test_plan_add_when_target_bigger(self):
+        got = cf_signin.plan_swap(self.entries(("/swapfile", 1024, 843)), 2)
+        self.assertEqual((got["action"], got["add_mb"]), ("add", 1024))
+
+    def test_plan_none_when_equal(self):
+        got = cf_signin.plan_swap(self.entries(("/swapfile", 1024, 0), ("/swapfile2", 1024, 0)), 2)
+        self.assertEqual(got["action"], "none")
+
+    def test_plan_removes_our_file_first(self):
+        got = cf_signin.plan_swap(
+            self.entries(("/swapfile", 1024, 843), ("/swapfile2", 2048, 10)), 1)
+        self.assertEqual(got["action"], "remove")
+        self.assertEqual([f["path"] for f in got["files"]], ["/swapfile2"])
+
+    def test_plan_refuses_below_system_swap(self):
+        got = cf_signin.plan_swap(self.entries(("/swapfile", 1024, 10)), 0)
+        self.assertEqual(got["action"], "refuse")
+
+    def test_plan_ignores_system_swap_file(self):
+        got = cf_signin.plan_swap(self.entries(("/swapfile", 2048, 0)), 1)
+        self.assertEqual(got["action"], "refuse")
+
+    def test_set_swap_rejects_out_of_range(self):
+        self.assertFalse(cf_signin.set_swap(99, lambda _m: None)["ok"])
+        self.assertFalse(cf_signin.set_swap(-1, lambda _m: None)["ok"])
+
+    def test_swap_ours_only_panel_files(self):
+        self.assertTrue(cf_signin._swap_ours("/swapfile2"))
+        self.assertTrue(cf_signin._swap_ours("/swapfile12"))
+        self.assertFalse(cf_signin._swap_ours("/swapfile"))
+        self.assertFalse(cf_signin._swap_ours("/swapfile1"))
+        self.assertFalse(cf_signin._swap_ours("/dev/sda5"))
+
 if __name__ == '__main__':
     unittest.main()

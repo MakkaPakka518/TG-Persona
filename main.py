@@ -14808,26 +14808,37 @@ async def cf_env_install(body: dict):
 @app.post("/api/cf/env/swap")
 async def cf_env_swap(body: dict):
     """内存小、swap 也小的时候，帮用户追加一块 swap（只加不 swapoff，避免把机器顶死）。"""
+    body = body or {}
+    mode = str(body.get("mode") or "add").strip().lower()
     try:
-        size_gb = int((body or {}).get("gb") or 0)
+        size_gb = int(body.get("gb"))
     except (TypeError, ValueError):
         raise HTTPException(400, "swap 大小不正确")
-    if size_gb not in (1, 2, 4):
-        raise HTTPException(400, "只支持加 1 / 2 / 4 GB")
+    if mode == "set":
+        if size_gb < 0 or size_gb > 32:
+            raise HTTPException(400, "swap 总量只支持 0–32 GB")
+    elif mode == "add":
+        if size_gb not in (1, 2, 4):
+            raise HTTPException(400, "只支持加 1 / 2 / 4 GB")
+    else:
+        raise HTTPException(400, "swap 操作方式不对")
     job = _cf_env_job()
     if job["running"]:
         raise HTTPException(409, "已经有一个安装任务在执行")
     job.update({"running": True, "target": "swap", "ok": None, "log": [],
                 "started": int(time.time()), "finished": 0, "stage": "swap", "percent": 0.0,
                 "speed": "", "total": ""})
-    _cf_env_note("开始追加 swap：%dGB" % size_gb)
+    _cf_env_note(("开始调整 swap 到 %dGB" if mode == "set" else "开始追加 swap：%dGB") % size_gb)
 
     def worker():
         try:
-            result = cf_signin.add_swap(size_gb, _cf_env_note)
+            if mode == "set":
+                result = cf_signin.set_swap(size_gb, _cf_env_note)
+            else:
+                result = cf_signin.add_swap(size_gb, _cf_env_note)
             job["ok"] = bool(result.get("ok"))
         except Exception as error:  # noqa: BLE001
-            _cf_env_note("加 swap 失败：%s" % error)
+            _cf_env_note("调整 swap 失败：%s" % error)
             job["ok"] = False
         finally:
             job["running"] = False
