@@ -15016,6 +15016,8 @@ async def _cf_run_worker(target, target_id, dry, emit, runtime=None):
     try:
         async with _cf_guard():
             runtime = runtime or get_runtime()
+            job["phase"] = "取小程序地址"
+            job["phase_started"] = int(time.time())
             emit("开始：%s（%s）" % (target.get("name") or target["bot"], target["bot"]))
             emit("使用账号：%s" % ((runtime.tg_state.get("me") or {}).get("username") or runtime.id))
             async with runtime.lifecycle():
@@ -15025,6 +15027,8 @@ async def _cf_run_worker(target, target_id, dry, emit, runtime=None):
                         timeout=CF_PREPARE_TIMEOUT)
             job["url"] = str(prepared.get("url") or "")
             job["signed"] = bool(prepared.get("signed"))
+            job["phase"] = "准备浏览器"
+            job["phase_started"] = int(time.time())
             if prepared.get("direct"):
                 emit("完成：这个站的签到按钮是回调直签，已直接签到")
                 result = {"ok": True, "text": prepared.get("text") or "已直接签到", "shots": []}
@@ -15040,16 +15044,21 @@ async def _cf_run_worker(target, target_id, dry, emit, runtime=None):
                     target["_need_clearance"] = True
                     emit("上次缺通行证被拒，这次先等 cf_clearance 再点")
                 result = await asyncio.wait_for(
-                    cf_signin.run_browser(prepared["url"], target, proxy, emit, shot_dir=str(CF_SHOTS)),
+                    cf_signin.run_browser(prepared["url"], target, proxy, emit,
+                                           shot_dir=str(CF_SHOTS), state=job),
                     timeout=CF_RUN_TIMEOUT)
     except asyncio.TimeoutError:
-        emit("超时：这一步超过 %d 秒，已中止" % CF_RUN_TIMEOUT)
-        result = {"ok": False, "text": "执行超时", "shots": []}
+        phase = str(job.get("phase") or "未知")
+        emit("超时：当前阶段「%s」超过限制，已中止（已用 %d 秒）"
+             % (phase, int(time.time() - int(job.get("started") or time.time()))))
+        result = {"ok": False, "text": "执行超时（卡在%s）" % phase, "shots": []}
     except Exception as error:  # noqa: BLE001
         emit("失败：%s" % str(error))
         result = {"ok": False, "text": str(error)[:300], "shots": []}
     finally:
         shots = [name for name in (result.get("shots") or []) if name]
+        if not shots:
+            shots = [name for name in (job.get("shots") or []) if name]
         job["shots"] = shots
         forced = str(job.pop("forced", "") or "")
         job["text"] = (forced or str(result.get("text") or ""))[:400]
@@ -15061,8 +15070,8 @@ async def _cf_run_worker(target, target_id, dry, emit, runtime=None):
             prev = last.get(target_id) or {}
             today = now_local().strftime("%Y-%m-%d")
             tries = int(prev.get("tries") or 0) + 1 if prev.get("day") == today else 1
-            last[target_id] = {"ts": int(time.time()), "ok": bool(result.get("ok")),
-                               "text": str(result.get("text") or "")[:400], "shots": shots,
+            last[target_id] = {"ts": int(time.time()), "ok": bool(job.get("ok")),
+                               "text": str(job.get("text") or "")[:400], "shots": shots,
                                "dry": dry, "day": today, "tries": tries,
                                "steps": job["steps"][-12:]}
             set_setting("cf_last", json.dumps(last, ensure_ascii=False))
@@ -15071,19 +15080,24 @@ async def _cf_run_worker(target, target_id, dry, emit, runtime=None):
             pass
         if not dry:
             def _write_cf_hit():
+                if job.get("hit_written"):
+                    return
                 site = str(target.get("name") or target.get("bot") or "")
                 ok_flag = bool(job.get("ok"))
                 reason = (job.get("text") or "")[:300] or ("已签到" if ok_flag else "未签到成功")
                 me = ((runtime.tg_state.get("me") if runtime else {}) or {})
                 add_hit("signin", ok_flag,
-                        content=("CF 验证签到 · %s · %s" % (site, "成功" if ok_flag else "失败"))[:500],
+                        content=("CF 验证签到 · %s · %s" % (site, "超时" if forced else ("成功" if ok_flag else "失败")))[:500],
                         reply=reason,
                         grp_name=site[:100],
                         sender=str(me.get("username") or "")[:80],
                         detail={"task": "CF 验证签到", "bot": target.get("bot"), "site": site,
                                 "cf": True, "account": getattr(runtime, "id", "") if runtime else "",
+                                "phase": str(job.get("phase") or ""), "forced": bool(forced),
+                                "elapsed": int(time.time() - int(job.get("started") or time.time())),
                                 "shots": shots, "url": str(job.get("url") or "")[:300],
                                 "reason": reason})
+                job["hit_written"] = True
             try:
                 if runtime is not None and not getattr(runtime, "closing", False):
                     with use_runtime(runtime):
@@ -15121,6 +15135,9 @@ def _cf_prune_shots():
 def _cf_force_stop(reason):
     """卡死兜底：结束当前任务、取消后台协程、清掉残留浏览器，别让它占着锁。"""
     job = _cf_run_state()
+    phase = str(job.get("phase") or "未知")
+    elapsed = max(0, int(time.time() - int(job.get("started") or time.time())))
+    reason = "%s（卡在%s，已用 %d 秒）" % (str(reason), phase, elapsed)
     job["forced"] = str(reason)
     if job.get("running"):
         job["running"] = False
@@ -15131,6 +15148,37 @@ def _cf_force_stop(reason):
         steps.append({"t": time.strftime("%H:%M:%S"), "msg": str(reason)[:300]})
         if len(steps) > 400:
             del steps[:100]
+    if not job.get("dry") and not job.get("hit_written"):
+        target = job.get("target") or {}
+        if not target:
+            target = next((item for item in _cf_targets() if item.get("id") == job.get("id")), {})
+        if target:
+            site = str(target.get("name") or target.get("bot") or "")
+            runtime = job.get("runtime")
+            shots = [name for name in (job.get("shots") or []) if name]
+            reason_text = str(job.get("text") or reason)[:300]
+            me = ((runtime.tg_state.get("me") if runtime else {}) or {})
+
+            def _write_forced_hit():
+                add_hit("signin", False,
+                        content=("CF 验证签到 · %s · 超时" % site)[:500],
+                        reply=reason_text,
+                        grp_name=site[:100],
+                        sender=str(me.get("username") or "")[:80],
+                        detail={"task": "CF 验证签到", "bot": target.get("bot"), "site": site,
+                                "cf": True, "account": getattr(runtime, "id", "") if runtime else "",
+                                "phase": phase, "forced": True, "elapsed": elapsed,
+                                "shots": shots, "url": str(job.get("url") or "")[:300],
+                                "reason": reason_text, "steps": job.get("steps", [])[-6:]})
+                job["hit_written"] = True
+            try:
+                if runtime is not None and not getattr(runtime, "closing", False):
+                    with use_runtime(runtime):
+                        _write_forced_hit()
+                else:
+                    _write_forced_hit()
+            except Exception as error:  # noqa: BLE001
+                log.warning("CF 签到超时写日志失败：%s", error)
     task = globals().get("_cf_task")
     if task is not None and not task.done():
         try:
@@ -15153,7 +15201,15 @@ async def _cf_watchdog(target_id, task):
         if job.get("id") != target_id or not job.get("running") or task.done():
             return
         if time.monotonic() - started >= CF_HARD_TIMEOUT:
-            _cf_force_stop("超过 %d 秒没结束，判定卡死，已强制收尾" % CF_HARD_TIMEOUT)
+            shot = ""
+            try:
+                shot = await asyncio.wait_for(cf_signin.capture_timeout(job), timeout=7)
+            except Exception:  # noqa: BLE001
+                pass
+            reason = "超过 %d 秒没结束，判定卡死，已强制收尾" % CF_HARD_TIMEOUT
+            if shot:
+                reason += "；已留现场截图"
+            _cf_force_stop(reason)
             log.warning("CF 签到卡死强制收尾：%s", target_id)
             return
 
@@ -15163,7 +15219,10 @@ def _cf_start(target, dry, runtime=None):
     job = _cf_run_state()
     job.update({"running": True, "id": target["id"], "dry": dry, "ok": None, "steps": [],
                 "text": "", "url": "", "signed": False, "shots": [],
-                "started": int(time.time()), "finished": 0})
+                "started": int(time.time()), "finished": 0,
+                "phase": "取小程序地址", "phase_started": int(time.time()),
+                "timeout_shot": "", "hit_written": False,
+                "target": target, "runtime": runtime})
 
     def emit(message):
         steps = job["steps"]
@@ -15182,7 +15241,10 @@ def _cf_start(target, dry, runtime=None):
     job = _cf_run_state()
     job.update({"running": True, "id": target["id"], "dry": dry, "ok": None, "steps": [],
                 "text": "", "url": "", "signed": False, "shots": [],
-                "started": int(time.time()), "finished": 0})
+                "started": int(time.time()), "finished": 0,
+                "phase": "取小程序地址", "phase_started": int(time.time()),
+                "timeout_shot": "", "hit_written": False,
+                "target": target, "runtime": runtime})
 
     def emit(message):
         steps = job["steps"]
@@ -15215,8 +15277,8 @@ def _cf_mark_skip(target_id, reason):
 CF_RETRY_GAP = 900         # 自动签到失败后 15 分钟再试
 CF_MAX_TRIES = 2           # 一天最多自动试 2 次
 CF_PREPARE_TIMEOUT = 60    # 取小程序地址这一段的上限
-CF_RUN_TIMEOUT = 300       # 单次浏览器流程上限：5 分钟签不下来基本就是签不了
-CF_HARD_TIMEOUT = 300      # 整个任务超过 5 分钟判定卡死，强杀收尾
+CF_RUN_TIMEOUT = 360       # 单次浏览器流程上限：给原生 + Playwright 兜底留足时间
+CF_HARD_TIMEOUT = 450      # 取地址 60 + 浏览器 360 + 30 秒收尾余量，超了才强杀
 CF_QUEUE = {}              # target_id -> 开始排队的时间戳（只用于面板显示，不设额外上限）
 
 

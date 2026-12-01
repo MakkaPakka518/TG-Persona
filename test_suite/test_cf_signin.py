@@ -1,5 +1,8 @@
 """CF 验证签到（小程序 + Turnstile）：配置与载荷的纯逻辑，不联网、不起浏览器。"""
+import asyncio
 import json
+import tempfile
+import time
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 from types import SimpleNamespace
@@ -624,10 +627,13 @@ class CfScheduleTickTests(unittest.TestCase):
                   started=int(_time.time()) - 999, forced=forced)
         self.assertTrue(forced and '强制收尾' in forced[0])
 
-    def test_hard_timeout_is_five_minutes(self):
+    def test_budget_is_split_for_prepare_browser_and_grace(self):
         b = load_backend()
-        self.assertEqual(b['CF_RUN_TIMEOUT'], 300)
-        self.assertEqual(b['CF_HARD_TIMEOUT'], 300)
+        self.assertEqual(b['CF_PREPARE_TIMEOUT'], 60)
+        self.assertEqual(b['CF_RUN_TIMEOUT'], 360)
+        self.assertEqual(b['CF_HARD_TIMEOUT'], 450)
+        self.assertEqual(cf_signin.CF_NATIVE_TIMEOUT, 150)
+        self.assertEqual(cf_signin.CF_FALLBACK_TIMEOUT, 180)
         self.assertNotIn('CF_QUEUE_WAIT', b)
 
     def test_two_failures_give_up_for_today(self):
@@ -638,6 +644,73 @@ class CfScheduleTickTests(unittest.TestCase):
                       'ts': int(_time.time()) - 3600, 'tries': 2}}
         self._run([row], old, 12 * 60)
         self.assertEqual(self.started, [])
+
+
+class CfBudgetTests(unittest.TestCase):
+    """阶段预算：原生已验证时跳过重复等待，预算耗尽时明确停在当前步骤。"""
+
+    def test_budget_timeout_is_capped_by_deadline(self):
+        deadline = time.monotonic() + 35
+        self.assertLessEqual(cf_signin._budget_timeout(deadline, 90), 35)
+        self.assertEqual(cf_signin._budget_timeout(None, 90), 90)
+
+    def test_drive_page_skips_first_wait_after_native_verification(self):
+        page = SimpleNamespace(on=lambda *args: None, wait_for_timeout=AsyncMock())
+        target = {'flow': 'wait_cf|wait_result',
+                  'steps': [{'type': 'wait_cf'}, {'type': 'wait_result'}],
+                  'success_kw': '签到成功'}
+        wait_result = AsyncMock(return_value='签到成功')
+        with patch.object(cf_signin, '_step_wait_cf', AsyncMock(side_effect=AssertionError('不应重复等验证'))),              patch.object(cf_signin, '_step_wait_result', wait_result),              patch.object(cf_signin, '_page_text', AsyncMock(return_value='页面')),              patch.object(cf_signin, '_hit_success', lambda text, row: text == '签到成功'):
+            result = asyncio.run(cf_signin._drive_page(
+                page, '', target, lambda message: None, None, [],
+                navigate=False, deadline=time.monotonic() + 5, skip_first_wait_cf=True))
+        self.assertTrue(result['ok'])
+        self.assertEqual(wait_result.await_count, 1)
+
+    def test_timeout_capture_keeps_one_shot(self):
+        page = SimpleNamespace(screenshot=AsyncMock())
+        state = {'page': page, 'shot_dir': tempfile.mkdtemp(), 'shots': []}
+        name = asyncio.run(cf_signin.capture_timeout(state))
+        self.assertTrue(name.endswith('-timeout.png'))
+        self.assertEqual(state['timeout_shot'], name)
+        self.assertEqual(state['shots'], [name])
+
+    def test_drive_page_stops_before_step_when_budget_is_gone(self):
+        page = SimpleNamespace(on=lambda *args: None, wait_for_timeout=AsyncMock())
+        target = {'flow': 'wait_cf',
+                  'steps': [{'type': 'wait_cf'}],
+                  'success_kw': '签到成功'}
+        with patch.object(cf_signin, '_page_text', AsyncMock(return_value='页面')):
+            with self.assertRaises(TimeoutError):
+                asyncio.run(cf_signin._drive_page(
+                    page, '', target, lambda message: None, None, [],
+                    navigate=False, deadline=time.monotonic() - 1))
+
+
+class CfForceStopTests(unittest.TestCase):
+    """被强制收尾也要留一条命中，标清阶段和已用秒数，不能只剩一条空白任务。"""
+
+    def test_force_stop_writes_phase_and_elapsed_hit_once(self):
+        b = load_backend()
+        job = b['_cf_run_state']()
+        job.update({'running': True, 'id': 't1', 'dry': False, 'started': int(time.time()) - 12,
+                    'phase': '等签到结果', 'text': '', 'shots': ['cf-timeout.png'],
+                    'url': 'https://example.test/mini', 'hit_written': False,
+                    'target': {'id': 't1', 'name': '乐队', 'bot': '@Bocchi_the_Roc_bot'},
+                    'runtime': None})
+        calls = []
+        with patch.dict(b, {'add_hit': lambda *args, **kwargs: calls.append((args, kwargs))}),              patch.object(cf_signin, 'sweep_stale_chrome', lambda: None):
+            b['_cf_force_stop']('超过 300 秒没结束')
+            b['_cf_force_stop']('再次调用')
+        self.assertEqual(len(calls), 1)
+        args, kwargs = calls[0]
+        self.assertEqual(args[0], 'signin')
+        self.assertEqual(args[1], False)
+        self.assertIn('超时', kwargs['content'])
+        self.assertEqual(kwargs['detail']['phase'], '等签到结果')
+        self.assertGreaterEqual(kwargs['detail']['elapsed'], 12)
+        self.assertEqual(kwargs['detail']['shots'], ['cf-timeout.png'])
+        self.assertTrue(job['hit_written'])
 
 
 class GlArgsTests(unittest.TestCase):

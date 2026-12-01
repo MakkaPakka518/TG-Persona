@@ -56,6 +56,11 @@ GL_ARGS = [
 # 只加 --lang 改不了 navigator.languages，真实中文环境报的是 zh-CN,zh。
 LANG_ARGS = ["--lang=zh-CN", "--accept-lang=zh-CN,zh;q=0.9"]
 
+# 单次浏览器流程的阶段预算：原生 Chrome 先试，Playwright 兜底。
+# 两个阶段共用 main.py 的 CF_RUN_TIMEOUT（360 秒），给启动和收尾留余量。
+CF_NATIVE_TIMEOUT = 150
+CF_FALLBACK_TIMEOUT = 180
+
 # 与 Telegram Android 内置 webview 接近的 UA，避免一上来就被判成桌面自动化
 WEBAPP_UA = (
     "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 "
@@ -1544,9 +1549,53 @@ def flow_text(target):
     return " → ".join(out)
 
 
-async def _step_wait_cf(page, target, log, timeout=45):
+_PHASE_LABELS = {"wait_cf": "等人机验证", "click": "点签到", "wait_result": "等签到结果"}
+
+
+def _budget_left(deadline):
+    """阶段剩余秒数；None 表示不设阶段预算。"""
+    return None if deadline is None else max(0.0, float(deadline) - time.monotonic())
+
+
+def _budget_timeout(deadline, timeout):
+    """把单个步骤的超时压到阶段剩余预算内，最少给 1 秒。"""
+    if deadline is None:
+        return timeout
+    return max(1.0, min(float(timeout), float(deadline) - time.monotonic()))
+
+
+def _set_phase(state, phase, log=None):
+    """记录当前阶段，供强制收尾时说明卡在哪；state 就是 main 里的 job。"""
+    if state is not None:
+        state["phase"] = str(phase)
+        state["phase_started"] = time.time()
+        state["phase_clock"] = time.monotonic()
+    if log:
+        log("阶段：%s" % phase)
+
+
+async def capture_timeout(state):
+    """强制收尾前尽量留一张现场截图；页面已关/卡死就安静放弃。"""
+    page = (state or {}).get("page")
+    shot_dir = (state or {}).get("shot_dir")
+    if page is None or not shot_dir:
+        return ""
+    try:
+        name = await asyncio.wait_for(_shot(page, shot_dir, "timeout"), 6)
+    except Exception:  # noqa: BLE001
+        return ""
+    if name:
+        shots = state.setdefault("shots", [])
+        if name not in shots:
+            shots.append(name)
+        state["timeout_shot"] = name
+    return name
+
+
+async def _step_wait_cf(page, target, log, timeout=45, deadline=None):
     """步骤一：等人机验证过。Turnstile 通过 / 拿到 token / 压根没控件都算；
     有的站还要 cf_clearance 才认，缺了先等一会。"""
+    timeout = _budget_timeout(deadline, timeout)
     ready = await _wait_confirm_ready(page, target, log, timeout=timeout, need_button=False)
     if not ready:
         raise RuntimeError("人机验证没通过（多半是出口 IP 信誉，换住宅出口再试）")
@@ -1570,12 +1619,16 @@ async def _step_wait_cf(page, target, log, timeout=45):
     return await _page_text(page)
 
 
-async def _step_click(page, target, arg, log):
+async def _step_click(page, target, arg, log, deadline=None):
     """步骤二：点页面上写明的那个按钮。"""
+    if deadline is not None and _budget_left(deadline) <= 1:
+        raise TimeoutError("阶段预算用完（卡在点签到）")
     clicked, used = await _click_confirm(page, {"confirm": arg}, log)
     if not clicked:
         raise RuntimeError("页面上没找到可点的「%s」" % arg)
     await page.wait_for_timeout(3500)
+    if deadline is not None and _budget_left(deadline) <= 1:
+        raise TimeoutError("阶段预算用完（卡在点签到后等页面）")
     text = await _page_text(page)
     if _hit_success(text, target):
         return text
@@ -1598,9 +1651,10 @@ async def _step_click(page, target, arg, log):
     return await _page_text(page)
 
 
-async def _step_wait_result(page, target, log, timeout=90):
+async def _step_wait_result(page, target, log, timeout=90, deadline=None):
     """步骤三：盯结果文字（自己交卷的站和点完才交卷的站都适用）。"""
     started = time.monotonic()
+    timeout = _budget_timeout(deadline, timeout)
     deadline = started + timeout
     text = ""
     clicks = 0
@@ -1631,10 +1685,14 @@ async def _step_wait_result(page, target, log, timeout=90):
 _wait_auto_result = _step_wait_result  # 旧名字保留，别的地方还在引用
 
 
-async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True):
+async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
+                      deadline=None, skip_first_wait_cf=False, state=None):
     """按 flow 一步步走：页面加载 → 各步骤 → 判定结果。每个站顺序不同，各配各的。"""
     steps = parse_flow(target)
     log("流程：%s" % flow_text(target))
+    if state is not None:
+        state["shot_dir"] = shot_dir
+        state["shots"] = shots
     hits = []
 
     def _watch_req(req):
@@ -1675,6 +1733,10 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True):
 
     text = ""
     for attempt in (1, 2, 3):
+        if deadline is not None and _budget_left(deadline) <= 1:
+            raise TimeoutError("浏览器阶段预算用完（卡在页面加载）")
+        phase = "页面加载"
+        _set_phase(state, phase)
         if navigate:
             await page.goto(url, wait_until="domcontentloaded", timeout=45000)
         log("小程序页面已加载（第 %d 次）" % attempt)
@@ -1685,20 +1747,33 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True):
         if _hit_success(text, target):
             log("页面已显示签到结果，不用往下走")
             break
+        skip_pending = bool(skip_first_wait_cf and attempt == 1)
         try:
             for name, arg in steps:
+                if name == "wait_cf" and skip_pending:
+                    skip_pending = False
+                    log("原生模式已验证，跳过重复的人机验证等待")
+                    continue
+                phase = _PHASE_LABELS.get(name, "流程")
+                _set_phase(state, phase, log)
+                if deadline is not None and _budget_left(deadline) <= 1:
+                    raise TimeoutError("阶段预算用完（卡在%s）" % phase)
                 if name == "wait_cf":
-                    text = await _step_wait_cf(page, target, log)
+                    text = await _step_wait_cf(page, target, log, deadline=deadline)
                 elif name == "click":
-                    text = await _step_click(page, target, arg, log)
+                    text = await _step_click(page, target, arg, log, deadline=deadline)
                 else:
-                    text = await _step_wait_result(page, target, log)
+                    text = await _step_wait_result(page, target, log, deadline=deadline)
                 if _hit_success(text, target):
                     break
+            if deadline is not None and not _hit_success(text, target) and _budget_left(deadline) <= 1:
+                raise TimeoutError("阶段预算用完（卡在%s）" % phase)
             break
         except Exception as error:  # noqa: BLE001
             text = await _page_text(page)
             log("第 %d 次流程没走通：%s" % (attempt, str(error)[:100]))
+            if deadline is not None and _budget_left(deadline) <= 1:
+                raise TimeoutError("阶段预算用完（卡在%s）" % phase) from error
             if attempt == 3:
                 raise
             navigate = True
@@ -1746,7 +1821,8 @@ def _wait_port(port, timeout=20):
     return False
 
 
-async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir, shots):
+async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir, shots,
+                      deadline=None, job_state=None):
     """原生 Chromium 模式：验证期间不连调试通道，过了再接管去点按钮。
 
     Turnstile 会检测 DevTools 通道（Runtime.enable 之类的副作用），所以挑战开始后
@@ -1758,6 +1834,12 @@ async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir
 
     last_error = None
     for attempt, wait in enumerate((12, 18), 1):
+        left = _budget_left(deadline)
+        if left is not None and left < 20:
+            last_error = TimeoutError("原生阶段预算用完（准备第 %d 次）" % attempt)
+            break
+        if left is not None:
+            wait = min(wait, max(2, int(left - 15)))
         port = _free_port()
         profile = tempfile.mkdtemp(prefix="cf-chrome-")
         args = [
@@ -1780,6 +1862,7 @@ async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir
         args.append("--app=" + url)
         env = dict(os.environ)
         env["DISPLAY"] = display
+        _set_phase(job_state, "原生 Chrome 第 %d 次" % attempt, log)
         log("原生 %s 第 %d 次：先让它自己验证 %d 秒（这期间不连调试通道）"
             % ("Chrome" if chrome_official(chrome) else "Chromium", attempt, wait))
         # 独立进程组：超时/异常时能连同渲染、GPU 子进程一起收掉，不然会留在后台吃内存
@@ -1794,6 +1877,10 @@ async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir
             context = browser.contexts[0] if browser.contexts else await browser.new_context()
             context.set_default_timeout(20000)
             page = context.pages[0] if context.pages else await context.new_page()
+            if job_state is not None:
+                job_state["page"] = page
+                job_state["shot_dir"] = shot_dir
+                job_state["shots"] = shots
             await page.bring_to_front()
             state, _ = await _turnstile_state(page)
             token = await _turnstile_token(page)
@@ -1809,20 +1896,29 @@ async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir
             has_click = any(name == "click" for name, _ in parse_flow(target))
             auto = not has_click
             # 自动签到型没有按钮可等，判定阈值只要 30 秒；有按钮的站得给足渲染时间
-            if await _wait_confirm_ready(page, target, log, timeout=(45 if auto else 110),
+            verify_timeout = _budget_timeout(deadline, 45 if auto else 110)
+            if _budget_left(deadline) is not None and _budget_left(deadline) <= 1:
+                raise TimeoutError("原生阶段预算用完（卡在人机验证）")
+            if await _wait_confirm_ready(page, target, log, timeout=verify_timeout,
                                          need_button=not auto):
                 if auto:
                     body = await _page_text(page)
                     if len(body.strip()) < 20:
                         raise RuntimeError("页面没渲染出内容，改走 Playwright 通道")
                 log("验证已通过，开始%s" % ("等页面自动签到" if auto else "点签到"))
-                return await _drive_page(page, url, target, log, shot_dir, shots, navigate=False)
+                return await _drive_page(page, url, target, log, shot_dir, shots,
+                                         navigate=False, deadline=deadline,
+                                         skip_first_wait_cf=True, state=job_state)
             state, _ = await _turnstile_state(page)
             last_error = RuntimeError("Turnstile 没通过（状态 %s）" % state)
         except Exception as error:  # noqa: BLE001
             last_error = error
+            if isinstance(error, TimeoutError) and job_state is not None:
+                await capture_timeout(job_state)
             log("第 %d 次原生模式失败：%s" % (attempt, str(error)[:70]))
         finally:
+            if job_state is not None:
+                job_state["page"] = None
             try:
                 if browser is not None:
                     await browser.close()
@@ -1843,8 +1939,11 @@ async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir
     raise RuntimeError("原生模式都没过验证：%s" % (str(last_error)[:80] if last_error else ""))
 
 
-async def run_browser(url, target, proxy, log, shot_dir=None):
-    """打开小程序页面 → 过 Turnstile → 点签到 → 回读结果。"""
+async def run_browser(url, target, proxy, log, shot_dir=None, state=None):
+    """打开小程序页面 → 过 Turnstile → 点签到 → 回读结果。
+
+    state 是 main.py 的任务 job，用于记录当前阶段和超时截图。
+    """
     from playwright.async_api import async_playwright
 
     chrome = chrome_path()
@@ -1863,14 +1962,28 @@ async def run_browser(url, target, proxy, log, shot_dir=None):
     else:
         log("出口：本机直连")
     shots = []
+    if state is not None:
+        state["shots"] = shots
+        state["shot_dir"] = shot_dir
     sweep_stale_chrome(log)
     async with async_playwright() as pw:
         # --proxy-server 带不了账号密码，带认证的节点只能走 Playwright 的代理通道
         if display and not signed_proxy:
+            native_deadline = time.monotonic() + CF_NATIVE_TIMEOUT
+            _set_phase(state, "原生 Chrome 验证", log)
+            log("阶段预算：原生 Chrome 最多 %d 秒" % CF_NATIVE_TIMEOUT)
             try:
-                return await _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir, shots)
+                result = await _run_native(pw, chrome, display, url, target, proxy_cfg, log,
+                                           shot_dir, shots, deadline=native_deadline, job_state=state)
+                if result.get("ok"):
+                    return result
+                log("原生模式没拿到成功结果，转 Playwright 兜底")
             except Exception as error:  # noqa: BLE001
                 log("原生模式没成（%s），退回 Playwright 启动" % str(error)[:60])
+
+        fallback_deadline = time.monotonic() + CF_FALLBACK_TIMEOUT
+        _set_phase(state, "Playwright 兜底", log)
+        log("阶段预算：Playwright 兜底最多 %d 秒" % CF_FALLBACK_TIMEOUT)
 
         browser = await pw.chromium.launch(
             executable_path=chrome,
@@ -1897,9 +2010,17 @@ async def run_browser(url, target, proxy, log, shot_dir=None):
             "window.chrome=window.chrome||{runtime:{}};"
         )
         page = await context.new_page()
+        if state is not None:
+            state["page"] = page
         try:
-            return await _drive_page(page, url, target, log, shot_dir, shots)
+            return await _drive_page(page, url, target, log, shot_dir, shots,
+                                     deadline=fallback_deadline, state=state)
+        except TimeoutError:
+            await capture_timeout(state)
+            raise
         finally:
+            if state is not None:
+                state["page"] = None
             await context.close()
             await browser.close()
 
