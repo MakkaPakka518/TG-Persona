@@ -3129,6 +3129,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         <div style="flex:1"><label for="kaRetry">失败重试（小时）</label><input type="number" id="kaRetry" min="0.5" max="48" step="0.5" value="4"></div>
         <div style="flex:1"><label for="kaCapCfg">默认拉流上限（MB）</label><input type="number" id="kaCapCfg" min="20" max="1024" value="400"></div>
       </div>
+      <div class="hint">单次播放按这个上限拉流，账号里填 0 就跟随这里；周期任务换片时每部各自计算，不会叠加成一次。</div>
       <label for="kaDurMode">观看时长</label>
       <select id="kaDurMode" onchange="kaDurModeSync()">
         <option value="bytes">按拉流上限换算（拉多少 MB 就看多久）</option>
