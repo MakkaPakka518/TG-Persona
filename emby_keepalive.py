@@ -908,14 +908,19 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
             info.get("name") or "默认媒体源", fmt_pos(start_ticks), play_sec))
 
         # 5) 首段拉流校验：不可播就不上报会话，避免产生虚假观看
-        gate_bytes, gate_status = await _pull(client, base, headers, token, state["item_id"],
-                                              ms_id or state["item_id"], 0, min(8 * 1024 * 1024, state["cap"]))
+        gate_bytes, gate_status, gate_path = await _pull(
+            client, base, headers, token, state["item_id"], ms_id or state["item_id"],
+            0, min(8 * 1024 * 1024, state["cap"]), info.get("container") or "")
         if gate_bytes <= 0:
             step("视频加载中", False, "stream → %s，未取到数据" % gate_status)
             return {"ok": False, "msg": "文件不可播（拉流校验失败），已中止会话上报",
                     "steps": steps, "reason": "not_playable"}
         state["bytes"] = gate_bytes
-        step("视频加载中", True, "已缓冲 %.1fMB" % (gate_bytes / 1048576.0))
+        state["stream_path"] = gate_path
+        buffered = "已缓冲 %.1fMB" % (gate_bytes / 1048576.0)
+        if gate_path and not gate_path.endswith("/stream"):
+            buffered += "（该站只放行 %s）" % gate_path.rsplit("/", 1)[-1]
+        step("视频加载中", True, buffered)
 
         # 6) 起播
         body = _session_body(state, user_id, profile, plan[0])
@@ -961,8 +966,12 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                 label = "拖动进度条 +%ss" % seek_ticks[index + 1]
             if not stream_limited and state["bytes"] < state["cap"]:
                 seg = min(SEGMENT_MB * 1024 * 1024, state["cap"] - state["bytes"])
-                got, status = await _pull(client, base, headers, token, state["item_id"],
-                                          ms_id or state["item_id"], state["bytes"], seg)
+                got, status, used = await _pull(
+                    client, base, headers, token, state["item_id"], ms_id or state["item_id"],
+                    state["bytes"], seg, info.get("container") or "",
+                    state.get("stream_path") or "")
+                if used:
+                    state["stream_path"] = used
                 if got > 0:
                     state["bytes"] += got
                 elif not stream_warned:
@@ -1243,32 +1252,67 @@ async def _playback_info(client, base: str, headers: dict, token: str, user_id: 
     return {"media_source_id": str(source.get("Id") or ""),
             "play_session_id": str(data.get("PlaySessionId") or ""),
             "name": str(source.get("Name") or ""),
+            "container": str(source.get("Container") or ""),
             "size": _as_int(source.get("Size")),
             "bitrate": bit_rate}
 
 
+CONTAINER_HINTS = ("mp4", "mkv", "avi", "mov", "webm", "ts", "m4v", "flv", "wmv", "mpg", "mpeg")
+
+
+def _stream_variants(item_id: str, container: str = "") -> list:
+    """候选拉流路径：主路径 + 带容器后缀的兜底路径。
+
+    部分 302 反代站对 /emby/Videos/{id}/stream 直接回 404，只放行 /stream.mkv 这类带后缀的
+    地址（后缀由容器决定），所以主路径失败后按容器名再试；容器未知时补 mkv / mp4。
+    """
+    paths = ["/emby/Videos/%s/stream" % item_id]
+    exts = []
+    for part in str(container or "").replace(";", ",").split(","):
+        part = part.strip().strip(".").lower()
+        if part in CONTAINER_HINTS and part not in exts:
+            exts.append(part)
+    for ext in (exts or ["mkv", "mp4"]):
+        paths.append("/emby/Videos/%s/stream.%s" % (item_id, ext))
+    return paths
+
+
 async def _pull(client, base: str, headers: dict, token: str, item_id: str, ms_id: str,
-                offset: int, size: int) -> Tuple[int, int]:
-    """拉一段流（Range 定位），读到量即断；Static=false 失败降级 true"""
+                offset: int, size: int, container: str = "", prefer: str = "") -> Tuple[int, int, str]:
+    """拉一段流（Range 定位），读到量即断；返回 (字节数, 状态码, 命中的路径)
+
+    路径顺序：上次命中过的路径 → /stream → /stream.<容器后缀>；每个路径先 Static=false
+    再降级 Static=true。302 由 httpx 的 follow_redirects 自动跟随。
+    """
     if size <= 0:
-        return 0, 0
-    for static in ("false", "true"):
-        url = _with_key(base + "/emby/Videos/%s/stream?MediaSourceId=%s&Static=%s"
-                        % (item_id, ms_id or item_id, static), token)
-        try:
-            async with client.stream("GET", url, headers=dict(headers, **{
-                "Range": "bytes=%d-%d" % (offset, offset + size - 1), "Accept": "*/*"})) as resp:
-                if resp.status_code not in (200, 206):
-                    continue
-                total = 0
-                async for chunk in resp.aiter_bytes():
-                    total += len(chunk)
-                    if total >= size:
-                        break
-                return total, resp.status_code
-        except Exception:
-            continue
-    return 0, 0
+        return 0, 0, ""
+    variants = _stream_variants(item_id, container)
+    if prefer in variants:
+        variants.remove(prefer)
+        variants.insert(0, prefer)
+    last_status = 0
+    for path in variants:
+        for static in ("false", "true"):
+            url = _with_key(base + path + "?MediaSourceId=%s&Static=%s"
+                            % (ms_id or item_id, static), token)
+            try:
+                async with client.stream("GET", url, headers=dict(headers, **{
+                    "Range": "bytes=%d-%d" % (offset, offset + size - 1),
+                    "Accept": "*/*"})) as resp:
+                    if resp.status_code not in (200, 206):
+                        last_status = resp.status_code
+                        continue
+                    total = 0
+                    async for chunk in resp.aiter_bytes():
+                        total += len(chunk)
+                        if total >= size:
+                            break
+                    if total > 0:
+                        return total, resp.status_code, path
+                    last_status = resp.status_code
+            except Exception:
+                continue
+    return 0, last_status, ""
 
 
 def _job_cancelled(db, job_id: int) -> bool:
