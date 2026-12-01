@@ -1,6 +1,7 @@
 """CF 验证签到（小程序 + Turnstile）：配置与载荷的纯逻辑，不联网、不起浏览器。"""
 import json
 import unittest
+from unittest.mock import Mock, patch
 from types import SimpleNamespace
 from pathlib import Path
 
@@ -155,10 +156,29 @@ class CfEnvProgressTests(unittest.TestCase):
     def test_env_detail_shape(self):
         detail = cf_signin.env_detail()
         for key in ("playwright", "playwright_version", "chromium", "chromium_version",
-                    "chrome_official", "xvfb", "root", "ready"):
+                    "chrome_official", "xvfb", "root", "ready", "arch", "chrome_supported"):
             self.assertIn(key, detail)
         self.assertIsInstance(detail["ready"], bool)
         self.assertIsInstance(detail["chrome_official"], bool)
+        self.assertIn(detail["arch"], ("amd64", "arm64"))
+
+    def test_arm64_reports_cf_signin_unsupported(self):
+        with patch.object(cf_signin, "arch_name", return_value="arm64"), \
+             patch.object(cf_signin, "chrome_path", return_value=""), \
+             patch.object(cf_signin, "playwright_ready", return_value=True):
+            detail = cf_signin.env_detail()
+            self.assertFalse(detail["chrome_supported"])
+            self.assertFalse(detail["ready"])
+            self.assertTrue(any("CF 验证签到不支持" in item for item in detail["problems"]))
+
+    def test_arm64_chromium_install_is_rejected_without_apt(self):
+        runner = Mock(return_value=(True, 0))
+        with patch.object(cf_signin, "arch_name", return_value="arm64"), \
+             patch.object(cf_signin, "_run_step", runner):
+            result = cf_signin.install_env("chromium", lambda _msg: None)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["reason"], "arch_unsupported")
+        runner.assert_not_called()
 
     def test_official_chrome_ranks_first(self):
         self.assertIn("google-chrome-stable", cf_signin.CHROME_CANDIDATES[0])

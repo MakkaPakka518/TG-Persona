@@ -1,0 +1,51 @@
+# TG Persona · Docker 部署
+
+Docker 版和 systemd 版共用同一套代码，区别只在进程守护、数据目录和更新入口。镜像支持 `linux/amd64` 与 `linux/arm64`。
+
+## 一键安装
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/MakkaPakka518/TG-Persona/main/docker/install.sh | bash
+```
+
+自定义密码和端口：
+
+```bash
+PANEL_PASSWORD='至少六位' PORT=8090 \
+  bash <(curl -fsSL https://raw.githubusercontent.com/MakkaPakka518/TG-Persona/main/docker/install.sh)
+```
+
+脚本会创建 `tg-persona-data` 持久卷并启动容器。首次启动生成的面板密码只打印一次。
+
+## docker compose
+
+```bash
+cd docker
+PANEL_PASSWORD='至少六位' docker compose up -d
+```
+
+默认镜像：`ghcr.io/makkapakka518/tg-persona:latest`。也可以指定版本：
+
+```bash
+TG_PERSONA_IMAGE=ghcr.io/makkapakka518/tg-persona:1.46.0 docker compose up -d
+```
+
+## 数据与升级
+
+- 所有账号会话、`config.db`、备份、代理内核、面板安装的 Python 依赖都在 `tg-persona-data:/app/data`，重建容器不丢。
+- 面板「设置 → 检查更新」在 Docker 里会通过 supervisord 重启应用，不会退出容器。
+- 如果一定要 `docker compose pull` 重建容器，先备份数据卷；重建后需要重新点面板里的依赖安装（Chrome 解压在 `/app/data/tools/chrome`，会保留；apt 安装的 Xvfb/字体/Chrome 系统库会回到镜像初始状态）。
+- 不要把 SQLite 数据卷放到 SMB/NFS，使用 Docker named volume。
+
+## 可选依赖
+
+镜像只带面板运行必需的基础依赖。以下由用户在面板自行安装，装完留在数据卷里：
+
+- 设置 → CF 验证环境：Playwright、Chrome、Xvfb、中文字体。
+- 设置 → 依赖/账号页：ddddocr 等可选 Python 包。
+
+`arm64` 能跑其他所有功能，但 Google 没有 Linux arm64 版 Chrome，面板会明确显示 CF 验证签到「不支持」；`amd64` 可完整使用。
+
+## 端口与反向代理
+
+容器内固定监听 `8090`，宿主机端口由 `PORT` 控制。反向代理时把 `TRUSTED_PROXIES` 设为代理地址，并确保代理覆盖 `X-Forwarded-For` / `X-Forwarded-Proto`。

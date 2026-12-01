@@ -1,0 +1,21 @@
+name: tg-persona
+
+services:
+  tg-persona:
+    image: ${TG_PERSONA_IMAGE:-ghcr.io/makkapakka518/tg-persona:latest}
+    container_name: tg-persona
+    restart: unless-stopped
+    stop_grace_period: 30s
+    ports:
+      - "${PORT:-8090}:8090"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      PANEL_PASSWORD: ${PANEL_PASSWORD:-}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+    volumes:
+      - tg-persona-data:/app/data
+    shm_size: "1gb"
+
+volumes:
+  tg-persona-data:
+    name: tg-persona-data

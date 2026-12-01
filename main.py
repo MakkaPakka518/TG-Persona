@@ -2104,7 +2104,9 @@ def _write_study(content):
 
 
 def _friends_path():
-    return BASE / "friends.md"
+    # Docker 版把 friends.md 放进持久卷；普通部署不设这个变量，路径保持原样。
+    override = str(os.environ.get("TG_FRIENDS_PATH") or "").strip()
+    return Path(override) if override else BASE / "friends.md"
 
 
 def _read_friends():
@@ -12395,7 +12397,7 @@ DEPS_TABLE = [
     ("yaml", "PyYAML>=6.0", "配置文件读写"),
     ("cryptography", "cryptography>=42.0", "凭据加密"),
     ("regex", "regex>=2024.0.0", "文本规则匹配"),
-    ("socks", "python-socks[asyncio]>=2.4", "代理出口"),
+    ("python_socks", "python-socks[asyncio]>=2.4", "代理出口"),
 ]
 DEPS_MODULES = {row[0] for row in DEPS_TABLE}
 
@@ -15329,8 +15331,11 @@ async def cf_env_state():
 async def cf_env_install(body: dict):
     """按需安装浏览器环境：不装不影响其他功能，只有 CF 验证签到要用。"""
     target = str((body or {}).get("target") or "all").strip().lower()
-    if target not in ("playwright", "chromium", "xvfb", "all"):
+    if target not in ("playwright", "chromium", "xvfb", "fonts", "all"):
         raise HTTPException(400, "安装项不正确")
+    if target in ("chromium", "all") and not cf_signin.chrome_supported():
+        raise HTTPException(400, "当前是 %s 架构，Google 没有发布 Linux 版 Chrome，"
+                                 "CF 验证签到不支持；其他功能不受影响" % cf_signin.arch_name())
     job = _cf_env_job()
     if job["running"]:
         raise HTTPException(409, "已经有一个安装任务在执行")
@@ -19002,6 +19007,12 @@ async def import_machine_backup(request: Request):
 
 
 def _restart_for_migration(restore_id):
+    if updater.container_mode():
+        try:
+            updater.restart_service()
+        except Exception:
+            log.warning("Docker 恢复后的容器重启失败", exc_info=True)
+        return
     subprocess.Popen([shutil.which("systemd-run"), "--unit=tg-persona-migration-" + restore_id[:12],
                       "--collect", "--property=Type=oneshot", shutil.which("systemctl"), "restart", updater.SERVICE],
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
@@ -19016,7 +19027,9 @@ async def apply_machine_backup(body: dict):
     stage = _migration_stages.pop(restore_id, None)
     if stage is None:
         raise HTTPException(404, "迁移预览已失效，请重新上传")
-    if _migration_busy() or _migration_lock.locked() or not shutil.which("systemctl") or not shutil.which("systemd-run"):
+    supported_restart = updater.container_mode() or (
+        bool(shutil.which("systemctl")) and bool(shutil.which("systemd-run")))
+    if _migration_busy() or _migration_lock.locked() or not supported_restart:
         _migration_stages[restore_id] = stage
         raise HTTPException(409, "有任务正在运行，或当前部署不支持自动重启")
     try:

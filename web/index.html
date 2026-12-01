@@ -6706,17 +6706,22 @@ async function loadCfEnv(){
   try{cfEnvState=await api('/api/cf/env')}catch(e){cfEnvState={status:{},job:{}};toast('环境状态读取失败：'+(e.message||'接口异常'),1)}
   renderCfEnv();ensureCfEnvPolling();
 }
-function cfEnvItem(name,ready,detail){
-  return `<div class="pxy-row"><div class="grow"><div class="pxy-name">${esc(name)}</div><div class="s">${esc(detail||'')}</div></div><span class="tag ${ready?'ok':'off'}">${ready?'就绪':'未安装'}</span></div>`;
+function cfEnvItem(name,ready,detail,tag){
+  const label=tag||(ready?'就绪':'未安装');
+  return `<div class="pxy-row"><div class="grow"><div class="pxy-name">${esc(name)}</div><div class="s">${esc(detail||'')}</div></div><span class="tag ${ready?'ok':'off'}">${esc(label)}</span></div>`;
 }
 function renderCfEnv(){
   const st=cfEnvState.status||{},job=cfEnvState.job||{};
   const box=$('#cfEnvList');
   if(box){
+    const chromeSupported=st.chrome_supported!==false;
+    const chromeOk=!!st.chromium&&chromeSupported;
     const items=[
       cfEnvItem('Playwright（Python 包）',!!st.playwright,st.playwright_version?('版本 '+st.playwright_version):'未检测到'),
-      cfEnvItem('Chrome 浏览器',!!st.chromium,
-        st.chromium? (st.chromium_version||st.chromium) : '未检测到官方 Chrome，点「装 Chrome」'),
+      cfEnvItem('Chrome 浏览器',chromeOk,
+        chromeSupported?(st.chromium? (st.chromium_version||st.chromium) : '未检测到官方 Chrome，点「装 Chrome」')
+          :('当前 '+(st.arch||'arm64')+' 架构不支持：Google 没有发布 Linux 版 Chrome，CF 验证签到不可用'),
+        chromeSupported?'':'不支持'),
       cfEnvItem('Xvfb 虚拟屏',!!st.xvfb,'没有时自动用无头模式，验证通过率会低一些'),
       cfEnvItem('中文字体',st.fonts!==false,'缺了页面中文会显示成方块，不影响签到判定')
     ];
@@ -6770,6 +6775,7 @@ function renderCfEnv(){
     if(job&&job.running){badge.textContent='安装中 '+(job.percent?Math.round(job.percent)+'%':'…');badge.classList.add('live')}
     else if(st.ready&&st.xvfb){badge.textContent='就绪';badge.classList.add('ok')}
     else if(st.ready){badge.textContent='可运行';badge.classList.add('ok')}
+    else if(st.chrome_supported===false)badge.textContent='不支持';
     else badge.textContent='未安装';
   }
   const prog=$('#cfEnvProg');
@@ -6803,8 +6809,13 @@ function renderCfEnv(){
     if(lines.length)log.scrollTop=log.scrollHeight;
   }
   const btn=$('#cfEnvInstallAll');
-  if(btn)btn.disabled=!!(job&&job.running);
-  document.querySelectorAll('#cfEnvCard button.ghost').forEach(b=>{b.disabled=!!(job&&job.running)});
+  const unsupported=st.chrome_supported===false;
+  if(btn){btn.disabled=!!(job&&job.running)||unsupported;btn.title=unsupported?'当前架构不支持官方 Chrome':''}
+  document.querySelectorAll('#cfEnvCard button.ghost').forEach(b=>{
+    const chromeBtn=(b.getAttribute('onclick')||'').includes("'chromium'");
+    b.disabled=!!(job&&job.running)||(unsupported&&chromeBtn);
+    if(unsupported&&chromeBtn)b.title='当前架构不支持官方 Chrome';
+  });
 }
 function ensureCfEnvPolling(){
   const running=!!(cfEnvState.job&&cfEnvState.job.running);

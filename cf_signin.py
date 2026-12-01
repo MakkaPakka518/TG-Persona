@@ -37,6 +37,10 @@ CHROME_CANDIDATES = [
     "/opt/google/chrome/chrome",
 ]
 
+# Docker 版把 Chrome 解压到持久卷（/app/data/tools/chrome），不去改容器系统目录。
+TG_CHROME_DIR = str(os.environ.get("TG_CHROME_DIR") or "").strip()
+DOCKER_CHROME_PATH = str(Path(TG_CHROME_DIR) / "opt/google/chrome/google-chrome") if TG_CHROME_DIR else ""
+
 CHROME_DEB_URL = "https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb"
 
 # Xvfb 里没有 GPU，Chrome 默认连 WebGL 都拿不到（getContext('webgl') 返回 null）。
@@ -252,9 +256,34 @@ def drop_target(targets, target_id):
 
 # ---------------- 环境探测 ----------------
 
+def arch_name():
+    machine = ""
+    try:
+        machine = os.uname().machine
+    except Exception:  # noqa: BLE001
+        machine = ""
+    machine = (machine or "").lower()
+    if machine in ("aarch64", "arm64"):
+        return "arm64"
+    if machine in ("x86_64", "amd64"):
+        return "amd64"
+    return machine or "unknown"
+
+
+def chrome_supported():
+    """Google 只发布 Linux amd64 版 Chrome；arm64 明确不支持。"""
+    return arch_name() == "amd64"
+
+
 def chrome_path():
     """只认官方 Chrome；没有就返回空串（由调用方明确报错，不降级到 Chromium）。"""
-    for path in CHROME_CANDIDATES:
+    candidates = []
+    env_path = str(os.environ.get("TG_CHROME_PATH") or "").strip()
+    for path in (env_path, DOCKER_CHROME_PATH):
+        if path and path not in candidates:
+            candidates.append(path)
+    candidates.extend(CHROME_CANDIDATES)
+    for path in candidates:
         if os.path.exists(path):
             return path
     return ""
@@ -592,11 +621,16 @@ def env_detail(base_dir=""):
     """给设置页用的详细状态：路径、版本、缺什么。"""
     chrome = chrome_path()
     official = chrome_official(chrome)
+    supported = chrome_supported()
+    arch = arch_name()
     resources = system_resources(base_dir)
     problems, suggest = resource_advice(resources)
     if not fonts_ready():
         problems = list(problems) + ["缺中文字体，页面中文会显示成方块（点「装中文字体」）"]
-    if not chrome:
+    if not supported:
+        problems = list(problems) + [
+            "当前是 %s 架构，Google 没有发布 Linux 版 Chrome，CF 验证签到不支持；其他功能不受影响" % arch]
+    elif not chrome:
         problems = list(problems) + ["没有检测到官方 Chrome，CF 验证签到需要它（点「装 Chrome」）"]
     return {
         "playwright": playwright_ready(),
@@ -606,8 +640,10 @@ def env_detail(base_dir=""):
         "chrome_official": official,
         "xvfb": bool(shutil.which("Xvfb")),
         "fonts": fonts_ready(),
+        "arch": arch,
+        "chrome_supported": supported,
         "root": hasattr(os, "geteuid") and os.geteuid() == 0,
-        "ready": bool(playwright_ready() and chrome),
+        "ready": bool(playwright_ready() and chrome and supported),
         "resources": resources,
         "problems": problems,
         "suggest_swap_gb": suggest,
@@ -708,6 +744,9 @@ def _install_chrome(log):
     if chrome_path():
         log("官方 Chrome 已存在：%s" % chrome_path())
         return True
+    if not chrome_supported():
+        log("当前是 %s 架构，Google 没有发布 Linux 版 Chrome，无法安装/使用 CF 验证签到" % arch_name())
+        return False
     if hasattr(os, "geteuid") and os.geteuid() != 0:
         log("当前不是 root，装 Chrome 需要 root 权限")
         return False
@@ -717,6 +756,22 @@ def _install_chrome(log):
     if not ok or not os.path.exists(deb):
         log("下载失败，检查网络能不能到 dl.google.com")
         return False
+    if TG_CHROME_DIR:
+        # Docker 版：解压到持久卷，重建容器后不用重新下 Chrome。
+        target = Path(TG_CHROME_DIR)
+        target.mkdir(parents=True, exist_ok=True)
+        log("== 解压 Chrome 到持久目录 %s" % target)
+        ok, code = _run_step(["dpkg-deb", "-x", deb, str(target)], log, timeout=300)
+        try:
+            os.unlink(deb)
+        except Exception:
+            pass
+        if not ok:
+            log("Chrome 解压失败（退出码 %s）" % code)
+            return False
+        version = chromium_version(chrome_path())
+        log("Chrome 就绪：%s" % (version or "版本未知"))
+        return chrome_official()
     log("== 安装 Chrome（%s）" % deb)
     ok = _apt_install([deb], log)
     try:
@@ -741,8 +796,14 @@ def install_env(target, log, base_dir=""):
         raise ValueError("未知的安装项")
     want = ["playwright", "chromium", "xvfb", "fonts"] if target == "all" else [target]
     results = {}
+    arch_blocked = False
 
     if "playwright" in want:
+        # Playwright 的 Node driver 依赖 libatomic；slim 镜像默认没有，不装会在启动时报
+        # "error while loading shared libraries: libatomic.so.1"。
+        log("== 安装 Playwright 运行库（libatomic1）")
+        if not _apt_install(["libatomic1"], log):
+            log("libatomic1 安装失败，Playwright 可能无法启动")
         log("== 安装 Playwright（Python 包，只作驱动，不下载它自带的 Chromium）")
         ok, code = _run_step([sys.executable, "-m", "pip", "install", "--upgrade",
                               "--progress-bar", "on", "playwright"], log)
@@ -751,11 +812,21 @@ def install_env(target, log, base_dir=""):
         results["playwright"] = ok
 
     if "chromium" in want:
+        if not chrome_supported():
+            log("当前是 %s 架构，Google 没有发布 Linux 版 Chrome，跳过 Chrome 安装" % arch_name())
+            results["chromium"] = False
+            arch_blocked = True
+            want = [item for item in want if item != "chromium"]
+            if not want:
+                status = env_detail(base_dir)
+                return {"ok": False, "results": results, "status": status,
+                        "reason": "arch_unsupported"}
         log("== 安装 Chrome 依赖系统库（libnss3 / libgbm / libatk 等）")
         deps = ["libnss3", "libnspr4", "libatk1.0-0", "libatk-bridge2.0-0",
                 "libatspi2.0-0", "libcups2", "libdrm2", "libgbm1", "libxkbcommon0",
                 "libxcomposite1", "libxdamage1", "libxfixes3", "libxrandr2",
-                "libpango-1.0-0", "libcairo2", "libasound2", "libx11-xcb1"]
+                "libpango-1.0-0", "libcairo2", "libasound2", "libx11-xcb1",
+                "libatomic1"]
         if not _apt_install(deps, log):
             log("系统库安装不完整，浏览器可能起不来（继续尝试装浏览器本体）")
         browser_ok = _install_chrome(log)
@@ -777,7 +848,11 @@ def install_env(target, log, base_dir=""):
             results["fonts"] = False
 
     status = env_detail(base_dir)
-    ok = status["ready"]
+    ok = not arch_blocked
+    if "playwright" in want and not status["playwright"]:
+        ok = False
+    if "chromium" in want and (not status["chromium"] or not status["chrome_supported"]):
+        ok = False
     if "xvfb" in want and not status["xvfb"]:
         ok = False
     if "fonts" in want and not status["fonts"]:

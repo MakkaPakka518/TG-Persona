@@ -1,0 +1,13 @@
+.git
+.github
+data
+venv
+.venv
+__pycache__
+**/__pycache__
+*.pyc
+test_suite
+release_tools
+assets
+*.log
+.tmp-tool-results

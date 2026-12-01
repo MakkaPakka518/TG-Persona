@@ -5,6 +5,7 @@ import shutil
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import data_migration as migration
 
@@ -97,6 +98,43 @@ class DataMigrationTests(unittest.TestCase):
         migration.prepare_startup_restore(self.base)
         self.assertEqual(migration.prepare_startup_restore(self.base),'rolled_back');self.assertTrue((self.data/'current-marker').is_file())
         migration.finish_startup_restore(self.base);self.assertFalse((self.base/'.migration-restore.json').exists());self.assertFalse(stage.exists());shutil.rmtree(export_work,ignore_errors=True)
+
+
+    def test_mount_restore_swaps_contents_and_preserves_runtime(self):
+        package, export_work = migration.create_package(self.base, self.data, [self.aid], '1.16.1', 'backup-password')
+        restore_id, _, stage = migration.stage_package(self.base, package, 'backup-password', '1.16.1')
+        (self.data / 'current-marker').write_text('old')
+        (self.data / 'venv' / 'bin').mkdir(parents=True)
+        (self.data / 'venv' / 'bin' / 'python').write_text('runtime')
+        (self.data / 'friends.md').write_text('runtime friends')
+        migration.arm_restore(self.base, restore_id, stage)
+        with patch.object(migration.os.path, 'ismount', side_effect=lambda path: Path(path) == self.data):
+            self.assertEqual(migration.prepare_startup_restore(self.base), 'booting')
+            self.assertFalse((self.data / 'current-marker').exists())
+            self.assertTrue((self.data / 'venv' / 'bin' / 'python').is_file())
+            self.assertEqual((self.data / 'friends.md').read_text(), 'runtime friends')
+            self.assertTrue((self.data / ('.migration-old-' + restore_id)).is_dir())
+            migration.finish_startup_restore(self.base)
+        self.assertFalse((self.data / ('.migration-old-' + restore_id)).exists())
+        self.assertFalse((self.base / '.migration-restore.json').exists())
+        shutil.rmtree(export_work, ignore_errors=True)
+
+    def test_mount_restore_rollback_keeps_runtime(self):
+        package, export_work = migration.create_package(self.base, self.data, [self.aid], '1.16.1', 'backup-password')
+        restore_id, _, stage = migration.stage_package(self.base, package, 'backup-password', '1.16.1')
+        (self.data / 'current-marker').write_text('old')
+        (self.data / 'venv' / 'bin').mkdir(parents=True)
+        (self.data / 'venv' / 'bin' / 'python').write_text('runtime')
+        migration.arm_restore(self.base, restore_id, stage)
+        with patch.object(migration.os.path, 'ismount', side_effect=lambda path: Path(path) == self.data):
+            migration.prepare_startup_restore(self.base)
+            self.assertEqual(migration.prepare_startup_restore(self.base), 'rolled_back')
+            self.assertTrue((self.data / 'current-marker').is_file())
+            self.assertTrue((self.data / 'venv' / 'bin' / 'python').is_file())
+            migration.finish_startup_restore(self.base)
+        self.assertFalse((self.data / ('.migration-old-' + restore_id)).exists())
+        self.assertFalse((self.base / '.migration-restore.json').exists())
+        shutil.rmtree(export_work, ignore_errors=True)
 
     def test_interrupted_swap_and_rollback_resume_safely(self):
         package,export_work=migration.create_package(self.base,self.data,[self.aid],'1.16.1','backup-password')

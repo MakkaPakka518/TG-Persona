@@ -223,6 +223,55 @@ def arm_restore(base, restore_id, work):
     _atomic_json(marker,{"phase":"pending","id":restore_id,"stage":work.name})
 
 
+def _restore_paths(base, rid, data):
+    """Docker 数据卷是挂载点，不能 os.replace 整个 /app/data；改用卷内内容替换。"""
+    if os.path.ismount(str(data)):
+        return (data / (".migration-old-" + rid), data / (".migration-failed-" + rid), True)
+    return (base / (".data-pre-restore-" + rid), base / (".data-failed-" + rid), False)
+
+
+# Docker 的 data 卷里还放着运行时资源；迁移包不包含它们，恢复时必须保留。
+DOCKER_RUNTIME_NAMES = {"venv", "deps", "tools", "friends.md", "update.lock",
+                        "update-state.json", "restart.log", "panel_password.txt",
+                        "logs", "backups"}
+
+
+def _restore_ignore(rid):
+    names = {".migration-old-" + rid, ".migration-failed-" + rid,
+             ".migration-old-tmp-" + rid, ".migration-failed-tmp-" + rid}
+    names |= DOCKER_RUNTIME_NAMES
+    return lambda _directory, entries: [name for name in entries if name in names]
+
+
+def _copy_restore_backup(source, target, rid):
+    """先完整复制到临时目录，再原子改名；任何时刻 target 存在就代表备份完整。"""
+    tmp = target.with_name(target.name + "-tmp-" + rid)
+    shutil.rmtree(tmp, ignore_errors=True)
+    shutil.copytree(source, tmp, symlinks=True, ignore=_restore_ignore(rid))
+    shutil.rmtree(target, ignore_errors=True)
+    os.replace(tmp, target)
+
+
+def _clear_data_entries(data, keep):
+    for entry in list(data.iterdir()):
+        if entry.name in keep:
+            continue
+        if entry.is_dir() and not entry.is_symlink():
+            shutil.rmtree(entry)
+        else:
+            entry.unlink()
+
+
+def _move_tree_entries(source, target, keep=()):
+    for entry in list(source.iterdir()):
+        if entry.name in keep:
+            continue
+        destination = target / entry.name
+        if destination.exists():
+            raise RuntimeError("迁移换入目录冲突")
+        shutil.move(str(entry), str(destination))
+
+
 def prepare_startup_restore(base):
     base=Path(base);marker=base/".migration-restore.json"
     if not marker.is_file(): return "none"
@@ -230,33 +279,55 @@ def prepare_startup_restore(base):
     if not re.fullmatch(r"[0-9a-f]{32}",rid): raise RuntimeError("迁移事务标记损坏")
     if not isinstance(stage_name,str) or Path(stage_name).name!=stage_name or not stage_name.startswith(".migration-stage-"+rid+"-"):
         raise RuntimeError("迁移事务标记损坏")
-    phase=state.get("phase");old=base/(".data-pre-restore-"+rid);failed=base/(".data-failed-"+rid)
+    phase=state.get("phase")
     data=base/"data";work=base/stage_name;stage=work/"new"/"data"
+    old,failed,mounted=_restore_paths(base,rid,data)
+    keep = {old.name, failed.name, old.name+"-tmp-"+rid, failed.name+"-tmp-"+rid}
+    if mounted:
+        keep |= DOCKER_RUNTIME_NAMES
     if phase in ("committed","rolled_back"):
-        shutil.rmtree(old if phase=="committed" else failed,ignore_errors=True);shutil.rmtree(work,ignore_errors=True);marker.unlink()
+        if mounted:
+            shutil.rmtree(old,ignore_errors=True);shutil.rmtree(failed,ignore_errors=True)
+        else:
+            shutil.rmtree(old if phase=="committed" else failed,ignore_errors=True)
+        shutil.rmtree(work,ignore_errors=True);marker.unlink()
         return phase
     if phase=="pending":
         if old.exists() or failed.exists() or not stage.is_dir() or not data.is_dir(): raise RuntimeError("迁移暂存数据无效")
         _atomic_json(marker,{"phase":"swapping","id":rid,"stage":stage_name});phase="swapping"
     if phase=="swapping":
-        if not old.exists():
-            if not data.is_dir() or not stage.is_dir(): raise RuntimeError("迁移换入状态损坏")
-            os.replace(data,old)
-        if stage.exists():
-            if data.exists(): raise RuntimeError("迁移换入目录冲突")
-            os.replace(stage,data)
-        elif not data.is_dir(): raise RuntimeError("迁移换入数据缺失")
+        if not stage.is_dir() or (mounted and not data.is_dir()): raise RuntimeError("迁移换入状态损坏")
+        if mounted:
+            if not old.exists():
+                _copy_restore_backup(data,old,rid)
+            _clear_data_entries(data,keep)
+            _move_tree_entries(stage,data,keep)
+        else:
+            if not old.exists():
+                os.replace(data,old)
+            if stage.exists():
+                if data.exists(): raise RuntimeError("迁移换入目录冲突")
+                os.replace(stage,data)
+            elif not data.is_dir(): raise RuntimeError("迁移换入数据缺失")
         _atomic_json(marker,{"phase":"booting","id":rid,"stage":stage_name});return "booting"
     if phase=="booting":
         _atomic_json(marker,{"phase":"rolling_back","id":rid,"stage":stage_name});phase="rolling_back"
     if phase=="rolling_back":
-        if old.exists():
-            if data.exists():
-                if failed.exists(): raise RuntimeError("迁移回滚目录冲突")
-                os.replace(data,failed)
+        if mounted:
+            if old.exists():
+                _copy_restore_backup(data,failed,rid)
+                _clear_data_entries(data,keep)
+                _move_tree_entries(old,data,keep)
+                shutil.rmtree(old,ignore_errors=True)
             elif not failed.exists(): raise RuntimeError("迁移回滚数据缺失")
-            os.replace(old,data)
-        elif not data.is_dir() or not failed.exists(): raise RuntimeError("迁移回滚状态损坏")
+        else:
+            if old.exists():
+                if data.exists():
+                    if failed.exists(): raise RuntimeError("迁移回滚目录冲突")
+                    os.replace(data,failed)
+                elif not failed.exists(): raise RuntimeError("迁移回滚数据缺失")
+                os.replace(old,data)
+            elif not data.is_dir() or not failed.exists(): raise RuntimeError("迁移回滚状态损坏")
         _atomic_json(marker,{"phase":"rolled_back","id":rid,"stage":stage_name});return "rolled_back"
     raise RuntimeError("迁移事务标记损坏")
 
@@ -268,5 +339,10 @@ def finish_startup_restore(base):
     if state.get("phase")=="rolled_back":
         prepare_startup_restore(base);return
     if state.get("phase")!="booting": return
-    rid=state["id"];_atomic_json(marker,{"phase":"committed","id":rid,"stage":state["stage"]})
-    shutil.rmtree(base/(".data-pre-restore-"+rid),ignore_errors=True);shutil.rmtree(base/state["stage"],ignore_errors=True);marker.unlink()
+    rid=state["id"];old,failed,mounted=_restore_paths(base,rid,base/"data")
+    _atomic_json(marker,{"phase":"committed","id":rid,"stage":state["stage"]})
+    if mounted:
+        shutil.rmtree(old,ignore_errors=True);shutil.rmtree(failed,ignore_errors=True)
+    else:
+        shutil.rmtree(old,ignore_errors=True)
+    shutil.rmtree(base/state["stage"],ignore_errors=True);marker.unlink()

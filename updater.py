@@ -33,6 +33,7 @@ from pathlib import Path, PurePosixPath
 REPO = "MakkaPakka518/TG-Persona"
 BRANCH = "main"
 SERVICE = "tg-persona"
+SUPERVISOR_PROGRAM = str(os.environ.get("TG_SUPERVISOR_PROGRAM") or SERVICE)
 BASE = Path(__file__).resolve().parent
 DATA = BASE / "data"
 VERSION_FILE = BASE / "VERSION"
@@ -686,11 +687,45 @@ def _healthy(url):
         return False
 
 
+def container_mode():
+    """Docker 版由 supervisord 托管；普通部署不设这个变量，仍走 systemd/原有逻辑。"""
+    return str(os.environ.get("TG_DEPLOY_MODE") or "").strip().lower() == "docker"
+
+
 def _service_pid():
     result = subprocess.run(["systemctl", "show", SERVICE, "--property=MainPID",
                              "--value"], check=True, timeout=10,
                             stdout=subprocess.PIPE, text=True)
     return int(result.stdout.strip() or "0")
+
+
+def _supervisor_pid():
+    result = subprocess.run(["supervisorctl", "pid", SUPERVISOR_PROGRAM],
+                            check=True, timeout=10,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    return int((result.stdout or "").strip() or "0")
+
+
+def restart_service():
+    """给迁移恢复等调用方用的重启入口；Docker 里必须脱离应用进程组重启。
+
+    直接在 uvicorn 进程里跑 ``supervisorctl restart`` 会被 supervisord 的
+    stopasgroup 一起杀掉，应用停掉后再也没人把它拉起来。这里用独立会话启动
+    一个短命令，让它在应用被停掉后仍然存活并完成 start。
+    """
+    if container_mode():
+        if not shutil.which("supervisorctl"):
+            raise RuntimeError("Docker 模式需要 supervisorctl")
+        log_path = DATA / "restart.log"
+        try:
+            with log_path.open("ab") as out:
+                subprocess.Popen(["supervisorctl", "restart", SUPERVISOR_PROGRAM],
+                                 stdin=subprocess.DEVNULL, stdout=out, stderr=out,
+                                 start_new_session=True, close_fds=True)
+        except OSError as error:
+            raise RuntimeError(f"Docker 重启命令启动失败: {error}") from error
+        return
+    subprocess.run(["systemctl", "restart", SERVICE], check=True, timeout=45)
 
 
 def _restart_plan():
@@ -712,7 +747,13 @@ def _restart_plan():
     plan = {"active_pid": pid, "identity": _process_identity(pid),
             "python": sys.executable, "argv": argv, "cwd": os.getcwd(),
             "health_url": url}
-    if Path("/run/systemd/system").is_dir():
+    if container_mode():
+        if not shutil.which("supervisorctl"):
+            raise RuntimeError("Docker 模式需要 supervisorctl")
+        if _supervisor_pid() != pid:
+            raise RuntimeError("supervisord 中的主进程与当前进程不同")
+        plan["mode"] = "supervisor"
+    elif Path("/run/systemd/system").is_dir():
         if not shutil.which("systemctl") or not shutil.which("systemd-run"):
             raise RuntimeError("systemd 更新需要 systemctl 和 systemd-run")
         if _service_pid() != pid:
@@ -758,6 +799,12 @@ def _restart(plan, txdir):
         pid = _service_pid()
         if pid <= 0 or pid == plan["active_pid"]:
             raise RuntimeError("systemd 未启动新的服务进程")
+    elif plan["mode"] == "supervisor":
+        subprocess.run(["supervisorctl", "restart", SUPERVISOR_PROGRAM],
+                       check=True, timeout=60)
+        pid = _supervisor_pid()
+        if pid <= 0 or pid == plan["active_pid"]:
+            raise RuntimeError("supervisord 未启动新的服务进程")
     else:
         _stop_process(plan)
         # Reject unrelated listeners/left-over workers on the original port.
@@ -784,6 +831,11 @@ def _health_check(plan, timeout=60):
             result = subprocess.run(["systemctl", "is-active", "--quiet", SERVICE],
                                     timeout=10)
             alive = result.returncode == 0 and _service_pid() == plan["active_pid"]
+        elif plan["mode"] == "supervisor":
+            try:
+                alive = _supervisor_pid() == plan["active_pid"]
+            except Exception:  # noqa: BLE001
+                alive = False
         consecutive = consecutive + 1 if alive and _healthy(plan["health_url"]) else 0
         if consecutive >= 3:
             return
@@ -828,7 +880,10 @@ def _run_transaction(txdir, tx):
         _state(dependency_rollback=False)
         _atomic_json(txdir / "mutation.json", {"started": True})
         restoring = True
-        _pip_install(src / "requirements.txt", python=plan["python"])
+        requirements = src / "requirements.txt"
+        if container_mode() and (src / "requirements-base.txt").is_file():
+            requirements = src / "requirements-base.txt"
+        _pip_install(requirements, python=plan["python"])
         _state(phase="replace")
         _replace(src, entries)
         _state(phase="restart")
