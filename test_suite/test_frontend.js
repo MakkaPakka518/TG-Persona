@@ -1250,15 +1250,29 @@ async function test(name,fn){
     const clean=vm.createContext({...app,fetch(){throw new Error('禁止网络')},localStorage:{getItem:()=>null,setItem(){}},document:fullDocument,window:{confirm:()=>false},setTimeout(){},clearTimeout(){}});vm.runInContext(js.replace(/\nbootstrap\(\);\s*$/,''),clean);const cx=s=>vm.runInContext(s,clean);
     for(const fn of ['loadState','loadAutos','loadSettings']){let done;clean.api=()=>new Promise(r=>done=r);const pending=cx(fn+'()');cx("selectedAccount='other';accountEpoch++;state={tg:{},logged_in:false};autos=[]");done(fn==='loadState'?{tg:{me:{name:'迟到client'}},logged_in:true,stats:{}}:fn==='loadAutos'?{autos:[{id:42,name:'迟到任务'}]}:{api_id:123456,api_hash:'mock-old-hash'});await pending;assert.strictEqual(cx('state.logged_in'),false);assert.strictEqual(cx('autos.length'),0);assert.notStrictEqual(q('#tgApiHash').value,'mock-old-hash');cx("selectedAccount='default';accountEpoch++")}
   });
-  await test('账号标签纯文本，未登录默认隐藏，默认账号可清空移除，其他账号两次确认',async()=>{
+  await test('账号标签纯文本，未登录默认隐藏，默认账号可清空移除，其他账号长按确认',async()=>{
     ex("accounts=[{id:'default',label:'<img src=x>',logged_in:false},{id:'work',label:'工作',logged_in:true}];selectedAccount='default';renderAccounts()");assert.strictEqual(q('#accountTop').children[0].textContent,'工作 · 在线');assert(!q('#accountDelete').disabled);
-    let sent=0;app.api=async()=>{sent++;return {}};app.window.confirm=()=>false;await ex("manageAccount('delete')");assert.strictEqual(sent,0);
-    ex("selectedAccount='work';renderAccounts()");let prompts=0;app.window.confirm=()=>++prompts===1;await ex("manageAccount('delete')");assert.strictEqual(prompts,2);assert.strictEqual(sent,0);
+    let sent=0,holds=[];app.api=async()=>{sent++;return {}};app.holdConfirm=opts=>{holds.push(opts);return true};await ex("manageAccount('delete')");assert.strictEqual(sent,0);
+    ex("selectedAccount='work';renderAccounts()");holds=[];await ex("manageAccount('delete')");assert.strictEqual(holds.length,1);assert(holds[0].label.includes('长按'));assert(holds[0].sub.includes('不可恢复'));assert.strictEqual(sent,0);
     ex("accounts=[{id:'default',label:'大号',logged_in:true},{id:'work',label:'工作',logged_in:true}];selectedAccount='default';renderAccounts()");assert.strictEqual(q('#accountTop').children[0].textContent,'大号 · 在线');assert(!q('#accountDelete').disabled);
-    const oldLoad=app.loadAccounts;let endpoint='';app.window.confirm=()=>true;app.api=async p=>{endpoint=p;return {ok:true,hidden:true}};app.loadAccounts=async()=>{ex("accounts=accounts.filter(a=>a.id!=='default');selectedAccount='work';renderAccounts();$('#accountResult').textContent=''")};
-    await ex("manageAccount('delete')");assert.strictEqual(endpoint,'/api/accounts/default/detach');assert.strictEqual(q('#accountResult').textContent,'默认账号已从列表移除');app.loadAccounts=oldLoad;
+    const oldLoad=app.loadAccounts;let endpoint='';holds=[];app.api=async p=>{endpoint=p;return {ok:true,hidden:true}};app.loadAccounts=async()=>{ex("accounts=accounts.filter(a=>a.id!=='default');selectedAccount='work';renderAccounts();$('#accountResult').textContent=''")};
+    await ex("manageAccount('delete')");assert.strictEqual(holds.length,1);assert(holds[0].title.includes('移除默认账号'));assert.strictEqual(endpoint,'');
+    await holds[0].onConfirm();assert.strictEqual(endpoint,'/api/accounts/default/detach');assert.strictEqual(q('#accountResult').textContent,'默认账号已从列表移除');app.loadAccounts=oldLoad;
     ex("accounts=[{id:'default',label:'大号',logged_in:true},{id:'work',label:'工作',logged_in:true}];selectedAccount='work';renderAccounts()");
     q('#accountLabel').value='重命名';app.api=async()=>{throw new Error('mock账号冲突')};await ex("manageAccount('rename')");assert(!q('#accountRename').disabled);assert(q('#accountResult').textContent.includes('mock账号冲突'));
+  });
+  await test('危险操作统一走长按确认，点按钮不会直接执行',async()=>{
+    const holds=[];app.holdConfirm=opts=>{holds.push(opts);return true};
+    const confirmsBefore=fullCalls.filter(c=>c[0]==='confirm').length;
+    const writes=[];app.api=async(p,o)=>{if(o&&o.method&&o.method!=='GET')writes.push([p,o.method]);return {}};
+    ex("accounts=[{id:'default',label:'大号',logged_in:true},{id:'work',label:'工作',logged_in:true}];selectedAccount='work';renderAccounts()");
+    await ex("manageAccount('delete')");assert.strictEqual(holds.length,1);
+    await ex("doUpdate()");assert.strictEqual(holds.length,2);assert(holds[1].title.includes('更新并重启')&&holds[1].label.includes('长按'));
+    await ex("reloadProKernel()");assert.strictEqual(holds.length,3);assert(holds[2].title.includes('重启出口内核'));
+    ex("migrationBusy=false;migrationStage='mock-stage';migrationPasswords=()=>({panel:'p',backup:'mock-pass'})");
+    await ex("applyMachineBackup()");assert.strictEqual(holds.length,4);assert(holds[3].title.includes('覆盖现机数据'));
+    assert.deepStrictEqual(writes,[]);assert.strictEqual(fullCalls.filter(c=>c[0]==='confirm').length,confirmsBefore);
+    for(const h of holds)assert(String(h.label||'').includes('长按')&&String(h.hint||'').includes('3 秒'));
   });
   await test('账号管理和登录合并，自定义 API 只保存到当前账号',async()=>{
     assert.strictEqual((html.match(/id="foldTg"/g)||[]).length,1);assert.strictEqual((html.match(/id="tgCard"/g)||[]).length,1);
@@ -1511,7 +1525,7 @@ async function test(name,fn){
     q('#migrationPanelPassword').value='panel-password';q('#migrationBackupPassword').value='backup-password';q('#migrationFile').files=[{size:1024,name:'backup.tgp'}];let request;
     app.fetch=async(p,o)=>{request=[p,o];return {ok:true,status:200,json:async()=>({ok:true,preview:{id:'a'.repeat(32),accounts:2,files:5,bytes:2048,source_version:'1.16.1'}})}};
     await ex('previewMachineBackup()');assert.strictEqual(request[0],'/api/migration/import');assert.strictEqual(request[1].method,'PUT');assert.strictEqual(request[1].body.name,'backup.tgp');assert(!q('#migrationApply').disabled);assert(q('#migrationResult').textContent.includes('2 个账号'));
-    app.window.confirm=()=>false;let applied=0;app.api=async()=>{applied++;return {}};await ex('applyMachineBackup()');assert.strictEqual(applied,0);
+    const holds=[];app.holdConfirm=opts=>{holds.push(opts);return true};let applied=0;app.api=async()=>{applied++;return {}};await ex('applyMachineBackup()');assert.strictEqual(applied,0);assert.strictEqual(holds.length,1);assert(holds[0].title.includes('覆盖现机数据')&&holds[0].label.includes('长按'));
   });
   await test('共享图标库新增参数持久化，仅名称URL启用字段且安全库URL校验',async()=>{
     let requests=[];app.api=async(p,o)=>{requests.push([p,o]);return p==='/api/icon-libraries'&&!o?{libraries:[{id:'external',name:'共享',url:'https://dummy.invalid/icons.json',enabled:true,builtin:false}]}:{ok:true,library:{id:'external'}}};

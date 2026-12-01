@@ -1054,7 +1054,7 @@ html[data-theme="dark"] .seg button.on{background:var(--acc-soft);border-color:v
 #burnWait{position:absolute;left:0;right:0;bottom:34px;text-align:center;font-size:11.5px;letter-spacing:.16em;color:rgba(255,214,170,.66);opacity:0;transition:opacity .3s ease;z-index:3}
 #burnWait.on{opacity:1}
 
-#burnConfirm{position:fixed;inset:0;z-index:150;display:flex;align-items:center;justify-content:center;padding:22px;
+#burnConfirm{position:fixed;inset:0;z-index:1400;display:flex;align-items:center;justify-content:center;padding:22px;
   background:rgba(6,6,8,.6);backdrop-filter:blur(12px) saturate(120%);-webkit-backdrop-filter:blur(12px) saturate(120%);
   opacity:0;pointer-events:none;transition:opacity .22s ease}
 #burnConfirm.on{opacity:1;pointer-events:auto}
@@ -1068,6 +1068,9 @@ html[data-theme="dark"] .seg button.on{background:var(--acc-soft);border-color:v
 .bc-ring{position:absolute;inset:-2px;border-radius:999px;pointer-events:none;opacity:0;
   background:linear-gradient(90deg,#b83b0a,#ff9924,#ffe699,#a468e6,#6d3da8);filter:blur(1.8px);transition:opacity .22s ease}
 .bc-hold-wrap.hold .bc-ring{opacity:.9}
+#burnConfirm[data-bc-tone="cool"] .bc-ring{background:linear-gradient(90deg,#0b3c66,#1479c9,#7dd3fc,#3b82f6,#1e3a8a)}
+#burnConfirm[data-bc-tone="cool"] .bc-fill{background:linear-gradient(90deg,#1565a0,#2585c2 25%,#47a7dd 55%,#7cc9ec 78%,#b8e6f8 92%,#eafaff)}
+#burnConfirm[data-bc-tone="cool"] .bc-cool{background:linear-gradient(90deg,#062a44,#0c577f 55%,#2b9fd4)}
 .bc-hold{position:relative;z-index:1;min-width:196px;height:46px;padding:0 26px;border:0;border-radius:999px;
   background:#111;color:#fff;font-family:inherit;font-size:14px;font-weight:600;letter-spacing:-.01em;overflow:hidden;outline:none;
   box-shadow:0 1px 2px rgba(0,0,0,.32),inset 0 0 0 1px rgba(255,255,255,.09);transition:transform .16s cubic-bezier(.22,1,.36,1);touch-action:none;
@@ -5170,20 +5173,38 @@ async function manageAccount(action){
   if(action==='delete'&&id==='default'){
     const others=accounts.filter(a=>a.id!=='default'&&!a.closing);
     if(!others.length){$('#accountResult').textContent='至少保留一个账号；请先添加另一个账号';return}
-    if(!window.confirm('默认账号是系统保留位，无法物理删除。将清除「'+String(accounts.find(a=>a.id==='default')?.label||'默认账号')+'」的登录会话，并从账号列表隐藏。配置数据仍保留在服务器。继续？'))return;
-    if(!window.confirm('再次确认：移除默认账号后，面板会切换到其他账号。确定继续？'))return;
-    accountsBusy=true;syncAccountButtons();
-    try{
-      await api('/api/accounts/default/detach',{method:'POST'});
-      await loadAccounts();
-      $('#accountResult').textContent='默认账号已从列表移除';
-    }catch(e){$('#accountResult').textContent='默认账号移除失败，可重试：'+e.message}
-    finally{accountsBusy=false;syncAccountButtons()}
+    const name=String(accounts.find(a=>a.id==='default')?.label||'默认账号');
+    holdConfirm({title:'移除默认账号？',tone:'cool',
+      sub:'默认账号是系统保留位，不能物理删除。<br>长按后清除「'+esc(name)+'」的登录会话，并从账号列表隐藏，面板切到其他账号。<br>配置数据仍留在服务器。',
+      label:'长按移除默认账号',hint:'按住不放，走满 3 秒后松手才会执行',
+      onConfirm:async()=>{
+        accountsBusy=true;syncAccountButtons();
+        try{
+          await api('/api/accounts/default/detach',{method:'POST'});
+          await loadAccounts();
+          $('#accountResult').textContent='默认账号已从列表移除';
+          toast('默认账号已从列表移除');
+        }catch(e){$('#accountResult').textContent='默认账号移除失败，可重试：'+e.message}
+        finally{accountsBusy=false;syncAccountButtons()}
+      }});
     return;
   }else if(action==='delete'){
-    const a=accounts.find(x=>x.id===id);
-    if(!window.confirm('删除账号「'+String(a?.label||id)+'」及其配置和会话？不可恢复。'))return;
-    if(!window.confirm('再次确认：永久删除此账号，不会删除默认账号。确定继续？'))return;
+    const a=accounts.find(x=>x.id===id),name=String(a?.label||id);
+    holdConfirm({title:'删除账号？',
+      sub:'将永久删除「'+esc(name)+'」的配置、登录会话、任务与记忆。<br>不可恢复；默认账号不受影响。',
+      label:'长按删除账号',hint:'按住不放，走满 3 秒后松手才会执行',
+      onConfirm:async()=>{
+        accountsBusy=true;syncAccountButtons();
+        try{
+          await api('/api/accounts/'+encodeURIComponent(id),{method:'DELETE'});
+          if(selectedAccount===id)switchAccount('default');
+          await loadAccounts();
+          $('#accountResult').textContent='账号已删除';
+          toast('账号已删除');
+        }catch(e){$('#accountResult').textContent='账号操作失败，可重试：'+e.message}
+        finally{accountsBusy=false;syncAccountButtons()}
+      }});
+    return;
   }else if(action==='rename'){
     const a=accounts.find(x=>x.id===id);
     let input=null;
@@ -5196,10 +5217,9 @@ async function manageAccount(action){
   accountsBusy=true;syncAccountButtons();
   try{
     const url='/api/accounts/'+encodeURIComponent(id);
-    await api(url,{method:action==='rename'?'PUT':'DELETE',...(action==='delete'?{}:{body:JSON.stringify({label})})});
-    if(action==='delete'&&selectedAccount===id)switchAccount('default');
+    await api(url,{method:'PUT',body:JSON.stringify({label})});
     await loadAccounts();
-    $('#accountResult').textContent=action==='delete'?'账号已删除':'账号备注已更新';
+    $('#accountResult').textContent='账号备注已更新';
   }catch(e){$('#accountResult').textContent='账号操作失败，可重试：'+e.message}
   finally{accountsBusy=false;syncAccountButtons()}
 }
@@ -5772,7 +5792,13 @@ async function previewMachineBackup(){
   try{const response=await fetch('/api/migration/import',{method:'PUT',headers:{'X-Panel-Password-B64':migrationPasswordHeader(pw.panel),'X-Backup-Password-B64':migrationPasswordHeader(pw.backup)},body:file});const data=await migrationResponse(response),p=data.preview||{};migrationStage=String(p.id||'');$('#migrationResult').textContent=`校验通过：${p.accounts??'?'} 个账号，${p.files??'?'} 个文件，占用 ${backupBytes(p.bytes)}，来源版本 ${p.source_version||'未知'}。\n尚未覆盖现机数据。`;}catch(e){migrationStage=null;$('#migrationResult').textContent='导入校验失败：'+e.message;toast(e.message,1)}finally{migrationBusy=false;syncMigrationButtons()}
 }
 async function applyMachineBackup(){
-  if(migrationBusy||!migrationStage)return;const pw=migrationPasswords();if(!window.confirm('将完整覆盖当前 VPS 的所有面板数据、账号和 Session，确定继续？'))return;if(!window.confirm('再次确认：恢复后需使用迁移来源面板密码登录，并先停止旧 VPS。'))return;
+  if(migrationBusy||!migrationStage)return;const pw=migrationPasswords();
+  holdConfirm({title:'覆盖现机数据？',
+    sub:'将用迁移包完整覆盖当前 VPS 的全部面板数据、账号和 Session，并重启服务。<br>覆盖后必须使用迁移来源面板的密码登录，请先停止旧 VPS。',
+    label:'长按覆盖并重启',hint:'按住不放，走满 3 秒后松手才会执行',
+    onConfirm:()=>runMigrationApply(pw)});
+}
+async function runMigrationApply(pw){
   migrationBusy=true;syncMigrationButtons();$('#migrationResult').textContent='正在安排原子恢复与重启…';
   try{const data=await api('/api/migration/import/apply',{method:'POST',body:JSON.stringify({id:migrationStage,panel_password:pw.panel})});if(!data.restarting)throw new Error('服务器未进入重启阶段');migrationStage=null;$('#migrationResult').textContent='服务正在恢复并重启，请稍候…';let tries=0;const timer=setInterval(async()=>{tries++;try{const response=await fetch('/health',{cache:'no-store'});if(response.ok){clearInterval(timer);location.reload()}}catch(e){}if(tries>90){clearInterval(timer);$('#migrationResult').textContent='重启等待超时，请检查服务状态；旧数据会在启动失败时自动回滚。'}},2000)}catch(e){$('#migrationResult').textContent='恢复启动失败：'+e.message;toast(e.message,1);migrationBusy=false;syncMigrationButtons()}
 }
@@ -5835,12 +5861,15 @@ async function checkUpdate(){
 }
 async function doUpdate(){
   const s=await api('/api/version').catch(()=>({available:false}));
-  if(!s.available && !confirm('当前没有检测到新版本，仍要强制拉取最新文件吗？')) return;
-  if(!confirm('更新过程中服务会短暂重启，确定继续？')) return;
-  try{
-    await api('/api/update',{method:'POST',body:JSON.stringify({force:!s.available})});
-    toast('已开始更新'); loadUpd(false);
-  }catch(e){ toast(e.message,true); }
+  holdConfirm({title:'更新并重启服务？',tone:'cool',
+    sub:(s.available?'发现新版本 '+esc(String(s.latest||''))+'。':'当前没有检测到新版本。')+'<br>更新过程会拉取最新文件并重启服务，期间面板与账号会短暂断开（约 10–30 秒）。',
+    label:'长按更新并重启',hint:'按住不放，走满 3 秒后松手才会开始更新',
+    onConfirm:async()=>{
+      try{
+        await api('/api/update',{method:'POST',body:JSON.stringify({force:!s.available})});
+        toast('已开始更新'); loadUpd(false);
+      }catch(e){ toast(e.message,true); }
+    }});
 }
 
 // ---------- 时间滚轮选择器 ----------
@@ -8660,6 +8689,21 @@ const AccountBurn=(function(){
   if(!modal||!btn)return;
   const DURATION=3000;
   let raf=0,startAt=0,holding=false,finishing=false,busy=false;
+  const titleEl=document.getElementById('bcTitle'),subEl=modal.querySelector('.bc-sub'),
+        holdLabel=btn.querySelector('.bc-hold-label'),fillLabel=btn.querySelector('.bc-fill-label'),
+        hintEl=modal.querySelector('.bc-hint');
+  const BC_DEFAULT={title:titleEl?titleEl.textContent:'退出登录？',sub:subEl?subEl.innerHTML:'',hint:hintEl?hintEl.textContent:'',label:holdLabel?holdLabel.textContent:'长按 3 秒退出',aria:btn.getAttribute('aria-label')||''};
+  let pendingJob=null;
+  function restoreContent(){
+    pendingJob=null;
+    if(titleEl)titleEl.textContent=BC_DEFAULT.title;
+    if(subEl)subEl.innerHTML=BC_DEFAULT.sub;
+    if(holdLabel)holdLabel.textContent=BC_DEFAULT.label;
+    if(fillLabel)fillLabel.textContent=BC_DEFAULT.label;
+    if(hintEl)hintEl.textContent=BC_DEFAULT.hint;
+    btn.setAttribute('aria-label',BC_DEFAULT.aria);
+    modal.removeAttribute('data-bc-tone');
+  }
   function resetLook(){fill.style.transition='';fill.style.clipPath='inset(0 100% 0 0)';spark.style.opacity='0';spark.style.transform='translateX(-12px)'}
   function stopHold(){holding=false;cancelAnimationFrame(raf);btn.classList.remove('is-holding');wrap.classList.remove('hold')}
   function abort(){
@@ -8685,6 +8729,12 @@ const AccountBurn=(function(){
     btn.classList.remove('is-holding');wrap.classList.remove('hold');
     spark.style.opacity='0';
     setTimeout(async()=>{
+      const job=pendingJob;
+      if(job){
+        closeBurnConfirm(true);
+        try{await job.onConfirm()}catch(e){toast('操作失败：'+((e&&e.message)||'未知错误'),1)}
+        finishing=false;return;
+      }
       await doBurnLogout();
       finishing=false;
     },140);
@@ -8709,9 +8759,27 @@ const AccountBurn=(function(){
   modal.addEventListener('click',e=>{if(e.target===modal)closeBurnConfirm()});
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&modal.classList.contains('on'))closeBurnConfirm()});
   window.__bcReset=()=>{finishing=false;busy=false;resetLook()};
+  window.__bcRestore=restoreContent;
   window.__bcBusy=v=>{busy=v};
+  window.__holdConfirmImpl=function(opts){
+    if(!opts||typeof opts.onConfirm!=='function')return false;
+    pendingJob=opts;
+    if(titleEl&&opts.title)titleEl.textContent=opts.title;
+    if(subEl&&opts.sub)subEl.innerHTML=opts.sub;
+    if(opts.label){if(holdLabel)holdLabel.textContent=opts.label;if(fillLabel)fillLabel.textContent=opts.label;btn.setAttribute('aria-label',opts.label)}
+    if(hintEl&&opts.hint)hintEl.textContent=opts.hint;
+    if(opts.tone)modal.setAttribute('data-bc-tone',opts.tone);else modal.removeAttribute('data-bc-tone');
+    if(window.__bcReset)window.__bcReset();
+    openBurnConfirm();
+    return true;
+  };
   if(btn.getBoundingClientRect)resetLook();
 })();
+function holdConfirm(opts){
+  const impl=window.__holdConfirmImpl;
+  if(typeof impl==='function')return impl(opts);
+  return false;
+}
 window.openBurnConfirm=function(){
   const m=document.getElementById('burnConfirm');if(!m)return;
   m.classList.add('on');m.setAttribute('aria-hidden','false');
@@ -8722,6 +8790,7 @@ window.closeBurnConfirm=function(force){
   if(!force&&BurnFX.busy)return;
   m.classList.remove('on');m.setAttribute('aria-hidden','true');
   if(window.__bcReset)window.__bcReset();
+  if(window.__bcRestore)window.__bcRestore();
 };
 async function doBurnLogout(){
   if(BurnFX.busy||AccountBurn.busy)return;
@@ -11717,8 +11786,13 @@ async function resumeProInstall(){
   try{ proState=await api('/api/proxy/pro'); renderPro(); }catch(e){}
 }
 async function reloadProKernel(){
-  try{ proState=await api('/api/proxy/pro/nodes',{method:'POST',body:JSON.stringify({nodes:(proState&&proState.nodes||[]).map(n=>({id:n.id,name:n.name,link:n.link||'',local_port:n.local_port||0}))})}); renderPro(); toast('内核已重建配置并重启'); }
-  catch(e){toast(e&&e.message?e.message:'重启失败',1)}
+  holdConfirm({title:'重启出口内核？',tone:'cool',
+    sub:'内核重启期间，正在走 Pro 出口的账号会短暂断开（通常几秒），<br>需要重新连接才会恢复。',
+    label:'长按重启内核',hint:'按住不放，走满 3 秒后松手才会重启',
+    onConfirm:async()=>{
+      try{ proState=await api('/api/proxy/pro/nodes',{method:'POST',body:JSON.stringify({nodes:(proState&&proState.nodes||[]).map(n=>({id:n.id,name:n.name,link:n.link||'',local_port:n.local_port||0}))})}); renderPro(); toast('内核已重建配置并重启'); }
+      catch(e){toast(e&&e.message?e.message:'重启失败',1)}
+    }});
 }
 async function addProNode(){
   if(!proState)return;
