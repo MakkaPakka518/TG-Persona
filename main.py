@@ -18199,11 +18199,35 @@ async def export_logs(kind: str = "", q: str = ""):
 
 
 # ---------- 前端 ----------
+_MOBILE_UA_RE = re.compile(r"Mobile|Android|iPhone|iPod|Windows Phone|HarmonyOS", re.I)
+
+
+def _wants_desktop_ui(request: Request) -> bool:
+    """桌面端才下发工作台皮肤；手机和平板继续用原来的底部导航。"""
+    if str(request.headers.get("sec-ch-ua-mobile") or "").strip() == "?1":
+        return False
+    ua = str(request.headers.get("user-agent") or "")
+    if not ua:
+        return False
+    return not _MOBILE_UA_RE.search(ua)
+
+
 @app.get("/")
-async def index():
+async def index(request: Request):
     # 面板是单文件前端，缓存住旧 HTML 会让新功能"看不见"，必须每次都向服务端确认。
-    return FileResponse(BASE / "web" / "index.html",
-                        headers={"Cache-Control": "no-cache, must-revalidate", "Pragma": "no-cache"})
+    html = (BASE / "web" / "index.html").read_text(encoding="utf-8")
+    if _wants_desktop_ui(request):
+        html = html.replace("</head>", '  <link rel="stylesheet" href="/desktop.css">\n</head>', 1)
+    return HTMLResponse(html, headers={
+        "Cache-Control": "no-cache, must-revalidate", "Pragma": "no-cache",
+        "Vary": "User-Agent, Sec-CH-UA-Mobile"})
+
+
+@app.get("/desktop.css")
+async def desktop_css():
+    """桌面工作台样式单独下发，手机端不加载。"""
+    return FileResponse(BASE / "web" / "desktop.css", media_type="text/css",
+                        headers={"Cache-Control": "no-cache, must-revalidate"})
 
 
 # ---------------- 在线更新 ----------------

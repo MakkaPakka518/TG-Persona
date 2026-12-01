@@ -25,10 +25,11 @@ def probe():
     from fastapi.testclient import TestClient
     with tempfile.TemporaryDirectory(prefix='tg-api-test-') as tmp:
         base = Path(tmp)
-        for name in ('main.py', 'updater.py', 'VERSION', 'account_runtime.py', 'task_management.py', 'icon_library.py', 'ai_assistant.py', 'data_migration.py', 'custom_workflow.py', 'persona_store.py', 'persona_features.py', 'emby_keepalive.py', 'knowledge.md'):
+        for name in ('main.py', 'updater.py', 'VERSION', 'account_runtime.py', 'task_management.py', 'icon_library.py', 'ai_assistant.py', 'data_migration.py', 'custom_workflow.py', 'persona_store.py', 'persona_features.py', 'emby_keepalive.py', 'proxy_kernel.py', 'cf_signin.py', 'knowledge.md'):
             (base / name).write_bytes((ROOT / name).read_bytes())
         (base / 'web').mkdir()
         (base / 'web/index.html').write_bytes((ROOT / 'web/index.html').read_bytes())
+        (base / 'web/desktop.css').write_bytes((ROOT / 'web/desktop.css').read_bytes())
         os.environ['PANEL_PASSWORD'] = 'Only-test-password-123'
         os.environ['TRUSTED_PROXIES'] = ''
         sys.path.insert(0, str(base))
@@ -44,7 +45,15 @@ def probe():
             assertions += 1
 
         check(main.DB_PATH.parent == base / 'data', '数据库必须位于隔离目录')
+        desktop_html = client.get('/').text
         check(client.get('/').status_code == 200, '首页正常')
+        check('desktop.css' in desktop_html, '桌面 UA 下发工作台样式')
+        mobile_html = client.get('/', headers={
+            'user-agent': 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36',
+            'sec-ch-ua-mobile': '?1'}).text
+        check('desktop.css' not in mobile_html, '手机 UA 不下发桌面样式')
+        css = client.get('/desktop.css')
+        check(css.status_code == 200 and '--rail-w' in css.text, '桌面样式可访问')
         check(client.get('/api/settings').status_code == 401, '未登录API必须拒绝')
         captcha = client.get('/api/panel/captcha').json()
         check(captcha['image'].startswith('data:image/png;base64,'), '验证码为PNG dataURL')
