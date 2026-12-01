@@ -49,18 +49,20 @@ body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
 .bg-aura{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;contain:strict}
 .bg-aura i{position:absolute;display:block;border-radius:50%;transform:translate3d(-50%,-50%,0);will-change:transform;
   animation:auraFloat var(--aura-dur,30s) ease-in-out infinite alternate}
-.bg-aura .ba1{width:1100px;height:1100px;left:50%;top:68%;background:radial-gradient(circle,var(--aura-a),transparent 66%);animation-duration:30s}
-.bg-aura .ba2{width:920px;height:920px;left:4%;top:6%;background:radial-gradient(circle,var(--aura-b),transparent 66%);animation-duration:36s;animation-direction:alternate-reverse}
-.bg-aura .ba3{width:860px;height:860px;left:96%;top:44%;background:radial-gradient(circle,var(--aura-c),transparent 66%);animation-duration:42s}
+.bg-aura .ba1{width:1000px;height:1000px;left:50%;top:60%;background:radial-gradient(circle,var(--aura-a),transparent 64%);animation-duration:30s}
+.bg-aura .ba2{width:840px;height:840px;left:3%;top:3%;background:radial-gradient(circle,var(--aura-b),transparent 64%);animation-duration:36s;animation-direction:alternate-reverse}
+.bg-aura .ba3{width:780px;height:780px;left:97%;top:40%;background:radial-gradient(circle,var(--aura-c),transparent 64%);animation-duration:42s}
+/* 底部用页面底色把光收掉，留出干净的纯黑收尾 */
+.bg-aura::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 52%,var(--bg) 94%)}
 @keyframes auraFloat{
   from{transform:translate3d(-54%,-46%,0) scale(1)}
   to{transform:translate3d(-46%,-54%,0) scale(1.12)}
 }
-html[data-theme="light"] .bg-aura{opacity:.62}
+html[data-theme="light"] .bg-aura{opacity:.55}
 @media(max-width:560px){
-  .bg-aura .ba1{width:720px;height:720px}
-  .bg-aura .ba2{width:600px;height:600px}
-  .bg-aura .ba3{width:560px;height:560px}
+  .bg-aura .ba1{width:680px;height:680px}
+  .bg-aura .ba2{width:560px;height:560px}
+  .bg-aura .ba3{width:520px;height:520px}
 }
 @media(prefers-reduced-motion:reduce){.bg-aura i{animation:none}}
 a{color:var(--acc);text-decoration:none}
@@ -1249,28 +1251,28 @@ html[data-palette="capsule"][data-theme="dark"]{
 }
 /* ========== 背景氛围色：四套主题 × 昼夜 ========== */
 :root{
-  --aura-a:rgba(88,180,132,.16);--aura-b:rgba(209,248,121,.05);--aura-c:rgba(40,110,150,.10);
+  --aura-a:rgba(88,180,132,.10);--aura-b:rgba(209,248,121,.028);--aura-c:rgba(40,110,150,.05);
 }
 html[data-theme="light"]{
-  --aura-a:rgba(87,135,72,.10);--aura-b:rgba(209,248,121,.16);--aura-c:rgba(70,130,150,.07);
+  --aura-a:rgba(87,135,72,.072);--aura-b:rgba(209,248,121,.105);--aura-c:rgba(70,130,150,.05);
 }
 html[data-palette="paper"]{
-  --aura-a:rgba(243,240,231,.055);--aura-b:rgba(243,240,231,.022);--aura-c:rgba(180,175,160,.03);
+  --aura-a:rgba(243,240,231,.032);--aura-b:rgba(243,240,231,.012);--aura-c:rgba(180,175,160,.018);
 }
 html[data-palette="paper"][data-theme="light"]{
-  --aura-a:rgba(35,35,31,.038);--aura-b:rgba(160,152,132,.045);--aura-c:rgba(35,35,31,.025);
+  --aura-a:rgba(35,35,31,.028);--aura-b:rgba(160,152,132,.03);--aura-c:rgba(35,35,31,.018);
 }
 html[data-palette="daynight"]{
-  --aura-a:rgba(143,125,255,.18);--aura-b:rgba(112,92,255,.10);--aura-c:rgba(255,160,90,.045);
+  --aura-a:rgba(143,125,255,.115);--aura-b:rgba(112,92,255,.055);--aura-c:rgba(255,160,90,.025);
 }
 html[data-palette="daynight"][data-theme="light"]{
-  --aura-a:rgba(179,116,15,.075);--aura-b:rgba(143,125,255,.055);--aura-c:rgba(226,172,110,.08);
+  --aura-a:rgba(179,116,15,.055);--aura-b:rgba(143,125,255,.04);--aura-c:rgba(226,172,110,.055);
 }
 html[data-palette="capsule"]{
-  --aura-a:rgba(48,72,150,.30);--aura-b:rgba(255,189,102,.06);--aura-c:rgba(120,90,200,.07);
+  --aura-a:rgba(48,72,150,.20);--aura-b:rgba(255,189,102,.035);--aura-c:rgba(120,90,200,.04);
 }
 html[data-palette="capsule"][data-theme="light"]{
-  --aura-a:rgba(169,99,26,.09);--aura-b:rgba(47,95,150,.05);--aura-c:rgba(210,160,100,.07);
+  --aura-a:rgba(169,99,26,.07);--aura-b:rgba(47,95,150,.035);--aura-c:rgba(210,160,100,.05);
 }
 
 
