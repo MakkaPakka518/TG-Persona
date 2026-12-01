@@ -949,3 +949,17 @@ class StepListTests(unittest.TestCase):
         for item in cf_signin.PRESETS:
             self.assertTrue(item['target'].get('steps'), item['key'])
             self.assertTrue(item['target']['steps'][-1]['type'] == 'wait_result', item['key'])
+
+
+class CfShotRouteTests(unittest.TestCase):
+    """截图文件名要能匹配带标签的命名（1-open / 3-result），同时挡住路径穿越。"""
+
+    def test_tagged_names_match(self):
+        regex = load_backend()['CF_SHOT_RE']
+        for name in ('cf-20261201-093938-1-open.png', 'cf-20261201-094114-3-result.png'):
+            self.assertTrue(regex.fullmatch(name), name)
+
+    def test_bad_names_rejected(self):
+        regex = load_backend()['CF_SHOT_RE']
+        for name in ('../cf-20261201-093938-1-open.png', 'cf-2026-1-open.png', 'x.png', ''):
+            self.assertFalse(regex.fullmatch(name), name)

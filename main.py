@@ -14614,6 +14614,7 @@ async def run_web_signin(wid: int):
 # ---------------- CF 验证签到（Telegram 小程序 + Cloudflare Turnstile） ----------------
 
 CF_SHOTS = DATA / "cf_shots"
+CF_SHOT_RE = re.compile(r"cf-[0-9]{8}-[0-9]{6}-[a-z0-9-]+\.png")
 
 
 def _cf_guard():
@@ -14758,6 +14759,29 @@ async def _cf_run_worker(target, target_id, dry, emit, runtime=None):
             set_setting("cf_last", json.dumps(last, ensure_ascii=False))
         except Exception:  # noqa: BLE001
             pass
+        if not dry:
+            def _write_cf_hit():
+                site = str(target.get("name") or target.get("bot") or "")
+                ok_flag = bool(job.get("ok"))
+                reason = (job.get("text") or "")[:300] or ("已签到" if ok_flag else "未签到成功")
+                me = ((runtime.tg_state.get("me") if runtime else {}) or {})
+                add_hit("signin", ok_flag,
+                        content=("CF 验证签到 · %s · %s" % (site, "成功" if ok_flag else "失败"))[:500],
+                        reply=reason,
+                        grp_name=site[:100],
+                        sender=str(me.get("username") or "")[:80],
+                        detail={"task": "CF 验证签到", "bot": target.get("bot"), "site": site,
+                                "cf": True, "account": getattr(runtime, "id", "") if runtime else "",
+                                "shots": shots, "url": str(job.get("url") or "")[:300],
+                                "reason": reason})
+            try:
+                if runtime is not None and not getattr(runtime, "closing", False):
+                    with use_runtime(runtime):
+                        _write_cf_hit()
+                else:
+                    _write_cf_hit()
+            except Exception as error:  # noqa: BLE001
+                log.warning("CF 签到写日志失败：%s", error)
 
 
 def _cf_force_stop(reason):
@@ -15078,7 +15102,7 @@ async def cf_env_swap(body: dict):
 
 @app.get("/api/cf/shot/{name}")
 async def cf_shot(name: str):
-    if not re.fullmatch(r"cf-[0-9]{8}-[0-9]{6}-[a-z0-9]+\.png", name or ""):
+    if not CF_SHOT_RE.fullmatch(name or ""):
         raise HTTPException(404, "截图不存在")
     path = CF_SHOTS / name
     if not path.exists():

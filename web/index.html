@@ -1729,6 +1729,9 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 .log-steps.st-no .lstep.end .dot{border-color:#ff6b6b;color:#ff6b6b;box-shadow:0 0 0 3px rgba(255,107,107,.15)}
 .log-steps .lstep-b{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
 .log-steps .lstep-k{font-size:11px;color:var(--dim);line-height:1.5}
+.cf-shot{margin:0;text-align:center}.cf-shot img{width:104px;border-radius:8px;border:1px solid var(--hair);display:block}
+.cf-shot figcaption{font-size:11px;color:var(--dim);margin-top:4px}
+.cf-shot-miss{width:104px;height:64px;display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--dim);border:1px dashed var(--hair);border-radius:8px}
 .log-steps .lstep-v{font-size:12.5px;line-height:1.5;word-break:break-word;white-space:normal}
 .log-steps .lstep-raw{padding-left:0;display:block}
 .tb .tb-badge{position:absolute;top:4px;left:50%;margin-left:5px;min-width:16px;height:16px;padding:0 4px;
@@ -6433,8 +6436,20 @@ function renderCfRun(d){
   const shots=$('#cfRunShots');
   if(shots){
     const urls=d.shot_urls||[];
-    shots.innerHTML=urls.map(u=>`<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="签到截图" style="width:104px;border-radius:8px;border:1px solid var(--hair)"></a>`).join('');
+    shots.innerHTML=urls.length?urls.map(u=>`<figure class="cf-shot"><a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="${cfShotLabel(u)}" loading="lazy" onerror="cfShotFail(this)"></a><figcaption>${cfShotLabel(u)}</figcaption></figure>`).join(''):'';
   }
+}
+function cfShotLabel(url){
+  const name=String(url||'').split('/').pop();
+  if(name.indexOf('1-open')>=0)return '打开页';
+  if(name.indexOf('2-')>=0)return '验证页';
+  if(name.indexOf('3-result')>=0)return '结果页';
+  return '截图';
+}
+function cfShotFail(img){
+  const box=img.closest('.cf-shot');if(!box)return;
+  const cap=box.querySelector('figcaption');
+  box.innerHTML='<div class="cf-shot-miss">已过期</div>'+(cap?cap.outerHTML:'');
 }
 var cfRunPolling=false;
 async function runCf(id,dry,btn){
@@ -11999,8 +12014,11 @@ function logRow(h){
     add('目标',d.bot||h.chat_id);
     add('指令',d.command||h.content);
     add('回复',d.reply||h.reply);
+    if(d.site)add('站点',d.site);
+    if(d.cf)add('方式','CF 验证签到（小程序 + Turnstile）');
     add('按钮',d.button);
     if(d.button_mode)add('按钮模式',buttonModeLabel(d.button_mode));
+    if(d.shots&&d.shots.length)add('截图',d.shots.length+' 张（在「自动 → CF 验证签到」里看）');
     if(d.button_source)add('按钮来源',d.button_source==='latest_history'?'最近历史菜单':'本轮新消息或编辑');
     add('AI 按钮结果',d.button_ai_result);
     add('按钮弹窗',d.popup);
