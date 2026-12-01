@@ -2825,6 +2825,23 @@ async function test(name,fn){
     assert(!/pip install/.test(js.slice(js.indexOf('async function tgDepsInstall'),js.indexOf('function tgDepsPolling'))),'前端不能自己拼 pip 命令');
     ex('if(tgDepsTimer){clearTimeout(tgDepsTimer);tgDepsTimer=null}');
   });
+  await test('账号卡显示会话自检结果并能手动自检',async()=>{
+    ex("state={logged_in:true,tg:{phase:'ready',me:{id:1,name:'测试',username:'u'}},session_probe:{ts:1796093876,status:'duplicated',detail:'AuthKeyDuplicatedError',error:'AuthKeyDuplicatedError',message:'The authorization key is duplicated',elapsed:0.4,connected:true}}");
+    let box=ex('tgProbeHtml()');
+    assert(box.includes('会话自检：'),'要显示自检时间');
+    assert(box.includes('会话被别处接管'),'会话重复要说明被别处接管');
+    assert(box.includes('AuthKeyDuplicatedError')&&box.includes('0.4 秒'),'要带真实错误类型与耗时');
+    assert(box.includes('border-left'),'异常时要有醒目标记');
+    ex("state.session_probe={ts:1796093876,status:'ok',detail:{},elapsed:0.2,connected:true}");
+    const okBox=ex('tgProbeHtml()');
+    assert(okBox.includes('正常')&&!okBox.includes('border-left'),'正常时用普通提示');
+    ex('state.session_probe=null');
+    assert.strictEqual(ex('tgProbeHtml()'),'','没有自检记录时不占位置');
+    assert(js.includes("api('/api/tg/probe'")&&js.includes("method:'POST',body:'{}'"),'手动自检要调后端接口');
+    assert(html.includes('立即自检'),'账号卡要有立即自检按钮');
+    assert(js.includes('function tgProbeNow('),'要有手动自检实现');
+    assert(!js.includes('get_me=None'),'前端不能再出现 get_me=None 这种话');
+  });
   const declared=(fs.readFileSync(__filename,'utf8').match(/^\s*await test\(/gm)||[]).length;
   if(failures.length)throw new Error('前端回归失败 '+failures.length+' 项：'+failures.map(([n])=>n).join('；'));
   if(count!==declared)throw new Error('前端回归只执行了 '+count+' 项，文件里共 '+declared+' 项，有用例被静默跳过');

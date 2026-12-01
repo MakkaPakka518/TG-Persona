@@ -68,6 +68,7 @@ try:
 except ImportError:  # 二维码是附加能力，缺少依赖时给出明确安装提示
     qrcode = None
 from telethon.extensions import markdown as telethon_markdown
+from telethon.tl import functions as tl_functions, types as tl_types
 from telethon.tl.functions.messages import SendReactionRequest
 from telethon.tl.types import DocumentAttributeFilename, ReactionEmoji
 
@@ -11559,35 +11560,110 @@ async def emby_keepalive_loop():
         emby_keepalive.cancel_all(key)
 
 
+_SESSION_DEAD_ERRORS = ("AuthKeyUnregisteredError", "SessionRevokedError",
+                        "UserDeactivatedError", "UserDeactivatedBanError")
+_SESSION_DUP_ERRORS = ("AuthKeyDuplicatedError",)
+
+
 async def _session_probe(client):
-    """授权探测：先确认连接，再 get_me。返回 ok / dead / transient。"""
+    """授权探测：直接请求 GetFullUser，不用 get_me。
+
+    telethon 的 get_me() 会把所有 UnauthorizedError 吞成 None（AuthKeyUnregistered、
+    AuthKeyDuplicated、SessionRevoked 全都变成 None），于是提醒里永远只有
+    「get_me=None」，既分不清是真失效还是同一份 session 在别处登录，也没法排错。
+    这里改成发原始请求，把真实异常类型、耗时、连接状态一并带出去。
+    返回 (status, detail, info)，status: ok / dead / duplicated / transient / ambiguous
+    """
+    started = time.monotonic()
+    info = {"connected": None, "reconnected": False, "elapsed": 0.0}
     try:
-        if hasattr(client, "is_connected") and not client.is_connected():
+        if hasattr(client, "is_connected"):
+            info["connected"] = bool(client.is_connected())
+        if not info["connected"]:
             await asyncio.wait_for(client.connect(), timeout=15)
-        me = await asyncio.wait_for(client.get_me(), timeout=20)
+            info["reconnected"] = True
+        response = await asyncio.wait_for(
+            client(tl_functions.users.GetFullUserRequest(id=tl_types.InputUserSelf())),
+            timeout=20)
     except Exception as error:
-        dead_types = tuple(cls for name in ("AuthKeyUnregisteredError", "SessionRevokedError",
-                                             "UserDeactivatedError", "UserDeactivatedBanError",
-                                             "AuthKeyDuplicatedError")
-                           if isinstance((cls := getattr(errors, name, None)), type))
-        if dead_types and isinstance(error, dead_types):
-            return "dead", type(error).__name__
-        return "transient", type(error).__name__
-    if me is None:
-        return "dead", "get_me=None"
-    return "ok", me
+        info["elapsed"] = round(time.monotonic() - started, 1)
+        name = type(error).__name__
+        info["error"] = name
+        info["message"] = str(error)[:160]
+        if name in _SESSION_DEAD_ERRORS:
+            return "dead", name, info
+        if name in _SESSION_DUP_ERRORS:
+            return "duplicated", name, info
+        return "transient", name, info
+    info["elapsed"] = round(time.monotonic() - started, 1)
+    users = list(getattr(response, "users", None) or [])
+    user = users[0] if users else None
+    if user is None:
+        info["error"] = "empty"
+        return "ambiguous", "响应里没有用户信息", info
+    if getattr(user, "deleted", False):
+        return "dead", "账号已注销", info
+    info["user_id"] = getattr(user, "id", None)
+    return "ok", user, info
 
 
-SESSION_PROBE_GRACE = 180
+def _session_probe_note(runtime, status, detail, info):
+    """把探测结果落到运行时状态与面板日志，出问题时能看到原因而不是只有一句 get_me=None。"""
+    record = {"ts": int(time.time()), "status": status,
+              "detail": "正常" if status == "ok" else str(detail)[:120],
+              "error": str(info.get("error") or ""), "message": str(info.get("message") or "")[:160],
+              "elapsed": info.get("elapsed"), "connected": info.get("connected")}
+    try:
+        runtime.session_probe = record
+    except Exception:
+        pass
+    if status == "ok":
+        return record
+    label = str(getattr(runtime, "label", "") or runtime.id)
+    log.warning("会话自检未通过 账号=%s 状态=%s 原因=%s 耗时=%ss 连接=%s",
+                label, status, detail, info.get("elapsed"), info.get("connected"))
+    last = float(getattr(runtime, "session_probe_logged_at", 0.0) or 0.0)
+    if time.time() - last < 300:
+        return record
+    runtime.session_probe_logged_at = time.time()
+    reason = {"dead": "授权已失效", "duplicated": "会话被别处接管",
+              "transient": "连接异常", "ambiguous": "响应异常"}.get(status, status)
+    try:
+        add_hit("anomaly", False, content="会话自检 · %s" % reason,
+                reply=("%s（%s）" % (detail, info.get("message") or ""))[:300].strip(),
+                grp_name="账号自检", sender=label,
+                detail={"kind": "session_probe", "status": status, "detail": record["detail"],
+                        "error": record["error"], "message": record["message"],
+                        "elapsed": record["elapsed"], "connected": record["connected"]})
+    except Exception:
+        log.debug("会话自检日志写入失败", exc_info=True)
+    return record
+
+
+def _session_alert_text(runtime, status, detail, info):
+    label = str(getattr(runtime, "label", "") or runtime.id)
+    if status == "duplicated":
+        body = ("账号 %s 的会话被另一处登录接管（%s）。Telegram 会让同一份 session 只能在一处工作，"
+                "两边互相踢就会反复掉线。请先停掉另一台机器/脚本上的同名账号再在面板登录；"
+                "如果只是本机重启前的旧连接，重新登录一次即可。" % (label, detail))
+    elif status == "dead":
+        body = ("账号 %s 的授权已失效（%s），服务端明确拒绝了这个会话，需要在面板重新登录。"
+                "若同一账号在别的机器/脚本上也登录了，会互相把旧会话踢掉。" % (label, detail))
+    else:
+        body = ("账号 %s 连续 3 次会话自检未通过（%s），请在面板确认登录状态。" % (label, detail))
+    if info.get("message"):
+        body += "\n错误原文：%s" % str(info["message"])[:160]
+    return "⚠️ TG 会话失效", body
 
 
 @account_locked
 async def _health_check_once():
-    """用 get_me 做严格授权探测；连续三次确认未授权才判定失效。
+    """用原始请求做严格授权探测；连续三次确认未授权才判定失效。
 
-    get_me() 只在会话真的失效时返回 None。为了避免网络抖动、服务重启、
-    会话文件正在写入这些情况误报「会话失效」：失败后 5 秒再复核一次，
-    仍失败才计数；要连续 3 次确认才推送提醒，同账号 6 小时内不重复推送。
+    判定分级：真失效（AuthKeyUnregistered / SessionRevoked / 账号注销）计入连续失败；
+    会话被别处接管（AuthKeyDuplicated）单列一类，提醒话术不同，因为处理办法不是简单重登；
+    网络/代理/RPC 异常算临时故障，只记日志不复位；响应异常记为待确认。
+    要连续 3 次确认才推送提醒，同账号 6 小时内不重复推送。
     """
     runtime = get_runtime()
     checked_client = runtime.client
@@ -11602,15 +11678,15 @@ async def _health_check_once():
     if runtime.tg_state["phase"] not in ("ready", "error"):
         return
     # 刚启动/刚登录的阶段先不做严格判定：此时连接和会话文件都还在初始化，
-    # 一上来就 get_me 很容易被误判成失效。
+    # 一上来就探很容易被误判成失效。
     started = float(getattr(runtime, "started_at", 0.0) or 0.0)
     if not started:
         runtime.started_at = started = time.time()
     if time.time() - started < SESSION_PROBE_GRACE:
         runtime.session_retry_at = time.monotonic() + 30
         return
-    status, detail = await _session_probe(checked_client)
-    if status == "dead":
+    status, detail, info = await _session_probe(checked_client)
+    if status in ("dead", "duplicated"):
         # 自愈：彻底断开再重连（只调 connect 时连接对象还在，等于没重连），
         # 重连后隔 10 秒再独立探一次，两次都死才计数。
         try:
@@ -11623,31 +11699,39 @@ async def _health_check_once():
             await asyncio.wait_for(checked_client.connect(), timeout=15)
         except Exception:
             pass
-        retry_status, retry_detail = await _session_probe(checked_client)
-        if retry_status != "dead":
-            status, detail = retry_status, retry_detail
+        retry_status, retry_detail, retry_info = await _session_probe(checked_client)
+        if retry_status not in ("dead", "duplicated"):
+            status, detail, info = retry_status, retry_detail, retry_info
         else:
             try:
                 await asyncio.sleep(10)
-                retry_status, retry_detail = await _session_probe(checked_client)
+                retry_status, retry_detail, retry_info = await _session_probe(checked_client)
             except Exception:
-                retry_status, retry_detail = "dead", detail
-            if retry_status != "dead":
-                status, detail = retry_status, retry_detail
+                retry_status = "dead"
+            if retry_status not in ("dead", "duplicated"):
+                status, detail, info = retry_status, retry_detail, retry_info
+            else:
+                status, detail, info = retry_status, retry_detail, retry_info
     # 心跳期间用户可能退出/重新登录;不能覆盖新客户端的状态。
     if runtime.client is not checked_client or runtime.tg_state["phase"] not in ("ready", "error"):
         return
+    _session_probe_note(runtime, status, detail, info)
     if status == "transient":
         runtime.tg_state["health_error"] = "临时连接异常: %s" % detail
         runtime.session_retry_at = time.monotonic() + 15
         log.debug("心跳临时故障: %s", detail)
         return
-    if status == "dead":
+    if status == "ambiguous":
+        # 拿到了响应但里面没有用户信息，说明服务端态度不明；只标记待确认，不清零也不升级。
+        runtime.tg_state["health_error"] = "会话自检待确认: %s" % detail
+        runtime.session_retry_at = time.monotonic() + 20
+        return
+    if status in ("dead", "duplicated"):
         streak = int(getattr(runtime, "session_fail_streak", 0) or 0) + 1
         runtime.session_fail_streak = streak
         runtime.session_retry_at = time.monotonic() + 5
         if streak < 3:
-            runtime.tg_state["health_error"] = "授权复核中（%d/3）" % streak
+            runtime.tg_state["health_error"] = "授权复核中（%d/3，%s）" % (streak, detail)
             log.warning("授权探测未通过（%s/%s，%s），5 秒后自动复核", streak, 3, detail)
             return
         runtime.tg_state["phase"] = "error"
@@ -11669,11 +11753,9 @@ async def _health_check_once():
                     set_setting(alert_key, str(now_ts))
                 except Exception:
                     pass
-                label = str(getattr(runtime, "label", "") or runtime.id)
-                send_notify("⚠️ TG 会话失效",
-                            "账号 %s 连续 3 次授权确认失败（%s）,请打开面板重新登录。"
-                            "若同一账号在别的机器/脚本上也登录了，会互相把旧会话踢掉。" % (label, detail))
-                log.warning("会话失效,已推送提醒 账号=%s", label)
+                title, body = _session_alert_text(runtime, status, detail, info)
+                send_notify(title, body)
+                log.warning("会话失效,已推送提醒 账号=%s 原因=%s", runtime.id, detail)
             else:
                 log.warning("会话失效,6 小时内已提醒过,本次不再推送 账号=%s", runtime.id)
         return
@@ -17657,12 +17739,27 @@ def _rule_hit_total():
         return get_runtime().hits_count["total"]
 
 
+@app.post("/api/tg/probe")
+async def tg_probe():
+    """面板上手动跑一次会话自检，返回真实原因（不是 get_me=None 这种糊话）。"""
+    runtime = get_runtime()
+    client = runtime.client
+    if client is None:
+        raise HTTPException(400, "当前没有可检测的连接，请先登录")
+    status, detail, info = await _session_probe(client)
+    record = _session_probe_note(runtime, status, detail, info)
+    # ok 时 detail 是 telethon 的 User 对象，不能直接丢给 jsonable_encoder（里面带 bytes）。
+    text = "ok" if status == "ok" else str(detail)[:160]
+    return {"ok": status == "ok", "status": status, "detail": text, "probe": record}
+
+
 @app.get("/api/state")
 async def get_state():
     rules = get_account_db().execute("SELECT COUNT(*) c FROM rules WHERE enabled=1").fetchone()["c"]
     groups = get_account_db().execute("SELECT COUNT(*) c FROM watched_groups").fetchone()["c"]
     return {
         "tg": get_runtime().tg_state,
+        "session_probe": getattr(get_runtime(), "session_probe", None),
         "logged_in": get_runtime().tg_state["phase"] == "ready",
         "running": not get_runtime().running["paused"],
         "paused": get_runtime().running["paused"],

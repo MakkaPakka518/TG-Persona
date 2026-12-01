@@ -1302,6 +1302,8 @@ html[data-palette="capsule"][data-theme="dark"]{
 .pxy-now b{font-size:12.5px;color:var(--acc);font-weight:650;overflow-wrap:anywhere}
 .pxy-list{display:flex;flex-direction:column;gap:8px}
 .pxy-row{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:12px;border:1px solid var(--hair2);background:rgba(255,255,255,.02);cursor:pointer;transition:.2s}
+.pxy-row .grow{flex:1 1 auto;min-width:0}
+.pxy-row>.tag,.pxy-row>.arrow{flex:none;margin-left:auto}
 .pxy-row.on{border-color:var(--acc-border,rgba(143,125,255,.45));background:var(--acc-soft)}
 .pxy-ico{flex:none;width:28px;height:28px;display:grid;place-items:center;border-radius:9px;background:rgba(255,255,255,.05);color:var(--acc)}
 .pxy-ico svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
@@ -8900,6 +8902,23 @@ function tgApiChoiceHtml(){
     <div class="hint" id="tgApiChoiceHint">${tgUseCustomApi?'使用上方「自定义 Telegram API」保存的凭据；无效时不能登录。':'默认使用内置公共 API，无需申请。'}</div>`;
 }
 function tgQrRemaining(){return Math.max(0,Math.ceil((tgQrExpiresAt-Date.now())/1000))}
+const TG_PROBE_CN={ok:'正常',dead:'授权失效',duplicated:'会话被别处接管',transient:'连接异常',ambiguous:'待确认'};
+function tgProbeHtml(){
+  const p=state&&state.session_probe;
+  if(!p||!p.ts)return '';
+  const d=new Date(Number(p.ts)*1000);
+  const hm=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+  const extra=[p.error?String(p.error):'',p.elapsed!=null?(p.elapsed+' 秒'):''].filter(Boolean).join(' · ');
+  const bad=p.status!=='ok';
+  return `<div class="hint" id="tgProbe" style="margin-top:10px${bad?';border-left:2px solid var(--danger,#e35d5d);padding-left:8px':''}">会话自检：${hm} · ${esc(TG_PROBE_CN[p.status]||p.status)}${extra?'（'+esc(extra)+'）':''}${p.message?'<br>'+esc(p.message):''}</div>`;
+}
+async function tgProbeNow(){
+  try{
+    const d=await api('/api/tg/probe',{method:'POST',body:'{}'});
+    toast(d&&d.ok?'会话正常':'自检未通过：'+String(d&&d.detail||'未知原因'),d&&d.ok?0:1);
+    await loadState();
+  }catch(e){toast(e.message,1)}
+}
 function tgDepsBlockHtml(){
   const job=tgDepsJob||{},running=job.state==='running',failed=job.state==='failed';
   const names=(tgDepsMissing||[]).map(item=>esc(item.module)+'（'+esc(item.label)+'）').join('、');
@@ -8986,8 +9005,10 @@ async function renderTgCard(){
       </div>
       <div class="flex" style="margin-top:12px">
         <button class="ghost" onclick="startNewAccount()">登录新账号</button>
+        <button class="ghost" onclick="tgProbeNow()">立即自检</button>
         <button class="danger" onclick="logoutTG()">退出登录</button>
       </div>
+      ${tgProbeHtml()}
       <div style="margin-top:12px">
         <label>自定义头像(图片 URL,留空则用 TG 头像)</label>
         <div class="flex">
