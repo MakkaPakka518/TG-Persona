@@ -135,6 +135,126 @@ class CfPayloadTests(unittest.TestCase):
         self.assertEqual(self.b['_cf_last'](), {})
 
 
+class CfProxyTests(unittest.TestCase):
+    """CF 签到出口只传给浏览器，默认行为不变，结束后不改全局设置。"""
+    NODES = [
+        {'id': 'n1', 'name': '香港', 'type': 'socks5', 'host': '1.2.3.4', 'port': '1080'},
+        {'id': 'n2', 'name': '日本', 'type': 'http', 'host': '5.6.7.8', 'port': '8080'},
+    ]
+
+    def setUp(self):
+        self.b = load_backend()
+        self.b['set_setting']('proxy_nodes', json.dumps(self.NODES, ensure_ascii=False))
+        self.b['set_setting']('proxy_active', 'n1')
+
+    def test_default_follows_current_exit(self):
+        self.assertEqual(self.b['cf_proxy_choice'](), 'account')
+        node, label = self.b['cf_proxy_for_run']('a1')
+        self.assertEqual(node['id'], 'n1')
+        self.assertIn('跟随当前出口', label)
+
+    def test_direct_means_local_ip(self):
+        self.b['set_setting']('proxy_cf_node', 'direct')
+        node, label = self.b['cf_proxy_for_run']('a1')
+        self.assertIsNone(node)
+        self.assertIn('本机 IP', label)
+
+    def test_fixed_node_wins_and_does_not_touch_global(self):
+        self.b['set_setting']('proxy_cf_node', 'n2')
+        node, label = self.b['cf_proxy_for_run']('a1')
+        self.assertEqual(node['id'], 'n2')
+        self.assertIn('指定节点', label)
+        self.assertEqual(self.b['proxy_active_id'](), 'n1')  # 全局出口没被改
+
+    def test_missing_fixed_node_fails_loudly(self):
+        self.b['set_setting']('proxy_cf_node', 'gone')
+        with self.assertRaises(ValueError):
+            self.b['cf_proxy_for_run']('a1')
+
+    def test_payload_lists_nodes_without_password(self):
+        payload = self.b['_cf_proxy_payload']()
+        self.assertEqual(payload['choice'], 'account')
+        self.assertTrue(payload['valid'])
+        ids = [item['id'] for item in payload['options']]
+        self.assertEqual(ids, ['account', 'direct', 'n1', 'n2'])
+        self.assertNotIn('pass', json.dumps(payload))
+
+
+class Socks5BridgeTests(unittest.TestCase):
+    """Chrome/Playwright 不支持 SOCKS5 账号密码，本机转发要真的能通。"""
+
+    def test_auth_socks5_is_relayed_to_browser(self):
+        seen = {}
+
+        async def upstream(reader, writer):
+            try:
+                head = await reader.readexactly(2)
+                methods = await reader.readexactly(head[1])
+                assert 2 in methods
+                writer.write(b'\x05\x02')
+                await writer.drain()
+                auth = await reader.readexactly(2)
+                user = await reader.readexactly(auth[1])
+                size = (await reader.readexactly(1))[0]
+                password = await reader.readexactly(size)
+                seen['user'], seen['pass'] = user, password
+                writer.write(b'\x01\x00')
+                await writer.drain()
+                req = await reader.readexactly(4)
+                if req[3] == 3:
+                    size = (await reader.readexactly(1))[0]
+                    host = await reader.readexactly(size)
+                elif req[3] == 1:
+                    host = await reader.readexactly(4)
+                else:
+                    host = await reader.readexactly(16)
+                seen['host'] = host
+                await reader.readexactly(2)
+                writer.write(b'\x05\x00\x00\x01\x00\x00\x00\x00\x00\x00')
+                await writer.drain()
+                data = await reader.read(64)
+                if data:
+                    writer.write(data)
+                    await writer.drain()
+            finally:
+                writer.close()
+
+        async def scenario():
+            server = await asyncio.start_server(upstream, '127.0.0.1', 0)
+            port = server.sockets[0].getsockname()[1]
+            bridge = cf_signin._Socks5Bridge({'host': '127.0.0.1', 'port': port,
+                                              'user': 'u', 'pass': 'p'})
+            await bridge.start()
+            try:
+                reader, writer = await asyncio.open_connection('127.0.0.1', bridge.port)
+                writer.write(b'\x05\x01\x00')
+                await writer.drain()
+                self.assertEqual(await reader.readexactly(2), b'\x05\x00')
+                host = b'example.com'
+                writer.write(b'\x05\x01\x00\x03' + bytes([len(host)]) + host + b'\x00\x50')
+                await writer.drain()
+                reply = await reader.readexactly(10)
+                self.assertEqual(reply[:2], b'\x05\x00')
+                writer.write(b'ping')
+                await writer.drain()
+                self.assertEqual(await reader.readexactly(4), b'ping')
+                writer.close()
+            finally:
+                await bridge.close()
+                server.close()
+                await server.wait_closed()
+
+        asyncio.run(scenario())
+        self.assertEqual((seen.get('user'), seen.get('pass')), (b'u', b'p'))
+        self.assertEqual(seen.get('host'), b'example.com')
+
+
+class CfRefreshWiringTests(unittest.TestCase):
+    def test_worker_really_passes_refresh_callback(self):
+        source = Path(__file__).resolve().parents[1].joinpath('main.py').read_text(encoding='utf-8')
+        assert 'refresh_url=refresh_url' in source
+        assert 'cf_signin._signed_url(runtime.client, target, link, emit)' in source
+
 
 class CfEnvProgressTests(unittest.TestCase):
     def test_parse_percent_and_speed(self):
@@ -644,6 +764,57 @@ class CfScheduleTickTests(unittest.TestCase):
                       'ts': int(_time.time()) - 3600, 'tries': 2}}
         self._run([row], old, 12 * 60)
         self.assertEqual(self.started, [])
+
+
+class TurnstileCdpTests(unittest.TestCase):
+    """closed shadow root 里的 Turnstile，page.frames 看不见，CDP pierce 要能拿到。"""
+
+    def test_cdp_pierce_finds_iframe_inside_shadow_root(self):
+        session = SimpleNamespace(
+            send=AsyncMock(side_effect=[
+                {"root": {"nodeName": "DOCUMENT", "children": [{"nodeName": "DIV", "shadowRoots": [
+                    {"nodeName": "SHADOW_ROOT", "children": [{
+                        "nodeName": "IFRAME", "nodeId": 7,
+                        "attributes": ["src", "https://challenges.cloudflare.com/cdn-cgi/challenge-platform/x"],
+                    }]},
+                ]}]}},
+                {},
+                {"model": {"border": [100, 200, 300, 200, 300, 260, 100, 260]}},
+            ]),
+            detach=AsyncMock(),
+        )
+        context = SimpleNamespace(new_cdp_session=AsyncMock(return_value=session))
+        page = SimpleNamespace(context=context)
+        box = asyncio.run(cf_signin._turnstile_box_via_cdp(page))
+        self.assertEqual(box, {"x": 100, "y": 200, "width": 200, "height": 60})
+        session.detach.assert_awaited_once()
+
+    def test_portal_button_is_clicked_before_waiting_for_widget(self):
+        logs = []
+        page = SimpleNamespace(
+            evaluate=AsyncMock(side_effect=[
+                {"labels": ["开始验证"], "hint": True},
+                None,
+                {"x": 300, "y": 400},
+            ]),
+            mouse=SimpleNamespace(move=AsyncMock(), click=AsyncMock()),
+        )
+        clicked = asyncio.run(cf_signin._click_verify_portal(page, logs.append))
+        self.assertTrue(clicked)
+        page.mouse.click.assert_awaited_once_with(300, 400)
+        self.assertTrue(any("先点「开始验证」" in line for line in logs))
+
+    def test_single_checkin_button_is_not_mistaken_for_verify_portal(self):
+        page = SimpleNamespace(
+            evaluate=AsyncMock(side_effect=[
+                {"labels": ["立即签到"], "hint": True},
+                False,
+            ]),
+            mouse=SimpleNamespace(move=AsyncMock(), click=AsyncMock()),
+        )
+        clicked = asyncio.run(cf_signin._click_verify_portal(page, lambda message: None))
+        self.assertFalse(clicked)
+        page.mouse.click.assert_not_awaited()
 
 
 class TurnstileClickTests(unittest.TestCase):

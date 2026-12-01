@@ -3706,6 +3706,10 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
     <div class="card fold" id="cfEnvCard">
       <h3 class="fold-h" onclick="foldToggle(this);loadCfEnv()"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M4 6h16v12H4z"/><path d="M8 10h8M8 14h5"/></svg>CF验证环境</span><span class="cnt" id="cfEnvBadge" style="display:inline-flex">—</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
+        <div class="pxy-now" style="margin-bottom:8px"><span>CF 签到出口</span><b id="cfProxyNow">读取中…</b></div>
+        <label for="cfProxyNode" style="font-size:11px;color:var(--dim)">选择这次 CF 签到用的出口节点</label>
+        <select id="cfProxyNode" style="width:100%;margin-top:6px" onchange="saveCfProxy(this.value)"></select>
+        <div class="hint" style="margin-top:6px">只作用于 CF 签到启动的 Chrome：Telegram 取地址、其他签到和自动化仍按「出口 IP 设置」的当前出口。签到结束浏览器关闭，不会改动全局出口。</div>
         <div class="hint">只有「签到任务 → CF 验证签到」会用到它，不装不影响面板其他功能。浏览器按需启动，点一次签到才起一个进程，跑完就退出，空闲不占内存。</div>
         <div id="cfEnvList" class="pxy-list"><div class="dev-empty">展开后自动检测…</div></div>
         <div id="cfEnvRes" class="pxy-list" style="margin-top:10px"></div>
@@ -6725,7 +6729,41 @@ async function resumeCfRun(){
 // ---------- CF 验证环境（按需安装，带进度） ----------
 var cfEnvState={status:{},job:{}},cfEnvTimer=null;
 var CF_STAGE_NAMES={playwright:'Playwright 包',chromium:'Chrome 安装',xvfb:'Xvfb 虚拟屏'};
+var cfProxyData={};
+async function loadCfProxy(){
+  try{cfProxyData=await api('/api/cf/proxy')}catch(e){cfProxyData={};}
+  renderCfProxy();
+}
+function renderCfProxy(){
+  const sel=$('#cfProxyNode');if(!sel)return;
+  const d=cfProxyData||{},options=d.options||[];
+  sel.replaceChildren();
+  if(!options.length){
+    const opt=document.createElement('option');opt.textContent='没有可用节点，先到「出口IP设置」添加';opt.disabled=true;opt.selected=true;
+    sel.appendChild(opt);
+  }else{
+    options.forEach(item=>{
+      const opt=document.createElement('option');
+      opt.value=item.id;opt.textContent=item.name+(item.detail?(' · '+item.detail):'');
+      if(item.id===d.choice)opt.selected=true;
+      sel.appendChild(opt);
+    });
+    if(d.choice&&!options.some(item=>item.id===d.choice)){
+      const opt=document.createElement('option');opt.value=d.choice;opt.textContent='已失效的节点，请重新选择';opt.selected=true;
+      sel.appendChild(opt);
+    }
+  }
+  const now=$('#cfProxyNow');if(now)now.textContent=d.label||'—';
+}
+async function saveCfProxy(id){
+  try{
+    const d=await api('/api/cf/proxy',{method:'POST',body:JSON.stringify({id:id})});
+    cfProxyData=d;renderCfProxy();
+    toast(id==='account'?'CF 签到改回跟随当前出口':(id==='direct'?'CF 签到改走本机 IP':'CF 签到出口已切换'));
+  }catch(e){toast(e.message||'切换失败',1);loadCfProxy()}
+}
 async function loadCfEnv(){
+  loadCfProxy();
   try{cfEnvState=await api('/api/cf/env')}catch(e){cfEnvState={status:{},job:{}};toast('环境状态读取失败：'+(e.message||'接口异常'),1)}
   renderCfEnv();ensureCfEnvPolling();
 }

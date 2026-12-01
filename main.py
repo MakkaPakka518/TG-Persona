@@ -14946,6 +14946,66 @@ def _cf_last():
     return data if isinstance(data, dict) else {}
 
 
+def cf_proxy_choice():
+    """CF 签到浏览器的出口选择：account=跟随当前出口，direct=本机，其它=节点 id。"""
+    raw = (get_setting("proxy_cf_node", "account") or "account").strip()
+    return raw or "account"
+
+
+def _cf_proxy_label(node):
+    if not node:
+        return "本机 IP（VPS 直连）"
+    return str(node.get("name") or node.get("host") or node.get("id") or "代理节点")[:40]
+
+
+def cf_proxy_for_run(account_id=""):
+    """只给 CF 签到浏览器用的出口；不动全局设置，也不影响 Telegram 和别的任务。"""
+    choice = cf_proxy_choice()
+    if choice == "direct":
+        return None, "本机 IP（VPS 直连）"
+    if choice == "account":
+        node = proxy_for_account(account_id)
+        return node, "跟随当前出口 · " + _cf_proxy_label(node)
+    node = proxy_node_by_id(choice)
+    if node is None:
+        raise ValueError("CF 签到出口节点已失效，请到「设置 → CF验证环境」重新选择")
+    return node, "指定节点 · " + _cf_proxy_label(node)
+
+
+def _cf_proxy_payload():
+    """CF 验证环境顶部选择器：只列出口节点，不回显密码。"""
+    choice = cf_proxy_choice()
+    options = [
+        {"id": "account", "name": "跟随当前出口", "detail": "账号有分配用账号的，否则用全局"},
+        {"id": "direct", "name": "本机 IP", "detail": "VPS 直连，不挂代理"},
+    ]
+    for node in proxy_nodes():
+        options.append({"id": node["id"], "name": node["name"],
+                        "detail": "%s://%s:%s" % (node["type"], node["host"], node["port"])})
+    pro_nodes = proxy_pro_nodes()
+    if pro_nodes:
+        try:
+            pro_running = proxy_pro_running()
+        except Exception:  # noqa: BLE001
+            pro_running = False
+        if pro_running:
+            for node in pro_nodes:
+                if node.get("local_port"):
+                    options.append({"id": "pro:" + node["id"], "name": node["name"],
+                                    "detail": "Pro · 本机 SOCKS5 %s" % node["local_port"]})
+    known = {item["id"] for item in options}
+    valid = choice in known
+    if choice == "account":
+        label = "跟随当前出口（账号优先）"
+    elif choice == "direct":
+        label = "本机 IP（VPS 直连）"
+    elif valid:
+        label = next(item["name"] for item in options if item["id"] == choice)
+    else:
+        label = "已失效的节点，请重新选择"
+    return {"choice": choice, "valid": valid, "label": label, "options": options}
+
+
 def _cf_payload():
     last = {}
     for key, value in _cf_last().items():
@@ -14968,6 +15028,21 @@ def _cf_payload():
 @app.get("/api/cf")
 async def cf_state():
     return _cf_payload()
+
+
+@app.get("/api/cf/proxy")
+async def cf_proxy_state():
+    """CF 验证环境顶部的出口选择器；只作用于 CF 签到浏览器。"""
+    return _cf_proxy_payload()
+
+
+@app.post("/api/cf/proxy")
+async def cf_proxy_save(body: dict):
+    choice = str((body or {}).get("id") or "account").strip()[:40] or "account"
+    if choice not in ("account", "direct") and proxy_node_by_id(choice) is None:
+        raise HTTPException(400, "出口节点不存在或未启动，请重新选择")
+    set_setting("proxy_cf_node", choice)
+    return _cf_proxy_payload()
 
 
 @app.post("/api/cf/targets")
@@ -15037,7 +15112,24 @@ async def _cf_run_worker(target, target_id, dry, emit, runtime=None):
                 emit("签名参数：%s" % ("有" if prepared["signed"] else "无"))
                 result = {"ok": True, "text": "", "shots": []}
             else:
-                proxy = proxy_for_account(runtime.id)
+                proxy, proxy_label = cf_proxy_for_run(runtime.id)
+                emit("CF 出口：%s（只作用于本次签到浏览器；其他功能仍按账号/全局出口）" % proxy_label)
+
+                async def refresh_url():
+                    """浏览器重载前重新向 Telegram 取签名地址，旧地址过期时不拿白页硬等。"""
+                    button = prepared.get("button") or {}
+                    link = str(button.get("url") or "")
+                    if not link:
+                        return ""
+                    try:
+                        async with runtime.lifecycle():
+                            fresh, signed = await asyncio.wait_for(
+                                cf_signin._signed_url(runtime.client, target, link, emit), timeout=12)
+                        return fresh if signed else ""
+                    except Exception as error:  # noqa: BLE001
+                        emit("刷新签名地址失败：%s" % type(error).__name__)
+                        return ""
+
                 # 上次被服务端判「请求异常」的站，这轮必须先拿到 cf_clearance 才许点
                 prev = (_cf_last() or {}).get(target_id) or {}
                 if "请求异常" in str(prev.get("text") or ""):
@@ -15045,7 +15137,8 @@ async def _cf_run_worker(target, target_id, dry, emit, runtime=None):
                     emit("上次缺通行证被拒，这次先等 cf_clearance 再点")
                 result = await asyncio.wait_for(
                     cf_signin.run_browser(prepared["url"], target, proxy, emit,
-                                           shot_dir=str(CF_SHOTS), state=job),
+                                           shot_dir=str(CF_SHOTS), state=job,
+                                           refresh_url=refresh_url),
                     timeout=CF_RUN_TIMEOUT)
     except asyncio.TimeoutError:
         phase = str(job.get("phase") or "未知")
@@ -15634,7 +15727,7 @@ SETTING_KEYS = ["tz", "log_keep_days", "cooldown", "delay", "ignore_bots", "api_
                 "tg_api_mode", "tg_api_id", "tg_api_hash",
                 "notify_bark", "notify_bt", "notify_bc", "notify_on_success", "notify_on_fail",
                 "notify_digest", "notify_digest_time", "notify_quiet", "notify_quiet_start", "notify_quiet_end",
-                "proxy_nodes", "proxy_active",
+                "proxy_nodes", "proxy_active", "proxy_cf_node",
                 "proxy_pro_kernel", "proxy_pro_nodes", "proxy_subs",
                 "ai_base", "ai_key", "ai_model", "ai_enabled", "ocr_enabled",
                 "flock_enabled", "flock_count", "flock_minutes", "flock_pool", "task_concurrency",
@@ -15653,7 +15746,7 @@ DEFAULTS = {"cooldown": "20", "delay": "1.0 3.0", "ignore_bots": "1", "theme": "
             "auto_backup_last_file": "",
             "notify_digest": "0", "notify_digest_time": "22:00",
             "notify_quiet": "0", "notify_quiet_start": "23:30", "notify_quiet_end": "07:30",
-            "proxy_nodes": "[]", "proxy_active": "",
+            "proxy_nodes": "[]", "proxy_active": "", "proxy_cf_node": "account",
             "proxy_pro_kernel": "xray", "proxy_pro_nodes": "[]", "proxy_subs": "[]"}
 
 

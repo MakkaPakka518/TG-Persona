@@ -2819,6 +2819,18 @@ async function test(name,fn){
     assert(js.includes("未检测到官方 Chrome，点「装 Chrome」"),'没装 Chrome 时要直接提示去装');
     assert(js.includes("chromium:'Chrome 安装'"),'安装进度阶段名要用 Chrome 安装');
   });
+  await test('CF验证环境顶部可选择只给签到用的出口节点',async()=>{
+    const card=cardOf('cfEnvCard');
+    assert(card.indexOf('id="cfProxyNode"')>0,'CF验证环境里要有出口选择');
+    assert(card.indexOf('id="cfProxyNode"')<card.indexOf('id="cfEnvList"'),'选择器要在环境列表上方');
+    assert(card.includes('只作用于 CF 签到启动的 Chrome'),'要说明只影响 CF 签到浏览器');
+    assert(card.includes('不会改动全局出口'),'要说明签到结束不改全局');
+    assert(js.includes('async function loadCfProxy('),'缺少 loadCfProxy 实现');
+    assert(js.includes("api('/api/cf/proxy'"),'要接 CF 专用出口接口');
+    assert(js.includes('async function saveCfProxy('),'缺少 saveCfProxy 实现');
+    assert(js.includes("id==='account'?'CF 签到改回跟随当前出口'"),'切换后要提示当前选择');
+    assert(js.includes('loadCfProxy();'),'打开环境卡片时要加载出口选择');
+  });
   await test('CF 签到折叠计数在首屏就加载',async()=>{
     const boot=html.slice(html.indexOf("renderAccounts();loadAccounts();"));
     assert(boot.slice(0,300).includes("loadCf()"),"首屏启动链要加载 CF 签到目标，折叠计数不能一直是 0");

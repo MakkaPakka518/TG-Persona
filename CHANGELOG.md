@@ -2,6 +2,16 @@
 
 按版本倒序记录全部发布内容。README 只保留最近 10 条，完整历史以本文件为准。写法固定为「功能 / 优化 / 修复名称：用户能感知的行为与影响」，不写实现过程、调试记录与个人环境。
 
+## 1.49.0：CF 签到支持独立出口，补 CDP 穿透与验证页前置按钮
+
+- **CF 签到可选独立出口节点**：设置 → CF验证环境 顶部新增「CF 签到出口」，可选跟随当前出口、本机 IP，或任一已配置节点（含运行中的 Pro 节点）。只作用于这次签到启动的 Chrome；Telegram 取地址、其他签到和自动化仍按原出口，签到结束浏览器关闭，不会改动全局出口。节点失效会直接提示，不会偷偷回落本机 IP。
+- **SOCKS5 账号密码节点可用**：Chrome/Playwright 本身不支持 SOCKS5 认证，带密码的 SOCKS5 节点现在会自动在本机起一个临时无认证转发入口，签到结束即关；账号密码不会写进浏览器参数。
+- **CDP 穿透 closed shadow root**：Playwright 兜底不再只靠 `page.frames` 找 Turnstile；新增 CDP `DOM.getDocument(pierce:true)` 遍历 shadow root / iframe，再用 `DOM.getBoxModel` 取真实坐标，按左侧勾选框位置真实点击。原生 Chrome 能找到、Playwright 找不到的 widget，现在走同一条 CDP 路径。
+- **先点验证页的「开始验证/继续」**：页面只有少量按钮且文案像验证/继续时，先把 Turnstile 叫出来再等；只有一个按钮时必须确认页面加载了 Turnstile 脚本才点，避免把自动签到页的「立即签到」提前点掉。
+- **状态和 token 也深查 shadow root**：`page.frames` 看不到 closed shadow root 时，不再误报 `state=none`；`cf-turnstile-response` 也会在 shadow root 里找，避免控件明明在、却被当成「没有验证」提前放行。
+- **每次尝试刷新签名地址**：原生第 1/2 次、Playwright 兜底启动前、以及兜底第 2/3 次重载前，都重新向 Telegram 取一次签名小程序地址；旧地址过期时不会拿一个空白页去等 Turnstile。
+- **兜底窗口与原生对齐**：Playwright 兜底改为 1366×900、`viewport=None`，并补上原生同款的后台节流开关，减少两套浏览器因视口/布局不同而走到不同验证分支。
+
 ## 1.47.3：Playwright 兜底点人机验证前先滚到 iframe，失败不再静默
 
 - **先滚到验证控件**：Playwright 兜底找到 Turnstile iframe 后，先把 iframe 自身滚进视口再按真实位置点勾选框；iframe 在页面顶部、底部或中间都不靠猜坐标。

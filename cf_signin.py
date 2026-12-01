@@ -1195,6 +1195,190 @@ def _proxy_of(node):
     return proxy
 
 
+class _Socks5Bridge:
+    """浏览器不支持 SOCKS5 账号密码：在本机转一层无认证 SOCKS5。
+
+    Chrome 的 --proxy-server 和 Playwright 的 proxy 参数都只支持无认证 SOCKS5；
+    带账号密码的节点如果直接交给它们，会在 Browser.new_context 报
+    「Browser does not support socks5 proxy authentication」。这里在
+    127.0.0.1 起一个临时 SOCKS5 入口，收到 Chrome 的连接后再用账号密码连上游。
+    """
+
+    def __init__(self, node):
+        self.node = node
+        self.server = None
+        self.port = 0
+        self.writers = set()
+
+    async def start(self):
+        self.server = await asyncio.start_server(self._handle, "127.0.0.1", 0)
+        sockets = self.server.sockets or []
+        if not sockets:
+            raise RuntimeError("本机 SOCKS5 转发没有监听成功")
+        self.port = int(sockets[0].getsockname()[1])
+        return self.port
+
+    async def close(self):
+        server, self.server = self.server, None
+        if server is not None:
+            server.close()
+            try:
+                await server.wait_closed()
+            except Exception:  # noqa: BLE001
+                pass
+        for writer in list(self.writers):
+            try:
+                writer.close()
+            except Exception:  # noqa: BLE001
+                pass
+        self.writers.clear()
+
+    async def _handle(self, reader, writer):
+        self.writers.add(writer)
+        upstream = None
+        try:
+            target = await asyncio.wait_for(self._client_handshake(reader, writer), 15)
+            if not target:
+                return
+            _host, _port, atyp, addr, port_raw = target
+            up_reader, up_writer = await asyncio.wait_for(
+                asyncio.open_connection(str(self.node.get("host") or ""),
+                                        int(self.node.get("port") or 0)), 15)
+            upstream = up_writer
+            self.writers.add(upstream)
+            await asyncio.wait_for(self._upstream_handshake(up_reader, up_writer), 15)
+            await asyncio.wait_for(
+                self._upstream_connect(up_reader, up_writer, atyp, addr, port_raw), 15)
+            writer.write(b"\x05\x00\x00\x01\x00\x00\x00\x00\x00\x00")
+            await writer.drain()
+            await asyncio.gather(self._pipe(reader, up_writer),
+                                 self._pipe(up_reader, writer),
+                                 return_exceptions=True)
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            self.writers.discard(writer)
+            try:
+                writer.close()
+            except Exception:  # noqa: BLE001
+                pass
+            if upstream is not None:
+                self.writers.discard(upstream)
+                try:
+                    upstream.close()
+                except Exception:  # noqa: BLE001
+                    pass
+
+    async def _client_handshake(self, reader, writer):
+        head = await reader.readexactly(2)
+        if head[0] != 5 or head[1] == 0:
+            writer.write(b"\x05\xff")
+            await writer.drain()
+            return None
+        methods = await reader.readexactly(head[1])
+        if 0 not in methods:
+            writer.write(b"\x05\xff")
+            await writer.drain()
+            return None
+        writer.write(b"\x05\x00")
+        await writer.drain()
+        req = await reader.readexactly(4)
+        if req[0] != 5 or req[1] != 1:
+            writer.write(b"\x05\x07\x00\x01\x00\x00\x00\x00\x00\x00")
+            await writer.drain()
+            return None
+        atyp = req[3]
+        addr = await self._read_addr(reader, atyp)
+        if addr is None:
+            writer.write(b"\x05\x08\x00\x01\x00\x00\x00\x00\x00\x00")
+            await writer.drain()
+            return None
+        port_raw = await reader.readexactly(2)
+        return "", 0, atyp, addr, port_raw
+
+    async def _read_addr(self, reader, atyp):
+        if atyp == 1:
+            return await reader.readexactly(4)
+        if atyp == 3:
+            size = (await reader.readexactly(1))[0]
+            return bytes([size]) + await reader.readexactly(size)
+        if atyp == 4:
+            return await reader.readexactly(16)
+        return None
+
+    async def _upstream_handshake(self, reader, writer):
+        user = str(self.node.get("user") or "").encode("utf-8")[:255]
+        methods = b"\x00\x02" if user else b"\x00"
+        writer.write(b"\x05" + bytes([len(methods)]) + methods)
+        await writer.drain()
+        head = await reader.readexactly(2)
+        if head[0] != 5:
+            raise RuntimeError("上游 SOCKS5 握手失败")
+        if head[1] == 2:
+            password = str(self.node.get("pass") or "").encode("utf-8")[:255]
+            writer.write(b"\x01" + bytes([len(user)]) + user +
+                         bytes([len(password)]) + password)
+            await writer.drain()
+            auth = await reader.readexactly(2)
+            if auth[1] != 0:
+                raise RuntimeError("上游 SOCKS5 认证失败")
+        elif head[1] != 0:
+            raise RuntimeError("上游 SOCKS5 不接受无认证连接")
+
+    async def _upstream_connect(self, reader, writer, atyp, addr, port_raw):
+        writer.write(b"\x05\x01\x00" + bytes([atyp]) + addr + port_raw)
+        await writer.drain()
+        head = await reader.readexactly(4)
+        if head[0] != 5 or head[1] != 0:
+            raise RuntimeError("上游 SOCKS5 拒绝连接")
+        if await self._read_addr(reader, head[3]) is None:
+            raise RuntimeError("上游 SOCKS5 返回了无法识别的地址")
+        await reader.readexactly(2)
+
+    async def _pipe(self, reader, writer):
+        try:
+            while True:
+                data = await reader.read(65536)
+                if not data:
+                    break
+                writer.write(data)
+                await writer.drain()
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            try:
+                writer.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+
+
+_TURNSTILE_WIDGET_JS = """() => {
+  function deep(selector, root) {
+    root = root || document;
+    var hit = root.querySelectorAll(selector);
+    if (hit.length) return hit[0];
+    var all = root.querySelectorAll('*');
+    for (var i = 0; i < all.length; i++) {
+      if (all[i].shadowRoot) {
+        var found = deep(selector, all[i].shadowRoot);
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+  return !!deep(".cf-turnstile, iframe[src*='challenges.cloudflare.com'], [name='cf-turnstile-response']");
+}"""
+
+
+async def _has_turnstile_widget(page):
+    """深查 shadow root；page.frames 看不到的 widget 也要算存在。"""
+    try:
+        return bool(await page.evaluate(_TURNSTILE_WIDGET_JS))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 async def _turnstile_state(page):
     """只看 Turnstile 自己的 iframe，避免被页面里「签到成功」之类的历史文案误导。"""
     frames = []
@@ -1203,7 +1387,9 @@ async def _turnstile_state(page):
         if "challenges.cloudflare.com" in url:
             frames.append(frame)
     if not frames:
-        return "none", ""
+        # closed shadow root 里的 widget 在 page.frames 里没有 frame，但确实存在；
+        # 不能说 none，否则会在它还没被点时误判「没有验证」。
+        return ("wait", "") if await _has_turnstile_widget(page) else ("none", "")
     for frame in frames:
         try:
             text = re.sub(r"\s+", " ", await frame.inner_text("body"))
@@ -1219,7 +1405,27 @@ async def _turnstile_state(page):
 async def _turnstile_token(page):
     try:
         return await page.evaluate(
-            "()=>{try{const t=window.turnstile;return (t&&t.getResponse&&t.getResponse())||''}catch(e){return ''}}")
+            """() => {
+              try {
+                function deep(selector, root) {
+                  root = root || document;
+                  var hit = root.querySelectorAll(selector);
+                  if (hit.length) return hit[0];
+                  var all = root.querySelectorAll('*');
+                  for (var i = 0; i < all.length; i++) {
+                    if (all[i].shadowRoot) {
+                      var found = deep(selector, all[i].shadowRoot);
+                      if (found) return found;
+                    }
+                  }
+                  return null;
+                }
+                var el = deep("[name='cf-turnstile-response']");
+                if (el && el.value) return el.value;
+                var t = window.turnstile;
+                return (t && t.getResponse && (t.getResponse() || '')) || '';
+              } catch (e) { return ''; }
+            }""")
     except Exception:
         return ""
 
@@ -1242,8 +1448,145 @@ async def _turnstile_frames(page):
     return frames
 
 
+async def _turnstile_box_via_cdp(page):
+    """用 CDP 的 pierce 找 closed shadow root 里的 Turnstile iframe，返回屏幕坐标。
+
+    page.frames 只能看到普通 iframe；站点自己 turnstile.render() 时，widget 常在
+    closed shadow root 里，只有 CDP DOM.getDocument(pierce=True) 能看见。
+    """
+    session = None
+    try:
+        session = await page.context.new_cdp_session(page)
+        root = (await session.send("DOM.getDocument", {"depth": -1, "pierce": True})).get("root") or {}
+        node_id = None
+
+        def walk(node):
+            nonlocal node_id
+            if node_id is not None:
+                return
+            if node.get("nodeName") == "IFRAME":
+                attrs = node.get("attributes") or []
+                for i in range(0, len(attrs) - 1, 2):
+                    if attrs[i] == "src" and "challenges.cloudflare.com" in str(attrs[i + 1] or ""):
+                        node_id = node.get("nodeId")
+                        return
+            for child in node.get("children") or []:
+                walk(child)
+            for shadow in node.get("shadowRoots") or []:
+                walk(shadow)
+            if node.get("contentDocument"):
+                walk(node["contentDocument"])
+
+        walk(root)
+        if not node_id:
+            return None
+        try:
+            await session.send("DOM.scrollIntoViewIfNeeded", {"nodeId": node_id})
+        except Exception:  # noqa: BLE001
+            pass
+        model = (await session.send("DOM.getBoxModel", {"nodeId": node_id})).get("model") or {}
+        border = model.get("border") or []
+        if len(border) < 8:
+            return None
+        return {"x": border[0], "y": border[1],
+                "width": border[2] - border[0], "height": border[5] - border[1]}
+    except Exception:  # noqa: BLE001
+        return None
+    finally:
+        if session is not None:
+            try:
+                await session.detach()
+            except Exception:  # noqa: BLE001
+                pass
+
+
+async def _mouse_click_selector(page, selector):
+    """按元素真实位置点一下；先同步滚进视口，避开 locator.click 的可操作性等待。"""
+    box = await page.evaluate(
+        """(sel) => {
+            const el = document.querySelector(sel);
+            if (!el) return null;
+            el.scrollIntoView({block:'center', inline:'center'});
+            const r = el.getBoundingClientRect();
+            if (r.width < 1 || r.height < 1) return null;
+            return {x:r.x + r.width/2, y:r.y + r.height/2};
+        }""", selector)
+    if not box:
+        return False
+    try:
+        await page.mouse.move(box["x"] - 8, box["y"] + 6)
+        await page.mouse.click(box["x"], box["y"])
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+async def _click_verify_portal(page, log):
+    """验证页如果只有一两个按钮，先点「开始验证/继续/确认」把 Turnstile 叫出来。"""
+    try:
+        info = await page.evaluate(
+            """() => {
+                const all = Array.from(document.querySelectorAll(
+                    'button,[role=button],a[href],input[type=submit],input[type=button]'
+                )).filter(el => el.offsetParent !== null || el.getClientRects().length > 0);
+                const labels = all.map(el => ((el.textContent || el.value || '').trim()));
+                return {labels, hint: all.length <= 3};
+            }""")
+    except Exception:  # noqa: BLE001
+        return False
+    labels = [str(x or "").strip() for x in (info.get("labels") or [])]
+    if not labels or len(labels) > 3:
+        return False
+    pat = re.compile(r"(验证|驗證|开始|開始|继续|繼續|确认|確認|提交|verify|continue|start|proceed)", re.I)
+    index = next((i for i, label in enumerate(labels) if label and pat.search(label)), None)
+    if index is None:
+        # 只有一个按钮也不盲点：只有页面确实加载了 Turnstile 脚本，才把它当成
+        # 「开始验证」；否则会把自动签到页的「立即签到」提前点掉。
+        try:
+            has_script = await page.evaluate(
+                "() => !!document.querySelector(\"script[src*='challenges.cloudflare.com/turnstile']\")")
+        except Exception:  # noqa: BLE001
+            has_script = False
+        if len(labels) == 1 and has_script:
+            index = 0
+    if index is None:
+        return False
+    marker = "__cf_verify_portal__"
+    try:
+        await page.evaluate(
+            """(args) => {
+                const all = Array.from(document.querySelectorAll(
+                    'button,[role=button],a[href],input[type=submit],input[type=button]'
+                )).filter(el => el.offsetParent !== null || el.getClientRects().length > 0);
+                const el = all[args.index];
+                if (!el) return;
+                el.setAttribute('data-cf-verify-portal', args.marker);
+            }""", {"index": index, "marker": marker})
+    except Exception:  # noqa: BLE001
+        return False
+    if not await _mouse_click_selector(page, "[data-cf-verify-portal]"):
+        return False
+    log("验证页：先点「%s」" % labels[index][:30])
+    return True
+
+
 async def _click_turnstile(page, log):
     """点 Turnstile 的勾选框：按 iframe 的真实位置点左侧方块，最接近真人。"""
+    box = await _turnstile_box_via_cdp(page)
+    if box and box.get("width", 0) >= 20:
+        x = box["x"] + 30
+        y = box["y"] + box["height"] / 2
+        try:
+            await page.mouse.move(x - 80, y - 40, steps=10)
+            await page.mouse.move(x - 25, y - 8, steps=8)
+            await page.mouse.move(x, y, steps=6)
+            await page.mouse.down()
+            await page.wait_for_timeout(90)
+            await page.mouse.up()
+            log("CDP 找到 Turnstile，按真实位置点了勾选框（x=%.0f y=%.0f）" % (x, y))
+            return True
+        except Exception as error:  # noqa: BLE001
+            log("CDP 点勾选框失败：%s" % type(error).__name__)
     frames = await _turnstile_frames(page)
     if not frames:
         log("没找到 Turnstile iframe（页面 frames=%d），没法点勾选框" % len(page.frames))
@@ -1467,12 +1810,18 @@ async def _wait_confirm_ready(page, target, log, timeout=45, click_after=40, min
     """
     clicks = 0
     attempts = 0
+    portal_clicked = False
     last_note = ""
     confirm_text = str(target.get("confirm") or "立即签到")
     started = time.monotonic()
     deadline = started + timeout
     while time.monotonic() < deadline:
         state, detail = await _turnstile_state(page)
+        if not portal_clicked and state == "none" and (time.monotonic() - started) >= 1:
+            portal_clicked = True
+            if await _click_verify_portal(page, log):
+                await asyncio.sleep(1.5)
+                continue
         if need_button:
             enabled = await _confirm_enabled(page, confirm_text) or bool(
                 (await _any_confirm_button(page, target))[1])
@@ -1776,7 +2125,7 @@ _wait_auto_result = _step_wait_result  # 旧名字保留，别的地方还在引
 
 
 async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
-                      deadline=None, skip_first_wait_cf=False, state=None):
+                      deadline=None, skip_first_wait_cf=False, state=None, refresh_url=None):
     """按 flow 一步步走：页面加载 → 各步骤 → 判定结果。每个站顺序不同，各配各的。"""
     steps = parse_flow(target)
     log("流程：%s" % flow_text(target))
@@ -1825,6 +2174,10 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
     for attempt in (1, 2, 3):
         if deadline is not None and _budget_left(deadline) <= 1:
             raise TimeoutError("浏览器阶段预算用完（卡在页面加载）")
+        if navigate and attempt > 1:
+            fresh = await _refresh_address(refresh_url, log, "第 %d 次重载前" % attempt)
+            if fresh:
+                url = fresh
         phase = "页面加载"
         _set_phase(state, phase)
         if navigate:
@@ -1914,8 +2267,22 @@ def _wait_port(port, timeout=20):
     return False
 
 
+async def _refresh_address(refresh_url, log, tag):
+    """刷新签名地址；给 Telegram 请求设上限，别让它自己把阶段预算吃光。"""
+    if not refresh_url:
+        return ""
+    try:
+        fresh = await asyncio.wait_for(refresh_url(), timeout=12)
+        if fresh:
+            log("%s：刷新了签名地址" % tag)
+            return fresh
+    except Exception as error:  # noqa: BLE001
+        log("%s刷新签名地址失败：%s" % (tag, type(error).__name__))
+    return ""
+
+
 async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir, shots,
-                      deadline=None, job_state=None):
+                      deadline=None, job_state=None, refresh_url=None):
     """原生 Chromium 模式：验证期间不连调试通道，过了再接管去点按钮。
 
     Turnstile 会检测 DevTools 通道（Runtime.enable 之类的副作用），所以挑战开始后
@@ -1927,6 +2294,9 @@ async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir
 
     last_error = None
     for attempt, wait in enumerate((12, 18), 1):
+        fresh = await _refresh_address(refresh_url, log, "原生第 %d 次" % attempt)
+        if fresh:
+            url = fresh
         left = _budget_left(deadline)
         if left is not None and left < 20:
             last_error = TimeoutError("原生阶段预算用完（准备第 %d 次）" % attempt)
@@ -2043,7 +2413,7 @@ async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir
     raise RuntimeError("原生模式都没过验证：%s" % (str(last_error)[:80] if last_error else ""))
 
 
-async def run_browser(url, target, proxy, log, shot_dir=None, state=None):
+async def run_browser(url, target, proxy, log, shot_dir=None, state=None, refresh_url=None):
     """打开小程序页面 → 过 Turnstile → 点签到 → 回读结果。
 
     state 是 main.py 的任务 job，用于记录当前阶段和超时截图。
@@ -2059,11 +2429,21 @@ async def run_browser(url, target, proxy, log, shot_dir=None, state=None):
     proxy_cfg = _proxy_of(proxy)
     log("环境：%s，浏览器 %s" % ("有头 + Xvfb" if display else "无头（没有 Xvfb）",
                              chromium_version(chrome) or chrome))
+    bridge = None
+    if proxy and str(proxy.get("type") or "").lower().startswith("socks") and proxy.get("user"):
+        bridge = _Socks5Bridge(proxy)
+        try:
+            port = await bridge.start()
+        except Exception as error:  # noqa: BLE001
+            raise RuntimeError("启动本机 SOCKS5 转发失败：%s" % type(error).__name__)
+        proxy_cfg = {"server": "socks5://127.0.0.1:%d" % port}
+        log("出口：SOCKS5 带认证，已转本机 127.0.0.1:%d（浏览器不支持 SOCKS5 认证）" % port)
     signed_proxy = bool((proxy_cfg or {}).get("username"))
-    if proxy_cfg:
-        log("出口：代理 %s%s" % (proxy_cfg.get("server") or "",
-                            "（带账号密码，走 Playwright 认证通道）" if signed_proxy else ""))
-    else:
+    if signed_proxy:
+        log("出口：代理 %s（带账号密码，走 Playwright 认证通道）" % (proxy_cfg.get("server") or ""))
+    elif proxy_cfg and bridge is None:
+        log("出口：代理 %s" % (proxy_cfg.get("server") or ""))
+    elif bridge is None:
         log("出口：本机直连")
     shots = []
     if state is not None:
@@ -2071,67 +2451,92 @@ async def run_browser(url, target, proxy, log, shot_dir=None, state=None):
         state["shot_dir"] = shot_dir
         state["display"] = display
     sweep_stale_chrome(log)
-    async with async_playwright() as pw:
-        # --proxy-server 带不了账号密码，带认证的节点只能走 Playwright 的代理通道
-        if display and not signed_proxy:
-            native_deadline = time.monotonic() + CF_NATIVE_TIMEOUT
-            _set_phase(state, "原生 Chrome 验证", log)
-            log("阶段预算：原生 Chrome 最多 %d 秒" % CF_NATIVE_TIMEOUT)
+    try:
+        async with async_playwright() as pw:
+            return await _run_browser_session(
+                pw, chrome, display, headless, url, target, proxy_cfg, signed_proxy,
+                log, shot_dir, shots, state, refresh_url)
+    finally:
+        if bridge is not None:
             try:
-                result = await asyncio.wait_for(
-                    _run_native(pw, chrome, display, url, target, proxy_cfg, log,
-                                shot_dir, shots, deadline=native_deadline, job_state=state),
-                    timeout=CF_NATIVE_TIMEOUT + 5)
-                if result.get("ok"):
-                    return result
-                log("原生模式没拿到成功结果，转 Playwright 兜底")
-            except Exception as error:  # noqa: BLE001
-                log("原生模式没成（%s），退回 Playwright 启动" % str(error)[:60])
+                await bridge.close()
+            except Exception:  # noqa: BLE001
+                pass
 
-        fallback_deadline = time.monotonic() + CF_FALLBACK_TIMEOUT
-        _set_phase(state, "Playwright 兜底", log)
-        log("阶段预算：Playwright 兜底最多 %d 秒" % CF_FALLBACK_TIMEOUT)
 
-        browser = await pw.chromium.launch(
-            executable_path=chrome,
-            headless=headless,
-            ignore_default_args=["--enable-automation"],
-            args=[
-                "--no-sandbox",
-                "--disable-dev-shm-usage",
-                "--disable-blink-features=AutomationControlled",
-                "--lang=zh-CN",
-                "--no-first-run",
-                "--no-default-browser-check",
-                "--window-size=1280,900",
-            ] + LANG_ARGS + GL_ARGS,
-        )
-        context_kwargs = {"locale": "zh-CN", "timezone_id": "Asia/Shanghai",
-                          "viewport": {"width": 1280, "height": 900}}
-        if proxy_cfg:
-            context_kwargs["proxy"] = proxy_cfg
-        context = await browser.new_context(**context_kwargs)
-        context.set_default_timeout(20000)
-        await context.add_init_script(
-            "Object.defineProperty(navigator,'webdriver',{get:()=>undefined});"
-            "window.chrome=window.chrome||{runtime:{}};"
-        )
-        page = await context.new_page()
-        if state is not None:
-            state["page"] = page
+async def _run_browser_session(pw, chrome, display, headless, url, target, proxy_cfg,
+                               signed_proxy, log, shot_dir, shots, state, refresh_url):
+    # --proxy-server 带不了账号密码，带认证的 HTTP 节点只能走 Playwright 的代理通道
+    if display and not signed_proxy:
+        native_deadline = time.monotonic() + CF_NATIVE_TIMEOUT
+        _set_phase(state, "原生 Chrome 验证", log)
+        log("阶段预算：原生 Chrome 最多 %d 秒" % CF_NATIVE_TIMEOUT)
         try:
-            return await asyncio.wait_for(
-                _drive_page(page, url, target, log, shot_dir, shots,
-                            deadline=fallback_deadline, state=state),
-                timeout=CF_FALLBACK_TIMEOUT + 5)
-        except (TimeoutError, asyncio.TimeoutError):
-            await capture_timeout(state)
-            raise
-        finally:
-            if state is not None:
-                state["page"] = None
-            await context.close()
-            await browser.close()
+            result = await asyncio.wait_for(
+                _run_native(pw, chrome, display, url, target, proxy_cfg, log,
+                            shot_dir, shots, deadline=native_deadline, job_state=state,
+                            refresh_url=refresh_url),
+                timeout=CF_NATIVE_TIMEOUT + 5)
+            if result.get("ok"):
+                return result
+            log("原生模式没拿到成功结果，转 Playwright 兜底")
+        except Exception as error:  # noqa: BLE001
+            log("原生模式没成（%s），退回 Playwright 启动" % str(error)[:60])
+
+    fresh = await _refresh_address(refresh_url, log, "Playwright 兜底")
+    if fresh:
+        url = fresh
+
+    fallback_deadline = time.monotonic() + CF_FALLBACK_TIMEOUT
+    _set_phase(state, "Playwright 兜底", log)
+    log("阶段预算：Playwright 兜底最多 %d 秒" % CF_FALLBACK_TIMEOUT)
+
+    browser = await pw.chromium.launch(
+        executable_path=chrome,
+        headless=headless,
+        ignore_default_args=["--enable-automation"],
+        args=[
+            "--no-sandbox",
+            "--disable-dev-shm-usage",
+            "--disable-blink-features=AutomationControlled",
+            "--lang=zh-CN",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--window-size=1366,900",
+            "--window-position=0,0",
+            "--disable-backgrounding-occluded-windows",
+            "--disable-renderer-backgrounding",
+            "--disable-background-timer-throttling",
+        ] + LANG_ARGS + GL_ARGS,
+    )
+    # 和原生模式保持同样的窗口/视口：有 viewport 时 Playwright 会额外模拟尺寸，
+    # 页面拿到的内宽和原生 Chrome 不一致，验证页有时会走另一套布局。
+    context_kwargs = {"locale": "zh-CN", "timezone_id": "Asia/Shanghai",
+                      "viewport": None, "screen": {"width": 1366, "height": 900}}
+    if proxy_cfg:
+        context_kwargs["proxy"] = proxy_cfg
+    context = await browser.new_context(**context_kwargs)
+    context.set_default_timeout(20000)
+    await context.add_init_script(
+        "Object.defineProperty(navigator,'webdriver',{get:()=>undefined});"
+        "window.chrome=window.chrome||{runtime:{}};"
+    )
+    page = await context.new_page()
+    if state is not None:
+        state["page"] = page
+    try:
+        return await asyncio.wait_for(
+            _drive_page(page, url, target, log, shot_dir, shots,
+                        deadline=fallback_deadline, state=state, refresh_url=refresh_url),
+            timeout=CF_FALLBACK_TIMEOUT + 5)
+    except (TimeoutError, asyncio.TimeoutError):
+        await capture_timeout(state)
+        raise
+    finally:
+        if state is not None:
+            state["page"] = None
+        await context.close()
+        await browser.close()
 
 
 async def _shot(page, shot_dir, tag):
@@ -2191,7 +2596,19 @@ async def run_target(client, target, proxy=None, shot_dir=None, dry=False, log=N
         emit("仅取地址，不打开浏览器")
         return {"ok": True, "steps": steps, "url": prepared["url"], "signed": prepared["signed"],
                 "text": "", "shots": []}
-    result = await run_browser(prepared["url"], target, proxy, emit, shot_dir=shot_dir)
+    async def refresh():
+        button = prepared.get("button") or {}
+        if not button.get("url"):
+            return ""
+        try:
+            fresh, signed = await _signed_url(client, target, button["url"], emit)
+            return fresh if signed else ""
+        except Exception as error:  # noqa: BLE001
+            emit("刷新签名地址失败：%s" % type(error).__name__)
+            return ""
+
+    result = await run_browser(prepared["url"], target, proxy, emit, shot_dir=shot_dir,
+                               refresh_url=refresh)
     emit("完成：%s" % ("签到成功" if result["ok"] else "未命中成功关键词"))
     result.update({"steps": steps, "url": prepared["url"], "signed": prepared["signed"]})
     return result
