@@ -646,6 +646,28 @@ class CfScheduleTickTests(unittest.TestCase):
         self.assertEqual(self.started, [])
 
 
+class TurnstileClickTests(unittest.TestCase):
+    """Playwright 兜底必须说清为什么没点勾选框，并且不能无限重试。"""
+
+    def test_no_iframe_logs_instead_of_silent(self):
+        locator = SimpleNamespace(count=AsyncMock(return_value=0))
+        page = SimpleNamespace(frames=[], locator=lambda selector: locator)
+        logs = []
+        clicked = asyncio.run(cf_signin._click_turnstile(page, logs.append))
+        self.assertFalse(clicked)
+        self.assertTrue(any('没找到 Turnstile iframe' in message for message in logs))
+
+    def test_click_attempts_are_capped_at_three(self):
+        page = object()
+        click = AsyncMock(return_value=False)
+        with patch.object(cf_signin, '_turnstile_state', AsyncMock(return_value=('none', ''))),              patch.object(cf_signin, '_confirm_enabled', AsyncMock(return_value=False)),              patch.object(cf_signin, '_any_confirm_button', AsyncMock(return_value=('', None))),              patch.object(cf_signin, '_click_turnstile', click),              patch.object(cf_signin.asyncio, 'sleep', AsyncMock()):
+            ready = asyncio.run(cf_signin._wait_confirm_ready(
+                page, {'confirm': '立即签到'}, lambda message: None,
+                timeout=0.05, click_after=0, min_none=99, need_button=True))
+        self.assertFalse(ready)
+        self.assertEqual(click.await_count, 3)
+
+
 class CfBudgetTests(unittest.TestCase):
     """阶段预算：原生已验证时跳过重复等待，预算耗尽时明确停在当前步骤。"""
 

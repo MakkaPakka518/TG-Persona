@@ -1224,16 +1224,45 @@ async def _turnstile_token(page):
         return ""
 
 
+async def _turnstile_frames(page):
+    """找 Turnstile iframe；先看 frame 列表，再从 iframe[src] 兜底。"""
+    frames = [f for f in page.frames if "challenges.cloudflare.com" in (getattr(f, "url", "") or "")]
+    if frames:
+        return frames
+    try:
+        locator = page.locator('iframe[src*="challenges.cloudflare.com"]')
+        count = min(await locator.count(), 4)
+        for index in range(count):
+            handle = await locator.nth(index).element_handle()
+            frame = await handle.content_frame() if handle else None
+            if frame is not None:
+                frames.append(frame)
+    except Exception:  # noqa: BLE001
+        pass
+    return frames
+
+
 async def _click_turnstile(page, log):
     """点 Turnstile 的勾选框：按 iframe 的真实位置点左侧方块，最接近真人。"""
-    frames = [f for f in page.frames if "challenges.cloudflare.com" in (getattr(f, "url", "") or "")]
+    frames = await _turnstile_frames(page)
+    if not frames:
+        log("没找到 Turnstile iframe（页面 frames=%d），没法点勾选框" % len(page.frames))
+        return False
     for frame in frames:
         try:
             handle = await frame.frame_element()
+        except Exception:  # noqa: BLE001
+            continue
+        try:
+            await handle.scroll_into_view_if_needed(timeout=2000)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
             box = await handle.bounding_box()
         except Exception:  # noqa: BLE001
             box = None
         if not box:
+            log("Turnstile iframe 存在，但没拿到可见位置")
             continue
         # 勾选框固定在控件左侧约 20px 处、垂直居中
         x = box["x"] + 21
@@ -1437,6 +1466,7 @@ async def _wait_confirm_ready(page, target, log, timeout=45, click_after=40, min
     反而把它拖在「请先完成人机验证」。
     """
     clicks = 0
+    attempts = 0
     last_note = ""
     confirm_text = str(target.get("confirm") or "立即签到")
     started = time.monotonic()
@@ -1464,10 +1494,14 @@ async def _wait_confirm_ready(page, target, log, timeout=45, click_after=40, min
         if token:
             log("拿到 Turnstile token（%d 位）" % len(token))
             return True
-        if clicks < 3 and (time.monotonic() - started) >= click_after:
+        if attempts < 3 and (time.monotonic() - started) >= click_after:
+            attempts += 1
+            log("准备点人机验证勾选框（第 %d 次）" % attempts)
             if await _click_turnstile(page, log):
                 clicks += 1
                 log("人机验证点击次数：%d" % clicks)
+            else:
+                log("第 %d 次没点到勾选框，继续等" % attempts)
         await asyncio.sleep(2)
     return False
 
