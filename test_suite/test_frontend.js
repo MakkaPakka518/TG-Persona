@@ -2432,6 +2432,14 @@ async function test(name,fn){
     context.logFixture={action:'emby',ok:1,ts:1,grp_name:'略略略',detail:{account:'略略略',item:'小黄人与大怪兽',message:'观看完成',play_sec:390,bytes:419430400,steps:[{name:'开始观看',ok:true}]}};
     const markup=run('logRow(logFixture)');assert(markup.includes('略略略')&&markup.includes('小黄人与大怪兽'));assert(markup.includes('观看时长')&&markup.includes('6 分 30 秒'));assert(markup.includes('400.0 MB'));assert(markup.includes('步骤 1')&&markup.includes('开始观看'));
   });
+  await test('群诗词签到日志显示盲盒领取结果',async()=>{
+    context.logFixture={action:'signin',ok:1,ts:1,chat_id:'@poem',detail:{task:'诗词签到',mode:'poem_group',first:'上句',second:'下句',final:'就位',box:'success',box_button:'盲盒',box_reply:'恭喜获得',poem_box_wait:12,sent_messages:[1,2,3],deleted_messages:[1]}};
+    const markup=run('logRow(logFixture)');
+    assert(markup.includes('盲盒')&&markup.includes('已领取'),'日志要显示盲盒已领取');
+    assert(markup.includes('恭喜获得')&&markup.includes('12 秒'),'日志要带盲盒回复和等待时长');
+    context.logFixture.detail={...context.logFixture.detail,box:'not_found',box_reply:''};
+    assert(run('logRow(logFixture)').includes('没等到我们发出的盲盒消息'),'没等到盲盒也要写明');
+  });
   await test('日志轮询重绘保留当前展开详情',async()=>{
     assert(js.includes('let logOpenIds=new Set()'));
     assert(js.includes("open=logOpenIds.has(logId)?' open':''"));
@@ -2905,6 +2913,12 @@ async function test(name,fn){
     assert(html.includes('立即自检'),'账号卡要有立即自检按钮');
     assert(js.includes('function tgProbeNow('),'要有手动自检实现');
     assert(!js.includes('get_me=None'),'前端不能再出现 get_me=None 这种话');
+  });
+  await test('日志加载更早只追加且CF运行日志不强制回底',async()=>{
+    assert(js.includes("insertAdjacentHTML('beforeend'"),'加载更早要追加，不能重写整个日志列表');
+    assert(js.includes('const reading=logLoadedMore||logMoreBusy||logOpenIds.size>0||window.scrollY>120'),'读日志时轮询要暂停重绘');
+    assert(js.includes('const atBottom=log.scrollHeight-log.scrollTop-log.clientHeight<24'),'CF 运行日志要先判断是否在底部');
+    assert(js.includes('if(first||atBottom)log.scrollTop=log.scrollHeight'),'只有原本在底部才跟随新步骤');
   });
   const declared=(fs.readFileSync(__filename,'utf8').match(/^\s*await test\(/gm)||[]).length;
   if(failures.length)throw new Error('前端回归失败 '+failures.length+' 项：'+failures.map(([n])=>n).join('；'));

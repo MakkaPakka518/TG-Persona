@@ -6365,6 +6365,9 @@ function cfEnvText(env){
 }
 function renderCf(){
   const box=$('#aListCf');if(!box)return;
+  // 运行状态刷新会重建卡片；保留已展开的详情和当前阅读位置，避免步骤区跳回顶部/底部。
+  const openDetails=[...box.querySelectorAll('[data-cf-detail]:not(.hidden)')].map(d=>d.dataset.cfDetail);
+  const pageY=window.scrollY;
   const list=cfData.targets||[];
   $('#aCntCf').textContent=list.length;
   const empty=$('#aEmptyCf');if(empty)empty.style.display=list.length?'none':'block';
@@ -6397,6 +6400,14 @@ function renderCf(){
       <div class="cf-detail hidden" data-cf-detail="${esc(t.id)}">${cfDetailHtml(l)}</div>
     </div>`;
   }).join('');
+  for(const id of openDetails){
+    const detail=box.querySelector('[data-cf-detail="'+String(id).replace(/"/g,'')+'"]');
+    if(detail)detail.classList.remove('hidden');
+  }
+  document.querySelectorAll('[data-cf-action=detail]').forEach(b=>{
+    const open=openDetails.includes(b.dataset.cfId);b.setAttribute('aria-expanded',open?'true':'false');b.classList.toggle('open',open);
+  });
+  if(pageY)window.scrollTo(0,pageY);
   box.onclick=e=>{
     const title=e.target.closest('.auto-title');
     if(title){const card=title.closest('.auto-card');const d=card&&card.querySelector('[data-cf-detail]');
@@ -6631,11 +6642,14 @@ async function delCfTarget(id){
 }
 function renderCfRun(d){
   const log=$('#cfRunLog');if(log){
+    const atBottom=log.scrollHeight-log.scrollTop-log.clientHeight<24;
+    const first=!log.textContent;
     const lines=(d.steps||[]).map(x=>`[${x.t}] ${x.msg}`);
     if(d.url)lines.push('小程序地址：'+(d.url.length>90?d.url.slice(0,90)+'…':d.url));
     if(d.text)lines.push('页面结果：'+d.text);
     log.textContent=lines.join('\n')||'（没有步骤输出）';
-    log.scrollTop=log.scrollHeight;
+    // 用户往上翻看步骤时不要每次轮询都把他拽回最下面；只有原本在底部才跟随。
+    if(first||atBottom)log.scrollTop=log.scrollHeight;
   }
   const shots=$('#cfRunShots');
   if(shots){
@@ -12368,7 +12382,7 @@ function logStableId(h){
   if(h&&h.id!==undefined&&h.id!==null)return String(h.id);
   return [h?.ts??'',h?.action??'',h?.rule_id??'',h?.chat_id??''].join('|');
 }
-function resetLogOpenState(){logOpenIds.clear();logTraceCache.clear();if(typeof logBefore!=='undefined'){logBefore=0;logHasMore=false;if($('#logMore'))$('#logMore').disabled=true}}
+function resetLogOpenState(){logOpenIds.clear();logTraceCache.clear();if(typeof logBefore!=='undefined'){logBefore=0;logHasMore=false;logLoadedMore=false;if($('#logMore'))$('#logMore').disabled=true}}
 function logSummary(h,ok){
   try{
     const d=h.detail||{};
@@ -12436,6 +12450,19 @@ function logRow(h){
     if(d.result_timeout!=null)add('等待最终回复上限',d.result_timeout+' 秒');
     if(d.refresh_buttons!=null)add('连点模式',Number(d.refresh_buttons)===0?'复用同一按钮':'刷新按钮状态');
     add('积分',d.points);
+    if(d.mode==='poem_group'){
+      add('上句',d.first);add('下句',d.second);add('触发词',d.final);
+      const boxState=String(d.box||'');
+      const boxText={success:'已领取',already:'已被领取/失效',click_failed:'点击失败',not_found:'没等到我们发出的盲盒消息，已跳过',none:'没等到我们发出的盲盒消息，已跳过',missing:'没等到我们发出的盲盒消息，已跳过'}[boxState]||(boxState||'未触发');
+      add('盲盒',boxText);
+      add('盲盒按钮',d.box_button);
+      if(d.box_reply)add('盲盒回复',d.box_reply);
+      if(d.poem_box_wait!=null)add('盲盒等待',String(d.poem_box_wait)+' 秒');
+      add('已发消息',(Array.isArray(d.sent_messages)?d.sent_messages.length:0)?String(d.sent_messages.length)+' 条':'');
+      add('已删消息',(Array.isArray(d.deleted_messages)?d.deleted_messages.length:0)?String(d.deleted_messages.length)+' 条':'');
+      add('删除失败',Array.isArray(d.delete_errors)&&d.delete_errors.length?d.delete_errors.join('；'):'');
+      if(d.note)add('说明',d.note);
+    }
     if(!pending)add('失败原因',d.error);
   }else if(['link_register','button_register','code_register'].includes(h.action)){
     add('来源群',d.source_chat);add('首条指令',d.command);
@@ -12528,7 +12555,7 @@ async function clearLogs(days){
     if(!isCurrentAccount(c))return;resetLogOpenState();toast('已删除 '+d.deleted+' 条');loadLogs();loadActivityCenter(true);
   }catch(e){if(isCurrentAccount(c))toast(e.message,1)}
 }
-let logBefore=0,logMoreBusy=false,logHasMore=false;
+let logBefore=0,logMoreBusy=false,logHasMore=false,logLoadedMore=false;
 async function loadMoreLogs(){
   if(logMoreBusy||!logHasMore||!logBefore)return;const c=accountContext(),kind=logKind,q=logQ,before=logBefore;
   logMoreBusy=true;$('#logMore').disabled=true;
@@ -12538,8 +12565,11 @@ async function loadMoreLogs(){
     const hits=Array.isArray(d.hits)?d.hits:[];logHasMore=!!d.has_more;
     const box=$('#logList');
     rememberFlockTraceScroll();
-    box.innerHTML+=hits.map(logRow).join('');
+    // 追加而不是重写整个列表：已展开的详情、内部滚动位置和页面滚动都不会被重置。
+    const moreHtml=hits.map(logRow).join('');
+    if(typeof box.insertAdjacentHTML==='function')box.insertAdjacentHTML('beforeend',moreHtml);else box.innerHTML+=moreHtml;
     restoreFlockTraceScroll();
+    logLoadedMore=true;
     if(hits.length)logBefore=Number(hits[hits.length-1].id)||logBefore;
   }catch(e){if(isCurrentAccount(c))toast(e.message,1)}finally{logMoreBusy=false;if(isCurrentAccount(c))$('#logMore').disabled=!logHasMore||!logBefore}
 }
@@ -12632,7 +12662,7 @@ function refreshVisibleTab(){
   else if(activeTab==='rules')loadRules();
   else if(activeTab==='settings')loadSettings();
 }
-function pollVisibleState(){if(panelLocked||pageIsHidden())return;loadState();loadLogs();if(activeTab==='settings'&&!waterAISkillBusy&&!waterAISkillLoading)loadFlockSkill(true)}
+function pollVisibleState(){if(panelLocked||pageIsHidden())return;loadState();if(activeTab==='logs'){const reading=logLoadedMore||logMoreBusy||logOpenIds.size>0||window.scrollY>120;if(!reading)loadLogs()}else{loadLogs()}if(activeTab==='settings'&&!waterAISkillBusy&&!waterAISkillLoading)loadFlockSkill(true)}
 if(document.addEventListener)document.addEventListener('visibilitychange',()=>{if(!pageIsHidden())refreshVisibleTab()});
 // ---------- 群游戏 ----------
 let gameTasks=[],gameEditId=null,gameLogStats={},gameLogItems=[];
