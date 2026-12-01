@@ -192,6 +192,7 @@ async function test(name,fn){
     assert(html.includes('radial-gradient(circle,var(--aura-a),transparent 66%)'));
     assert(html.includes('@keyframes auraFloat'));
     assert(html.includes('@media(prefers-reduced-motion:reduce){.bg-aura i{animation:none}}'));
+    assert(html.includes('html[data-theme="light"] .bg-aura{opacity:.62}'));
     // 基础（森林）暗/亮
     assert(html.includes('--aura-a:rgba(88,180,132,.16)'));
     assert(html.includes('--aura-a:rgba(87,135,72,.10)'));
