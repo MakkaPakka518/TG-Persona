@@ -1733,6 +1733,9 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 .cf-shot figcaption{font-size:11px;color:var(--dim);margin-top:4px}
 .cf-shot-miss{width:104px;height:64px;display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--dim);border:1px dashed var(--hair);border-radius:8px}
 .cf-shot img{cursor:zoom-in}
+.cf-exp{width:30px;height:30px;flex:0 0 auto;border-radius:50%;border:1px solid var(--hair);background:transparent;color:var(--dim);display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer}
+.cf-exp svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .16s}
+.cf-exp.open svg{transform:rotate(180deg)}
 .cf-detail{margin-top:10px;padding:10px;border:1px solid var(--hair);border-radius:10px;background:var(--soft)}
 .cf-detail.hidden{display:none}
 .cf-dhead{font-size:11px;color:var(--dim);margin-bottom:6px}
@@ -6235,11 +6238,12 @@ function renderCf(){
           <div class="s" style="font-size:10px">${esc(t.bot)} · ${t.auto?('自动 '+esc(t.run_at||'08:30')+'–'+esc(t.run_end||'09:00')):'手动'} · 按钮「${esc(t.btn_kw)}」→「${esc(t.confirm)}」</div>
           <div class="s" style="font-size:10px">${when} ${state}${detail?(' · '+esc(detail)):''}</div>
         </div>
+        <button type="button" class="cf-exp" data-cf-action="detail" data-cf-id="${esc(t.id)}" aria-expanded="false" aria-label="展开最近一次详情"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
       </div>
       <div class="auto-actions">
         <button type="button" class="ghost" data-cf-action="run" data-cf-id="${esc(t.id)}" ${cfBusy?'disabled':''}>立即签到</button>
         <button type="button" class="ghost" data-cf-action="probe" data-cf-id="${esc(t.id)}" ${cfBusy?'disabled':''}>只取地址</button>
-        <button type="button" class="ghost" data-cf-action="detail" data-cf-id="${esc(t.id)}" ${l.ts?'':'disabled'}>最近一次</button>
+        <button type="button" class="ghost" data-cf-action="detail" data-cf-id="${esc(t.id)}" aria-expanded="false">最近一次 ▾</button>
         <button type="button" class="ghost" data-cf-action="edit" data-cf-id="${esc(t.id)}">编辑</button>
         <button type="button" class="danger" data-cf-action="delete" data-cf-id="${esc(t.id)}">删除</button>
       </div>
@@ -6247,6 +6251,9 @@ function renderCf(){
     </div>`;
   }).join('');
   box.onclick=e=>{
+    const title=e.target.closest('.auto-title');
+    if(title){const card=title.closest('.auto-card');const d=card&&card.querySelector('[data-cf-detail]');
+      if(d){cfToggleDetail(d.dataset.cfDetail);return}}
     const btn=e.target.closest('[data-cf-action]');if(!btn)return;
     const id=btn.dataset.cfId,action=btn.dataset.cfAction;
     if(action==='run')runCf(id,false,btn);
@@ -6270,9 +6277,17 @@ function cfDetailHtml(l){
   return '<div class="cf-dhead">'+head+'</div>'+text+shots+(steps?('<details class="cf-dlog"><summary>执行步骤（'+l.steps.length+' 条）</summary>'+steps+'</details>'):'');
 }
 function cfToggleDetail(id){
-  const box=document.querySelector('[data-cf-detail="'+String(id).replace(/"/g,'')+'"]');
+  const key=String(id).replace(/"/g,'');
+  const box=document.querySelector('[data-cf-detail="'+key+'"]');
   if(!box)return;
-  box.classList.toggle('hidden');
+  const show=box.classList.contains('hidden');
+  box.classList.toggle('hidden',!show);
+  document.querySelectorAll('[data-cf-action=detail]').forEach(b=>{
+    if(b.dataset.cfId!==key)return;
+    b.setAttribute('aria-expanded',show?'true':'false');
+    if(b.classList.contains('cf-exp'))b.classList.toggle('open',show);
+    else b.textContent=show?'收起详情 ▴':'最近一次 ▾';
+  });
 }
 function cfShotOpen(url){
   if(!url)return;
