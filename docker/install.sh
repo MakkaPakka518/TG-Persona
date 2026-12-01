@@ -44,6 +44,10 @@ else
   FRESH=0
 fi
 
+if [ -n "${PANEL_PASSWORD:-}" ] && [ "${#PANEL_PASSWORD}" -lt 6 ]; then
+  die "PANEL_PASSWORD 至少 6 位"
+fi
+
 if [ -z "${PANEL_PASSWORD:-}" ] && [ "$FRESH" = "1" ]; then
   if command -v openssl >/dev/null 2>&1; then
     PANEL_PASSWORD="$(openssl rand -hex 6)"

@@ -7,6 +7,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     TG_DEPLOY_MODE=docker \
     TG_FRIENDS_PATH=/app/data/friends.md \
     TG_CHROME_DIR=/app/data/tools/chrome \
+    TG_RELAY_DIR=/app/data/relay \
     TG_SUPERVISOR_PROGRAM=tg-persona
 
 # supervisor 负责容器内的进程守护和面板更新后的重启。

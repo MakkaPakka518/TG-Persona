@@ -100,7 +100,9 @@ def _lazy_log():
 
 
 def _root(base: Path) -> Path:
-    return Path(base) / "relay"
+    # Docker 版把内核、配置和日志放进持久卷，重建容器不用重装。
+    override = str(os.environ.get("TG_RELAY_DIR") or "").strip()
+    return Path(override) if override else Path(base) / "relay"
 
 
 def _paths(base: Path, flavor: str):

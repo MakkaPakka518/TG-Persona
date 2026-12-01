@@ -1,5 +1,6 @@
 """文本验证 / 验证来源 / 保号随机时间段的离线回归（不联网、不读真实数据）。"""
 import asyncio
+import time
 import unittest
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -199,11 +200,12 @@ class KeepaliveWindowTests(unittest.IsolatedAsyncioTestCase):
     def test_pick_inside_window(self):
         pick = self.b['_keepalive_window_pick']
         base = int(datetime(2026, 12, 1, 0, 30, tzinfo=self.b['tzinfo']()).timestamp())
-        for _ in range(20):
-            at = pick(base, '09:00', '11:30')
-            local = datetime.fromtimestamp(at, self.b['tzinfo']())
-            self.assertEqual(local.date().isoformat(), '2026-12-01')
-            self.assertTrue(9 * 60 <= local.hour * 60 + local.minute <= 11 * 60 + 30)
+        with patch.object(time, 'time', return_value=base):
+            for _ in range(20):
+                at = pick(base, '09:00', '11:30')
+                local = datetime.fromtimestamp(at, self.b['tzinfo']())
+                self.assertEqual(local.date().isoformat(), '2026-12-01')
+                self.assertTrue(9 * 60 <= local.hour * 60 + local.minute <= 11 * 60 + 30)
 
     def test_pick_rejects_bad_or_past_window(self):
         pick = self.b['_keepalive_window_pick']

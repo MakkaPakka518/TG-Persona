@@ -1,7 +1,9 @@
 """总览驾驶舱与任务健康聚合的离线回归。"""
 from datetime import datetime, timezone
 import json
+import time
 import unittest
+from unittest.mock import patch
 
 from test_backend import load_backend
 
@@ -12,6 +14,9 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
         self.now = datetime(2026, 11, 29, 9, 0, tzinfo=timezone.utc)
         self.b['now_local'] = lambda: self.now
         self.now_ts = int(self.now.timestamp())
+        self.clock = patch.object(time, 'time', return_value=self.now.timestamp())
+        self.clock.start()
+        self.addCleanup(self.clock.stop)
 
     async def asyncTearDown(self):
         self.b['conn'].close()
