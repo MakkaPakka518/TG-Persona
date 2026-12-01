@@ -2,18 +2,22 @@
 
 Docker 版和 systemd 版共用同一套代码，区别只在进程守护、数据目录和更新入口。镜像支持 `linux/amd64` 与 `linux/arm64`。
 
+> **只选一种部署方式。** 已经用 systemd 装过的机器不要再装 Docker 版；两套同时跑会抢端口或重复执行签到、水群。怎么选见主 README 的[「30 秒选型」](../README.md#deploy)。
+
 ## 一键安装
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/MakkaPakka518/TG-Persona/main/docker/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/MakkaPakka518/TG-Persona/main/docker/install.sh | sudo bash
 ```
 
 自定义密码和端口：
 
 ```bash
-PANEL_PASSWORD='至少六位' PORT=8090 \
-  bash <(curl -fsSL https://raw.githubusercontent.com/MakkaPakka518/TG-Persona/main/docker/install.sh)
+curl -fsSL https://raw.githubusercontent.com/MakkaPakka518/TG-Persona/main/docker/install.sh \
+  | sudo PANEL_PASSWORD='至少六位' PORT=8090 bash
 ```
+
+> root 用户去掉 `sudo`。已经用 systemd 部署过的，不要执行本节。
 
 脚本会创建 `tg-persona-data` 持久卷并启动容器。首次启动生成的面板密码只打印一次。
 
@@ -27,7 +31,7 @@ PANEL_PASSWORD='至少六位' docker compose up -d
 默认镜像：`ghcr.io/makkapakka518/tg-persona:latest`。也可以指定版本：
 
 ```bash
-TG_PERSONA_IMAGE=ghcr.io/makkapakka518/tg-persona:1.46.0 docker compose up -d
+TG_PERSONA_IMAGE=ghcr.io/makkapakka518/tg-persona:1.46.1 docker compose up -d
 ```
 
 ## 数据与升级

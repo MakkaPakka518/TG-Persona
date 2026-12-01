@@ -113,7 +113,7 @@ tg-persona/
 ├── persona_store.py   # 执行历史、恢复检查点、记忆版本和 AI 指标
 ├── persona_features.py # 执行与学习中心接口、历史回放和定时摘要
 ├── VERSION            # 当前版本号(更新检查以此为准)
-├── install.sh         # 询问式一键部署脚本(端口 + 面板密码)
+├── install.sh         # systemd 询问式一键部署脚本(端口 + 面板密码; Docker 用 docker/install.sh)
 ├── web/index.html     # 可视化面板前端(单文件,无外部依赖)
 ├── requirements.txt
 ├── tg-persona.service # systemd 服务(手动部署用,install.sh 会按询问结果自动生成)
@@ -149,22 +149,44 @@ systemctl start tg-persona
 <a id="deploy"></a>
 ## 一键部署
 
+> **先选一种，不要两个都装。** Docker 和 systemd 是同一套程序的两套外壳，数据各自独立；同时装会抢同一个 8090 端口，或者各跑一份签到、水群和保号，容易重复发消息。要从一种换到另一种，先用「设置 → 加密整机迁移」导出 `.tgp`，再在新部署里导入。
+
+### 30 秒选型
+
+- **普通 VPS / 独立服务器，有 systemd，没装 Docker → 选 systemd（推荐）**：不额外装 Docker，直接跑在宿主机，资源占用最少，出了问题看 `journalctl` 最直接。
+- **NAS、Unraid、群晖、容器平台，或已经在用 Docker → 选 Docker**：一条命令起容器，数据、Python 依赖和代理内核收在命名卷里，删容器不删数据。
+- **不想动宿主机的 Python、systemd 和系统目录 → 选 Docker**：镜像自带 Python 3.11，卸载只需删容器和卷。
+- **服务器是 arm64 → 两种都能跑，但 CF 验证签到都不支持**：Google 没有 Linux arm64 版 Chrome，面板会明确提示，其他功能正常。
+
+两版功能一致：面板、多账号、CF 验证、代理内核、Emby 保号、备份迁移、面板内更新都有。**区别只是谁守护进程、数据放哪、怎么升级**，不是功能多和功能少的区别。
+
+拿不准就选 **systemd**：它是原来的部署方式，文档和排错经验最多，普通 VPS 不需要额外装 Docker。只有你已经熟悉 Docker，或者机器本身就是 NAS/容器平台时，才选 Docker。
+
 ### Docker 一键安装
 
+适合 NAS、Unraid、群晖、容器平台，或已经在用 Docker 的机器。需要 Docker 已安装并正常运行；没有 Docker 时，下面的脚本会在 root 下尝试自动安装。
+
 ```bash
-curl -fsSL https://raw.githubusercontent.com/MakkaPakka518/TG-Persona/main/docker/install.sh | bash
+curl -fsSL \
+  https://raw.githubusercontent.com/MakkaPakka518/TG-Persona/main/docker/install.sh \
+  | sudo bash
 ```
 
 脚本会创建 `tg-persona-data` 持久卷并启动容器，首次启动生成的面板密码只打印一次。也可以先传密码和端口：
 
 ```bash
-PANEL_PASSWORD='至少六位' PORT=8090 \
-  bash <(curl -fsSL https://raw.githubusercontent.com/MakkaPakka518/TG-Persona/main/docker/install.sh)
+curl -fsSL \
+  https://raw.githubusercontent.com/MakkaPakka518/TG-Persona/main/docker/install.sh \
+  | sudo PANEL_PASSWORD='至少六位' PORT=8090 bash
 ```
 
-Docker 版账号会话、数据库、备份、代理内核和面板安装的 Python 依赖都放在持久卷里；面板内更新会通过 supervisord 重启应用。可选依赖仍在「设置 → CF 验证环境」里由用户自己安装。`arm64` 可运行其他功能，但 Google 没有 Linux arm64 版 Chrome，面板会明确提示 CF 验证签到不支持。详见 [docker/README.md](docker/README.md)。
+> 已经是 root 用户时，把上面的 `sudo` 去掉即可。**已经用 systemd 装过的，不要再跑本节。**
+
+Docker 版账号会话、数据库、备份、代理内核和面板安装的 Python 依赖都放在持久卷里；面板内更新会通过 supervisord 重启应用。可选依赖仍在「设置 → CF 验证环境」里由用户自己安装。`arm64` 可运行其他功能，但 Google 没有 Linux arm64 版 Chrome，面板会明确提示 CF 验证签到不支持。重建容器后 apt 安装的 Xvfb、字体等系统库需要按 [docker/README.md](docker/README.md) 重新装；数据、Chrome、Playwright 和代理内核会保留。
 
 ### systemd 一键安装
+
+适合普通 VPS / 独立服务器：系统是 Debian/Ubuntu，使用 systemd，不需要 Docker。**这是原来的一键部署方式，普通 VPS 首选。已经按上一节装了 Docker 的，不要再跑本节。**
 
 **一键询问式安装(推荐)** — 脚本会询问你要用的端口和面板密码:
 
@@ -358,6 +380,7 @@ location / {
 - **日志翻页不再回弹**：日志「加载更早」改为在现有列表后面追加，不再整块重绘；在日志页往下翻、展开详情或加载过更早记录时，5 秒轮询会暂停重绘，已加载内容和滚动位置不会被拉回顶部。
 - **CF 步骤不抢滚动**：点「立即签到」后，运行步骤只有原本停在底部时才自动跟随；往上翻看详细步骤时，轮询不会再把你拽回最下面。运行状态刷新也会保留已展开的详情和当前阅读位置。
 - **诗词签到日志补盲盒**：群诗词签到的日志详情现在会显示「盲盒」状态（已领取 / 已被领取失效 / 点击失败 / 没等到）、盲盒按钮、盲盒回复、等待时长，以及上句、下句、触发词和消息删除情况，不再只在任务卡最近一次详情里能看到。
+- **部署方式选型说明**：README 明确 Docker 与 systemd 二选一、各自适用场景和 arm64 限制，避免重复安装。
 
 ## 1.46.0：新增 Docker 部署，面板、多账号、代理、保号、迁移和面板内更新都能用
 
