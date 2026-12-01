@@ -59,7 +59,7 @@ WEBAPP_UA = (
 )
 
 TARGET_FIELDS = ("id", "name", "bot", "start_cmd", "panel_kw", "btn_kw", "confirm", "success_kw",
-                 "auto", "auto_sign", "run_at", "run_end")
+                 "auto", "auto_sign", "flow", "run_at", "run_end")
 
 DEFAULTS = {
     "name": "",
@@ -88,6 +88,22 @@ PRESETS = [
             "confirm": "立即签到",
             "success_kw": "签到成功,今日已签到",
             "auto_sign": False,
+            "flow": "wait_cf|click:立即签到|wait_result",
+        },
+    },
+    {
+        "key": "bocchi",
+        "label": "结束バンド-WEB（小程序先点签到）",
+        "target": {
+            "name": "结束バンド-WEB",
+            "bot": "@Bocchi_the_Roc_bot",
+            "start_cmd": "/sign",
+            "panel_kw": "积分余额,STARRY",
+            "btn_kw": "小程序签到",
+            "confirm": "",
+            "success_kw": "签到成功,今日已签到,已经签到",
+            "auto_sign": False,
+            "flow": "click:签到|wait_cf|wait_result",
         },
     },
     {
@@ -102,6 +118,7 @@ PRESETS = [
             "confirm": "",
             "success_kw": "签到成功,今日已经签到,已经签到",
             "auto_sign": True,
+            "flow": "wait_cf|wait_result",
         },
     },
 ]
@@ -180,6 +197,7 @@ def normalize_target(raw, existing_id=""):
                       else _text(raw, "confirm", DEFAULTS["confirm"], 40))
     row["success_kw"] = _text(raw, "success_kw", DEFAULTS["success_kw"], 200)
     row["auto"] = bool(raw.get("auto"))
+    row["flow"] = str(raw.get("flow") or "").strip()[:200]
     row["run_at"] = _clock_text(raw.get("run_at"), DEFAULTS["run_at"])
     row["run_end"] = _clock_text(raw.get("run_end"), DEFAULTS["run_end"])
     row["name"] = row["name"] or row["bot"].lstrip("@")
@@ -1263,8 +1281,113 @@ async def _click_confirm(page, target, log):
     return False, ""
 
 
-async def _wait_auto_result(page, target, log, timeout=90):
-    """有些站（月饼推销员这种）验证一过页面自己就交卷，没有按钮可点：只盯结果文字。"""
+STEP_LABELS = {"wait_cf": "等人机验证", "click": "点「%s」", "wait_result": "等签到结果"}
+STEP_ALIASES = {
+    "wait_cf": "wait_cf", "wait": "wait_cf", "cf": "wait_cf", "verify": "wait_cf",
+    "验证": "wait_cf", "等人机验证": "wait_cf", "等验证": "wait_cf",
+    "click": "click", "点": "click", "点击": "click", "tap": "click",
+    "wait_result": "wait_result", "result": "wait_result", "等结果": "wait_result",
+    "等签到结果": "wait_result",
+}
+STEP_HELP = "wait_cf=等人机验证 / click:文字=点页面按钮 / wait_result=等签到结果"
+
+
+def default_flow(target):
+    """没配 flow 的老目标按原字段推断，行为不变。"""
+    target = target or {}
+    if target.get("auto_sign"):
+        return [("wait_cf", ""), ("wait_result", "")]
+    return [("wait_cf", ""), ("click", str(target.get("confirm") or "立即签到")),
+            ("wait_result", "")]
+
+
+def parse_flow(target):
+    """「wait_cf|click:立即签到|wait_result」→ 步骤列表；认不出的片段直接丢掉。"""
+    raw = str((target or {}).get("flow") or "").strip()
+    steps = []
+    for part in (re.split(r"[|,，;；\n]+", raw) if raw else []):
+        part = part.strip()
+        if not part:
+            continue
+        if ":" in part or "：" in part:
+            head, arg = re.split(r"[:：]", part, maxsplit=1)
+        else:
+            head, arg = part, ""
+        name = STEP_ALIASES.get(head.strip().lower()) or STEP_ALIASES.get(head.strip(), "")
+        if name == "click":
+            # 只写 click 没写文字：按目标的确认按钮兜底，别凭空空点
+            arg = arg.strip() or str((target or {}).get("confirm") or "立即签到").strip()
+            if arg:
+                steps.append(("click", arg))
+        elif name:
+            steps.append((name, ""))
+    return steps or default_flow(target)
+
+
+def flow_text(target):
+    """日志 / 面板里展示的中文流程。"""
+    out = []
+    for name, arg in parse_flow(target):
+        label = STEP_LABELS[name]
+        out.append(label % arg if "%s" in label else label)
+    return " → ".join(out)
+
+
+async def _step_wait_cf(page, target, log, timeout=45):
+    """步骤一：等人机验证过。Turnstile 通过 / 拿到 token / 压根没控件都算；
+    有的站还要 cf_clearance 才认，缺了先等一会。"""
+    ready = await _wait_confirm_ready(page, target, log, timeout=timeout, need_button=False)
+    if not ready:
+        raise RuntimeError("人机验证没通过（多半是出口 IP 信誉，换住宅出口再试）")
+    names = await _cookie_names(page)
+    detail = await _clearance_domain(page)
+    log("验证这一步过了，Cookie：%s（cf_clearance 域：%s）"
+        % (", ".join(names) if names else "无", detail or "无"))
+    if not await _clearance_value(page):
+        if target.get("_need_clearance"):
+            ok = await _wait_clearance(page, log, timeout=120)
+            names = await _cookie_names(page)
+            log("等完 Cookie：%s" % (", ".join(names) if names else "无"))
+            if not ok:
+                raise RuntimeError("这个站要 cf_clearance 才能签到，等了 120 秒没拿到"
+                                   "（出口 IP 信誉问题，换住宅出口再试）")
+        else:
+            await _wait_clearance(page, log, timeout=30)
+            names = await _cookie_names(page)
+            log("等完 Cookie：%s" % (", ".join(names) if names else "无"))
+    return await _page_text(page)
+
+
+async def _step_click(page, target, arg, log):
+    """步骤二：点页面上写明的那个按钮。"""
+    clicked, used = await _click_confirm(page, {"confirm": arg}, log)
+    if not clicked:
+        raise RuntimeError("页面上没找到可点的「%s」" % arg)
+    await page.wait_for_timeout(3500)
+    text = await _page_text(page)
+    if _hit_success(text, target):
+        return text
+    # 有的站点完还会弹一层「确认 / 确定」；只补点一次，不瞎连点
+    for word in ("确认", "确定", "好的", "继续", "去签到"):
+        if word == used:
+            continue
+        button = await _confirm_button(page, word)
+        if not button:
+            continue
+        try:
+            if not await button.is_enabled() or not await button.is_visible():
+                continue
+            await button.click(timeout=6000)
+            log("又点了「%s」" % word)
+            await page.wait_for_timeout(2500)
+            break
+        except Exception:  # noqa: BLE001
+            continue
+    return await _page_text(page)
+
+
+async def _step_wait_result(page, target, log, timeout=90):
+    """步骤三：盯结果文字（自己交卷的站和点完才交卷的站都适用）。"""
     started = time.monotonic()
     deadline = started + timeout
     text = ""
@@ -1274,7 +1397,7 @@ async def _wait_auto_result(page, target, log, timeout=90):
     while time.monotonic() < deadline:
         text = await _page_text(page)
         if _hit_success(text, target):
-            log("页面自己签完了（%d 秒）" % int(time.monotonic() - started))
+            log("看到签到结果（%d 秒）" % int(time.monotonic() - started))
             return text
         state, detail = await _turnstile_state(page)
         if state == "fail" and detail and detail != noted_fail:
@@ -1284,48 +1407,22 @@ async def _wait_auto_result(page, target, log, timeout=90):
             token = await _turnstile_token(page)
             if token:
                 noted_token = True
-                log("拿到 Turnstile token（%d 位），等页面自动提交" % len(token))
+                log("拿到 Turnstile token（%d 位）" % len(token))
         if clicks < 2 and (time.monotonic() - started) >= 25 and state in ("wait", "fail"):
             if await _click_turnstile(page, log):
                 clicks += 1
         await asyncio.sleep(2)
-    log("等了 %d 秒页面没给出签到结果" % timeout)
+    log("等了 %d 秒没看到签到结果" % timeout)
     return text
 
 
+_wait_auto_result = _step_wait_result  # 旧名字保留，别的地方还在引用
+
+
 async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True):
-    """页面已就绪后按四种情况走：自动通过 / 手动点勾 / 无验证 / 二次确认。"""
-    ready = False
-    body = ""
-    for attempt in (1, 2, 3):
-        if navigate:
-            await page.goto(url, wait_until="domcontentloaded", timeout=45000)
-        log("小程序页面已加载（第 %d 次）" % attempt)
-        await page.wait_for_timeout(2500)
-        if shot_dir and attempt == 1:
-            shots.append(await _shot(page, shot_dir, "1-open"))
-
-        text = await _page_text(page)
-        if _hit_success(text, target):
-            log("页面已显示签到结果，不用点按钮")
-            if shot_dir:
-                shots.append(await _shot(page, shot_dir, "3-result"))
-            return {"ok": True, "text": text[:400], "shots": shots}
-
-        ready = await _wait_confirm_ready(page, target, log, timeout=40,
-                                          need_button=not target.get("auto_sign"))
-        if shot_dir:
-            shots.append(await _shot(page, shot_dir, "2-turnstile"))
-        if ready:
-            break
-        body = await _page_text(page)
-        log("第 %d 次没通过：%s" % (attempt, body[:80]))
-        if attempt < 3:
-            await page.wait_for_timeout(2000)
-            navigate = True
-    if not ready:
-        raise RuntimeError("人机验证没通过（多半是出口 IP 信誉，换住宅出口再试）：%s" % body[:160])
-
+    """按 flow 一步步走：页面加载 → 各步骤 → 判定结果。每个站顺序不同，各配各的。"""
+    steps = parse_flow(target)
+    log("流程：%s" % flow_text(target))
     hits = []
 
     def _watch_req(req):
@@ -1351,6 +1448,7 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True):
     def _watch(resp):
         if not _is_api_post(resp.request):
             return
+
         async def _grab():
             try:
                 body = await resp.text()
@@ -1362,61 +1460,36 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True):
         except Exception:  # noqa: BLE001
             pass
     page.on("response", _watch)
-    names = await _cookie_names(page)
-    detail = await _clearance_domain(page)
-    log("点签到前 Cookie：%s（cf_clearance 域：%s）" % (", ".join(names) if names else "无", detail or "无"))
-    if not await _clearance_value(page) and not target.get("auto_sign"):
-        if target.get("_need_clearance"):
-            ok = await _wait_clearance(page, log, timeout=120)
-            names = await _cookie_names(page)
-            log("等完 Cookie：%s" % (", ".join(names) if names else "无"))
-            if not ok:
-                raise RuntimeError("这个站要 cf_clearance 才能签到，等了 120 秒没拿到"
-                                   "（出口 IP 信誉问题，换住宅出口再试）")
-        else:
-            await _wait_clearance(page, log, timeout=75)
-            names = await _cookie_names(page)
-            log("等完 Cookie：%s" % (", ".join(names) if names else "无"))
-    clicked, used = False, ""
-    if target.get("auto_sign"):
-        text = await _wait_auto_result(page, target, log)
-    else:
-        clicked, used = await _click_confirm(page, target, log)
-        await page.wait_for_timeout(3500)
-        text = await _page_text(page)
-    if clicked and not _hit_success(text, target):
-        for _ in (1, 2):
-            for word in [w for w in ("确认", "确定", "好的", "继续", "去签到") if w != used]:
-                button = await _confirm_button(page, word)
-                if not button:
-                    continue
-                try:
-                    if not await button.is_enabled() or not await button.is_visible():
-                        continue
-                    await button.click(timeout=6000)
-                    log("又点了「%s」" % word)
-                    await page.wait_for_timeout(2500)
-                    break
-                except Exception:  # noqa: BLE001
-                    continue
-            text = await _page_text(page)
-            if _hit_success(text, target):
-                break
-        if not clicked:
-            clicked, used = await _click_confirm(page, target, log)
-            await page.wait_for_timeout(3000)
-            text = await _page_text(page)
-    if clicked and not _hit_success(text, target) and not await _clearance_value(page):
-        log("服务端拒绝了且没有 cf_clearance，重新加载页面再等一次")
-        try:
+
+    text = ""
+    for attempt in (1, 2, 3):
+        if navigate:
             await page.goto(url, wait_until="domcontentloaded", timeout=45000)
-            await page.wait_for_timeout(3000)
-            if await _wait_clearance(page, log, timeout=75):
-                clicked, used = await _click_confirm(page, target, log)
-                await page.wait_for_timeout(3500)
-                text = await _page_text(page)
+        log("小程序页面已加载（第 %d 次）" % attempt)
+        await page.wait_for_timeout(2500)
+        if shot_dir and attempt == 1:
+            shots.append(await _shot(page, shot_dir, "1-open"))
+        text = await _page_text(page)
+        if _hit_success(text, target):
+            log("页面已显示签到结果，不用往下走")
+            break
+        try:
+            for name, arg in steps:
+                if name == "wait_cf":
+                    text = await _step_wait_cf(page, target, log)
+                elif name == "click":
+                    text = await _step_click(page, target, arg, log)
+                else:
+                    text = await _step_wait_result(page, target, log)
+                if _hit_success(text, target):
+                    break
+            break
         except Exception as error:  # noqa: BLE001
-            log("重试失败：%s" % type(error).__name__)
+            text = await _page_text(page)
+            log("第 %d 次流程没走通：%s" % (attempt, str(error)[:100]))
+            if attempt == 3:
+                raise
+            navigate = True
     if shot_dir:
         shots.append(await _shot(page, shot_dir, "3-result"))
     if not _hit_success(text, target) and ("请求异常" in text or "请重新打开页面" in text):

@@ -688,7 +688,7 @@ class ClearanceTests(unittest.TestCase):
     def test_waits_before_clicking_confirm(self):
         source = Path('cf_signin.py').read_text(encoding='utf-8')
         self.assertIn('if not await _clearance_value(page):', source)
-        self.assertIn('await _wait_clearance(page, log, timeout=75)', source)
+        self.assertIn('await _wait_clearance(page, log, timeout=30)', source)
 
 
 class NoFakePassTests(unittest.TestCase):
@@ -823,6 +823,49 @@ class AutoSignTests(unittest.TestCase):
                     mock.patch.object(cf_signin.asyncio, 'sleep', mock.AsyncMock()):
                 text = await cf_signin._wait_auto_result(object(), {}, logs.append, timeout=5)
             self.assertIn('今日已经签到', text)
-            self.assertTrue(any('页面自己签完了' in item for item in logs))
+            self.assertTrue(any('看到签到结果' in item for item in logs))
 
         asyncio.run(go())
+
+
+class FlowTests(unittest.TestCase):
+    """每个站按钮顺序不同：流程必须是可组合的步骤，不是同一套模板。"""
+
+    def test_levilde_waits_then_clicks(self):
+        steps = cf_signin.parse_flow({'flow': 'wait_cf|click:立即签到|wait_result'})
+        self.assertEqual(steps, [('wait_cf', ''), ('click', '立即签到'), ('wait_result', '')])
+
+    def test_bocchi_clicks_before_challenge(self):
+        steps = cf_signin.parse_flow({'flow': 'click:签到|wait_cf|wait_result'})
+        self.assertEqual([name for name, _ in steps], ['click', 'wait_cf', 'wait_result'])
+        self.assertEqual(steps[0][1], '签到')
+
+    def test_moonkk_no_click(self):
+        steps = cf_signin.parse_flow({'flow': 'wait_cf|wait_result'})
+        self.assertEqual([name for name, _ in steps], ['wait_cf', 'wait_result'])
+
+    def test_default_flow_keeps_old_behaviour(self):
+        self.assertEqual([name for name, _ in cf_signin.default_flow({})],
+                         ['wait_cf', 'click', 'wait_result'])
+        self.assertEqual([name for name, _ in cf_signin.default_flow({'auto_sign': True})],
+                         ['wait_cf', 'wait_result'])
+        self.assertEqual(cf_signin.parse_flow({})[1][1], '立即签到')
+
+    def test_garbage_tokens_fall_back(self):
+        steps = cf_signin.parse_flow({'flow': '瞎写|xxx'})
+        self.assertEqual([name for name, _ in steps], ['wait_cf', 'click', 'wait_result'])
+        # 只写 click 没写文字：用目标的确认按钮兜底，不能凭空空点
+        self.assertEqual(cf_signin.parse_flow({'flow': 'click|wait_result'}),
+                         [('click', '立即签到'), ('wait_result', '')])
+
+    def test_chinese_aliases(self):
+        steps = cf_signin.parse_flow({'flow': '验证|点：立即签到|等结果'})
+        self.assertEqual(steps, [('wait_cf', ''), ('click', '立即签到'), ('wait_result', '')])
+
+    def test_flow_text_is_readable(self):
+        self.assertEqual(cf_signin.flow_text(cf_signin.PRESETS[1]['target']),
+                         '点「签到」 → 等人机验证 → 等签到结果')
+
+    def test_every_preset_declares_flow(self):
+        for item in cf_signin.PRESETS:
+            self.assertTrue(item['target'].get('flow'), item['key'])

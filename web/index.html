@@ -2806,11 +2806,13 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <div><label>每天执行窗口(开始)</label><input type="text" id="cfRunAt" value="08:30" readonly onclick="openTimePicker('cfRunAt')"></div>
             <div><label>窗口(结束)</label><input type="text" id="cfRunEnd" value="09:00" readonly onclick="openTimePicker('cfRunEnd')"></div>
           </div>
+          <label for="cfFlow">流程步骤（| 分隔，顺序按站点实际来）</label><input type="text" id="cfFlow" maxlength="200" placeholder="wait_cf|click:立即签到|wait_result">
+          <div class="hint">wait_cf=等人机验证；click:文字=点页面上的按钮；wait_result=等签到结果。Levilde：wait_cf|click:立即签到|wait_result；B站：click:签到|wait_cf|wait_result；月饼：wait_cf|wait_result。留空则按「自动签到」开关和老字段推断。</div>
           <label class="check"><input type="checkbox" id="cfAutoSign"> 页面验证完自动签到（不用点确认按钮）</label>
           <label class="check"><input type="checkbox" id="cfAuto"> 每天在窗口内自动签到</label>
           <div class="hint">窗口内随机一个时刻执行，同一天固定、重启不漂移；当天成功后不再重复，失败最多再试 1 次。结束要晚于开始，不支持跨天。</div>
           <div class="hint">只对「签到按钮是打开小程序的 webview 按钮」有效；纯回调按钮的站用上面的「BOT 签到」。验证 token 一次性，失败请重跑一次，不要连点。</div>
-          <div class="flex" style="margin-top:14px"><button class="btn" type="submit">保存</button><button class="ghost" type="button" onclick="closeCfForm()">取消</button><button class="ghost" type="button" onclick="fillCfPreset(0)">Levilde 示例</button><button class="ghost" type="button" onclick="fillCfPreset(1)">月饼 示例</button></div>
+          <div class="flex" style="margin-top:14px"><button class="btn" type="submit">保存</button><button class="ghost" type="button" onclick="closeCfForm()">取消</button><button class="ghost" type="button" onclick="fillCfPreset(0)">Levilde</button><button class="ghost" type="button" onclick="fillCfPreset(1)">B站</button><button class="ghost" type="button" onclick="fillCfPreset(2)">月饼</button></div>
         </form></div></div>
         <div id="cfRunBox" class="hidden" style="margin-top:12px">
           <div class="hint" id="cfRunHead" style="margin:0 0 6px"></div>
@@ -6235,6 +6237,7 @@ function openCfForm(id){
   $('#cfRunEnd').value=t?(t.run_end||'09:00'):'09:00';
   $('#cfAuto').checked=!!(t&&t.auto);
   $('#cfAutoSign').checked=!!(t&&t.auto_sign);
+  $('#cfFlow').value=t?(t.flow||''):'';
   $('#af-cf').classList.add('show');
 }
 function closeCfForm(){
@@ -6256,6 +6259,7 @@ function fillCfPreset(index){
   $('#cfRunEnd').value=t.run_end||'09:00';
   $('#cfAuto').checked=!!t.auto;
   $('#cfAutoSign').checked=!!t.auto_sign;
+  $('#cfFlow').value=t.flow||'';
 }
 async function saveCfTarget(){
   const body={
@@ -6268,6 +6272,7 @@ async function saveCfTarget(){
     confirm:$('#cfConfirm').value.trim(),
     success_kw:$('#cfSuccess').value.trim(),
     auto_sign:$('#cfAutoSign').checked,
+    flow:$('#cfFlow').value.trim(),
     run_at:$('#cfRunAt').value.trim()||'08:30',
     run_end:$('#cfRunEnd').value.trim()||'09:00',
     auto:$('#cfAuto').checked
