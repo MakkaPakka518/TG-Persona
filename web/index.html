@@ -2809,9 +2809,9 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         <div class="autof" id="af-cf"><div class="autof-card"><div class="autof-head"><b>新增 / 编辑 CF 签到</b><button class="ghost" type="button" onclick="closeCfForm()">关闭</button></div><form onsubmit="saveCfTarget();return false">
           <label for="cfName">名称</label><input type="text" id="cfName" maxlength="60" placeholder="如: Levilde Luminia">
           <label for="cfBot">目标机器人</label><input type="text" id="cfBot" maxlength="40" placeholder="@Levildebot" required>
-          <label for="cfBtn">面板上的按钮关键词（Telegram 面板里点哪个）</label><input type="text" id="cfBtn" maxlength="40" value="签到" required>
-          <label for="cfPanel">面板关键词（逗号分隔，用于确认拿到的是功能面板）</label><input type="text" id="cfPanel" maxlength="120" value="请选择功能,用户面板">
-          <label for="cfStart">开始命令</label><input type="text" id="cfStart" maxlength="60" value="/start">
+          <label for="cfStart">1 · 开始命令（发给机器人的那条）</label><input type="text" id="cfStart" maxlength="60" value="/start">
+          <label for="cfPanel">2 · 面板确认关键词（收到这些字才算真拿到面板，逗号分隔）</label><input type="text" id="cfPanel" maxlength="120" value="请选择功能,用户面板">
+          <label for="cfBtn">3 · 签到按钮关键词（面板里点哪个按钮开小程序）</label><input type="text" id="cfBtn" maxlength="40" value="签到" required>
           <label for="cfSuccess">成功关键词（逗号分隔）</label><input type="text" id="cfSuccess" maxlength="200" value="签到成功,今日已签到">
           <div class="flex">
             <div><label>每天执行窗口(开始)</label><input type="text" id="cfRunAt" value="08:30" readonly onclick="openTimePicker('cfRunAt')"></div>
