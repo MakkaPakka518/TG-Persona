@@ -907,7 +907,11 @@ label.custom-check input{width:20px;height:20px;flex:none}
 .cf-step select,.cf-step input{min-width:0;font-size:13px}
 .cf-step-x{display:flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:1px solid var(--hair2);border-radius:8px;background:transparent;color:var(--dim);cursor:pointer}
 .cf-step-x:hover{color:var(--sub);border-color:var(--acc-border,var(--hair2))}
-.cf-step-txt.off{display:none}
+.cf-step-txt.off,.cf-step-field.off{display:none}
+.cf-step select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239aa0b0' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;background-size:15px;padding:8px 30px 8px 10px}
+.cf-step-field{display:flex;align-items:center;gap:7px;padding:0 10px;border:1px dashed var(--hair2);border-radius:8px;color:var(--dim)}
+.cf-step-field svg{flex:0 0 auto}
+.cf-step-field input{border:0!important;background:transparent!important;box-shadow:none!important;padding:8px 0;width:100%;font-size:13px;color:var(--txt)}
 .cf-addmenu{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 .cf-addmenu .ghost{flex:0 0 auto;padding-inline:12px}
 .custom-step-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}.custom-step-actions button{min-width:0;padding-inline:6px}
@@ -6322,19 +6326,18 @@ function renderCfSteps(){
     ['wait_cf','click','wait_result'].forEach(key=>{
       const op=document.createElement('option');op.value=key;op.textContent=CF_STEP_NAMES[key];if(key===step.type)op.selected=true;sel.appendChild(op);
     });
-    sel.addEventListener('change',()=>{
-      step.type=sel.value;
-      if(step.type==='click'&&!step.text)step.text='立即签到';
-      renderCfSteps();
-    });
+    sel.addEventListener('change',()=>{step.type=sel.value;renderCfSteps()});
     const x=document.createElement('button');x.type='button';x.className='cf-step-x';x.setAttribute('aria-label','删除这一步');
     x.innerHTML='<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
     x.addEventListener('click',()=>{cfStepData=cfStepData.filter(item=>item!==step);renderCfSteps()});
     head.appendChild(no);head.appendChild(sel);head.appendChild(x);
-    const txt=document.createElement('input');txt.type='text';txt.className='cf-step-txt'+(step.type==='click'?'':' off');
-    txt.maxLength=40;txt.placeholder='按钮上的文字，如 立即签到';txt.value=step.text||'';
+    const field=document.createElement('label');field.className='cf-step-field'+(step.type==='click'?'':' off');
+    field.innerHTML='<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M5 6h14M12 6v12M9 18h6"/></svg>';
+    const txt=document.createElement('input');txt.type='text';txt.className='cf-step-txt';
+    txt.maxLength=40;txt.placeholder='填这个按钮上的字，例如 立即签到';txt.value=step.text||'';
     txt.addEventListener('input',()=>{step.text=txt.value});
-    body.appendChild(head);body.appendChild(txt);
+    field.appendChild(txt);
+    body.appendChild(head);body.appendChild(field);
     row.appendChild(grab);row.appendChild(body);
     box.appendChild(row);
   });
@@ -6346,7 +6349,7 @@ function cfStepAddMenu(){
   const menu=document.createElement('div');menu.id='cfAddMenu';menu.className='cf-addmenu';
   [['wait_cf','等人机验证'],['click','点击按钮'],['wait_result','等签到结果']].forEach(([type,label])=>{
     const b=document.createElement('button');b.type='button';b.className='ghost';b.textContent=label;
-    b.addEventListener('click',()=>{cfStepData.push({type:type,text:type==='click'?'立即签到':''});menu.remove();renderCfSteps()});
+    b.addEventListener('click',()=>{cfStepData.push({type:type,text:''});menu.remove();renderCfSteps()});
     menu.appendChild(b);
   });
   const box=$('#cfSteps');box.parentNode.insertBefore(menu,box.nextSibling);
