@@ -5053,6 +5053,7 @@ function toastGrid(cfg){
 let selectedAccount='default', accountEpoch=0;
 let tgPhase='idle', tgBusy=false, tgBusyAccount='', tgBusyEpoch=0, tgBusyText='', tgPhoneDraft='', tgCodeDraft='', tgRemarkDraft='', tgAddMode=false, tgLoginAccountId='', tgAutoRename=false;
 let tgUseCustomApi=false, tgQrId='', tgQrImage='', tgQrStatus='', tgQrError='', tgQrExpiresAt=0, tgQrTimer=null, tgQrTickTimer=null;
+let tgDepsPrompt=false, tgDepsJob=null, tgDepsMissing=[], tgDepsTimer=null, tgDepsCheckedAt=0;
 try{selectedAccount=localStorage.getItem('tgp_selected_id')||'default'}catch(e){}
 function accountContext(){return {id:selectedAccount,epoch:accountEpoch}}
 function isCurrentAccount(c){return c.id===selectedAccount&&c.epoch===accountEpoch}
@@ -8899,6 +8900,24 @@ function tgApiChoiceHtml(){
     <div class="hint" id="tgApiChoiceHint">${tgUseCustomApi?'使用上方「自定义 Telegram API」保存的凭据；无效时不能登录。':'默认使用内置公共 API，无需申请。'}</div>`;
 }
 function tgQrRemaining(){return Math.max(0,Math.ceil((tgQrExpiresAt-Date.now())/1000))}
+function tgDepsBlockHtml(){
+  const job=tgDepsJob||{},running=job.state==='running',failed=job.state==='failed';
+  const names=(tgDepsMissing||[]).map(item=>esc(item.module)+'（'+esc(item.label)+'）').join('、');
+  const tail=String(job.log_tail||'').trim().split('\n').slice(-4).join('\n');
+  return `
+      <div class="hint" style="border-left:2px solid var(--accent,#e6a45f);padding-left:8px">
+        <b>扫码登录要先补一个依赖</b><br>
+        缺少：${names||'qrcode'}，用来在服务端生成登录二维码。<br>
+        安装在后端后台跑，<b>可以关掉页面或切到别的页</b>，回来还能看到进度；装好会自动继续生成二维码，不用重启服务。
+      </div>
+      ${running?`<div class="hint" id="tgDepsState">正在安装…已用 ${Number(job.elapsed||0)} 秒，请稍候。</div>`:''}
+      ${failed?`<div class="hint" id="tgDepsState" style="color:var(--danger,#e35d5d)">安装失败${job.exit_code!=null?'（退出码 '+job.exit_code+'）':''}，可再点一次重试，或到服务器手动执行 venv/bin/pip install -r requirements.txt。</div>`:''}
+      ${tail?`<pre class="hint" style="white-space:pre-wrap;max-height:110px;overflow:auto;font-size:11px;margin:6px 0 0">${esc(tail)}</pre>`:''}
+      <div class="tg-qr-actions">
+        <button class="btn" onclick="tgDepsInstall()" ${running?'disabled':''}>${running?'正在安装…':(failed?'重新安装':'安装依赖')}</button>
+        <button class="ghost" onclick="tgDepsDismiss()">先不用</button>
+      </div>`;
+}
 async function renderTgCard(){
   const c=accountContext(),el=$('#tgCard'); if(!el)return;
   const current=accounts.find(a=>a.id===c.id),label=String(current?.label||c.id);
@@ -8908,6 +8927,11 @@ async function renderTgCard(){
         ${ringHTML(40)}
         <div><div class="tg-loading-title">${esc(tgBusyText||'正在处理…')}</div><div class="tg-loading-sub">请稍候，不要重复点击</div></div>
       </div>`;
+    return;
+  }
+  if(tgDepsPrompt){
+    el.innerHTML=tgDepsBlockHtml();
+    if(tgDepsPolling()&&!tgDepsTimer)tgDepsPoll();
     return;
   }
   if(tgQrId){
@@ -9039,9 +9063,72 @@ async function tgApplyApiChoice(c){
   if(tgUseCustomApi){body.api_id=$('#tgApiId').value.trim();body.api_hash=$('#tgApiHash').value.trim()}
   await api('/api/tg/api',{method:'POST',body:JSON.stringify(body),_account:c});
 }
-async function startTgQr(){
+async function tgDepsCheck(){
+  try{
+    const d=await api('/api/deps?need=qrcode,PIL');
+    tgDepsMissing=Array.isArray(d?.missing)?d.missing:[];
+    tgDepsJob=d?.install||null;
+    tgDepsCheckedAt=Date.now();
+  }catch(e){tgDepsMissing=[];tgDepsJob=null}
+  return {missing:tgDepsMissing,job:tgDepsJob};
+}
+async function tgDepsInstall(){
+  if(tgDepsPolling())return;
+  tgDepsJob={state:'running',elapsed:0,log_tail:''};
+  renderTgCard();
+  try{
+    const d=await api('/api/deps/install',{method:'POST',body:JSON.stringify({modules:['qrcode','PIL']})});
+    if(d&&d.state)tgDepsJob=d.state;
+    if(d&&d.started===false){toast('依赖已就绪');await tgDepsAfterDone();return}
+  }catch(e){
+    toast(e.message||'安装启动失败',1);
+    tgDepsJob={state:'failed',log_tail:''};
+    renderTgCard();
+    return;
+  }
+  tgDepsPoll();
+}
+function tgDepsPolling(){return !!(tgDepsJob&&tgDepsJob.state==='running')}
+function tgDepsPoll(){
+  if(tgDepsTimer){clearTimeout(tgDepsTimer);tgDepsTimer=null}
+  if(!tgDepsPolling())return;
+  tgDepsTimer=setTimeout(tgDepsTick,2000);
+}
+async function tgDepsTick(){
+  tgDepsTimer=null;
+  try{
+    const d=await api('/api/deps/install');
+    if(d&&d.state)tgDepsJob=d;
+  }catch(e){
+    tgDepsTimer=setTimeout(tgDepsTick,4000);
+    return;
+  }
+  renderTgCard();
+  if(tgDepsPolling()){tgDepsTimer=setTimeout(tgDepsTick,2000);return}
+  if(tgDepsJob&&tgDepsJob.state==='done')await tgDepsAfterDone();
+  else if(tgDepsPrompt)renderTgCard();
+}
+async function tgDepsAfterDone(){
+  const d=await tgDepsCheck();
+  if(d.missing&&d.missing.length){
+    tgDepsPrompt=true;
+    tgDepsJob={state:'failed',log_tail:'pip 返回成功，但进程里仍然导入不到该模块，可能装到了别的 Python 环境，请手动检查 venv。'};
+    renderTgCard();
+    return;
+  }
+  tgDepsPrompt=false;tgDepsJob=null;
+  toast('依赖装好了，正在生成二维码');
+  await startTgQr(true);
+}
+function tgDepsDismiss(){
+  tgDepsPrompt=false;
+  if(tgDepsTimer){clearTimeout(tgDepsTimer);tgDepsTimer=null}
+  renderTgCard();
+}
+async function startTgQr(fromDeps){
   if(tgIsBusy())return;
   if(!tgCanSubmit())return toast('请先填写有效的自定义 API，或取消勾选使用内置公共 API',1);
+  if(!fromDeps){const dep=await tgDepsCheck();if(dep.missing&&dep.missing.length){tgDepsPrompt=true;renderTgCard();return}}
   const c=accountContext(),isNew=tgAddMode;
   const useCustom=tgUseCustomApi;
   tgBeginBusy('正在生成登录二维码…');

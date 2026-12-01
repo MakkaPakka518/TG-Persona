@@ -68,6 +68,29 @@ fi
 "$INSTALL_DIR/venv/bin/pip" install -q -r "$INSTALL_DIR/requirements.txt"
 ok "依赖安装完成"
 
+# 关键依赖逐个校验:requirements 里有了不等于装好了(镜像源缺 wheel、pip 报 warning 都可能落空),
+# 扫码登录少 qrcode / Pillow 就会生成不出二维码,这里缺了直接补一次并明确告警。
+if ! "$INSTALL_DIR/venv/bin/python" -c "import qrcode, PIL" >/dev/null 2>&1; then
+    warn "扫码登录依赖(qrcode / Pillow)未装好,单独补装..."
+    "$INSTALL_DIR/venv/bin/pip" install -q --upgrade "qrcode[pil]>=7.4" || true
+fi
+if "$INSTALL_DIR/venv/bin/python" -c "import qrcode, PIL" >/dev/null 2>&1; then
+    ok "扫码登录依赖就绪(qrcode + Pillow)"
+else
+    warn "扫码登录依赖仍未就绪;登录页点「扫码登录」时面板会提示并可后台自助安装"
+fi
+
+OPTIONAL_MISSING=$("$INSTALL_DIR/venv/bin/python" -c '
+import importlib.util
+mods=[("qrcode","扫码登录"),("PIL","二维码图片"),("ddddocr","验证码识别"),("playwright","CF 验证签到"),("httpx","通知与 AI")]
+print("、".join(label for mod,label in mods if importlib.util.find_spec(mod) is None))
+' 2>/dev/null || true)
+if [ -n "$OPTIONAL_MISSING" ]; then
+    warn "以下可选依赖未就绪: ${OPTIONAL_MISSING}；面板内对应功能首次使用时会提示自助安装"
+else
+    ok "可选依赖齐全"
+fi
+
 # ---------- 5. 生成 systemd 服务 ----------
 # 面板密码不再写进 unit 文件(unit 是 0644,任何本地用户都能读)。
 # 这里只放进 data/panel_password.txt(600),首次启动后会转成 scrypt 哈希并删除明文。

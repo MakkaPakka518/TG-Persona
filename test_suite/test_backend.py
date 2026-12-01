@@ -4,6 +4,8 @@
 """
 import ast
 import difflib
+import importlib
+import importlib.util
 import gzip
 import asyncio
 import base64
@@ -33,6 +35,7 @@ import time
 from types import SimpleNamespace
 from typing import Optional, List
 import unittest
+import tempfile
 from unittest.mock import AsyncMock, Mock, patch
 import uuid
 import shutil
@@ -121,7 +124,7 @@ def load_backend():
                         'EMOJI_SEQ_WORDS', '_EMOJI_CHAR_RE', '_EMOJI_SPLIT_RE', 'SESSION_PROBE_GRACE',
                         'FLOOD_GATE_MAX_WAIT', '_flood_gate', '_flood_gate_lock',
                         'NOTIFY_DIGEST_ITEMS', '_notify_digest_lock',
-                        'PROXY_TYPES', 'PROXY_MAX_NODES'}
+                        'PROXY_TYPES', 'PROXY_MAX_NODES', 'DEPS_TABLE'}
     selected = []
     for node in tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -131,7 +134,7 @@ def load_backend():
             selected.append(node)
     names = {name: globals()[name] for name in ('quote', 'ast', 'asyncio', 'base64', 'OrderedDict', 'datetime',
              'timezone', 'timedelta', 'hashlib', 'hmac', 'ipaddress', 'json', 'math', 'random', 're',
-               'secrets', 'socket', 'sqlite3', 'struct', 'time', 'zlib', 'difflib', 'threading', 'gzip', 'itertools', 'ContextVar', 'uuid', 'shutil', 'telethon_markdown', 'persona_store', 'proxy_kernel', 'persona_features', 'emby_keepalive', 'cf_signin')}
+               'secrets', 'socket', 'sqlite3', 'struct', 'time', 'zlib', 'difflib', 'threading', 'gzip', 'itertools', 'ContextVar', 'importlib', 'uuid', 'shutil', 'telethon_markdown', 'persona_store', 'proxy_kernel', 'persona_features', 'emby_keepalive', 'cf_signin')}
     names.update(__file__=str(SOURCE), BaseModel=Model, Optional=Optional, List=List, Field=lambda default=None, **kw: default, Request=SimpleNamespace,
                   HTTPException=HTTPException, JSONResponse=Response, Response=Response, os=os, io=io,
                   log=Mock(), errors=SimpleNamespace(FloodWaitError=FloodWait, RPCError=RPCError,
@@ -1053,3 +1056,57 @@ class BackendBase(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class DepsBackendTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.b = load_backend()
+
+    async def test_deps_missing_only_lists_absent_modules(self):
+        self.b['dep_available'] = lambda module: module != 'qrcode'
+        rows = self.b['deps_missing']()
+        self.assertEqual([row['module'] for row in rows], ['qrcode'])
+        self.assertEqual(rows[0]['package'], 'qrcode[pil]>=7.4')
+        self.assertEqual(rows[0]['label'], '扫码登录二维码')
+        self.b['dep_available'] = lambda module: False
+        rows = self.b['deps_missing'](['qrcode', 'PIL', 'qrcode'])
+        self.assertEqual([row['module'] for row in rows], ['qrcode', 'PIL'])
+        self.assertEqual(rows[0]['package'], rows[1]['package'])
+        self.assertEqual(self.b['deps_missing'](['unknown-module']), [])
+        self.b['dep_available'] = lambda module: True
+        self.assertEqual(self.b['deps_missing'](), [])
+
+    async def test_deps_install_state_tracks_detached_job(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            paths = {'log': base / 'install.log', 'exit': base / 'install.exit',
+                     'job': base / 'install.json'}
+            self.b['deps_paths'] = lambda: paths
+            self.assertEqual(self.b['deps_install_state']()['state'], 'idle')
+            paths['job'].write_text(json.dumps({'pid': 999999999, 'started': int(time.time()),
+                                                'specs': ['qrcode[pil]>=7.4']}), encoding='utf-8')
+            state = self.b['deps_install_state']()
+            self.assertEqual(state['state'], 'failed')
+            self.assertEqual(state['specs'], ['qrcode[pil]>=7.4'])
+            paths['exit'].write_text('0\n', encoding='utf-8')
+            state = self.b['deps_install_state']()
+            self.assertEqual(state['state'], 'done')
+            self.assertEqual(state['exit_code'], 0)
+            paths['exit'].write_text('2\n', encoding='utf-8')
+            paths['log'].write_text('boom', encoding='utf-8')
+            state = self.b['deps_install_state']()
+            self.assertEqual(state['state'], 'failed')
+            self.assertEqual(state['exit_code'], 2)
+            self.assertEqual(state['log_tail'], 'boom')
+
+    async def test_deps_table_matches_requirements(self):
+        req = (SOURCE.parent / 'requirements.txt').read_text(encoding='utf-8')
+        for module, spec, label in self.b['DEPS_TABLE']:
+            self.assertTrue(label, module)
+            self.assertIn(spec, req, spec)
+
+    async def test_qr_without_dependency_points_to_self_install(self):
+        self.b['qrcode'] = None
+        with self.assertRaises(HTTPException) as ctx:
+            self.b['qr_png_data_url']('tg://login?token=abc')
+        self.assertIn('安装依赖', str(ctx.exception.detail))
+        self.assertNotIn('Traceback', str(ctx.exception.detail))

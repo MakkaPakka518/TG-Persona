@@ -34,6 +34,8 @@ import sys
 import time
 import os
 import gzip
+import importlib
+import importlib.util
 import subprocess
 import hashlib
 from urllib.parse import quote
@@ -12299,10 +12301,154 @@ QR_LOGIN_TTL = 55
 QR_SESSION_MAX_AGE = 600
 tg_qr_sessions = {}
 
+# ---------------- 依赖自检与后台安装 ----------------
+# 面板按需安装可选依赖：安装进程用 start_new_session 脱离 uvicorn，
+# 关页面、切账号、甚至面板重启都不会中断；装完直接热加载，不用重启服务。
+DEPS_TABLE = [
+    ("qrcode", "qrcode[pil]>=7.4", "扫码登录二维码"),
+    ("PIL", "qrcode[pil]>=7.4", "二维码图片编码"),
+    ("ddddocr", "ddddocr>=1.4.11", "验证码识别"),
+    ("playwright", "playwright>=1.40", "CF 验证签到浏览器"),
+    ("httpx", "httpx>=0.27", "通知与 AI 请求"),
+    ("yaml", "PyYAML>=6.0", "配置文件读写"),
+    ("cryptography", "cryptography>=42.0", "凭据加密"),
+    ("regex", "regex>=2024.0.0", "文本规则匹配"),
+    ("socks", "python-socks[asyncio]>=2.4", "代理出口"),
+]
+DEPS_MODULES = {row[0] for row in DEPS_TABLE}
+
+
+def deps_dir():
+    path = DATA / "deps"
+    path.mkdir(mode=0o700, exist_ok=True)
+    return path
+
+
+def dep_available(module):
+    try:
+        return importlib.util.find_spec(module) is not None
+    except Exception:
+        return False
+
+
+def deps_missing(names=None):
+    want = None
+    if names:
+        want = {str(name).strip() for name in names if str(name).strip()}
+    rows, seen = [], set()
+    for module, spec, label in DEPS_TABLE:
+        if not module or module in seen:
+            continue
+        if want is not None and module not in want:
+            continue
+        seen.add(module)
+        if dep_available(module):
+            continue
+        rows.append({"module": module, "package": spec, "label": label})
+    return rows
+
+
+def deps_paths():
+    base = deps_dir()
+    return {"log": base / "install.log", "exit": base / "install.exit",
+            "job": base / "install.json"}
+
+
+def deps_install_state():
+    paths = deps_paths()
+    job = {}
+    try:
+        job = json.loads(paths["job"].read_text(encoding="utf-8"))
+    except Exception:
+        job = {}
+    if not job:
+        return {"state": "idle", "specs": []}
+    started = int(job.get("started") or time.time())
+    out = {"state": "running", "specs": list(job.get("specs") or []),
+           "started": started, "elapsed": max(0, int(time.time() - started))}
+    if paths["exit"].exists():
+        try:
+            code = int((paths["exit"].read_text(encoding="utf-8") or "").strip() or -1)
+        except Exception:
+            code = -1
+        out["state"] = "done" if code == 0 else "failed"
+        out["exit_code"] = code
+    else:
+        pid = int(job.get("pid") or 0)
+        alive = False
+        if pid > 0:
+            try:
+                os.kill(pid, 0)
+                alive = True
+            except Exception:
+                alive = False
+        if not alive:
+            out["state"] = "failed"
+            out["exit_code"] = -1
+            out["reason"] = "安装进程已退出但没有写回结果，请查看日志"
+    try:
+        text = paths["log"].read_text(encoding="utf-8", errors="replace")
+    except Exception:
+        text = ""
+    out["log_tail"] = text[-1500:]
+    return out
+
+
+def deps_install_start(names):
+    specs = []
+    for row in deps_missing(names):
+        if row["package"] not in specs:
+            specs.append(row["package"])
+    if not specs:
+        return {"ok": True, "started": False, "specs": [],
+                "state": deps_install_state()}
+    state = deps_install_state()
+    if state.get("state") == "running":
+        raise HTTPException(409, "依赖正在安装中，请稍候再看进度")
+    paths = deps_paths()
+    for key in ("log", "exit", "job"):
+        try:
+            paths[key].unlink()
+        except OSError:
+            pass
+    python = BASE / "venv" / "bin" / "python"
+    if not python.exists():
+        python = Path(sys.executable)
+    command = '"%s" -m pip install --upgrade %s >> "%s" 2>&1; echo $? > "%s"' % (
+        python, " ".join(specs), paths["log"], paths["exit"])
+    try:
+        process = subprocess.Popen(["/bin/sh", "-c", command], cwd=str(BASE),
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, start_new_session=True,
+                                   close_fds=True)
+    except Exception as error:
+        raise HTTPException(500, "无法启动安装进程: %s" % error)
+    job = {"pid": process.pid, "started": int(time.time()), "specs": specs}
+    try:
+        paths["job"].write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
+        os.chmod(paths["job"], 0o600)
+    except OSError:
+        pass
+    return {"ok": True, "started": True, "specs": specs, "pid": process.pid,
+            "state": deps_install_state()}
+
+
+def deps_reload_optional():
+    """装完依赖后把模块重新导进当前进程，避免要求用户重启服务。"""
+    global qrcode
+    if qrcode is not None:
+        return
+    try:
+        importlib.invalidate_caches()
+        qrcode = importlib.import_module("qrcode")
+    except Exception:
+        pass
+
 
 def qr_png_data_url(text):
     if qrcode is None:
-        raise HTTPException(500, "缺少 qrcode 依赖，请先安装 qrcode")
+        raise HTTPException(500, "缺少 qrcode 依赖：在登录页点「安装依赖」可自动补齐，"
+                                 "或执行 venv/bin/pip install -r requirements.txt")
     qr = qrcode.QRCode(version=1, error_correction=qrcode.constants.ERROR_CORRECT_L,
                        box_size=6, border=2)
     qr.add_data(text)
@@ -12477,6 +12623,46 @@ class QrRef(BaseModel):
 class QrPassword(BaseModel):
     qr_id: str
     password: str
+
+
+@app.get("/api/deps")
+async def deps_status(need: str = ""):
+    names = [name for name in re.split(r"[,\s]+", str(need or "")) if name]
+    unknown = [name for name in names if name not in DEPS_MODULES]
+    if unknown:
+        raise HTTPException(400, "未知依赖: " + ", ".join(unknown[:5]))
+    return {"missing": deps_missing(names or None), "install": deps_install_state()}
+
+
+@app.get("/api/deps/install")
+async def deps_install_status():
+    state = deps_install_state()
+    if state.get("state") == "done":
+        deps_reload_optional()
+    return state
+
+
+@app.post("/api/deps/install")
+async def deps_install(body: dict):
+    body = body or {}
+    raw = body.get("modules")
+    if raw is None:
+        raw = ["qrcode", "PIL"]
+    if not isinstance(raw, list):
+        raise HTTPException(400, "modules 需要数组")
+    names = []
+    for item in raw:
+        name = str(item or "").strip()
+        if not name:
+            continue
+        if name not in DEPS_MODULES:
+            raise HTTPException(400, "未知依赖: " + name[:32])
+        if name not in names:
+            names.append(name)
+    if not names:
+        raise HTTPException(400, "没有指定要安装的依赖")
+    result = deps_install_start(names)
+    return result
 
 
 @app.post("/api/tg/qr/start")
