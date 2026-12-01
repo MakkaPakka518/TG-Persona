@@ -47,7 +47,7 @@ def probe():
         check(main.DB_PATH.parent == base / 'data', '数据库必须位于隔离目录')
         desktop_html = client.get('/').text
         check(client.get('/').status_code == 200, '首页正常')
-        check('desktop.css' in desktop_html, '桌面 UA 下发工作台样式')
+        check('desktop.css?v=' in desktop_html, '桌面 UA 下发带版本号的工作台样式')
         mobile_html = client.get('/', headers={
             'user-agent': 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36',
             'sec-ch-ua-mobile': '?1'}).text

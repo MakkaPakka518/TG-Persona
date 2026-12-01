@@ -18202,6 +18202,15 @@ async def export_logs(kind: str = "", q: str = ""):
 _MOBILE_UA_RE = re.compile(r"Mobile|Android|iPhone|iPod|Windows Phone|HarmonyOS", re.I)
 
 
+def _desktop_css_href() -> str:
+    """样式地址带版本号，升级后不会被 CDN 或浏览器旧缓存卡住。"""
+    try:
+        version = (BASE / "VERSION").read_text(encoding="utf-8").strip()
+    except OSError:
+        version = ""
+    return "/desktop.css" + (f"?v={version}" if version else "")
+
+
 def _wants_desktop_ui(request: Request) -> bool:
     """桌面端才下发工作台皮肤；手机和平板继续用原来的底部导航。"""
     if str(request.headers.get("sec-ch-ua-mobile") or "").strip() == "?1":
@@ -18217,7 +18226,8 @@ async def index(request: Request):
     # 面板是单文件前端，缓存住旧 HTML 会让新功能"看不见"，必须每次都向服务端确认。
     html = (BASE / "web" / "index.html").read_text(encoding="utf-8")
     if _wants_desktop_ui(request):
-        html = html.replace("</head>", '  <link rel="stylesheet" href="/desktop.css">\n</head>', 1)
+        link = f'  <link rel="stylesheet" href="{_desktop_css_href()}">\n</head>'
+        html = html.replace("</head>", link, 1)
     return HTMLResponse(html, headers={
         "Cache-Control": "no-cache, must-revalidate", "Pragma": "no-cache",
         "Vary": "User-Agent, Sec-CH-UA-Mobile"})
