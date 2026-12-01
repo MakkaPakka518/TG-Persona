@@ -1576,7 +1576,7 @@ async function test(name,fn){
   });
   await test('展开显示原配置当前账号有效窗口上次执行结果，错误回复详情全部转义',async()=>{
     const attack='<img src=x onerror=bad()>';app.cardTask.last_result={ts:1710000000,ok:0,reply:attack,detail:{error:attack}};ex('toggleAutoExpanded(7)');const markup=q('#aListSign').innerHTML;
-    for(const token of ['aria-expanded="true"','命令后','归属当前账号：当前账号（default）','有效窗口：单任务窗口 08:00–12:00','上次执行：','失败','实际回复：','详情：','&lt;img'])assert(markup.includes(token));assert(!markup.includes('<img src=x'));ex('toggleAutoExpanded(7)');assert(!q('#aListSign').innerHTML.includes('auto-details'));
+    for(const token of ['aria-expanded="true"','命令后','归属当前账号：当前账号（default）','有效窗口：单任务窗口 08:00–12:00','上次执行：','失败','实际回复：','错误：','原始详情（排错用）','&lt;img'])assert(markup.includes(token));assert(!markup.includes('<img src=x'));ex('toggleAutoExpanded(7)');assert(!q('#aListSign').innerHTML.includes('auto-details'));
   });
   await test('缺上次结果有效窗口与全局标记的旧任务兼容，成功0/1与字符串安全',async()=>{
     app.cardTask.last_result=null;ex('toggleAutoExpanded(7)');assert(q('#aListSign').innerHTML.includes('上次执行结果：暂无记录'));
@@ -2774,6 +2774,28 @@ async function test(name,fn){
     assert(js.includes("onclick=\"cfShotOpen('${esc(u)}')\"")||js.includes("cfShotOpen('${esc(u)}')"),'缩略图要绑定页内弹窗而不是新标签页');
     assert(html.includes('.cf-lightbox{'),'要有弹窗样式');
     assert(js.includes('cfShotLabel(u)'),'缩略图要有打开页/验证页/结果页标签');
+  });
+  await test('任务详情默认说人话，原始 JSON 折叠留作排错',async()=>{
+    const poem={kind:'signin',task:'稳健群签到',bot:'-1002304161402',mode:'poem_group',sent_messages:[1,2,3],first:'缇颜袜股豹两韃',second:'霞车虹軔日毂輶',final:'就位',poem_source:'library',reply:'签到成功',points:'2',box:'not_found',box_button:'',box_reply:'',deleted_messages:[1,2],delete_errors:[],command_delay:1.6,result_timeout:30,poem_box_wait:12,note:'诗词签到成功 · 积分 2'};
+    const poemText=ex('autoDetailHuman('+JSON.stringify(poem)+')');
+    assert(poemText.includes('诗词签到 · 稳健群签到'),'首行要写清是哪种签到、哪个任务');
+    assert(poemText.includes('「缇颜袜股豹两韃」'),'要直接写发出的诗句');
+    assert(poemText.includes('共 3 条')&&poemText.includes('1.6 秒'),'要写条数与间隔');
+    assert(poemText.includes('盲盒：等 12 秒'),'盲盒未命中要说明跳过');
+    assert(poemText.includes('删掉前两句，成功 2 条'),'收尾动作要说明');
+    assert(!poemText.includes('{')&&!poemText.includes('sent_messages'),'默认文案不能是 JSON');
+    const ka=ex('autoDetailHuman('+JSON.stringify({kind:'keepalive',task:'AskAah群发言',group:'@Ash_Universal',message:'1',delete_after:3,reason:'定时'})+')');
+    assert(ka.includes('@Ash_Universal')&&ka.includes('3 秒后自动删除')&&ka.includes('触发：定时'),'群发言要写清群、内容、删除与触发原因');
+    const emby=ex('autoDetailHuman('+JSON.stringify({kind:'signin',task:'Weemy',bot:'@EmbyYing_2_bot',command:'/start',reply:'签到成功',button:'✅ 每日签到',button_mode:'script',button_source:'fresh',clicks:1,captcha:'1',captcha_prompt:'签到验证 请计算：7 ÷ 7 = ?',command_delay:1.6,button_delay:2,image_action:'',image_button:''})+')');
+    assert(emby.includes('命令：/start')&&emby.includes('按钮：✅ 每日签到')&&emby.includes('验证题答案：1'),'按钮签到要写清命令、按钮与验证答案');
+    assert(emby.includes('命令后间隔：1.6 秒')&&emby.includes('按钮后间隔：2 秒'),'延时参数要带单位');
+    assert.strictEqual(ex('autoDetailHuman({error:"<b>x</b>"})'),'错误：<b>x</b>');
+    assert.strictEqual(ex('autoDetailHuman(null)'),'');
+    const raw=ex('autoLastRaw({last_result:{detail:{kind:"signin",mode:"poem_group"}}})');
+    assert(raw.includes('poem_group'),'原始详情要单独取，供折叠区展示');
+    assert.strictEqual(ex('autoLastRaw({last_result:{detail:"纯文本"}})'),'','纯文本详情已在正文，不重复折叠');
+    assert(html.includes('class="auto-raw"'),'原始详情要放在可展开的 details 里');
+    assert(html.includes('原始详情（排错用）'),'折叠标题要说明用途');
   });
   const declared=(fs.readFileSync(__filename,'utf8').match(/^\s*await test\(/gm)||[]).length;
   if(failures.length)throw new Error('前端回归失败 '+failures.length+' 项：'+failures.map(([n])=>n).join('；'));

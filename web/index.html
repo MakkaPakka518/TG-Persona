@@ -554,6 +554,12 @@ html[data-theme="light"] .ai-orb{color:var(--acc);background:radial-gradient(cir
 .auto-chevron{width:28px;color:var(--dim)}.auto-chevron[aria-expanded="true"]{transform:rotate(90deg)}
 .auto-details{border-top:1px solid var(--hair);padding:11px 12px;font-size:12px;overflow-wrap:anywhere}
 .auto-details .s{line-height:1.6;margin-bottom:6px}.auto-result{white-space:pre-wrap;line-height:1.6;margin:8px 0 0}
+.auto-raw{margin-top:8px}
+.auto-raw>summary{cursor:pointer;font-size:11px;color:var(--dim);list-style:none;display:inline-flex;align-items:center;gap:4px;padding:3px 0}
+.auto-raw>summary::-webkit-details-marker{display:none}
+.auto-raw>summary:before{content:"▸"}
+.auto-raw[open]>summary:before{content:"▾"}
+.auto-raw>pre{white-space:pre-wrap;font-size:11px;line-height:1.55;margin:6px 0 0;padding:9px;background:var(--panel2);border:1px solid var(--hair);border-radius:8px}
 .task-icon{width:32px;height:32px;flex:none;display:inline-flex;align-items:center;justify-content:center;border-radius:9px;background:var(--acc-soft);color:var(--acc);font-size:15px;font-weight:600;overflow:hidden}
 .task-icon img{width:100%;height:100%;object-fit:contain}.icon-preview .task-icon{width:46px;height:46px}
 .icon-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(94px,1fr));gap:8px;max-height:360px;overflow:auto;margin-top:10px}
@@ -6005,12 +6011,63 @@ function autoWindow(a){
   return (shared?'跟随统一 ':a.signin_independent?'独立任务窗口 ':'单任务窗口 ')+windows.map(item=>String(item[0]??'--')+'–'+String(item[1]??'--')).join(' + ');
 }
 function autoUnconfirmed(a){return a.status==='unconfirmed'||a.last_result?.status==='unconfirmed'||a.last_result?.detail?.status==='unconfirmed'}
+const AUTO_KIND_CN={signin:'签到',signin_poem:'诗词签到',keepalive:'群发言保号',scheduled_register:'定时注册',link_register:'链接注册',code_register:'验证码注册',custom:'自定义任务'};
+const AUTO_DETAIL_FIELDS=[['group','群',''],['bot','机器人',''],['command','命令',''],['button','按钮',''],['button_source','按钮来源',''],['clicks','点击次数',' 次'],['captcha','验证题答案',''],['captcha_prompt','验证题面',''],['recognition_mode','识别方式',''],['image_action','图片动作',''],['image_button','图片按钮',''],['command_delay','命令后间隔',' 秒'],['button_delay','按钮后间隔',' 秒'],['result_delay','判结果前延迟',' 秒'],['result_timeout','等回复上限',' 秒'],['refresh_buttons','刷新按钮',''],['points','积分',''],['box','盲盒',''],['box_button','盲盒按钮',''],['box_reply','盲盒回复',''],['first','上句',''],['second','下句',''],['final','触发词',''],['poem_source','诗库来源',''],['poem_box_wait','盲盒等待',' 秒'],['sent_messages','已发消息',''],['deleted_messages','已删消息',''],['delete_errors','删除失败',''],['stream_path','命中路径',''],['error','错误',''],['reason','原因','']];
+function autoDetailHuman(d){
+  if(d===undefined||d===null||d==='')return '';
+  if(typeof d!=='object')return '详情：'+String(d);
+  const has=v=>v!==undefined&&v!==null&&v!=='';
+  const used=new Set(['kind','task','reply','note','status']);
+  const out=[];const kind=String(d.kind||'');let kindCn=AUTO_KIND_CN[kind]||'';if(kind==='signin'&&String(d.mode||'')==='poem_group')kindCn='诗词签到';const title=[kindCn,has(d.task)?String(d.task):''].filter(Boolean).join(' · ');
+  if(title)out.push('方式：'+title+(has(d.bot)?(' · '+d.bot):''));
+  if(has(d.bot))used.add('bot');
+  if(kind==='signin'&&String(d.mode||'')==='poem_group'){
+    used.add('mode');['sent_messages','first','second','final','poem_source','command_delay','box','box_button','box_reply','poem_box_wait','deleted_messages','delete_errors'].forEach(k=>used.add(k));
+    const pair=[d.first,d.second].filter(has).map(x=>'「'+String(x)+'」');
+    const count=Array.isArray(d.sent_messages)?d.sent_messages.length:0;
+    if(pair.length)out.push('发诗：'+pair.join(' + ')+(count?('，共 '+count+' 条'):'')+(has(d.command_delay)?('，每条间隔 '+d.command_delay+' 秒'):'')+'，发完用「'+String(has(d.final)?d.final:'就位')+'」触发签到');
+    if(has(d.box)){
+      const box=String(d.box);
+      if(box==='not_found'||box==='none'||box===''||box==='missing')out.push('盲盒：'+(has(d.poem_box_wait)?('等 '+d.poem_box_wait+' 秒'):'等了一会儿')+'没等到我们发的盲盒消息，本次跳过领取');
+      else if(box==='clicked'||box==='ok'||box==='done')out.push('盲盒：已点「'+String(d.box_button||'盲盒')+'」'+(has(d.box_reply)?('，机器人回「'+String(d.box_reply)+'」'):''));
+      else out.push('盲盒：'+box);
+    }
+    const dels=Array.isArray(d.deleted_messages)?d.deleted_messages.length:0;
+    if(dels)out.push('收尾：发完删掉前两句，成功 '+dels+' 条');
+    const errs=Array.isArray(d.delete_errors)?d.delete_errors.length:0;
+    if(errs)out.push('有 '+errs+' 条没删掉，可到群里手动清理');
+  }
+  if(kind==='keepalive'){
+    ['group','message','delete_after','reason'].forEach(k=>used.add(k));
+    const msg=has(d.message)?('「'+String(d.message)+'」'):'一条内容';
+    out.push('发出：在 '+(has(d.group)?String(d.group):'指定群')+' 发 '+msg+(has(d.delete_after)&&Number(d.delete_after)>0?('，'+d.delete_after+' 秒后自动删除'):''));
+    if(has(d.reason))out.push('触发：'+String(d.reason));
+  }
+  const BUTTON_SOURCE_CN={fresh:'最新消息',history:'历史消息',cached:'缓存按钮'};
+  for(const [key,label,unit] of AUTO_DETAIL_FIELDS){
+    if(used.has(key)||!has(d[key]))continue;
+    if(key==='recognition_mode'&&String(d[key])==='none')continue;
+    if(key==='clicks'&&Number(d[key])===1)continue;
+    let v=d[key];
+    if(key==='button_source'&&BUTTON_SOURCE_CN[String(v)])v=BUTTON_SOURCE_CN[String(v)];
+    if(Array.isArray(v))v='共 '+v.length+' 条';
+    else if(typeof v==='object')v=JSON.stringify(v);
+    if(String(v)==='')continue;
+    out.push(label+'：'+String(v)+unit);
+  }
+  return out.join('\n');
+}
+function autoLastRaw(a){
+  const r=a.last_result;if(!r||typeof r!=='object')return '';
+  const d=r.detail;if(d===undefined||d===null||d===''||typeof d!=='object')return '';
+  try{return JSON.stringify(d,null,1)}catch(e){return ''}
+}
 function autoLastResult(a){
   const r=a.last_result;if(!r||typeof r!=='object')return '上次执行结果：暂无记录';
   const ts=typeof r.ts==='number'?fmt(r.ts):String(r.ts??'未知时间'),ok=r.ok===true||String(r.ok)==='1',pending=autoUnconfirmed(a);
-  let detail=r.detail==null?'':typeof r.detail==='string'?r.detail:JSON.stringify(r.detail);
   const reason=pending?(r.detail?.reason||r.detail?.error||r.reason||r.error||(typeof r.detail==='string'?r.detail:'')||'等待最终回复超时，结果仍未知'):'';
-  return '上次执行：'+ts+' · '+(pending?'待确认':ok?'成功':'失败')+'\n实际回复：'+String(r.reply??'（空回复）')+(reason?'\n待确认原因：'+String(reason)+'\n本日不自动重发，请先核对机器人实际结果。':'')+(detail?'\n详情：'+detail:'');
+  const body=autoDetailHuman(r.detail);
+  return '上次执行：'+ts+' · '+(pending?'待确认':ok?'成功':'失败')+'\n实际回复：'+String(r.reply??'（空回复）')+(reason?'\n待确认原因：'+String(reason)+'\n本日不自动重发，请先核对机器人实际结果。':'')+(body?'\n'+body:'');
 }
 let openedAutoIds=new Set();
 try{const saved=JSON.parse(sessionStorage.getItem('tgp_open_autos')||'null');if(saved?.account===selectedAccount&&Array.isArray(saved.ids))openedAutoIds=new Set(saved.ids.filter(Number.isSafeInteger))}catch(e){}
@@ -6930,7 +6987,7 @@ function renderAutoList(type){
         </div>
       </div>
 
-      ${open?`<div class="auto-details"><div class="s">${autoDesc(a)}</div><div class="s">归属当前账号：${esc(label)}（${esc(c.id)}）</div><div class="s">有效窗口：${esc(autoWindow(a))}</div><pre class="auto-result">${esc(autoLastResult(a))}</pre>${autoReplayResults.has(a.id)?`<pre class="auto-result">${esc(autoReplayResults.get(a.id))}</pre>`:''}${assistantBlock(a)}</div>`:''}
+      ${open?`<div class="auto-details"><div class="s">${autoDesc(a)}</div><div class="s">归属当前账号：${esc(label)}（${esc(c.id)}）</div><div class="s">有效窗口：${esc(autoWindow(a))}</div><div class="auto-result">${esc(autoLastResult(a))}</div>${autoLastRaw(a)?`<details class="auto-raw"><summary>原始详情（排错用）</summary><pre>${esc(autoLastRaw(a))}</pre></details>`:''}${autoReplayResults.has(a.id)?`<pre class="auto-result">${esc(autoReplayResults.get(a.id))}</pre>`:''}${assistantBlock(a)}</div>`:''}
       <div class="auto-actions">${action('replay',autoReplayBusy.has(a.id)?'回放中…':'只读试运行',autoReplayBusy.has(a.id)?'disabled':'')}${['scheduled_register','link_register','code_register'].includes(a.type)?action('test',autoTestBusy.has(a.id)?'测试中…':'测试流程',autoTestBusy.has(a.id)?'disabled':''):''}${action('toggle',a.enabled?'停用':'启用')}${action('edit','编辑')}${action('duplicate','复制')}${action('delete','删除')}</div>
     </div>`;
   }).join('');
