@@ -2767,6 +2767,14 @@ async function test(name,fn){
     assert(js.includes("t.auto?('自动 '"),'卡片要显示自动窗口');
     assert(html.includes('当天成功后不再重复'),'要说明当天不重复与重试规则');
   });
+  await test('CF 签到最近一次详情与页内看图',async()=>{
+    assert(html.includes('data-cf-action="detail"'),'任务卡要有「最近一次」按钮');
+    assert(js.includes('function cfDetailHtml('),'要能把最近一次结果渲染成详情块');
+    assert(js.includes('function cfShotOpen('),'截图点开要在页内弹窗');
+    assert(js.includes("onclick=\"cfShotOpen('${esc(u)}')\"")||js.includes("cfShotOpen('${esc(u)}')"),'缩略图要绑定页内弹窗而不是新标签页');
+    assert(html.includes('.cf-lightbox{'),'要有弹窗样式');
+    assert(js.includes('cfShotLabel(u)'),'缩略图要有打开页/验证页/结果页标签');
+  });
   const declared=(fs.readFileSync(__filename,'utf8').match(/^\s*await test\(/gm)||[]).length;
   if(failures.length)throw new Error('前端回归失败 '+failures.length+' 项：'+failures.map(([n])=>n).join('；'));
   if(count!==declared)throw new Error('前端回归只执行了 '+count+' 项，文件里共 '+declared+' 项，有用例被静默跳过');

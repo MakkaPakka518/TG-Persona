@@ -11895,6 +11895,10 @@ async def lifespan(app):
         data_migration.finish_startup_restore(BASE)
         _cleanup_migration_stages(startup=True)
         try:
+            _cf_prune_shots()
+        except Exception:  # noqa: BLE001
+            pass
+        try:
             if not _friends_path().exists():
                 _sync_friends_md()
         except Exception:
@@ -14649,7 +14653,12 @@ def _cf_payload():
         shots = item.get("shots") or []
         item["shot_urls"] = ["/api/cf/shot/%s" % name for name in shots]
         last[key] = item
-    return {"targets": _cf_targets(), "last": last, "env": cf_signin.env_status(),
+    targets = []
+    for target in _cf_targets():
+        row = dict(target)
+        row["last"] = last.get(target["id"]) or {}
+        targets.append(row)
+    return {"targets": targets, "last": last, "env": cf_signin.env_status(),
             "presets": cf_signin.PRESETS, "busy": _cf_guard().locked(),
             "queue": [{"id": key, "waiting": int(time.time() - ts)}
                       for key, ts in list(CF_QUEUE.items())],
@@ -14757,6 +14766,7 @@ async def _cf_run_worker(target, target_id, dry, emit, runtime=None):
                                "dry": dry, "day": today, "tries": tries,
                                "steps": job["steps"][-12:]}
             set_setting("cf_last", json.dumps(last, ensure_ascii=False))
+            _cf_prune_shots()
         except Exception:  # noqa: BLE001
             pass
         if not dry:
@@ -14782,6 +14792,30 @@ async def _cf_run_worker(target, target_id, dry, emit, runtime=None):
                     _write_cf_hit()
             except Exception as error:  # noqa: BLE001
                 log.warning("CF 签到写日志失败：%s", error)
+
+
+def _cf_prune_shots():
+    """只保留每个目标最近一次的截图，避免截图目录无限增长。"""
+    try:
+        keep = set()
+        for value in (_cf_last() or {}).values():
+            keep.update((value or {}).get("shots") or [])
+        if not CF_SHOTS.exists():
+            return 0
+        removed = 0
+        for path in CF_SHOTS.glob("cf-*.png"):
+            if path.name in keep:
+                continue
+            try:
+                path.unlink()
+                removed += 1
+            except OSError:
+                pass
+        if removed:
+            log.info("CF 签到清理旧截图 %d 张（每个目标只留最近一次）", removed)
+        return removed
+    except Exception:  # noqa: BLE001
+        return 0
 
 
 def _cf_force_stop(reason):

@@ -963,3 +963,22 @@ class CfShotRouteTests(unittest.TestCase):
         regex = load_backend()['CF_SHOT_RE']
         for name in ('../cf-20261201-093938-1-open.png', 'cf-2026-1-open.png', 'x.png', ''):
             self.assertFalse(regex.fullmatch(name), name)
+
+
+class ShotPruneTests(unittest.TestCase):
+    """截图只保留每个目标最近一次，避免目录无限增长。"""
+
+    def test_keeps_only_latest_per_target(self):
+        import pathlib
+        import tempfile
+        b = load_backend()
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ('cf-20261201-090000-1-open.png', 'cf-20261201-090001-3-result.png',
+                         'cf-20261201-091500-1-open.png'):
+                pathlib.Path(tmp, name).write_bytes(b'x')
+            b['CF_SHOTS'] = pathlib.Path(tmp)
+            b['_cf_last'] = lambda: {'a': {'shots': ['cf-20261201-091500-1-open.png']}}
+            removed = b['_cf_prune_shots']()
+            left = sorted(p.name for p in pathlib.Path(tmp).glob('*.png'))
+        self.assertEqual(removed, 2)
+        self.assertEqual(left, ['cf-20261201-091500-1-open.png'])

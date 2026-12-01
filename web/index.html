@@ -1732,6 +1732,17 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 .cf-shot{margin:0;text-align:center}.cf-shot img{width:104px;border-radius:8px;border:1px solid var(--hair);display:block}
 .cf-shot figcaption{font-size:11px;color:var(--dim);margin-top:4px}
 .cf-shot-miss{width:104px;height:64px;display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--dim);border:1px dashed var(--hair);border-radius:8px}
+.cf-shot img{cursor:zoom-in}
+.cf-detail{margin-top:10px;padding:10px;border:1px solid var(--hair);border-radius:10px;background:var(--soft)}
+.cf-detail.hidden{display:none}
+.cf-dhead{font-size:11px;color:var(--dim);margin-bottom:6px}
+.cf-dtext{font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-word;margin-bottom:8px}
+.cf-dshots{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.cf-dlog summary{font-size:11px;color:var(--dim);cursor:pointer}
+.cf-dstep{font-size:11px;line-height:1.6;color:var(--dim);white-space:pre-wrap;word-break:break-word}
+.cf-lightbox{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center;padding:16px}
+.cf-lightbox img{max-width:94vw;max-height:88vh;border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.5)}
+.cf-lightbox-x{position:fixed;top:14px;right:16px;width:38px;height:38px;border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;font-size:22px;line-height:1;cursor:pointer}
 .log-steps .lstep-v{font-size:12.5px;line-height:1.5;word-break:break-word;white-space:normal}
 .log-steps .lstep-raw{padding-left:0;display:block}
 .tb .tb-badge{position:absolute;top:4px;left:50%;margin-left:5px;min-width:16px;height:16px;padding:0 4px;
@@ -6228,9 +6239,11 @@ function renderCf(){
       <div class="auto-actions">
         <button type="button" class="ghost" data-cf-action="run" data-cf-id="${esc(t.id)}" ${cfBusy?'disabled':''}>立即签到</button>
         <button type="button" class="ghost" data-cf-action="probe" data-cf-id="${esc(t.id)}" ${cfBusy?'disabled':''}>只取地址</button>
+        <button type="button" class="ghost" data-cf-action="detail" data-cf-id="${esc(t.id)}" ${l.ts?'':'disabled'}>最近一次</button>
         <button type="button" class="ghost" data-cf-action="edit" data-cf-id="${esc(t.id)}">编辑</button>
         <button type="button" class="danger" data-cf-action="delete" data-cf-id="${esc(t.id)}">删除</button>
       </div>
+      <div class="cf-detail hidden" data-cf-detail="${esc(t.id)}">${cfDetailHtml(l)}</div>
     </div>`;
   }).join('');
   box.onclick=e=>{
@@ -6238,10 +6251,40 @@ function renderCf(){
     const id=btn.dataset.cfId,action=btn.dataset.cfAction;
     if(action==='run')runCf(id,false,btn);
     else if(action==='probe')runCf(id,true,btn);
+    else if(action==='detail')cfToggleDetail(id);
     else if(action==='edit')openCfForm(id);
     else if(action==='delete')delCfTarget(id);
   };
 }
+function cfDetailHtml(l){
+  l=l||{};
+  if(!l.ts)return '<div class="hint">这个目标还没有执行记录。</div>';
+  const head=(l.ok?'<span class="tag ok">成功</span>':'<span class="tag off">失败</span>')+
+    ' · '+esc(fmt(l.ts))+(l.tries?(' · 今天第 '+l.tries+' 次'):'')+(l.forced?' · 强制收尾':'');
+  const text=l.text?('<div class="cf-dtext">'+esc(String(l.text).slice(0,300))+'</div>'):'';
+  const urls=l.shot_urls||[];
+  const shots=urls.length?('<div class="cf-dshots">'+urls.map(u=>
+    `<figure class="cf-shot"><img src="${esc(u)}" alt="${cfShotLabel(u)}" loading="lazy" onclick="cfShotOpen('${esc(u)}')" onerror="cfShotFail(this)"><figcaption>${cfShotLabel(u)}</figcaption></figure>`
+  ).join('')+'</div>'):'<div class="hint">这次没有截图。</div>';
+  const steps=(l.steps||[]).map(x=>`<div class="cf-dstep">[${esc(String(x.t||''))}] ${esc(String(x.msg||''))}</div>`).join('');
+  return '<div class="cf-dhead">'+head+'</div>'+text+shots+(steps?('<details class="cf-dlog"><summary>执行步骤（'+l.steps.length+' 条）</summary>'+steps+'</details>'):'');
+}
+function cfToggleDetail(id){
+  const box=document.querySelector('[data-cf-detail="'+String(id).replace(/"/g,'')+'"]');
+  if(!box)return;
+  box.classList.toggle('hidden');
+}
+function cfShotOpen(url){
+  if(!url)return;
+  const old=$('#cfLightbox');if(old)old.remove();
+  const box=document.createElement('div');
+  box.id='cfLightbox';box.className='cf-lightbox';
+  box.innerHTML='<img src="'+esc(url)+'" alt="签到截图" onclick="event.stopPropagation()"><button type="button" class="cf-lightbox-x" onclick="this.parentNode.remove()">×</button>';
+  box.addEventListener('click',()=>box.remove());
+  document.body.appendChild(box);
+}
+function cfLightboxEsc(e){if(e.key==='Escape'){const box=$('#cfLightbox');if(box)box.remove()}}
+document.addEventListener('keydown',cfLightboxEsc);
 function openCfForm(id){
   const t=id?(cfData.targets||[]).find(x=>x.id===id):null;
   cfEditingId=id||null;
@@ -6436,7 +6479,7 @@ function renderCfRun(d){
   const shots=$('#cfRunShots');
   if(shots){
     const urls=d.shot_urls||[];
-    shots.innerHTML=urls.length?urls.map(u=>`<figure class="cf-shot"><a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="${cfShotLabel(u)}" loading="lazy" onerror="cfShotFail(this)"></a><figcaption>${cfShotLabel(u)}</figcaption></figure>`).join(''):'';
+    shots.innerHTML=urls.length?urls.map(u=>`<figure class="cf-shot"><img src="${esc(u)}" alt="${cfShotLabel(u)}" loading="lazy" onclick="cfShotOpen('${esc(u)}')" onerror="cfShotFail(this)"><figcaption>${cfShotLabel(u)}</figcaption></figure>`).join(''):'';
   }
 }
 function cfShotLabel(url){
