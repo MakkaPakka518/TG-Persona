@@ -18085,12 +18085,24 @@ async def clear_logs(body: dict = None):
     return {"ok": True, "deleted": n, "mode": "days", "days": int(days)}
 
 
+# 日志分类分组：几种抢注任务共用同一个「抢注」分类
+_LOG_GROUPS = {"grab": ("grabcodes", "scheduled_register", "link_register", "button_register",
+                        "code_register", "cc_register")}
+
+
+def _log_group_alias(kind: str) -> str:
+    for group, names in _LOG_GROUPS.items():
+        if kind == group or kind in names:
+            return group
+    return kind
+
+
 def _log_counts():
-    counts = {"reply": 0, "signin": 0, "scheduled_register": 0, "grabcodes": 0, "redpacket": 0, "custom": 0,
-              "keepalive": 0, "link_register": 0, "button_register": 0, "code_register": 0, "cc_register": 0,
-              "ai_flock": 0, "emby": 0}
+    counts = {"reply": 0, "signin": 0, "grab": 0, "redpacket": 0, "custom": 0,
+              "keepalive": 0, "ai_flock": 0, "emby": 0}
+    alias = {name: group for group, names in _LOG_GROUPS.items() for name in names}
     for r in get_account_db().execute("SELECT action, COUNT(*) c FROM hits GROUP BY action").fetchall():
-        k = "reply" if r["action"] in ("reply", "react", "both") else r["action"]
+        k = "reply" if r["action"] in ("reply", "react", "both") else alias.get(r["action"], r["action"])
         if k in counts:
             counts[k] += r["c"]
     try:
@@ -18103,7 +18115,7 @@ def _log_counts():
 @app.get("/api/logs")
 async def get_logs(n: int = 60, kind: str = "", q: str = "", before: int = 0):
     """kind: reply(关键词回复) / signin / emby(观看保活) / ...;留空=全部"""
-    kind = (kind or "").strip()
+    kind = _log_group_alias((kind or "").strip())
     if kind == "emby":
         limit = min(max(1, n), 200)
         where, params = "1=1", []
@@ -18134,7 +18146,10 @@ async def get_logs(n: int = 60, kind: str = "", q: str = "", before: int = 0):
         return {"hits": out, "counts": _log_counts(), "has_more": len(out) == limit}
     if kind == "reply":
         where, params = "action IN ('reply','react','both')", []
-    elif kind in ("signin", "scheduled_register", "grabcodes", "redpacket", "custom", "keepalive", "link_register", "button_register", "code_register", "cc_register", "ai_flock"):
+    elif kind in _LOG_GROUPS:
+        names = list(_LOG_GROUPS[kind])
+        where, params = "action IN (%s)" % ",".join("?" * len(names)), names
+    elif kind in ("signin", "redpacket", "custom", "keepalive", "ai_flock"):
         where, params = "action=?", [kind]
     else:
         where, params = "1=1", []

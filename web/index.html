@@ -3329,15 +3329,11 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       <button class="on" data-k="reply" onclick="pickLogKind('reply')">回复</button>
       <button data-k="anomaly" onclick="pickLogKind('anomaly')">异常</button>
       <button data-k="signin" onclick="pickLogKind('signin')">签到</button>
-      <button data-k="grabcodes" onclick="pickLogKind('grabcodes')">抢注</button>
+      <button data-k="grab" onclick="pickLogKind('grab')">抢注</button>
       <button data-k="redpacket" onclick="pickLogKind('redpacket')">红包</button>
       <button data-k="emby" onclick="pickLogKind('emby')">观看保活</button>
       <select id="logKindMore" class="log-more" aria-label="更多日志分类" onchange="if(this.value)pickLogKind(this.value)">
         <option value="">更多分类…</option>
-        <option value="scheduled_register" data-k="scheduled_register">定时抢注</option>
-        <option value="link_register" data-k="link_register">链接抢注</option>
-        <option value="button_register" data-k="button_register">按钮开注</option>
-        <option value="code_register" data-k="code_register">兑换码抢注</option>
         <option value="custom" data-k="custom">自定义</option>
         <option value="keepalive" data-k="keepalive">群聊</option>
         <option value="ai_flock" data-k="ai_flock">AI 水群</option>
@@ -12169,7 +12165,7 @@ async function delRule(id){if(!confirm('删除规则 #'+id+'?'))return;try{await
 
 // ---------- 日志 ----------
 let logKind='reply';
-const LOG_KINDS={reply:'回复',anomaly:'异常',game:'群游戏',emby:'观看保活',signin:'签到',scheduled_register:'定时抢注',link_register:'链接抢注',button_register:'按钮开注',code_register:'兑换码抢注',grabcodes:'抢注',redpacket:'红包',custom:'自定义',keepalive:'群聊',ai_flock:'AI 水群'};
+const LOG_KINDS={reply:'回复',anomaly:'异常',game:'群游戏',emby:'观看保活',signin:'签到',grab:'抢注',grabcodes:'抢注',scheduled_register:'抢注',link_register:'抢注',button_register:'抢注',code_register:'抢注',cc_register:'抢注',redpacket:'红包',custom:'自定义',keepalive:'群聊',ai_flock:'AI 水群'};
 function syncLogKindUI(){
   const buttons=[...document.querySelectorAll('#logSeg button')];
   buttons.forEach(b=>b.classList.toggle('on',b.dataset.k===logKind));

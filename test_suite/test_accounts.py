@@ -467,6 +467,23 @@ class AccountsTest(unittest.IsolatedAsyncioTestCase):
         empty = (await self.req('GET', '/api/ai/usage?days=14', 'default')).json()
         self.assertEqual(empty['features'], [])
 
+    async def test_logs_group_register_actions_into_grab(self):
+        aid = await self.create()
+        acts = ('scheduled_register', 'link_register', 'button_register', 'code_register', 'cc_register', 'grabcodes')
+        with use_runtime(self.rt(aid)):
+            for act in acts:
+                self.main.add_hit(act, True, chat_id='@x', content='hit-' + act)
+            self.main.add_hit('signin', True, chat_id='@x', content='hit-signin')
+        page = (await self.req('GET', '/api/logs?kind=grab', aid)).json()
+        self.assertEqual({h['action'] for h in page['hits']}, set(acts))
+        self.assertEqual(page['counts']['grab'], 6)
+        self.assertEqual(page['counts']['signin'], 1)
+        self.assertNotIn('scheduled_register', page['counts'])
+        legacy = (await self.req('GET', '/api/logs?kind=scheduled_register', aid)).json()
+        self.assertEqual({h['action'] for h in legacy['hits']}, set(acts))
+        exported = await self.req('GET', '/api/logs/export?kind=grab', aid)
+        self.assertIn('hit-grabcodes', exported.text)
+
     async def test_learning_status_is_account_local(self):
         aid=await self.create()
         with use_runtime(self.rt()):

@@ -167,12 +167,17 @@ async function test(name,fn){
     element('#gAll').listeners.click({target:{closest:()=>({dataset:{removeGroup:'-10012'}})}});
     assert.deepStrictEqual(calls.at(-1),['removeGroup','-10012']);
   });
-  await test('日志常用分类包含观看保活，其余走下拉',async()=>{
+  await test('日志常用分类：抢注合并成一项，其余走下拉',async()=>{
     const area=html.slice(html.indexOf('<div class="seg log-kinds" id="logSeg">'),html.indexOf('<div class="card" id="logList">'));
     assert(area.includes('data-k="emby"')&&area.includes('观看保活'));
-    assert(area.includes('id="logKindMore"')&&area.includes('<option value="scheduled_register"'));
-    assert(!area.includes('<button data-k="scheduled_register"'));
+    assert(area.includes('data-k="grab"')&&area.includes("pickLogKind('grab')"));
+    assert(area.includes('id="logKindMore"')&&area.includes('<option value="custom"'));
+    for(const k of ['scheduled_register','link_register','button_register','code_register','grabcodes'])assert(!area.includes('data-k="'+k+'"'),k);
     assert.strictEqual((html.match(/id="logMore"/g)||[]).length,1);
+    const kinds=js.slice(js.indexOf('const LOG_KINDS={'),js.indexOf('};',js.indexOf('const LOG_KINDS={'))+2);
+    assert(kinds.includes("grab:'抢注'"));
+    for(const k of ['scheduled_register','link_register','button_register','code_register','cc_register','grabcodes'])assert(kinds.includes(k+":'抢注'"),k);
+    assert(!/定时抢注|链接抢注|按钮开注|兑换码抢注/.test(kinds));
   });
   await test('群组统一列表筛选、ID搜索和批量入口存在',async()=>{
     const area=html.slice(html.indexOf('id="groupListCard"'),html.indexOf('<section id="tab-rules"'));
