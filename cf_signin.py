@@ -59,7 +59,7 @@ WEBAPP_UA = (
 )
 
 TARGET_FIELDS = ("id", "name", "bot", "start_cmd", "panel_kw", "btn_kw", "confirm", "success_kw",
-                 "auto", "run_at", "run_end")
+                 "auto", "auto_sign", "run_at", "run_end")
 
 DEFAULTS = {
     "name": "",
@@ -71,6 +71,7 @@ DEFAULTS = {
     "success_kw": "签到成功,今日已签到,已签到",
     "run_at": "08:30",
     "run_end": "09:00",
+    "auto_sign": False,
 }
 
 # 默认预置（只作为「填入示例」，不自动落库）
@@ -86,6 +87,21 @@ PRESETS = [
             "btn_kw": "签到",
             "confirm": "立即签到",
             "success_kw": "签到成功,今日已签到",
+            "auto_sign": False,
+        },
+    },
+    {
+        "key": "moonkk",
+        "label": "月饼推销员（EmbyGuard）",
+        "target": {
+            "name": "月饼推销员",
+            "bot": "@Moonkkbot",
+            "start_cmd": "/start",
+            "panel_kw": "用户面板,持有月饼",
+            "btn_kw": "签到",
+            "confirm": "",
+            "success_kw": "签到成功,今日已经签到,已经签到",
+            "auto_sign": True,
         },
     },
 ]
@@ -158,7 +174,10 @@ def normalize_target(raw, existing_id=""):
     row["start_cmd"] = _text(raw, "start_cmd", DEFAULTS["start_cmd"], 60)
     row["panel_kw"] = _text(raw, "panel_kw", DEFAULTS["panel_kw"], 120)
     row["btn_kw"] = _text(raw, "btn_kw", DEFAULTS["btn_kw"], 40)
-    row["confirm"] = _text(raw, "confirm", DEFAULTS["confirm"], 40)
+    row["auto_sign"] = bool(raw.get("auto_sign"))
+    # 自动签到型没有确认按钮，confirm 允许留空；其余站点仍兜底「立即签到」
+    row["confirm"] = (str(raw.get("confirm") or "").strip()[:40] if row["auto_sign"]
+                      else _text(raw, "confirm", DEFAULTS["confirm"], 40))
     row["success_kw"] = _text(raw, "success_kw", DEFAULTS["success_kw"], 200)
     row["auto"] = bool(raw.get("auto"))
     row["run_at"] = _clock_text(raw.get("run_at"), DEFAULTS["run_at"])
@@ -1092,6 +1111,29 @@ async def _page_text(page):
 
 SUCCESS_FALLBACK = ("签到成功", "已经签到", "已签到", "今日已签到")
 
+API_SKIP = ("challenges.cloudflare", "cdn-cgi", "google-analytics", "googletagmanager",
+            "cloudflareinsights", "sentry.io", "doubleclick")
+
+
+def _is_api_post(req):
+    """签到站点的提交接口：POST + xhr/fetch；跳过 CF 自己的挑战与统计上报。"""
+    try:
+        if str(getattr(req, "method", "") or "").upper() != "POST":
+            return False
+        url = str(getattr(req, "url", "") or "")
+        if not url or any(bad in url for bad in API_SKIP):
+            return False
+        kind = str(getattr(req, "resource_type", "") or "")
+        if kind and kind not in ("xhr", "fetch", "other"):
+            return False
+    except Exception:  # noqa: BLE001
+        return False
+    return True
+
+
+def _api_path(url):
+    return re.sub(r"^https?://[^/]+", "", str(url or ""))[:60]
+
 
 def _hit_success(text, target):
     """先按用户配的关键词，再兜底「已经签到」这类重复签到的提示（重复也算签到成功）。"""
@@ -1160,7 +1202,8 @@ async def _wait_clearance(page, log, timeout=75):
     return False
 
 
-async def _wait_confirm_ready(page, target, log, timeout=45, click_after=40, min_none=30):
+async def _wait_confirm_ready(page, target, log, timeout=45, click_after=40, min_none=30,
+                              need_button=True):
     """三种情况都伺候：自己就验证好了 / 要手动点勾 / 干脆没有验证。
 
     click_after 之前先纯等：Turnstile 接管后常要几十秒自己走完，过早去点勾
@@ -1174,6 +1217,8 @@ async def _wait_confirm_ready(page, target, log, timeout=45, click_after=40, min
     while time.monotonic() < deadline:
         state, detail = await _turnstile_state(page)
         enabled = await _confirm_enabled(page, confirm_text) or bool((await _any_confirm_button(page, target))[1])
+        if not need_button:
+            enabled = True  # 页面验证完自己提交，没有按钮可等
         if state == "ok":
             log("Turnstile 已通过（自动通过）")
             return True
@@ -1218,6 +1263,36 @@ async def _click_confirm(page, target, log):
     return False, ""
 
 
+async def _wait_auto_result(page, target, log, timeout=90):
+    """有些站（月饼推销员这种）验证一过页面自己就交卷，没有按钮可点：只盯结果文字。"""
+    started = time.monotonic()
+    deadline = started + timeout
+    text = ""
+    clicks = 0
+    noted_token = False
+    noted_fail = ""
+    while time.monotonic() < deadline:
+        text = await _page_text(page)
+        if _hit_success(text, target):
+            log("页面自己签完了（%d 秒）" % int(time.monotonic() - started))
+            return text
+        state, detail = await _turnstile_state(page)
+        if state == "fail" and detail and detail != noted_fail:
+            noted_fail = detail
+            log("Turnstile 提示：%s" % detail[:80])
+        if not noted_token:
+            token = await _turnstile_token(page)
+            if token:
+                noted_token = True
+                log("拿到 Turnstile token（%d 位），等页面自动提交" % len(token))
+        if clicks < 2 and (time.monotonic() - started) >= 25 and state in ("wait", "fail"):
+            if await _click_turnstile(page, log):
+                clicks += 1
+        await asyncio.sleep(2)
+    log("等了 %d 秒页面没给出签到结果" % timeout)
+    return text
+
+
 async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True):
     """页面已就绪后按四种情况走：自动通过 / 手动点勾 / 无验证 / 二次确认。"""
     ready = False
@@ -1237,7 +1312,8 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True):
                 shots.append(await _shot(page, shot_dir, "3-result"))
             return {"ok": True, "text": text[:400], "shots": shots}
 
-        ready = await _wait_confirm_ready(page, target, log, timeout=40)
+        ready = await _wait_confirm_ready(page, target, log, timeout=40,
+                                          need_button=not target.get("auto_sign"))
         if shot_dir:
             shots.append(await _shot(page, shot_dir, "2-turnstile"))
         if ready:
@@ -1253,15 +1329,15 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True):
     hits = []
 
     def _watch_req(req):
-        if "/checkin/verify" not in (req.url or ""):
+        if not _is_api_post(req):
             return
         try:
             data = req.post_data or ""
         except Exception:  # noqa: BLE001
             data = ""
         headers = req.headers or {}
-        log("签到请求：%d 字节，UA=%s，来源=%s，类型=%s"
-            % (len(data.encode("utf-8")), str(headers.get("user-agent") or "")[:40],
+        log("签到请求 %s：%d 字节，UA=%s，来源=%s，类型=%s"
+            % (_api_path(req.url), len(data.encode("utf-8")), str(headers.get("user-agent") or "")[:40],
                str(headers.get("origin") or "")[:40], str(headers.get("content-type") or "")[:30]))
         try:
             import json as _json
@@ -1273,14 +1349,14 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True):
     page.on("request", _watch_req)
 
     def _watch(resp):
-        if "/checkin/verify" not in (resp.url or ""):
+        if not _is_api_post(resp.request):
             return
         async def _grab():
             try:
                 body = await resp.text()
             except Exception:  # noqa: BLE001
                 body = "<无法读取>"
-            hits.append((resp.status, body[:200]))
+            hits.append((_api_path(resp.url), resp.status, body[:200]))
         try:
             asyncio.ensure_future(_grab())
         except Exception:  # noqa: BLE001
@@ -1289,7 +1365,7 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True):
     names = await _cookie_names(page)
     detail = await _clearance_domain(page)
     log("点签到前 Cookie：%s（cf_clearance 域：%s）" % (", ".join(names) if names else "无", detail or "无"))
-    if not await _clearance_value(page):
+    if not await _clearance_value(page) and not target.get("auto_sign"):
         if target.get("_need_clearance"):
             ok = await _wait_clearance(page, log, timeout=120)
             names = await _cookie_names(page)
@@ -1301,9 +1377,13 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True):
             await _wait_clearance(page, log, timeout=75)
             names = await _cookie_names(page)
             log("等完 Cookie：%s" % (", ".join(names) if names else "无"))
-    clicked, used = await _click_confirm(page, target, log)
-    await page.wait_for_timeout(3500)
-    text = await _page_text(page)
+    clicked, used = False, ""
+    if target.get("auto_sign"):
+        text = await _wait_auto_result(page, target, log)
+    else:
+        clicked, used = await _click_confirm(page, target, log)
+        await page.wait_for_timeout(3500)
+        text = await _page_text(page)
     if clicked and not _hit_success(text, target):
         for _ in (1, 2):
             for word in [w for w in ("确认", "确定", "好的", "继续", "去签到") if w != used]:
@@ -1347,8 +1427,8 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True):
             log("服务端拒绝但通行证在，多半是站点风控/频控，不是 CF")
     if "频繁" in text or "稍后重试" in text:
         log("站点返回频控：这次别再重试，隔一段时间再来")
-    for status, body in hits:
-        log("签到接口 %s：%s" % (status, body.replace("\n", " ")[:160]))
+    for path, status, body in hits:
+        log("签到接口 %s %s：%s" % (path, status, body.replace("\n", " ")[:160]))
     log("页面结果：%s" % text[:120])
     return {"ok": _hit_success(text, target), "text": text[:400], "shots": shots}
 
@@ -1441,8 +1521,15 @@ async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir
             except Exception:  # noqa: BLE001
                 pass
             log("Cookie：%s" % (", ".join(cookies) if cookies else "无（没有 cf_clearance）"))
-            if await _wait_confirm_ready(page, target, log, timeout=110):
-                log("验证已通过，开始点签到")
+            auto = bool(target.get("auto_sign"))
+            # 自动签到型没有按钮可等，判定阈值只要 30 秒；有按钮的站得给足渲染时间
+            if await _wait_confirm_ready(page, target, log, timeout=(45 if auto else 110),
+                                         need_button=not auto):
+                if auto:
+                    body = await _page_text(page)
+                    if len(body.strip()) < 20:
+                        raise RuntimeError("页面没渲染出内容，改走 Playwright 通道")
+                log("验证已通过，开始%s" % ("等页面自动签到" if auto else "点签到"))
                 return await _drive_page(page, url, target, log, shot_dir, shots, navigate=False)
             state, _ = await _turnstile_state(page)
             last_error = RuntimeError("Turnstile 没通过（状态 %s）" % state)
@@ -1467,7 +1554,7 @@ async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir
             except Exception:  # noqa: BLE001
                 pass
             shutil.rmtree(profile, ignore_errors=True)
-    raise RuntimeError("原生模式三次都没过验证：%s" % (str(last_error)[:80] if last_error else ""))
+    raise RuntimeError("原生模式都没过验证：%s" % (str(last_error)[:80] if last_error else ""))
 
 
 async def run_browser(url, target, proxy, log, shot_dir=None):

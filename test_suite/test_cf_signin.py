@@ -737,3 +737,92 @@ class NoFakePassTests(unittest.TestCase):
         source = Path('cf_signin.py').read_text(encoding='utf-8')
         self.assertIn('if target.get("_need_clearance"):', source)
         self.assertIn('等了 120 秒没拿到', source)
+
+
+class AutoSignTests(unittest.TestCase):
+    """验证完页面自己交卷的站（月饼推销员）：不点按钮，只等结果文字。"""
+
+    def test_flag_round_trips_and_allows_blank_confirm(self):
+        row = cf_signin.normalize_target({'bot': '@Moonkkbot', 'auto_sign': True, 'confirm': ''})
+        self.assertTrue(row['auto_sign'])
+        self.assertEqual(row['confirm'], '')
+        plain = cf_signin.normalize_target({'bot': '@Levildebot'})
+        self.assertFalse(plain['auto_sign'])
+        self.assertEqual(plain['confirm'], '立即签到')
+
+    def test_preset_exists(self):
+        presets = {item['key']: item['target'] for item in cf_signin.PRESETS}
+        self.assertIn('moonkk', presets)
+        self.assertEqual(presets['moonkk']['bot'], '@Moonkkbot')
+        self.assertTrue(presets['moonkk']['auto_sign'])
+
+    def test_api_post_filter(self):
+        def req(method, url, kind='xhr'):
+            return SimpleNamespace(method=method, url=url, resource_type=kind)
+
+        self.assertTrue(cf_signin._is_api_post(req('POST', 'https://x.y/checkin/verify')))
+        self.assertFalse(cf_signin._is_api_post(req('GET', 'https://x.y/checkin/verify')))
+        self.assertFalse(cf_signin._is_api_post(req('POST', 'https://challenges.cloudflare.com/turnstile')))
+        self.assertFalse(cf_signin._is_api_post(req('POST', 'https://x.y/a', 'image')))
+        self.assertEqual(cf_signin._api_path('https://x.y/checkin/verify?a=1')[:40],
+                         '/checkin/verify?a=1'[:40])
+
+    def test_ready_without_button(self):
+        import asyncio
+        from unittest import mock
+
+        async def go():
+            async def fake_state(page):
+                return 'none', ''
+
+            async def fake_token(page):
+                return ''
+
+            async def fake_any(page, target):
+                return '', None
+
+            async def fake_click(page, log):
+                return False
+
+            async def fake_enabled(page, text):
+                return False
+
+            with mock.patch.object(cf_signin, '_turnstile_state', fake_state), \
+                    mock.patch.object(cf_signin, '_turnstile_token', fake_token), \
+                    mock.patch.object(cf_signin, '_confirm_enabled', fake_enabled), \
+                    mock.patch.object(cf_signin, '_any_confirm_button', fake_any), \
+                    mock.patch.object(cf_signin, '_click_turnstile', fake_click), \
+                    mock.patch.object(cf_signin.asyncio, 'sleep', mock.AsyncMock()):
+                ok = await cf_signin._wait_confirm_ready(
+                    object(), {'confirm': '', 'auto_sign': True}, lambda *_: None,
+                    timeout=6, click_after=999, min_none=0, need_button=False)
+            self.assertTrue(ok)
+
+        asyncio.run(go())
+
+    def test_auto_result_returns_on_success_text(self):
+        import asyncio
+        from unittest import mock
+
+        async def go():
+            logs = []
+            texts = iter(['正在验证', '今日已经签到 当前余额 665'])
+
+            async def fake_text(page):
+                return next(texts)
+
+            async def fake_state(page):
+                return 'ok', ''
+
+            async def fake_token(page):
+                return 't' * 700
+
+            with mock.patch.object(cf_signin, '_page_text', fake_text), \
+                    mock.patch.object(cf_signin, '_turnstile_state', fake_state), \
+                    mock.patch.object(cf_signin, '_turnstile_token', fake_token), \
+                    mock.patch.object(cf_signin.asyncio, 'sleep', mock.AsyncMock()):
+                text = await cf_signin._wait_auto_result(object(), {}, logs.append, timeout=5)
+            self.assertIn('今日已经签到', text)
+            self.assertTrue(any('页面自己签完了' in item for item in logs))
+
+        asyncio.run(go())

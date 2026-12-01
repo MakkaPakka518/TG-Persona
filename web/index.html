@@ -2797,7 +2797,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <label for="cfBot">目标机器人</label><input type="text" id="cfBot" maxlength="40" placeholder="@Levildebot" required>
           <div class="flex">
             <div><label for="cfBtn">签到按钮关键词</label><input type="text" id="cfBtn" maxlength="40" value="签到" required></div>
-            <div><label for="cfConfirm">确认按钮文字</label><input type="text" id="cfConfirm" maxlength="40" value="立即签到" required></div>
+            <div><label for="cfConfirm">确认按钮文字</label><input type="text" id="cfConfirm" maxlength="40" value="立即签到" placeholder="留空=页面自己签到"></div>
           </div>
           <label for="cfPanel">面板关键词（逗号分隔，用于确认拿到的是功能面板）</label><input type="text" id="cfPanel" maxlength="120" value="请选择功能,用户面板">
           <label for="cfStart">开始命令</label><input type="text" id="cfStart" maxlength="60" value="/start">
@@ -2806,10 +2806,11 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <div><label>每天执行窗口(开始)</label><input type="text" id="cfRunAt" value="08:30" readonly onclick="openTimePicker('cfRunAt')"></div>
             <div><label>窗口(结束)</label><input type="text" id="cfRunEnd" value="09:00" readonly onclick="openTimePicker('cfRunEnd')"></div>
           </div>
+          <label class="check"><input type="checkbox" id="cfAutoSign"> 页面验证完自动签到（不用点确认按钮）</label>
           <label class="check"><input type="checkbox" id="cfAuto"> 每天在窗口内自动签到</label>
           <div class="hint">窗口内随机一个时刻执行，同一天固定、重启不漂移；当天成功后不再重复，失败最多再试 1 次。结束要晚于开始，不支持跨天。</div>
           <div class="hint">只对「签到按钮是打开小程序的 webview 按钮」有效；纯回调按钮的站用上面的「BOT 签到」。验证 token 一次性，失败请重跑一次，不要连点。</div>
-          <div class="flex" style="margin-top:14px"><button class="btn" type="submit">保存</button><button class="ghost" type="button" onclick="closeCfForm()">取消</button><button class="ghost" type="button" onclick="fillCfPreset()">填入 Levilde 示例</button></div>
+          <div class="flex" style="margin-top:14px"><button class="btn" type="submit">保存</button><button class="ghost" type="button" onclick="closeCfForm()">取消</button><button class="ghost" type="button" onclick="fillCfPreset(0)">Levilde 示例</button><button class="ghost" type="button" onclick="fillCfPreset(1)">月饼 示例</button></div>
         </form></div></div>
         <div id="cfRunBox" class="hidden" style="margin-top:12px">
           <div class="hint" id="cfRunHead" style="margin:0 0 6px"></div>
@@ -6233,14 +6234,15 @@ function openCfForm(id){
   $('#cfRunAt').value=t?(t.run_at||'08:30'):'08:30';
   $('#cfRunEnd').value=t?(t.run_end||'09:00'):'09:00';
   $('#cfAuto').checked=!!(t&&t.auto);
+  $('#cfAutoSign').checked=!!(t&&t.auto_sign);
   $('#af-cf').classList.add('show');
 }
 function closeCfForm(){
   const el=$('#af-cf');if(el)el.classList.remove('show');
   cfEditingId=null;
 }
-function fillCfPreset(){
-  const preset=(cfData.presets||[])[0];
+function fillCfPreset(index){
+  const preset=(cfData.presets||[])[index||0];
   if(!preset){toast('没有可用的示例',1);return}
   const t=preset.target||{};
   $('#cfName').value=t.name||'';
@@ -6253,6 +6255,7 @@ function fillCfPreset(){
   $('#cfRunAt').value=t.run_at||'08:30';
   $('#cfRunEnd').value=t.run_end||'09:00';
   $('#cfAuto').checked=!!t.auto;
+  $('#cfAutoSign').checked=!!t.auto_sign;
 }
 async function saveCfTarget(){
   const body={
@@ -6264,6 +6267,7 @@ async function saveCfTarget(){
     btn_kw:$('#cfBtn').value.trim(),
     confirm:$('#cfConfirm').value.trim(),
     success_kw:$('#cfSuccess').value.trim(),
+    auto_sign:$('#cfAutoSign').checked,
     run_at:$('#cfRunAt').value.trim()||'08:30',
     run_end:$('#cfRunEnd').value.trim()||'09:00',
     auto:$('#cfAuto').checked
