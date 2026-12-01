@@ -4,8 +4,8 @@
 
 从反代项目里剥离出来的「自动保活」逻辑，落进 TG Persona：
 - 身份层：固定 Client / Device / Version / UA / DeviceId，一台设备长期不变（防止刷爆 Emby 设备数）
-- 播放链路：探活 → 登录（token 缓存复用）→ 取片 → PlaybackInfo → 首段拉流校验 →
-  起播 → 10 秒心跳（前 1~2 跳起播缓冲、1~2 次快进）→ 停止 → 延迟清观看记录
+- 播放链路：探活 → 登录（token 缓存复用）→ 取片 → PlaybackInfo（多源按序校验）→
+  首段拉流校验 → 起播 → 10 秒心跳（前 1~2 跳起播缓冲、1~2 次快进）→ 停止 → 延迟清观看记录
 - 调度：队列 + 并发上限 + 失败不消耗间隔（默认 4 小时后重试）+ 连续 4 次失败熔断 12 小时
 - 自愈：进程重启时把残留的“正在播放”会话补发 Stopped 并清记录
 
@@ -1084,13 +1084,43 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                 step("正在获取播放地址", False, "PlaybackInfo POST/GET 均失败")
                 return {"ok": False, "msg": "无法获取播放链接", "reason": "session_failed",
                         "play_sec": 0, "bytes": 0, "item": state["item"]}
-            ms_id = info.get("media_source_id") or ""
             play_session = info.get("play_session_id") or ""
-            size_bytes = _as_int(info.get("size"))
-            bit_rate = _as_int(info.get("bitrate"))
             cap_mb = effective_cap_mb(account)
             cap_total = cap_mb * 1024 * 1024
 
+            # 5) 首段拉流校验：同一影片可能返回多个媒体源，按顺序找到第一个能播的；
+            # 全都失败才判不可播，避免首源失效时整次保活直接失败。
+            candidates = info.get("sources") or [info]
+            selected = None
+            ms_id = ""
+            container = ""
+            gate_bytes, gate_path = 0, ""
+            attempts = []
+            gate_limit = min(8 * 1024 * 1024, cap_total)
+            for index, candidate in enumerate(candidates, 1):
+                candidate_id = str(candidate.get("media_source_id") or "")
+                candidate_container = candidate.get("container") or ""
+                candidate_name = candidate.get("name") or ("媒体源 %d" % index)
+                got, status, path = await _pull(
+                    client, base, headers, token, state["item_id"],
+                    candidate_id or state["item_id"], 0, gate_limit, candidate_container)
+                if got > 0:
+                    selected = candidate
+                    ms_id, container = candidate_id, candidate_container
+                    gate_bytes, gate_path = got, path
+                    break
+                attempts.append("%s（HTTP %s）" % (candidate_name, status or "无响应"))
+                if index < len(candidates):
+                    steps.append({"name": "切换媒体源", "ok": True,
+                                  "detail": "%s 拉流失败，换下一个源（%d/%d）" % (
+                                      candidate_name, index + 1, len(candidates))})
+            if not selected:
+                step("视频加载中", False, "所有媒体源均未取到数据：%s" % "、".join(attempts))
+                return {"ok": False, "msg": "文件不可播（所有媒体源拉流校验失败），已中止会话上报",
+                        "reason": "not_playable", "play_sec": 0, "bytes": 0, "item": state["item"]}
+
+            size_bytes = _as_int(selected.get("size"))
+            bit_rate = _as_int(selected.get("bitrate"))
             play_sec = target_play_sec(duration_mode, dur, runtime_sec, bit_rate,
                                        cap_total, remaining_sec=budget_sec)
             step("规划本次观看", True, "%s：计划 %ss（%s）" % (
@@ -1108,23 +1138,16 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
             plan, plan_meta = build_plan(start_ticks, end_ticks, play_sec)
             state.update(play_sec=play_sec, start_ticks=start_ticks, end_ticks=end_ticks,
                          media_source_id=ms_id, play_session_id=play_session,
-                         cap=cap_bytes(size_bytes, bit_rate, play_sec, cap_mb))
+                         cap=cap_bytes(size_bytes, bit_rate, play_sec, cap_mb),
+                         bytes=gate_bytes, stream_path=gate_path)
             step("正在获取播放地址", True, "%s · 从 %s 开始播放（本次看 %ss）" % (
-                info.get("name") or "默认媒体源", fmt_pos(start_ticks), play_sec))
+                selected.get("name") or "默认媒体源", fmt_pos(start_ticks), play_sec))
 
-            # 5) 首段拉流校验：不可播就不上报会话，避免产生虚假观看
-            gate_bytes, gate_status, gate_path = await _pull(
-                client, base, headers, token, state["item_id"], ms_id or state["item_id"],
-                0, min(8 * 1024 * 1024, state["cap"]), info.get("container") or "")
-            if gate_bytes <= 0:
-                step("视频加载中", False, "stream → %s，未取到数据" % gate_status)
-                return {"ok": False, "msg": "文件不可播（拉流校验失败），已中止会话上报",
-                        "reason": "not_playable", "play_sec": 0, "bytes": 0, "item": state["item"]}
-            state["bytes"] = gate_bytes
-            state["stream_path"] = gate_path
             buffered = "已缓冲 %.1fMB" % (gate_bytes / 1048576.0)
             if gate_path and not gate_path.endswith("/stream"):
                 buffered += "（该站只放行 %s）" % gate_path.rsplit("/", 1)[-1]
+            if len(candidates) > 1 and selected is not candidates[0]:
+                buffered += "，已从首源切换到备用源"
             step("视频加载中", True, buffered)
 
             # 6) 起播
@@ -1172,7 +1195,7 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                     seg = min(SEGMENT_MB * 1024 * 1024, state["cap"] - state["bytes"])
                     got, status, used = await _pull(
                         client, base, headers, token, state["item_id"], ms_id or state["item_id"],
-                        state["bytes"], seg, info.get("container") or "",
+                        state["bytes"], seg, container,
                         state.get("stream_path") or "")
                     if used:
                         state["stream_path"] = used
@@ -1490,21 +1513,28 @@ async def _playback_info(client, base: str, headers: dict, token: str, user_id: 
             data = None
     if not data:
         return None
-    sources = data.get("MediaSources") or []
+    raw_sources = data.get("MediaSources") or []
+    sources = []
+    for raw in raw_sources:
+        if not isinstance(raw, dict):
+            continue
+        bit_rate = 0
+        for stream in (raw.get("MediaStreams") or []):
+            if str(stream.get("Type") or "").lower() == "video":
+                bit_rate = _as_int(stream.get("BitRate")) or bit_rate
+                break
+        if not bit_rate:
+            bit_rate = _as_int(raw.get("Bitrate"))
+        sources.append({"media_source_id": str(raw.get("Id") or ""),
+                        "name": str(raw.get("Name") or ""),
+                        "container": str(raw.get("Container") or ""),
+                        "size": _as_int(raw.get("Size")),
+                        "bitrate": bit_rate})
     source = sources[0] if sources else {}
-    bit_rate = 0
-    for stream in (source.get("MediaStreams") or []):
-        if str(stream.get("Type") or "").lower() == "video":
-            bit_rate = _as_int(stream.get("BitRate")) or bit_rate
-            break
-    if not bit_rate:
-        bit_rate = _as_int(source.get("Bitrate"))
-    return {"media_source_id": str(source.get("Id") or ""),
-            "play_session_id": str(data.get("PlaySessionId") or ""),
-            "name": str(source.get("Name") or ""),
-            "container": str(source.get("Container") or ""),
-            "size": _as_int(source.get("Size")),
-            "bitrate": bit_rate}
+    result = {"play_session_id": str(data.get("PlaySessionId") or ""),
+              "sources": sources}
+    result.update(source)
+    return result
 
 
 CONTAINER_HINTS = ("mp4", "mkv", "avi", "mov", "webm", "ts", "m4v", "flv", "wmv", "mpg", "mpeg")

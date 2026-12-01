@@ -26,8 +26,9 @@ class FakeEmby:
 
     def __init__(self, stream_status=206, login_ok=True, cached_token_valid=True,
                  play_session="ps-1", size=900 * 1024 * 1024, bitrate=8 * 1000 * 1000,
-                 items=None):
+                 items=None, media_sources=None, fail_sources=None):
         self.requests = []
+        self.bodies = []
         self.stream_status = stream_status
         self.login_ok = login_ok
         self.cached_token_valid = cached_token_valid
@@ -37,6 +38,10 @@ class FakeEmby:
         self.content = b"x" * (2 * 1024 * 1024)
         self.items = items if items is not None else [
             {"Id": "i1", "Name": "示例剧集", "RunTimeTicks": 30 * 60 * 10000000}]
+        self.media_sources = media_sources if media_sources is not None else [{
+            "Id": "ms1", "Name": "1080p", "Size": self.size,
+            "MediaStreams": [{"Type": "Video", "BitRate": self.bitrate}],}]
+        self.fail_sources = set(fail_sources or ())
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -44,6 +49,7 @@ class FakeEmby:
         body = b""
         if request.content:
             body = request.content
+            self.bodies.append((path, body.decode(errors="replace")))
         if path == "/emby/System/Info/Public":
             return httpx.Response(200, json={"ProductName": "Emby"})
         if path == "/emby/System/Info":
@@ -62,12 +68,11 @@ class FakeEmby:
         if path.endswith("/PlaybackInfo"):
             return httpx.Response(200, json={
                 "PlaySessionId": self.play_session,
-                "MediaSources": [{
-                    "Id": "ms1", "Name": "1080p", "Size": self.size,
-                    "MediaStreams": [{"Type": "Video", "BitRate": self.bitrate}],}]})
+                "MediaSources": self.media_sources})
         if "/Videos/" in path and path.endswith("/stream"):
-            if self.stream_status not in (200, 206):
-                return httpx.Response(self.stream_status)
+            source_id = request.url.params.get("MediaSourceId") or "ms1"
+            if self.stream_status not in (200, 206) or source_id in self.fail_sources:
+                return httpx.Response(404 if source_id in self.fail_sources else self.stream_status)
             return httpx.Response(206, content=self.content,
                                   headers={"Content-Range": "bytes 0-1/999"})
         if path == "/emby/Sessions/Playing":
@@ -357,6 +362,24 @@ class QuotaRunTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(paths.count("/emby/Sessions/Playing"), 1)
 
 
+class PlaybackInfoTests(unittest.IsolatedAsyncioTestCase):
+    async def test_returns_all_sources_in_order(self):
+        data = {"PlaySessionId": "ps-1", "MediaSources": [
+            {"Id": "ms1", "Name": "1080p", "Size": 900,
+             "MediaStreams": [{"Type": "Video", "BitRate": 8000000}]},
+            {"Id": "ms2", "Name": "720p", "Size": 400,
+             "MediaStreams": [{"Type": "Video", "BitRate": 4000000}]},
+        ]}
+        with patch.object(ka, "_json_call", AsyncMock(return_value={"data": data})):
+            info = await ka._playback_info(None, "https://emby.example.com", {}, "tok",
+                                           "u1", "i1", {"device_id": "d"})
+        self.assertEqual([s["media_source_id"] for s in info["sources"]], ["ms1", "ms2"])
+        self.assertEqual([s["name"] for s in info["sources"]], ["1080p", "720p"])
+        self.assertEqual(info["sources"][1]["bitrate"], 4000000)
+        self.assertEqual(info["media_source_id"], "ms1")
+        self.assertEqual(info["bitrate"], 8000000)
+
+
 class RunTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.db = make_db()
@@ -407,6 +430,60 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["reason"], "not_playable")
         paths = [p for _m, p, _q in self.fake.requests]
         self.assertNotIn("/emby/Sessions/Playing", paths)
+
+    async def test_falls_back_to_next_media_source(self):
+        account = account_row(self.db)
+        self.fake.media_sources = [
+            {"Id": "ms1", "Name": "1080p", "Size": 900 * 1024 * 1024,
+             "MediaStreams": [{"Type": "Video", "BitRate": 8 * 1000 * 1000}]},
+            {"Id": "ms2", "Name": "720p", "Size": 400 * 1024 * 1024,
+             "MediaStreams": [{"Type": "Video", "BitRate": 4 * 1000 * 1000}]},
+        ]
+        self.fake.fail_sources = {"ms1"}
+        result = await self._run(account)
+        self.assertTrue(result["ok"], result["msg"])
+        names = [s["name"] for s in result["steps"]]
+        self.assertIn("切换媒体源", names)
+        self.assertTrue(any("备用源" in s["detail"] for s in result["steps"]))
+        playing = [json.loads(body) for path, body in self.fake.bodies
+                   if path == "/emby/Sessions/Playing"]
+        self.assertEqual(len(playing), 1)
+        self.assertEqual(playing[0]["MediaSourceId"], "ms2")
+        progress = [json.loads(body) for path, body in self.fake.bodies
+                    if path == "/emby/Sessions/Playing/Progress"]
+        self.assertTrue(progress)
+        self.assertTrue(all(body["MediaSourceId"] == "ms2" for body in progress))
+
+    async def test_uses_first_source_when_all_sources_play(self):
+        account = account_row(self.db)
+        self.fake.media_sources = [
+            {"Id": "ms1", "Name": "1080p", "Size": 900 * 1024 * 1024,
+             "MediaStreams": [{"Type": "Video", "BitRate": 8 * 1000 * 1000}]},
+            {"Id": "ms2", "Name": "720p", "Size": 400 * 1024 * 1024,
+             "MediaStreams": [{"Type": "Video", "BitRate": 4 * 1000 * 1000}]},
+        ]
+        result = await self._run(account)
+        self.assertTrue(result["ok"], result["msg"])
+        self.assertNotIn("切换媒体源", [s["name"] for s in result["steps"]])
+        playing = [json.loads(body) for path, body in self.fake.bodies
+                   if path == "/emby/Sessions/Playing"]
+        self.assertEqual(playing[0]["MediaSourceId"], "ms1")
+
+    async def test_all_media_sources_unplayable_does_not_report_session(self):
+        account = account_row(self.db)
+        self.fake.media_sources = [
+            {"Id": "ms1", "Name": "1080p", "Size": 900 * 1024 * 1024},
+            {"Id": "ms2", "Name": "720p", "Size": 400 * 1024 * 1024},
+        ]
+        self.fake.fail_sources = {"ms1", "ms2"}
+        result = await self._run(account)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["reason"], "not_playable")
+        failed = [s for s in result["steps"] if s["name"] == "视频加载中"]
+        self.assertTrue(failed and "所有媒体源" in failed[-1]["detail"])
+        paths = [p for _m, p, _q in self.fake.requests]
+        self.assertNotIn("/emby/Sessions/Playing", paths)
+        self.assertEqual([s["name"] for s in result["steps"]].count("切换媒体源"), 1)
 
     async def test_clean_disabled_skips_userdata(self):
         account = account_row(self.db, clean_userdata=0)
