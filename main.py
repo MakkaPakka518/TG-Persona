@@ -14649,7 +14649,10 @@ def _cf_payload():
         item["shot_urls"] = ["/api/cf/shot/%s" % name for name in shots]
         last[key] = item
     return {"targets": _cf_targets(), "last": last, "env": cf_signin.env_status(),
-            "presets": cf_signin.PRESETS, "busy": _cf_guard().locked(), "run": _cf_run_snapshot()}
+            "presets": cf_signin.PRESETS, "busy": _cf_guard().locked(),
+            "queue": [{"id": key, "waiting": int(time.time() - ts)}
+                      for key, ts in list(CF_QUEUE.items())],
+            "run": _cf_run_snapshot()}
 
 
 @app.get("/api/cf")
@@ -14707,7 +14710,9 @@ async def _cf_run_worker(target, target_id, dry, emit, runtime=None):
             emit("使用账号：%s" % ((runtime.tg_state.get("me") or {}).get("username") or runtime.id))
             async with runtime.lifecycle():
                 with use_runtime(runtime):
-                    prepared = await cf_signin.prepare(runtime.client, target, emit, allow_click=not dry)
+                    prepared = await asyncio.wait_for(
+                        cf_signin.prepare(runtime.client, target, emit, allow_click=not dry),
+                        timeout=CF_PREPARE_TIMEOUT)
             job["url"] = str(prepared.get("url") or "")
             job["signed"] = bool(prepared.get("signed"))
             if prepared.get("direct"):
@@ -14726,9 +14731,9 @@ async def _cf_run_worker(target, target_id, dry, emit, runtime=None):
                     emit("上次缺通行证被拒，这次先等 cf_clearance 再点")
                 result = await asyncio.wait_for(
                     cf_signin.run_browser(prepared["url"], target, proxy, emit, shot_dir=str(CF_SHOTS)),
-                    timeout=420)
+                    timeout=CF_RUN_TIMEOUT)
     except asyncio.TimeoutError:
-        emit("超时：浏览器流程超过 420 秒")
+        emit("超时：这一步超过 %d 秒，已中止" % CF_RUN_TIMEOUT)
         result = {"ok": False, "text": "执行超时", "shots": []}
     except Exception as error:  # noqa: BLE001
         emit("失败：%s" % str(error))
@@ -14736,8 +14741,9 @@ async def _cf_run_worker(target, target_id, dry, emit, runtime=None):
     finally:
         shots = [name for name in (result.get("shots") or []) if name]
         job["shots"] = shots
-        job["text"] = str(result.get("text") or "")[:400]
-        job["ok"] = bool(result.get("ok"))
+        forced = str(job.pop("forced", "") or "")
+        job["text"] = (forced or str(result.get("text") or ""))[:400]
+        job["ok"] = False if forced else bool(result.get("ok"))
         job["running"] = False
         job["finished"] = int(time.time())
         try:
@@ -14754,6 +14760,46 @@ async def _cf_run_worker(target, target_id, dry, emit, runtime=None):
             pass
 
 
+def _cf_force_stop(reason):
+    """卡死兜底：结束当前任务、取消后台协程、清掉残留浏览器，别让它占着锁。"""
+    job = _cf_run_state()
+    job["forced"] = str(reason)
+    if job.get("running"):
+        job["running"] = False
+        job["ok"] = False
+        job["text"] = str(reason)[:300]
+        job["finished"] = int(time.time())
+        steps = job.setdefault("steps", [])
+        steps.append({"t": time.strftime("%H:%M:%S"), "msg": str(reason)[:300]})
+        if len(steps) > 400:
+            del steps[:100]
+    task = globals().get("_cf_task")
+    if task is not None and not task.done():
+        try:
+            task.cancel()
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        cf_signin.sweep_stale_chrome()
+    except Exception:  # noqa: BLE001
+        pass
+    return job
+
+
+async def _cf_watchdog(target_id, task):
+    """独立看门狗：任务再久也不许无限占着，到点强杀并留痕。"""
+    started = time.monotonic()
+    while True:
+        await asyncio.sleep(10)
+        job = _cf_run_state()
+        if job.get("id") != target_id or not job.get("running") or task.done():
+            return
+        if time.monotonic() - started >= CF_HARD_TIMEOUT:
+            _cf_force_stop("超过 %d 秒没结束，判定卡死，已强制收尾" % CF_HARD_TIMEOUT)
+            log.warning("CF 签到卡死强制收尾：%s", target_id)
+            return
+
+
 def _cf_start(target, dry, runtime=None):
     """重置运行态并把签到交给后台任务；路由和定时都用这一个入口。"""
     job = _cf_run_state()
@@ -14767,22 +14813,66 @@ def _cf_start(target, dry, runtime=None):
         if len(steps) > 400:
             del steps[:100]
 
-    asyncio.create_task(_cf_run_worker(target, target["id"], dry, emit, runtime))
+    task = asyncio.create_task(_cf_run_worker(target, target["id"], dry, emit, runtime))
+    globals()["_cf_task"] = task
+    asyncio.create_task(_cf_watchdog(target["id"], task))
     return job
+
+
+def _cf_start(target, dry, runtime=None):
+    """重置运行态并把签到交给后台任务；路由和定时都用这一个入口。"""
+    job = _cf_run_state()
+    job.update({"running": True, "id": target["id"], "dry": dry, "ok": None, "steps": [],
+                "text": "", "url": "", "signed": False, "shots": [],
+                "started": int(time.time()), "finished": 0})
+
+    def emit(message):
+        steps = job["steps"]
+        steps.append({"t": time.strftime("%H:%M:%S"), "msg": str(message)[:300]})
+        if len(steps) > 400:
+            del steps[:100]
+
+    task = asyncio.create_task(_cf_run_worker(target, target["id"], dry, emit, runtime))
+    globals()["_cf_task"] = task
+    asyncio.create_task(_cf_watchdog(target["id"], task))
+    return job
+
+
+def _cf_mark_skip(target_id, reason):
+    """排队等不到：记一笔跳过，面板能看见原因，也计入当天次数。"""
+    last = _cf_last()
+    today = now_local().strftime("%Y-%m-%d")
+    prev = last.get(target_id) or {}
+    tries = int(prev.get("tries") or 0) + 1 if prev.get("day") == today else 1
+    last[target_id] = {"ts": int(time.time()), "ok": False, "text": str(reason)[:400],
+                       "shots": prev.get("shots") or [], "dry": False, "day": today,
+                       "tries": tries, "skipped": True,
+                       "steps": (prev.get("steps") or [])[-8:]}
+    try:
+        set_setting("cf_last", json.dumps(last, ensure_ascii=False))
+    except Exception:  # noqa: BLE001
+        pass
 
 
 CF_RETRY_GAP = 900         # 自动签到失败后 15 分钟再试
 CF_MAX_TRIES = 2           # 一天最多自动试 2 次
+CF_PREPARE_TIMEOUT = 60    # 取小程序地址这一段的上限
+CF_RUN_TIMEOUT = 300       # 单次浏览器流程上限：5 分钟签不下来基本就是签不了
+CF_HARD_TIMEOUT = 300      # 整个任务超过 5 分钟判定卡死，强杀收尾
+CF_QUEUE = {}              # target_id -> 开始排队的时间戳（只用于面板显示，不设额外上限）
 
 
 def cf_schedule_tick():
     """每分钟看一眼：到点的目标自动签一次。窗口内落点固定，重启不漂移。"""
     if get_runtime() is None:
         return
-    if _cf_guard().locked():
-        return
-    if _cf_run_state()["running"]:
-        return
+    job = _cf_run_state()
+    # 卡死自检：上一个跑超时了就先收尾，别让整天的排期都堵在它身上
+    started = int(job.get("started") or 0)
+    if job.get("running") and started and (time.time() - started) > CF_HARD_TIMEOUT:
+        _cf_force_stop("上一个任务超过 %d 秒没结束，已强制收尾" % CF_HARD_TIMEOUT)
+        job = _cf_run_state()
+    busy = _cf_guard().locked() or bool(job.get("running"))
     current = now_local()
     today = current.strftime("%Y-%m-%d")
     nowm = current.hour * 60 + current.minute
@@ -14800,7 +14890,14 @@ def cf_schedule_tick():
             if (int(time.time()) - int(rec.get("ts") or 0)) < CF_RETRY_GAP:
                 continue
         if nowm < cf_signin.plan_minute(target, today):
+            CF_QUEUE.pop(target["id"], None)
             continue
+        if busy:
+            # 到点了但上一个还没跑完：排队等它结束。上一个最多 CF_HARD_TIMEOUT 秒必被强杀，
+            # 所以排队是有界的；这里只记开始时间给面板显示，不做额外跳过。
+            CF_QUEUE.setdefault(target["id"], time.time())
+            continue
+        CF_QUEUE.pop(target["id"], None)
         try:
             _cf_start(target, False)
             log.info("CF 签到到点自动执行：%s", target.get("name") or target.get("bot"))

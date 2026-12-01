@@ -518,15 +518,23 @@ class CfScheduleTickTests(unittest.TestCase):
         def strftime(self, fmt):
             return '2026-12-02'
 
-    def _run(self, targets, last, nowm):
+    def _run(self, targets, last, nowm, running=False, started=0, busy=False, queue=None,
+             forced=None):
         from unittest import mock
+        self.queue = dict(queue or {})
+        self.skipped = []
+        state = {'running': running, 'started': started, 'id': 'prev'}
+        guard = self._Guard() if not busy else type('G', (), {'locked': lambda self: True})()
         with mock.patch.dict(self.globals, {
             'get_runtime': lambda: object(),
-            '_cf_guard': self._Guard,
-            '_cf_run_state': lambda: {'running': False},
+            '_cf_guard': (lambda: guard),
+            '_cf_run_state': lambda: state,
             'now_local': lambda: self._Now(nowm // 60, nowm % 60),
             '_cf_targets': lambda: targets,
             '_cf_last': lambda: last,
+            'CF_QUEUE': self.queue,
+            'CF_HARD_TIMEOUT': 300,
+            '_cf_force_stop': lambda reason: forced.append(reason) if forced is not None else None,
             '_cf_start': lambda target, dry, runtime=None: self.started.append(target['id']),
         }):
             self.tick()
@@ -570,6 +578,37 @@ class CfScheduleTickTests(unittest.TestCase):
                       'ts': int(_time.time()) - 3600, 'tries': 1}}
         self._run([row], old, 12 * 60)
         self.assertEqual(self.started, ['t1'])
+
+    def test_busy_target_queues_instead_of_starting(self):
+        row = cf_signin.normalize_target({'bot': '@Levildebot', 'auto': True,
+                                          'run_at': '08:00', 'run_end': '23:00'}, 't1')
+        self._run([row], {}, 12 * 60, busy=True)
+        self.assertEqual(self.started, [])
+        self.assertIn('t1', self.queue)
+
+    def test_busy_queue_cleared_once_idle(self):
+        row = cf_signin.normalize_target({'bot': '@Levildebot', 'auto': True,
+                                          'run_at': '08:00', 'run_end': '23:00'}, 't1')
+        self._run([row], {}, 12 * 60, busy=True)
+        self.assertIn('t1', self.queue)
+        self._run([row], {}, 12 * 60 + 1, busy=False)
+        self.assertNotIn('t1', self.queue)
+        self.assertEqual(self.started, ['t1'])
+
+    def test_stale_running_job_is_forced_stopped(self):
+        import time as _time
+        forced = []
+        row = cf_signin.normalize_target({'bot': '@Levildebot', 'auto': True,
+                                          'run_at': '08:00', 'run_end': '23:00'}, 't1')
+        self._run([row], {}, 12 * 60, running=True,
+                  started=int(_time.time()) - 999, forced=forced)
+        self.assertTrue(forced and '强制收尾' in forced[0])
+
+    def test_hard_timeout_is_five_minutes(self):
+        b = load_backend()
+        self.assertEqual(b['CF_RUN_TIMEOUT'], 300)
+        self.assertEqual(b['CF_HARD_TIMEOUT'], 300)
+        self.assertNotIn('CF_QUEUE_WAIT', b)
 
     def test_two_failures_give_up_for_today(self):
         import time as _time
