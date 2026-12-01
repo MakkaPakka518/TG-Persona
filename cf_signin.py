@@ -197,7 +197,7 @@ def normalize_target(raw, existing_id=""):
         raise ValueError("机器人用户名不合法")
     row["bot"] = bot
     row["start_cmd"] = _text(raw, "start_cmd", DEFAULTS["start_cmd"], 60)
-    row["panel_kw"] = _text(raw, "panel_kw", DEFAULTS["panel_kw"], 120)
+    row["panel_kw"] = str(raw.get("panel_kw") or "").strip()[:120]  # 空就是不做面板词校验，别替用户编
     row["btn_kw"] = _text(raw, "btn_kw", DEFAULTS["btn_kw"], 40)
     row["auto_sign"] = bool(raw.get("auto_sign"))
     # 自动签到型没有确认按钮，confirm 允许留空；其余站点仍兜底「立即签到」

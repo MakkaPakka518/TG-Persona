@@ -2813,10 +2813,10 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         <div class="autof" id="af-cf"><div class="autof-card"><div class="autof-head"><b>新增 / 编辑 CF 签到</b><button class="ghost" type="button" onclick="closeCfForm()">关闭</button></div><form onsubmit="saveCfTarget();return false">
           <label for="cfName">名称</label><input type="text" id="cfName" maxlength="60" placeholder="如: Levilde Luminia">
           <label for="cfBot">目标机器人</label><input type="text" id="cfBot" maxlength="40" placeholder="@Levildebot" required>
-          <label for="cfStart">1 · 开始命令（发给机器人的那条）</label><input type="text" id="cfStart" maxlength="60" value="/start">
-          <label for="cfPanel">2 · 面板确认关键词（收到这些字才算真拿到面板，逗号分隔）</label><input type="text" id="cfPanel" maxlength="120" value="请选择功能,用户面板">
-          <label for="cfBtn">3 · 签到按钮关键词（面板里点哪个按钮开小程序）</label><input type="text" id="cfBtn" maxlength="40" value="签到" required>
-          <label for="cfSuccess">成功关键词（逗号分隔）</label><input type="text" id="cfSuccess" maxlength="200" value="签到成功,今日已签到">
+          <label for="cfStart">1 · 开始命令（发给机器人的那条）</label><input type="text" id="cfStart" maxlength="60" placeholder="例如 /start">
+          <label for="cfPanel">2 · 面板确认关键词（收到这些字才算真拿到面板，逗号分隔）</label><input type="text" id="cfPanel" maxlength="120" placeholder="例如 用户面板,积分余额">
+          <label for="cfBtn">3 · 签到按钮关键词（面板里点哪个按钮开小程序）</label><input type="text" id="cfBtn" maxlength="40" placeholder="例如 签到" required>
+          <label for="cfSuccess">成功关键词（逗号分隔）</label><input type="text" id="cfSuccess" maxlength="200" placeholder="例如 签到成功,今日已签到">
           <div class="flex">
             <div><label>每天执行窗口(开始)</label><input type="text" id="cfRunAt" value="08:30" readonly onclick="openTimePicker('cfRunAt')"></div>
             <div><label>窗口(结束)</label><input type="text" id="cfRunEnd" value="09:00" readonly onclick="openTimePicker('cfRunEnd')"></div>
@@ -6244,14 +6244,14 @@ function openCfForm(id){
   cfEditingId=id||null;
   $('#cfName').value=t?t.name:'';
   $('#cfBot').value=t?t.bot:'';
-  $('#cfBtn').value=t?t.btn_kw:'签到';
-  $('#cfPanel').value=t?t.panel_kw:'请选择功能,用户面板';
-  $('#cfStart').value=t?t.start_cmd:'/start';
-  $('#cfSuccess').value=t?t.success_kw:'签到成功,今日已签到';
+  $('#cfBtn').value=t?(t.btn_kw||''):'';
+  $('#cfPanel').value=t?(t.panel_kw||''):'';
+  $('#cfStart').value=t?(t.start_cmd||''):'';
+  $('#cfSuccess').value=t?(t.success_kw||''):'';
   $('#cfRunAt').value=t?(t.run_at||'08:30'):'08:30';
   $('#cfRunEnd').value=t?(t.run_end||'09:00'):'09:00';
   $('#cfAuto').checked=!!(t&&t.auto);
-  cfStepData=cfStepsOf(t||{confirm:'立即签到'});
+  cfStepData=cfStepsOf(t||{});
   renderCfSteps();
   $('#af-cf').classList.add('show');
 }
@@ -6265,10 +6265,10 @@ function fillCfPreset(index){
   const t=preset.target||{};
   $('#cfName').value=t.name||'';
   $('#cfBot').value=t.bot||'';
-  $('#cfBtn').value=t.btn_kw||'签到';
-  $('#cfPanel').value=t.panel_kw||'请选择功能,用户面板';
-  $('#cfStart').value=t.start_cmd||'/start';
-  $('#cfSuccess').value=t.success_kw||'签到成功,今日已签到';
+  $('#cfBtn').value=t.btn_kw||'';
+  $('#cfPanel').value=t.panel_kw||'';
+  $('#cfStart').value=t.start_cmd||'';
+  $('#cfSuccess').value=t.success_kw||'';
   $('#cfRunAt').value=t.run_at||'08:30';
   $('#cfRunEnd').value=t.run_end||'09:00';
   $('#cfAuto').checked=!!t.auto;
@@ -6305,7 +6305,7 @@ function cfStepsOf(t){
   }
   if(out.length)return out;
   if(t.auto_sign)return [{type:'wait_cf',text:''},{type:'wait_result',text:''}];
-  return [{type:'wait_cf',text:''},{type:'click',text:String(t.confirm||'立即签到')},{type:'wait_result',text:''}];
+  return [{type:'wait_cf',text:''},{type:'click',text:String(t.confirm||'')},{type:'wait_result',text:''}];
 }
 function cfStepSvg(){return '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 7h8M8 12h8M8 17h8"/></svg>'}
 function renderCfSteps(){
@@ -6334,7 +6334,7 @@ function renderCfSteps(){
     const field=document.createElement('label');field.className='cf-step-field'+(step.type==='click'?'':' off');
     field.innerHTML='<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M5 6h14M12 6v12M9 18h6"/></svg>';
     const txt=document.createElement('input');txt.type='text';txt.className='cf-step-txt';
-    txt.maxLength=40;txt.placeholder='填这个按钮上的字，例如 立即签到';txt.value=step.text||'';
+    txt.maxLength=40;txt.placeholder='填这个按钮上的字';txt.value=step.text||'';
     txt.addEventListener('input',()=>{step.text=txt.value});
     field.appendChild(txt);
     body.appendChild(head);body.appendChild(field);
