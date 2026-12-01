@@ -1918,20 +1918,23 @@ async function test(name,fn){
     assert(!t.classList.contains('grid'));
   });
   await test('观看时长支持三种模式并在卡片显示周期累计',async()=>{
-    assert(html.includes('<select id="kaDurMode" onchange="kaDurModeSync()">'));
+    assert(html.includes('<select id="eDurMode" onchange="eDurModeSync()">'));
     for(const mode of ['bytes','range','quota'])assert(html.includes(`<option value="${mode}">`),'缺少模式 '+mode);
-    assert(html.includes('id="kaDurMin"')&&html.includes('id="kaDurMax"'));
-    assert(html.includes('id="kaQuotaDays"')&&html.includes('id="kaQuotaMin"'));
-    assert(html.includes('function kaDurModeSync()'));
+    assert(html.includes('id="eDurMin"')&&html.includes('id="eDurMax"'));
+    assert(html.includes('id="eQuotaDays"')&&html.includes('id="eQuotaMin"'));
+    assert(html.includes('function eDurModeSync()'));
     assert(html.includes('function embyDurationText(a)'));
     assert(html.includes('${esc(embyDurationText(a))}'),'账号卡要显示观看模式与累计');
     assert(html.includes("观看任务：${win} 天 ${target} 分钟 · 已看 ${watched.toFixed(1)} 分钟"));
-    assert(html.includes("duration_mode:$('#kaDurMode').value"));
-    assert(html.includes("dur_min_sec:Math.max(1,Number($('#kaDurMin').value)||3)*60"));
-    assert(html.includes("quota_days:Math.max(1,Number($('#kaQuotaDays').value)||14)"));
-    assert(html.includes('拉流上限填 0 表示跟随保活中心的全局值'),'账号表单要说明 0=跟随全局');
-    assert(html.includes("const cap=Number(a.stream_cap_mb||0);"));
-    assert(html.includes("return cap>0?cap+'MB':'跟随全局 '+(a.cap_mb_effective||'')+'MB';"));
+    assert(html.includes("duration_mode:$('#eDurMode').value"));
+    assert(html.includes("dur_min_sec:Math.max(1,Number($('#eDurMin').value)||3)*60"));
+    assert(html.includes("quota_days:Math.max(1,Number($('#eQuotaDays').value)||14)"));
+    assert(html.includes('拉流上限是这个任务自己的'),'账号表单要说明上限按任务设置');
+    // 全局设置只留并发和重试，不再有拉流上限 / 观看时长
+    assert(!html.includes('id="kaCapCfg"'),'全局不应再有默认拉流上限');
+    assert(!html.includes('id="kaDurMode"'),'全局不应再有观看时长设置');
+    assert(html.includes("const body={concurrency:Number($('#kaConc').value)||1,retry_hours:Number($('#kaRetry').value)||4}"));
+    assert(html.includes("return cap+'MB';"),'卡片直接显示任务自己的上限');
   });
   await test('观看保号最近执行与账号详情左对齐',async()=>{
     const code=slice('function renderEmbyAccounts(){','box.onclick=e=>');

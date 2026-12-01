@@ -56,17 +56,20 @@ BUILTIN_TEMPLATES = [
 ]
 WEB_CLIENTS = ("emby web", "emby theater", "emby for web", "web", "theater")
 
+# 拉流上限与观看时长都是「每个任务自己的事」，这里只留全局调度参数。
 DEFAULT_CONFIG = {
     "concurrency": 1,
     "retry_hours": 4,
-    "cap_mb": 400,
     "notify_mode": "all",           # all | fail | off
-    "duration_mode": "bytes",       # bytes 按流量 | range 按时长范围 | quota 累计时长任务
-    "dur_min_sec": 180,             # range 模式下限（秒）
-    "dur_max_sec": 300,             # range 模式上限（秒）
-    "quota_days": 14,               # quota 模式统计窗口（天）
-    "quota_minutes": 20,            # quota 模式窗口内目标分钟数
     "default_profile": dict(BUILTIN_PROFILE),
+}
+ACCOUNT_DEFAULTS = {
+    "stream_cap_mb": 400,           # 每个任务自己的拉流上限（20~1024MB）
+    "duration_mode": "bytes",       # bytes 按流量 | range 按时长范围 | quota 累计时长任务
+    "dur_min_sec": 180,
+    "dur_max_sec": 300,
+    "quota_days": 14,
+    "quota_minutes": 20,
 }
 
 DURATION_MODES = ("bytes", "range", "quota")
@@ -90,6 +93,9 @@ CREATE TABLE IF NOT EXISTS emby_accounts (
     mode TEXT NOT NULL DEFAULT 'play', enabled INTEGER NOT NULL DEFAULT 1,
     interval_days REAL NOT NULL DEFAULT 3, stream_cap_mb INTEGER NOT NULL DEFAULT 400,
     clean_userdata INTEGER NOT NULL DEFAULT 1, notify_mode TEXT NOT NULL DEFAULT 'all',
+    duration_mode TEXT NOT NULL DEFAULT 'bytes', dur_min_sec INTEGER NOT NULL DEFAULT 180,
+    dur_max_sec INTEGER NOT NULL DEFAULT 300, quota_days INTEGER NOT NULL DEFAULT 14,
+    quota_minutes INTEGER NOT NULL DEFAULT 20,
     next_run_at INTEGER NOT NULL DEFAULT 0, retry_at INTEGER NOT NULL DEFAULT 0,
     fail_count INTEGER NOT NULL DEFAULT 0, circuit_until INTEGER NOT NULL DEFAULT 0,
     last_run_at INTEGER NOT NULL DEFAULT 0, last_result TEXT NOT NULL DEFAULT '',
@@ -122,17 +128,57 @@ _ADVANCING: set = set()
 
 
 # ---------------------------------------------------------------- 基础工具
-def _migrate_cap_follow(db) -> None:
-    """旧版本每账号默认写死 400MB，导致全局调到 1024 也不生效；一次性改成跟随全局。"""
+_ACCOUNT_DURATION_COLS = (
+    ("duration_mode", "TEXT NOT NULL DEFAULT 'bytes'"),
+    ("dur_min_sec", "INTEGER NOT NULL DEFAULT 180"),
+    ("dur_max_sec", "INTEGER NOT NULL DEFAULT 300"),
+    ("quota_days", "INTEGER NOT NULL DEFAULT 14"),
+    ("quota_minutes", "INTEGER NOT NULL DEFAULT 20"),
+)
+
+
+def _ensure_account_duration_cols(db) -> None:
+    """老库补列：0 / 空串表示沿用全局默认，不改变老账号既有行为。"""
     try:
-        row = db.execute("SELECT value FROM settings WHERE key='emby_cap_follow_v1'").fetchone()
-        if row:
-            return
-        db.execute("UPDATE emby_accounts SET stream_cap_mb=0 WHERE stream_cap_mb=400")
-        db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('emby_cap_follow_v1','1')")
+        have = {row[1] for row in db.execute("PRAGMA table_info(emby_accounts)").fetchall()}
+        for name, decl in _ACCOUNT_DURATION_COLS:
+            if name not in have:
+                db.execute("ALTER TABLE emby_accounts ADD COLUMN %s %s" % (name, decl))
         db.commit()
     except Exception:
-        log.warning("拉流上限迁移失败", exc_info=True)
+        log.warning("观看时长字段迁移失败", exc_info=True)
+
+
+def _migrate_per_task_config(db) -> None:
+    """1.44.0 起拉流上限与观看时长只存在账号上：把老版本存在全局的值一次性灌到每个任务。"""
+    try:
+        row = db.execute("SELECT value FROM settings WHERE key='emby_per_task_v1'").fetchone()
+        if row:
+            return
+        old = {}
+        old_row = db.execute("SELECT value FROM settings WHERE key='emby_ka_config'").fetchone()
+        if old_row and old_row["value"]:
+            try:
+                old = json.loads(old_row["value"]) or {}
+            except ValueError:
+                old = {}
+        mode = old.get("duration_mode")
+        if mode not in DURATION_MODES:
+            mode = ACCOUNT_DEFAULTS["duration_mode"]
+        lo = max(30, min(7200, _as_int(old.get("dur_min_sec"), ACCOUNT_DEFAULTS["dur_min_sec"])))
+        hi = max(lo, min(7200, _as_int(old.get("dur_max_sec"), ACCOUNT_DEFAULTS["dur_max_sec"])))
+        days = max(1, min(90, _as_int(old.get("quota_days"), ACCOUNT_DEFAULTS["quota_days"])))
+        minutes = max(1, min(600, _as_int(old.get("quota_minutes"),
+                                           ACCOUNT_DEFAULTS["quota_minutes"])))
+        cap = max(20, min(1024, _as_int(old.get("cap_mb"), ACCOUNT_DEFAULTS["stream_cap_mb"])))
+        # 时长字段全部由全局值接管；只有 0（旧的“跟随全局”）才改写拉流上限
+        db.execute("UPDATE emby_accounts SET duration_mode=?, dur_min_sec=?, dur_max_sec=?, "
+                   "quota_days=?, quota_minutes=?", (mode, lo, hi, days, minutes))
+        db.execute("UPDATE emby_accounts SET stream_cap_mb=? WHERE stream_cap_mb<=0", (cap,))
+        db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('emby_per_task_v1','1')")
+        db.commit()
+    except Exception:
+        log.warning("单任务配置迁移失败", exc_info=True)
 
 
 def _now() -> int:
@@ -146,7 +192,8 @@ def new_device_id() -> str:
 def init_schema(db) -> None:
     """建表 + 播种内置身份模板（幂等，不覆盖用户改过的自定义模板）"""
     db.executescript(SCHEMA_SQL)
-    _migrate_cap_follow(db)
+    _ensure_account_duration_cols(db)
+    _migrate_per_task_config(db)
     for key, name, client, version, device, ua in BUILTIN_TEMPLATES:
         db.execute(
             "INSERT OR IGNORE INTO emby_templates(key,name,client,version,device,ua,device_id,builtin) "
@@ -325,28 +372,29 @@ def cap_bytes(size_bytes: int, bit_rate: int, play_sec: int, cap_mb: int = 400) 
     return min(cap, hard)
 
 
-def effective_cap_mb(cfg: dict, account: dict) -> int:
-    """账号级上限：0 表示跟随全局；填了也只做「不超过全局」的收紧。"""
+def effective_cap_mb(account: dict) -> int:
+    """每个任务自己的拉流上限，20~1024MB，不再跟随全局。"""
     raw = _as_int(account.get("stream_cap_mb"), 0)
-    cap = cfg.get("cap_mb", 400) if raw <= 0 else min(cfg.get("cap_mb", 400), raw)
-    return max(20, min(1024, _as_int(cap, 400)))
+    if raw <= 0:
+        raw = ACCOUNT_DEFAULTS["stream_cap_mb"]
+    return max(20, min(1024, raw))
 
 
 def duration_mode_label(mode: str) -> str:
     return {"range": "按时长范围", "quota": "观看时长任务"}.get(mode, "按流量上限")
 
 
-def target_play_sec(mode: str, cfg: dict, runtime_sec: int, bit_rate: int,
+def target_play_sec(mode: str, dur: dict, runtime_sec: int, bit_rate: int,
                     cap_total: int, remaining_sec=None) -> int:
     """本次观看目标秒数：先按模式取期望值，再被片长和拉流上限压住，绝不超过片长。"""
     runtime = max(0, _as_int(runtime_sec))
     mode = mode if mode in DURATION_MODES else "bytes"
     if mode == "range":
-        lo = max(30, _as_int(cfg.get("dur_min_sec"), 180))
-        hi = max(lo, _as_int(cfg.get("dur_max_sec"), 300))
+        lo = max(30, _as_int(dur.get("dur_min_sec"), 180))
+        hi = max(lo, _as_int(dur.get("dur_max_sec"), 300))
         want = random.randint(lo, hi)
     elif mode == "quota":
-        want = _as_int(remaining_sec, 0) or _as_int(cfg.get("quota_minutes"), 20) * 60
+        want = _as_int(remaining_sec, 0) or _as_int(dur.get("quota_minutes"), 20) * 60
     else:
         bps = (bit_rate or 0) / 8.0
         want = int(cap_total / bps) if bps > 0 and cap_total > 0 else 600
@@ -417,16 +465,40 @@ def get_config(db) -> dict:
     cfg["default_profile"] = merged
     cfg["concurrency"] = max(1, min(3, _as_int(cfg.get("concurrency"), 1)))
     cfg["retry_hours"] = max(0.5, min(48, _as_float(cfg.get("retry_hours"), 4)))
-    cfg["cap_mb"] = max(20, min(1024, _as_int(cfg.get("cap_mb"), 400)))
     if cfg.get("notify_mode") not in ("all", "fail", "off"):
         cfg["notify_mode"] = "all"
-    if cfg.get("duration_mode") not in DURATION_MODES:
-        cfg["duration_mode"] = "bytes"
-    cfg["dur_min_sec"] = max(30, min(7200, _as_int(cfg.get("dur_min_sec"), 180)))
-    cfg["dur_max_sec"] = max(cfg["dur_min_sec"], min(7200, _as_int(cfg.get("dur_max_sec"), 300)))
-    cfg["quota_days"] = max(1, min(90, _as_int(cfg.get("quota_days"), 14)))
-    cfg["quota_minutes"] = max(1, min(600, _as_int(cfg.get("quota_minutes"), 20)))
     return cfg
+
+
+def account_duration(account: dict) -> dict:
+    """单个任务自己的观看时长配置（不再有全局默认）。"""
+    def pick(field: str, default: int, lo: int, hi: int) -> int:
+        raw = _as_int(account.get(field), 0)
+        if raw <= 0:
+            raw = default
+        return max(lo, min(hi, raw))
+
+    mode = str(account.get("duration_mode") or "")
+    if mode not in DURATION_MODES:
+        mode = ACCOUNT_DEFAULTS["duration_mode"]
+    lo = pick("dur_min_sec", ACCOUNT_DEFAULTS["dur_min_sec"], 30, 7200)
+    hi = pick("dur_max_sec", ACCOUNT_DEFAULTS["dur_max_sec"], 30, 7200)
+    if hi < lo:
+        lo, hi = hi, lo
+    return {"mode": mode, "dur_min_sec": lo, "dur_max_sec": hi,
+            "quota_days": pick("quota_days", ACCOUNT_DEFAULTS["quota_days"], 1, 90),
+            "quota_minutes": pick("quota_minutes", ACCOUNT_DEFAULTS["quota_minutes"], 1, 600)}
+
+
+def duration_columns(data: dict, base: dict = None) -> dict:
+    """把请求体里的观看时长字段规范化成待写库的列。"""
+    src = dict(base or {})
+    src.update({k: v for k, v in (data or {}).items() if k in
+                ("duration_mode", "dur_min_sec", "dur_max_sec", "quota_days", "quota_minutes")})
+    d = account_duration(src)
+    return {"duration_mode": d["mode"], "dur_min_sec": d["dur_min_sec"],
+            "dur_max_sec": d["dur_max_sec"], "quota_days": d["quota_days"],
+            "quota_minutes": d["quota_minutes"]}
 
 
 def save_config(db, patch: dict) -> dict:
@@ -435,22 +507,8 @@ def save_config(db, patch: dict) -> dict:
         cfg["concurrency"] = max(1, min(3, _as_int(patch.get("concurrency"), 1)))
     if "retry_hours" in patch:
         cfg["retry_hours"] = max(0.5, min(48, _as_float(patch.get("retry_hours"), 4)))
-    if "cap_mb" in patch:
-        cfg["cap_mb"] = max(20, min(1024, _as_int(patch.get("cap_mb"), 400)))
     if "notify_mode" in patch and patch.get("notify_mode") in ("all", "fail", "off"):
         cfg["notify_mode"] = patch["notify_mode"]
-    if "duration_mode" in patch and patch.get("duration_mode") in DURATION_MODES:
-        cfg["duration_mode"] = patch["duration_mode"]
-    if "dur_min_sec" in patch:
-        cfg["dur_min_sec"] = max(30, min(7200, _as_int(patch.get("dur_min_sec"), cfg["dur_min_sec"])))
-    if "dur_max_sec" in patch:
-        cfg["dur_max_sec"] = max(30, min(7200, _as_int(patch.get("dur_max_sec"), cfg["dur_max_sec"])))
-    if cfg["dur_max_sec"] < cfg["dur_min_sec"]:
-        cfg["dur_min_sec"], cfg["dur_max_sec"] = cfg["dur_max_sec"], cfg["dur_min_sec"]
-    if "quota_days" in patch:
-        cfg["quota_days"] = max(1, min(90, _as_int(patch.get("quota_days"), cfg["quota_days"])))
-    if "quota_minutes" in patch:
-        cfg["quota_minutes"] = max(1, min(600, _as_int(patch.get("quota_minutes"), cfg["quota_minutes"])))
     if isinstance(patch.get("default_profile"), dict):
         p = patch["default_profile"]
         ok, msg = validate_profile(p.get("client", ""), p.get("version", ""),
@@ -531,13 +589,14 @@ def list_accounts(db) -> List[dict]:
     out = []
     for row in rows:
         data = public_account(row)
-        data["duration_mode"] = cfg["duration_mode"]
-        data["duration"] = {"mode": cfg["duration_mode"], "min_sec": cfg["dur_min_sec"],
-                            "max_sec": cfg["dur_max_sec"], "quota_days": cfg["quota_days"],
-                            "quota_minutes": cfg["quota_minutes"]}
-        data["cap_mb_effective"] = effective_cap_mb(cfg, data)
-        data["quota"] = quota_progress(db, row["id"], cfg["quota_days"], cfg["quota_minutes"])
-        data["quota"]["mode"] = cfg["duration_mode"]
+        dur = account_duration(data)
+        data["duration_mode"] = dur["mode"]
+        data["duration"] = {"mode": dur["mode"], "min_sec": dur["dur_min_sec"],
+                            "max_sec": dur["dur_max_sec"], "quota_days": dur["quota_days"],
+                            "quota_minutes": dur["quota_minutes"]}
+        data["cap_mb_effective"] = effective_cap_mb(data)
+        data["quota"] = quota_progress(db, row["id"], dur["quota_days"], dur["quota_minutes"])
+        data["quota"]["mode"] = dur["mode"]
         out.append(data)
     return out
 
@@ -547,16 +606,16 @@ def get_account(db, account_id: int) -> Optional[dict]:
     return _row_dict(row)
 
 
-def _cap_payload(value, fallback: int) -> int:
-    """0 = 跟随全局；其他值 20~1024。"""
+def _cap_payload(value) -> int:
+    """每个任务自己的拉流上限：留空或 0 时用默认 400MB，取值收紧到 20~1024。"""
     if value in (None, ""):
-        return 0
+        return ACCOUNT_DEFAULTS["stream_cap_mb"]
     try:
         raw = int(float(value))
     except (TypeError, ValueError):
-        return 0
+        return ACCOUNT_DEFAULTS["stream_cap_mb"]
     if raw <= 0:
-        return 0
+        return ACCOUNT_DEFAULTS["stream_cap_mb"]
     return max(20, min(1024, raw))
 
 
@@ -569,13 +628,15 @@ def create_account(db, payload: dict) -> dict:
     template_key = str(payload.get("template_key") or "").strip()
     profile = _profile_from_payload(db, payload, template_key)
     interval = max(0.1, min(60, _as_float(payload.get("interval_days"), 3)))
-    cap_mb = _cap_payload(payload.get("stream_cap_mb"), get_config(db)["cap_mb"])
+    cap_mb = _cap_payload(payload.get("stream_cap_mb"))
+    dur = duration_columns(payload)
     now = _now()
     cur = db.execute(
         "INSERT INTO emby_accounts(name,base_url,username,password,api_key,user_id,access_token,"
         "client,device,version,ua,device_id,template_key,mode,enabled,interval_days,stream_cap_mb,"
-        "clean_userdata,notify_mode,next_run_at,created_at) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "clean_userdata,notify_mode,duration_mode,dur_min_sec,dur_max_sec,quota_days,quota_minutes,"
+        "next_run_at,created_at) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (name, base, str(payload.get("username") or "").strip()[:120],
          str(payload.get("password") or ""), str(payload.get("api_key") or "").strip()[:400],
          str(payload.get("user_id") or "").strip()[:120], "",
@@ -583,6 +644,8 @@ def create_account(db, payload: dict) -> dict:
          template_key, mode, 0 if payload.get("enabled") in (0, False, "0") else 1,
          interval, cap_mb, 0 if payload.get("clean_userdata") in (0, False, "0") else 1,
          payload.get("notify_mode") if payload.get("notify_mode") in ("all", "fail", "off") else "all",
+         dur["duration_mode"], dur["dur_min_sec"], dur["dur_max_sec"],
+         dur["quota_days"], dur["quota_minutes"],
          now if payload.get("enabled") not in (0, False, "0") else 0, now),
     )
     db.commit()
@@ -638,11 +701,14 @@ def update_account(db, account_id: int, payload: dict) -> dict:
     if "interval_days" in payload:
         changes["interval_days"] = max(0.1, min(60, _as_float(payload.get("interval_days"), 3)))
     if "stream_cap_mb" in payload:
-        changes["stream_cap_mb"] = _cap_payload(payload.get("stream_cap_mb"), 400)
+        changes["stream_cap_mb"] = _cap_payload(payload.get("stream_cap_mb"))
     if "clean_userdata" in payload:
         changes["clean_userdata"] = 0 if payload.get("clean_userdata") in (0, False, "0") else 1
     if "notify_mode" in payload and payload.get("notify_mode") in ("all", "fail", "off"):
         changes["notify_mode"] = payload["notify_mode"]
+    if any(k in payload for k in ("duration_mode", "dur_min_sec", "dur_max_sec",
+                                  "quota_days", "quota_minutes")):
+        changes.update(duration_columns(payload, dict(row)))
 
     profile_fields = ("client", "version", "device", "ua", "device_id", "template_key")
     if payload.get("template_key"):
@@ -984,11 +1050,11 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                     "steps": steps, "reason": "auth_failed"}
 
         # 3~8) 观看：单部（流量 / 时长范围）或连续多部凑够累计时长（quota）
-        duration_mode = cfg.get("duration_mode") or "bytes"
+        dur = account_duration(account)
+        duration_mode = dur["mode"]
         quota = None
         if duration_mode == "quota":
-            quota = quota_progress(db, account["id"], cfg.get("quota_days", 14),
-                                   cfg.get("quota_minutes", 20))
+            quota = quota_progress(db, account["id"], dur["quota_days"], dur["quota_minutes"])
             step("查看观看时长任务", True, "%d 天内已看 %.1f / %d 分钟" % (
                 quota["days"], quota["watched_sec"] / 60.0, quota["target_sec"] // 60))
             if quota["remaining_sec"] <= 0:
@@ -1022,10 +1088,10 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
             play_session = info.get("play_session_id") or ""
             size_bytes = _as_int(info.get("size"))
             bit_rate = _as_int(info.get("bitrate"))
-            cap_mb = effective_cap_mb(cfg, account)
+            cap_mb = effective_cap_mb(account)
             cap_total = cap_mb * 1024 * 1024
 
-            play_sec = target_play_sec(duration_mode, cfg, runtime_sec, bit_rate,
+            play_sec = target_play_sec(duration_mode, dur, runtime_sec, bit_rate,
                                        cap_total, remaining_sec=budget_sec)
             step("规划本次观看", True, "%s：计划 %ss（%s）" % (
                 duration_mode_label(duration_mode), play_sec, fmt_pos(play_sec * 10000000)))

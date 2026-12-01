@@ -185,19 +185,41 @@ class RhythmTests(unittest.TestCase):
 
 
 class DurationTests(unittest.TestCase):
-    def test_config_defaults_and_validation(self):
+    def test_global_config_has_no_cap_or_duration(self):
         db = make_db()
         cfg = ka.get_config(db)
-        self.assertEqual(cfg["duration_mode"], "bytes")
-        self.assertLessEqual(cfg["dur_min_sec"], cfg["dur_max_sec"])
-        cfg = ka.save_config(db, {"duration_mode": "range", "dur_min_sec": 300, "dur_max_sec": 120})
-        self.assertEqual(cfg["duration_mode"], "range")
-        self.assertLessEqual(cfg["dur_min_sec"], cfg["dur_max_sec"])
-        cfg = ka.save_config(db, {"duration_mode": "乱写"})
-        self.assertEqual(cfg["duration_mode"], "range")
-        cfg = ka.save_config(db, {"quota_days": 200, "quota_minutes": 9999})
-        self.assertEqual(cfg["quota_days"], 90)
-        self.assertEqual(cfg["quota_minutes"], 600)
+        for key in ("cap_mb", "duration_mode", "dur_min_sec", "dur_max_sec",
+                    "quota_days", "quota_minutes"):
+            self.assertNotIn(key, cfg)
+        # 老客户端仍传这些字段也不会写进全局
+        ka.save_config(db, {"cap_mb": 1024, "duration_mode": "quota",
+                            "quota_days": 21})
+        cfg = ka.get_config(db)
+        for key in ("cap_mb", "duration_mode", "quota_days"):
+            self.assertNotIn(key, cfg)
+
+    def test_duration_is_per_account(self):
+        db = make_db()
+        first = account_row(db, name="任务A", duration_mode="range",
+                            dur_min_sec=600, dur_max_sec=900)
+        second = account_row(db, name="任务B", duration_mode="quota", quota_days=21,
+                             quota_minutes=20)
+        third = account_row(db, name="任务C")
+        a = ka.account_duration(first)
+        self.assertEqual((a["mode"], a["dur_min_sec"], a["dur_max_sec"]),
+                         ("range", 600, 900))
+        b = ka.account_duration(second)
+        self.assertEqual((b["mode"], b["quota_days"], b["quota_minutes"]), ("quota", 21, 20))
+        c = ka.account_duration(third)
+        self.assertEqual((c["mode"], c["dur_min_sec"], c["dur_max_sec"]), ("bytes", 180, 300))
+        # 反着填自动对调；越界收紧
+        ka.update_account(db, first["id"], {"dur_min_sec": 3000, "dur_max_sec": 60})
+        fixed = ka.account_duration(ka.get_account(db, first["id"]))
+        self.assertLessEqual(fixed["dur_min_sec"], fixed["dur_max_sec"])
+        listed = {a["name"]: a for a in ka.list_accounts(db)}
+        self.assertEqual(listed["任务B"]["duration_mode"], "quota")
+        self.assertEqual(listed["任务B"]["duration"]["quota_days"], 21)
+        self.assertEqual(listed["任务A"]["duration_mode"], "range")
 
     def test_target_never_exceeds_runtime(self):
         cfg = {"dur_min_sec": 600, "dur_max_sec": 900, "quota_minutes": 20}
@@ -238,31 +260,43 @@ class DurationTests(unittest.TestCase):
         self.assertEqual(q["runs"], 2)
         self.assertEqual(q["pct"], 75)
 
-    def test_account_cap_follows_global(self):
+    def test_cap_is_per_account(self):
         db = make_db()
-        ka.save_config(db, {"cap_mb": 1024})
-        follow = account_row(db, name="跟随")
-        explicit = account_row(db, name="写死", stream_cap_mb=400)
-        cfg = ka.get_config(db)
-        self.assertEqual(ka.effective_cap_mb(cfg, follow), 1024)
-        self.assertEqual(ka.effective_cap_mb(cfg, explicit), 400)
+        big = account_row(db, name="大流量", stream_cap_mb=1024)
+        small = account_row(db, name="小流量", stream_cap_mb=300)
+        self.assertEqual(ka.effective_cap_mb(big), 1024)
+        self.assertEqual(ka.effective_cap_mb(small), 300)
         listed = {a["name"]: a for a in ka.list_accounts(db)}
-        self.assertEqual(listed["跟随"]["cap_mb_effective"], 1024)
-        self.assertEqual(listed["写死"]["cap_mb_effective"], 400)
-        self.assertIn("quota", listed["跟随"])
+        self.assertEqual(listed["大流量"]["cap_mb_effective"], 1024)
+        self.assertEqual(listed["小流量"]["cap_mb_effective"], 300)
+        self.assertIn("quota", listed["大流量"])
+        # 空值 / 0 落到默认 400，不再有“跟随全局”
+        ka.update_account(db, small["id"], {"stream_cap_mb": 0})
+        self.assertEqual(ka.effective_cap_mb(ka.get_account(db, small["id"])), 400)
 
-    def test_old_accounts_migrate_to_follow_global_once(self):
+    def test_old_global_config_migrates_into_each_account_once(self):
         db = make_db()
         account = account_row(db)
-        db.execute("UPDATE emby_accounts SET stream_cap_mb=400 WHERE id=?", (account["id"],))
-        db.execute("DELETE FROM settings WHERE key='emby_cap_follow_v1'")
+        db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('emby_ka_config',?)",
+                   ('{"cap_mb": 1024, "duration_mode": "quota", "quota_days": 21, '
+                    '"quota_minutes": 30}',))
+        db.execute("UPDATE emby_accounts SET stream_cap_mb=0, duration_mode='', "
+                   "dur_min_sec=0, dur_max_sec=0, quota_days=0, quota_minutes=0 WHERE id=?",
+                   (account["id"],))
+        db.execute("DELETE FROM settings WHERE key='emby_per_task_v1'")
         db.commit()
         ka.init_schema(db)
-        self.assertEqual(ka.get_account(db, account["id"])["stream_cap_mb"], 0)
-        # 用户后来明确改成 400，不会被再次覆盖
-        ka.update_account(db, account["id"], {"stream_cap_mb": 400})
+        row = ka.get_account(db, account["id"])
+        self.assertEqual(row["stream_cap_mb"], 1024)
+        self.assertEqual(row["duration_mode"], "quota")
+        self.assertEqual(row["quota_days"], 21)
+        self.assertEqual(row["quota_minutes"], 30)
+        # 迁移只跑一次，之后用户改成什么就保持什么
+        ka.update_account(db, account["id"], {"stream_cap_mb": 500, "quota_days": 7})
         ka.init_schema(db)
-        self.assertEqual(ka.get_account(db, account["id"])["stream_cap_mb"], 400)
+        row = ka.get_account(db, account["id"])
+        self.assertEqual(row["stream_cap_mb"], 500)
+        self.assertEqual(row["quota_days"], 7)
 
 
 class QuotaRunTests(unittest.IsolatedAsyncioTestCase):
@@ -283,9 +317,8 @@ class QuotaRunTests(unittest.IsolatedAsyncioTestCase):
             return await ka.run_keepalive(self.db, account, key="test")
 
     async def test_quota_switches_to_next_item_when_short(self):
-        ka.save_config(self.db, {"duration_mode": "quota", "quota_days": 21,
-                                 "quota_minutes": 5, "cap_mb": 1024})
-        account = account_row(self.db)
+        account = account_row(self.db, duration_mode="quota", quota_days=21,
+                              quota_minutes=5, stream_cap_mb=1024)
         with patch.object(ka.random, "choice", side_effect=lambda seq: seq[0]):
             result = await self._run(account)
         self.assertTrue(result["ok"], result["msg"])
@@ -298,9 +331,8 @@ class QuotaRunTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("21 天累计", result["msg"])
 
     async def test_quota_skips_when_goal_reached(self):
-        ka.save_config(self.db, {"duration_mode": "quota", "quota_days": 7,
-                                 "quota_minutes": 20, "cap_mb": 1024})
-        account = account_row(self.db)
+        account = account_row(self.db, duration_mode="quota", quota_days=7,
+                              quota_minutes=20, stream_cap_mb=1024)
         self.db.execute("INSERT INTO emby_runs(account_id,ok,msg,item,play_sec,bytes,steps_json,finished_at) "
                         "VALUES(?,?,?,?,?,?,?,?)",
                         (account["id"], 1, "ok", "片", 20 * 60, 0, "[]", int(time.time()) - 3600))
@@ -314,9 +346,8 @@ class QuotaRunTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("/emby/Sessions/Playing", paths)
 
     async def test_single_run_still_capped_by_runtime(self):
-        ka.save_config(self.db, {"duration_mode": "range", "dur_min_sec": 600,
-                                 "dur_max_sec": 900, "cap_mb": 1024})
-        account = account_row(self.db)
+        account = account_row(self.db, duration_mode="range", dur_min_sec=600,
+                              dur_max_sec=900, stream_cap_mb=1024)
         with patch.object(ka.random, "choice", side_effect=lambda seq: seq[0]):
             result = await self._run(account)
         self.assertTrue(result["ok"], result["msg"])
