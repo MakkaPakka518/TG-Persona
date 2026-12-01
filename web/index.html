@@ -896,6 +896,20 @@ label.custom-check input{width:20px;height:20px;flex:none}
 .custom-step-summary{font-size:12px;line-height:1.6;color:var(--sub);margin:0 0 10px;overflow-wrap:anywhere}
 .field-hint{font-size:11px;line-height:1.55;color:var(--sub);margin:5px 0 0;overflow-wrap:anywhere}
 .value-chips{display:flex;gap:6px;flex-wrap:wrap;margin:7px 0 4px}.value-chips button{min-height:34px!important;padding:4px 9px!important;font-size:11px;border-radius:8px}
+.cf-steps{display:grid;gap:8px;margin-top:8px}
+.cf-step{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:start;padding:9px 10px;border:1px solid var(--hair2);border-radius:10px;background:rgba(6,25,20,.22)}
+.cf-step.dragging{opacity:.55;border-color:var(--acc-border,var(--hair2));box-shadow:0 8px 20px rgba(0,0,0,.4)}
+.cf-step-grab{display:flex;align-items:center;justify-content:center;width:20px;height:30px;color:var(--dim);cursor:grab;touch-action:none;border-radius:6px}
+.cf-step-grab:active{cursor:grabbing;color:var(--sub)}
+.cf-step-body{min-width:0;display:grid;gap:6px}
+.cf-step-head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center}
+.cf-step-no{font-size:11px;color:var(--dim);min-width:10px;text-align:right}
+.cf-step select,.cf-step input{min-width:0;font-size:13px}
+.cf-step-x{display:flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:1px solid var(--hair2);border-radius:8px;background:transparent;color:var(--dim);cursor:pointer}
+.cf-step-x:hover{color:var(--sub);border-color:var(--acc-border,var(--hair2))}
+.cf-step-txt.off{display:none}
+.cf-addmenu{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.cf-addmenu .ghost{flex:0 0 auto;padding-inline:12px}
 .custom-step-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}.custom-step-actions button{min-width:0;padding-inline:6px}
 .custom-template-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:stretch}
 #stepCards:empty{display:none}#stepCards>.empty{margin-top:8px}
@@ -2795,10 +2809,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         <div class="autof" id="af-cf"><div class="autof-card"><div class="autof-head"><b>新增 / 编辑 CF 签到</b><button class="ghost" type="button" onclick="closeCfForm()">关闭</button></div><form onsubmit="saveCfTarget();return false">
           <label for="cfName">名称</label><input type="text" id="cfName" maxlength="60" placeholder="如: Levilde Luminia">
           <label for="cfBot">目标机器人</label><input type="text" id="cfBot" maxlength="40" placeholder="@Levildebot" required>
-          <div class="flex">
-            <div><label for="cfBtn">签到按钮关键词</label><input type="text" id="cfBtn" maxlength="40" value="签到" required></div>
-            <div><label for="cfConfirm">确认按钮文字</label><input type="text" id="cfConfirm" maxlength="40" value="立即签到" placeholder="留空=页面自己签到"></div>
-          </div>
+          <label for="cfBtn">面板上的按钮关键词（Telegram 面板里点哪个）</label><input type="text" id="cfBtn" maxlength="40" value="签到" required>
           <label for="cfPanel">面板关键词（逗号分隔，用于确认拿到的是功能面板）</label><input type="text" id="cfPanel" maxlength="120" value="请选择功能,用户面板">
           <label for="cfStart">开始命令</label><input type="text" id="cfStart" maxlength="60" value="/start">
           <label for="cfSuccess">成功关键词（逗号分隔）</label><input type="text" id="cfSuccess" maxlength="200" value="签到成功,今日已签到">
@@ -2806,9 +2817,10 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <div><label>每天执行窗口(开始)</label><input type="text" id="cfRunAt" value="08:30" readonly onclick="openTimePicker('cfRunAt')"></div>
             <div><label>窗口(结束)</label><input type="text" id="cfRunEnd" value="09:00" readonly onclick="openTimePicker('cfRunEnd')"></div>
           </div>
-          <label for="cfFlow">流程步骤（| 分隔，顺序按站点实际来）</label><input type="text" id="cfFlow" maxlength="200" placeholder="wait_cf|click:立即签到|wait_result">
-          <div class="hint">wait_cf=等人机验证；click:文字=点页面上的按钮；wait_result=等签到结果。Levilde：wait_cf|click:立即签到|wait_result；B站：click:签到|wait_cf|wait_result；月饼：wait_cf|wait_result。留空则按「自动签到」开关和老字段推断。</div>
-          <label class="check"><input type="checkbox" id="cfAutoSign"> 页面验证完自动签到（不用点确认按钮）</label>
+          <label>流程步骤（从上到下依次执行，长按左侧手柄拖动排序）</label>
+          <div id="cfSteps" class="cf-steps"></div>
+          <div class="flex" style="gap:8px;margin-top:8px"><button class="ghost" type="button" onclick="cfStepAddMenu()">＋ 添加步骤</button></div>
+          <div class="hint" id="cfStepHint">等人机验证=等 Turnstile 过；点击按钮=点页面上的那个按钮；等签到结果=盯成功关键词。月饼这类验证完自己签到的站，把「点击按钮」删掉即可。</div>
           <label class="check"><input type="checkbox" id="cfAuto"> 每天在窗口内自动签到</label>
           <div class="hint">窗口内随机一个时刻执行，同一天固定、重启不漂移；当天成功后不再重复，失败最多再试 1 次。结束要晚于开始，不支持跨天。</div>
           <div class="hint">只对「签到按钮是打开小程序的 webview 按钮」有效；纯回调按钮的站用上面的「BOT 签到」。验证 token 一次性，失败请重跑一次，不要连点。</div>
@@ -6229,15 +6241,14 @@ function openCfForm(id){
   $('#cfName').value=t?t.name:'';
   $('#cfBot').value=t?t.bot:'';
   $('#cfBtn').value=t?t.btn_kw:'签到';
-  $('#cfConfirm').value=t?t.confirm:'立即签到';
   $('#cfPanel').value=t?t.panel_kw:'请选择功能,用户面板';
   $('#cfStart').value=t?t.start_cmd:'/start';
   $('#cfSuccess').value=t?t.success_kw:'签到成功,今日已签到';
   $('#cfRunAt').value=t?(t.run_at||'08:30'):'08:30';
   $('#cfRunEnd').value=t?(t.run_end||'09:00'):'09:00';
   $('#cfAuto').checked=!!(t&&t.auto);
-  $('#cfAutoSign').checked=!!(t&&t.auto_sign);
-  $('#cfFlow').value=t?(t.flow||''):'';
+  cfStepData=cfStepsOf(t||{confirm:'立即签到'});
+  renderCfSteps();
   $('#af-cf').classList.add('show');
 }
 function closeCfForm(){
@@ -6251,15 +6262,134 @@ function fillCfPreset(index){
   $('#cfName').value=t.name||'';
   $('#cfBot').value=t.bot||'';
   $('#cfBtn').value=t.btn_kw||'签到';
-  $('#cfConfirm').value=t.confirm||'立即签到';
   $('#cfPanel').value=t.panel_kw||'请选择功能,用户面板';
   $('#cfStart').value=t.start_cmd||'/start';
   $('#cfSuccess').value=t.success_kw||'签到成功,今日已签到';
   $('#cfRunAt').value=t.run_at||'08:30';
   $('#cfRunEnd').value=t.run_end||'09:00';
   $('#cfAuto').checked=!!t.auto;
-  $('#cfAutoSign').checked=!!t.auto_sign;
-  $('#cfFlow').value=t.flow||'';
+  cfStepData=cfStepsOf(t);
+  renderCfSteps();
+}
+// ---------- CF 签到流程步骤（长按手柄拖动排序，手感和自动化卡片一致） ----------
+var cfStepData=[];
+var CF_STEP_NAMES={wait_cf:'等人机验证',click:'点击按钮',wait_result:'等签到结果'};
+function cfStepsOf(t){
+  t=t||{};
+  const list=Array.isArray(t.steps)?t.steps:[];
+  const out=[];
+  for(const s of list){
+    if(!s||typeof s!=='object')continue;
+    const type=String(s.type||'');
+    if(type==='click'){const text=String(s.text||'').trim();if(text)out.push({type:'click',text})}
+    else if(type==='wait_cf'||type==='wait_result')out.push({type:type,text:''});
+  }
+  if(out.length)return out;
+  const flow=String(t.flow||'').trim();
+  if(flow){
+    for(const part of flow.split(/[|,，;；\n]+/)){
+      const seg=part.trim();if(!seg)continue;
+      const cut=seg.search(/[:：]/);
+      const head=(cut<0?seg:seg.slice(0,cut)).trim();
+      const arg=cut<0?'':seg.slice(cut+1).trim();
+      const map={wait_cf:'wait_cf',wait:'wait_cf',cf:'wait_cf',verify:'wait_cf','等人机验证':'wait_cf','验证':'wait_cf',
+                 click:'click','点':'click','点击':'click',wait_result:'wait_result',result:'wait_result','等签到结果':'wait_result','等结果':'wait_result'};
+      const type=map[head];
+      if(type==='click'){const text=arg||String(t.confirm||'');if(text)out.push({type:'click',text:text})}
+      else if(type)out.push({type:type,text:''});
+    }
+  }
+  if(out.length)return out;
+  if(t.auto_sign)return [{type:'wait_cf',text:''},{type:'wait_result',text:''}];
+  return [{type:'wait_cf',text:''},{type:'click',text:String(t.confirm||'立即签到')},{type:'wait_result',text:''}];
+}
+function cfStepSvg(){return '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 7h8M8 12h8M8 17h8"/></svg>'}
+function renderCfSteps(){
+  const box=$('#cfSteps');if(!box)return;
+  box.textContent='';
+  if(!cfStepData.length){
+    const empty=document.createElement('div');empty.className='hint';empty.textContent='还没有步骤，点下面「添加步骤」加一条';
+    box.appendChild(empty);return;
+  }
+  cfStepData.forEach((step,i)=>{
+    const row=document.createElement('div');row.className='cf-step';row.dataset.type=step.type;row._step=step;
+    const grab=document.createElement('span');grab.className='cf-step-grab';grab.innerHTML=cfStepSvg();grab.setAttribute('aria-label','拖动排序');
+    grab.addEventListener('pointerdown',e=>cfStepGrab(e,row));
+    const body=document.createElement('div');body.className='cf-step-body';
+    const head=document.createElement('div');head.className='cf-step-head';
+    const no=document.createElement('b');no.className='cf-step-no';no.textContent=String(i+1);
+    const sel=document.createElement('select');
+    ['wait_cf','click','wait_result'].forEach(key=>{
+      const op=document.createElement('option');op.value=key;op.textContent=CF_STEP_NAMES[key];if(key===step.type)op.selected=true;sel.appendChild(op);
+    });
+    sel.addEventListener('change',()=>{
+      step.type=sel.value;
+      if(step.type==='click'&&!step.text)step.text='立即签到';
+      renderCfSteps();
+    });
+    const x=document.createElement('button');x.type='button';x.className='cf-step-x';x.setAttribute('aria-label','删除这一步');
+    x.innerHTML='<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+    x.addEventListener('click',()=>{cfStepData=cfStepData.filter(item=>item!==step);renderCfSteps()});
+    head.appendChild(no);head.appendChild(sel);head.appendChild(x);
+    const txt=document.createElement('input');txt.type='text';txt.className='cf-step-txt'+(step.type==='click'?'':' off');
+    txt.maxLength=40;txt.placeholder='按钮上的文字，如 立即签到';txt.value=step.text||'';
+    txt.addEventListener('input',()=>{step.text=txt.value});
+    body.appendChild(head);body.appendChild(txt);
+    row.appendChild(grab);row.appendChild(body);
+    box.appendChild(row);
+  });
+}
+function cfStepAddMenu(){
+  const old=$('#cfAddMenu');
+  if(old){old.remove();return}
+  if(cfStepData.length>=8){toast('最多 8 个步骤',1);return}
+  const menu=document.createElement('div');menu.id='cfAddMenu';menu.className='cf-addmenu';
+  [['wait_cf','等人机验证'],['click','点击按钮'],['wait_result','等签到结果']].forEach(([type,label])=>{
+    const b=document.createElement('button');b.type='button';b.className='ghost';b.textContent=label;
+    b.addEventListener('click',()=>{cfStepData.push({type:type,text:type==='click'?'立即签到':''});menu.remove();renderCfSteps()});
+    menu.appendChild(b);
+  });
+  const box=$('#cfSteps');box.parentNode.insertBefore(menu,box.nextSibling);
+}
+var cfDragState=null,cfDragBound=false;
+function cfStepGrab(e,row){
+  if(e.button&&e.button!==0)return;
+  e.preventDefault();
+  const st={row:row,active:false,timer:0};cfDragState=st;
+  st.timer=setTimeout(()=>{
+    if(cfDragState!==st)return;
+    st.active=true;row.classList.add('dragging');
+    try{navigator.vibrate&&navigator.vibrate(12)}catch(err){}
+    cfBindDrag();
+  },260);
+}
+function cfBindDrag(){
+  if(cfDragBound)return;cfDragBound=true;
+  document.addEventListener('pointermove',cfDragMove,{passive:false});
+  document.addEventListener('pointerup',cfDragEnd,true);
+  document.addEventListener('pointercancel',cfDragEnd,true);
+}
+function cfDragMove(e){
+  const st=cfDragState;if(!st||!st.active)return;
+  e.preventDefault();
+  const box=$('#cfSteps');if(!box)return;
+  const rows=Array.from(box.children).filter(el=>el.classList&&el.classList.contains('cf-step')&&el!==st.row);
+  let before=null;
+  for(const r of rows){const rect=r.getBoundingClientRect();if(e.clientY<rect.top+rect.height/2){before=r;break}}
+  if(before){if(st.row.nextElementSibling!==before)box.insertBefore(st.row,before)}
+  else{const last=rows[rows.length-1];if(last&&st.row!==last.nextElementSibling)box.insertBefore(st.row,last.nextElementSibling)}
+}
+function cfDragEnd(){
+  const st=cfDragState;if(!st)return;
+  clearTimeout(st.timer);
+  if(st.active){
+    st.row.classList.remove('dragging');
+    const box=$('#cfSteps');
+    const rows=box?Array.from(box.children).filter(el=>el.classList&&el.classList.contains('cf-step')):[];
+    if(rows.length)cfStepData=rows.map(r=>r._step).filter(Boolean);
+    renderCfSteps();
+  }
+  cfDragState=null;
 }
 async function saveCfTarget(){
   const body={
@@ -6269,15 +6399,16 @@ async function saveCfTarget(){
     start_cmd:$('#cfStart').value.trim()||'/start',
     panel_kw:$('#cfPanel').value.trim(),
     btn_kw:$('#cfBtn').value.trim(),
-    confirm:$('#cfConfirm').value.trim(),
     success_kw:$('#cfSuccess').value.trim(),
-    auto_sign:$('#cfAutoSign').checked,
-    flow:$('#cfFlow').value.trim(),
+    steps:cfStepData,
     run_at:$('#cfRunAt').value.trim()||'08:30',
     run_end:$('#cfRunEnd').value.trim()||'09:00',
     auto:$('#cfAuto').checked
   };
   const wasEditing=!!cfEditingId;
+  if(!body.steps.length){toast('至少加一个步骤',1);return}
+  if(body.steps.some(s=>s.type==='click'&&!String(s.text||'').trim())){toast('「点击按钮」这一步要填按钮文字',1);return}
+  if(!body.steps.some(s=>s.type==='wait_result')){toast('流程里缺「等签到结果」，加上才能判断成功',1);return}
   try{
     await api('/api/cf/targets',{method:'POST',body:JSON.stringify(body)});
     closeCfForm();toast(wasEditing?'已更新':'已添加');await loadCf();

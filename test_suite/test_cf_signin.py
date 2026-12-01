@@ -869,3 +869,44 @@ class FlowTests(unittest.TestCase):
     def test_every_preset_declares_flow(self):
         for item in cf_signin.PRESETS:
             self.assertTrue(item['target'].get('flow'), item['key'])
+
+
+class StepListTests(unittest.TestCase):
+    """步骤是结构化数组（前端卡片拖出来的），不是手写表达式。"""
+
+    def test_steps_array_round_trips(self):
+        row = cf_signin.normalize_target({'bot': '@Moonkkbot', 'steps': [
+            {'type': 'wait_cf'}, {'type': 'wait_result'}]})
+        self.assertEqual([s['type'] for s in row['steps']], ['wait_cf', 'wait_result'])
+        self.assertEqual(row['flow'], 'wait_cf|wait_result')
+
+    def test_order_is_kept(self):
+        row = cf_signin.normalize_target({'bot': '@Bocchi_the_Roc_bot', 'steps': [
+            {'type': 'click', 'text': '签到'}, {'type': 'wait_cf'}, {'type': 'wait_result'}]})
+        self.assertEqual([s['type'] for s in row['steps']], ['click', 'wait_cf', 'wait_result'])
+        self.assertEqual(cf_signin.parse_flow(row)[0], ('click', '签到'))
+
+    def test_click_without_text_is_dropped(self):
+        row = cf_signin.normalize_target({'bot': '@Moonkkbot', 'steps': [
+            {'type': 'wait_cf'}, {'type': 'click', 'text': '  '}, {'type': 'wait_result'}]})
+        self.assertEqual([s['type'] for s in row['steps']], ['wait_cf', 'wait_result'])
+
+    def test_unknown_types_dropped(self):
+        row = cf_signin.normalize_target({'bot': '@Moonkkbot', 'steps': [
+            {'type': 'jump'}, {'type': 'wait_cf'}]})
+        self.assertEqual([s['type'] for s in row['steps']], ['wait_cf'])
+
+    def test_legacy_flow_string_still_works(self):
+        row = cf_signin.normalize_target({'bot': '@Levildebot', 'flow': 'wait_cf|click:立即签到|wait_result'})
+        self.assertEqual([s['type'] for s in row['steps']], ['wait_cf', 'click', 'wait_result'])
+        self.assertEqual(row['steps'][1]['text'], '立即签到')
+
+    def test_steps_win_over_flow(self):
+        row = cf_signin.normalize_target({'bot': '@Moonkkbot', 'flow': 'wait_cf|click:立即签到|wait_result',
+                                          'steps': [{'type': 'wait_cf'}, {'type': 'wait_result'}]})
+        self.assertEqual([s['type'] for s in row['steps']], ['wait_cf', 'wait_result'])
+
+    def test_presets_have_steps(self):
+        for item in cf_signin.PRESETS:
+            self.assertTrue(item['target'].get('steps'), item['key'])
+            self.assertTrue(item['target']['steps'][-1]['type'] == 'wait_result', item['key'])

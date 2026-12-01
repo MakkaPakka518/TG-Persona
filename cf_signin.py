@@ -59,7 +59,7 @@ WEBAPP_UA = (
 )
 
 TARGET_FIELDS = ("id", "name", "bot", "start_cmd", "panel_kw", "btn_kw", "confirm", "success_kw",
-                 "auto", "auto_sign", "flow", "run_at", "run_end")
+                 "auto", "auto_sign", "flow", "steps", "run_at", "run_end")
 
 DEFAULTS = {
     "name": "",
@@ -89,6 +89,9 @@ PRESETS = [
             "success_kw": "签到成功,今日已签到",
             "auto_sign": False,
             "flow": "wait_cf|click:立即签到|wait_result",
+            "steps": [{"type": "wait_cf", "text": ""},
+                      {"type": "click", "text": "立即签到"},
+                      {"type": "wait_result", "text": ""}],
         },
     },
     {
@@ -104,6 +107,9 @@ PRESETS = [
             "success_kw": "签到成功,今日已签到,已经签到",
             "auto_sign": False,
             "flow": "click:签到|wait_cf|wait_result",
+            "steps": [{"type": "click", "text": "签到"},
+                      {"type": "wait_cf", "text": ""},
+                      {"type": "wait_result", "text": ""}],
         },
     },
     {
@@ -119,6 +125,8 @@ PRESETS = [
             "success_kw": "签到成功,今日已经签到,已经签到",
             "auto_sign": True,
             "flow": "wait_cf|wait_result",
+            "steps": [{"type": "wait_cf", "text": ""},
+                      {"type": "wait_result", "text": ""}],
         },
     },
 ]
@@ -197,7 +205,12 @@ def normalize_target(raw, existing_id=""):
                       else _text(raw, "confirm", DEFAULTS["confirm"], 40))
     row["success_kw"] = _text(raw, "success_kw", DEFAULTS["success_kw"], 200)
     row["auto"] = bool(raw.get("auto"))
-    row["flow"] = str(raw.get("flow") or "").strip()[:200]
+    row["steps"] = normalize_steps(raw.get("steps"))
+    if not row["steps"]:
+        row["steps"] = normalize_steps(
+            [part for part in re.split(r"[|,，;；\n]+", str(raw.get("flow") or "")) if part.strip()],
+            row.get("confirm") or "")
+    row["flow"] = steps_text(row["steps"]) or str(raw.get("flow") or "").strip()[:200]
     row["run_at"] = _clock_text(raw.get("run_at"), DEFAULTS["run_at"])
     row["run_end"] = _clock_text(raw.get("run_end"), DEFAULTS["run_end"])
     row["name"] = row["name"] or row["bot"].lstrip("@")
@@ -1282,6 +1295,8 @@ async def _click_confirm(page, target, log):
 
 
 STEP_LABELS = {"wait_cf": "等人机验证", "click": "点「%s」", "wait_result": "等签到结果"}
+STEP_TYPES = ("wait_cf", "click", "wait_result")
+STEP_NAMES = {"wait_cf": "等人机验证", "click": "点击按钮", "wait_result": "等签到结果"}
 STEP_ALIASES = {
     "wait_cf": "wait_cf", "wait": "wait_cf", "cf": "wait_cf", "verify": "wait_cf",
     "验证": "wait_cf", "等人机验证": "wait_cf", "等验证": "wait_cf",
@@ -1290,6 +1305,41 @@ STEP_ALIASES = {
     "等签到结果": "wait_result",
 }
 STEP_HELP = "wait_cf=等人机验证 / click:文字=点页面按钮 / wait_result=等签到结果"
+
+
+def normalize_steps(raw, fallback_text=""):
+    """前端提交的步骤数组 → [{"type":..., "text":...}]；认不出的丢掉。"""
+    out = []
+    for item in (raw if isinstance(raw, list) else []):
+        if isinstance(item, str):
+            token = item.strip()
+            head, _, arg = token.partition(":")
+            name = STEP_ALIASES.get(head.strip().lower()) or STEP_ALIASES.get(head.strip(), "")
+            text = arg.strip()
+        elif isinstance(item, dict):
+            name = STEP_ALIASES.get(str(item.get("type") or "").strip().lower(), "")
+            text = str(item.get("text") or "").strip()
+        else:
+            continue
+        if name == "click":
+            text = (text or fallback_text or "").strip()[:40]
+            if not text:
+                continue
+            out.append({"type": "click", "text": text})
+        elif name in ("wait_cf", "wait_result"):
+            out.append({"type": name, "text": ""})
+    return out[:12]
+
+
+def steps_text(steps):
+    """步骤数组 → 旧版字符串（数据库/日志里兼容用）。"""
+    parts = []
+    for step in steps or []:
+        if step.get("type") == "click":
+            parts.append("click:%s" % step.get("text", ""))
+        else:
+            parts.append(str(step.get("type") or ""))
+    return "|".join(parts)
 
 
 def default_flow(target):
@@ -1303,7 +1353,13 @@ def default_flow(target):
 
 def parse_flow(target):
     """「wait_cf|click:立即签到|wait_result」→ 步骤列表；认不出的片段直接丢掉。"""
-    raw = str((target or {}).get("flow") or "").strip()
+    target = target or {}
+    saved = [(item.get("type"), item.get("text") or "")
+             for item in (target.get("steps") or [])
+             if isinstance(item, dict) and item.get("type") in STEP_TYPES]
+    if saved:
+        return saved
+    raw = str(target.get("flow") or "").strip()
     steps = []
     for part in (re.split(r"[|,，;；\n]+", raw) if raw else []):
         part = part.strip()
@@ -1343,7 +1399,8 @@ async def _step_wait_cf(page, target, log, timeout=45):
     detail = await _clearance_domain(page)
     log("验证这一步过了，Cookie：%s（cf_clearance 域：%s）"
         % (", ".join(names) if names else "无", detail or "无"))
-    if not await _clearance_value(page):
+    needs_clearance = any(name == "click" for name, _ in parse_flow(target))
+    if needs_clearance and not await _clearance_value(page):
         if target.get("_need_clearance"):
             ok = await _wait_clearance(page, log, timeout=120)
             names = await _cookie_names(page)
@@ -1594,7 +1651,8 @@ async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir
             except Exception:  # noqa: BLE001
                 pass
             log("Cookie：%s" % (", ".join(cookies) if cookies else "无（没有 cf_clearance）"))
-            auto = bool(target.get("auto_sign"))
+            has_click = any(name == "click" for name, _ in parse_flow(target))
+            auto = not has_click
             # 自动签到型没有按钮可等，判定阈值只要 30 秒；有按钮的站得给足渲染时间
             if await _wait_confirm_ready(page, target, log, timeout=(45 if auto else 110),
                                          need_button=not auto):
