@@ -2845,7 +2845,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <label class="check"><input type="checkbox" id="cfAuto"> 每天在窗口内自动签到</label>
           <div class="hint">窗口内随机一个时刻执行，同一天固定、重启不漂移；当天成功后不再重复，失败最多再试 1 次。结束要晚于开始，不支持跨天。</div>
           <div class="hint">只对「签到按钮是打开小程序的 webview 按钮」有效；纯回调按钮的站用上面的「BOT 签到」。验证 token 一次性，失败请重跑一次，不要连点。</div>
-          <div class="flex" style="margin-top:14px"><button class="btn" type="submit">保存</button><button class="ghost" type="button" onclick="closeCfForm()">取消</button><button class="ghost" type="button" onclick="fillCfPreset(0)">Levilde</button><button class="ghost" type="button" onclick="fillCfPreset(1)">B站</button><button class="ghost" type="button" onclick="fillCfPreset(2)">月饼</button></div>
+          <div class="flex" style="margin-top:14px"><button class="btn" type="submit">保存</button><button class="ghost" type="button" onclick="closeCfForm()">取消</button><button class="ghost" type="button" onclick="fillCfPreset(0)">Levilde</button><button class="ghost" type="button" onclick="fillCfPreset(1)">乐队</button><button class="ghost" type="button" onclick="fillCfPreset(2)">月饼</button></div>
         </form></div></div>
         <div id="cfRunBox" class="hidden" style="margin-top:12px">
           <div class="hint" id="cfRunHead" style="margin:0 0 6px"></div>
@@ -6234,7 +6234,7 @@ function renderCf(){
     const detail=l.text?String(l.text).slice(0,90):'';
     return `<div class="card auto-card">
       <div class="auto-top">
-        <div class="grow"><div class="auto-title">${esc(t.name||t.bot)}</div>
+        <div class="grow" style="cursor:pointer" onclick="cfToggleDetail('${esc(t.id)}')"><div class="auto-title">${esc(t.name||t.bot)}</div>
           <div class="s" style="font-size:10px">${esc(t.bot)} · ${t.auto?('自动 '+esc(t.run_at||'08:30')+'–'+esc(t.run_end||'09:00')):'手动'} · 按钮「${esc(t.btn_kw)}」→「${esc(t.confirm)}」</div>
           <div class="s" style="font-size:10px">${when} ${state}${detail?(' · '+esc(detail)):''}</div>
         </div>
@@ -6243,7 +6243,6 @@ function renderCf(){
       <div class="auto-actions">
         <button type="button" class="ghost" data-cf-action="run" data-cf-id="${esc(t.id)}" ${cfBusy?'disabled':''}>立即签到</button>
         <button type="button" class="ghost" data-cf-action="probe" data-cf-id="${esc(t.id)}" ${cfBusy?'disabled':''}>只取地址</button>
-        <button type="button" class="ghost" data-cf-action="detail" data-cf-id="${esc(t.id)}" aria-expanded="false">最近一次 ▾</button>
         <button type="button" class="ghost" data-cf-action="edit" data-cf-id="${esc(t.id)}">编辑</button>
         <button type="button" class="danger" data-cf-action="delete" data-cf-id="${esc(t.id)}">删除</button>
       </div>
@@ -6285,8 +6284,7 @@ function cfToggleDetail(id){
   document.querySelectorAll('[data-cf-action=detail]').forEach(b=>{
     if(b.dataset.cfId!==key)return;
     b.setAttribute('aria-expanded',show?'true':'false');
-    if(b.classList.contains('cf-exp'))b.classList.toggle('open',show);
-    else b.textContent=show?'收起详情 ▴':'最近一次 ▾';
+    b.classList.toggle('open',show);
   });
 }
 function cfShotOpen(url){
