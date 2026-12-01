@@ -45,6 +45,23 @@ html,body{background:var(--bg);color:var(--txt);font-family:-apple-system,"PingF
 body{min-height:100vh;min-height:100dvh}
 body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
   background:radial-gradient(1100px 380px at 50% -12%,var(--acc-soft),transparent 62%)}
+/* 背景氛围层：三团大柔光，颜色随主题走，只做体积不抢内容 */
+.bg-aura{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;contain:strict}
+.bg-aura i{position:absolute;display:block;border-radius:50%;transform:translate3d(-50%,-50%,0);will-change:transform;
+  animation:auraFloat var(--aura-dur,30s) ease-in-out infinite alternate}
+.bg-aura .ba1{width:1100px;height:1100px;left:50%;top:68%;background:radial-gradient(circle,var(--aura-a),transparent 66%);animation-duration:30s}
+.bg-aura .ba2{width:920px;height:920px;left:4%;top:6%;background:radial-gradient(circle,var(--aura-b),transparent 66%);animation-duration:36s;animation-direction:alternate-reverse}
+.bg-aura .ba3{width:860px;height:860px;left:96%;top:44%;background:radial-gradient(circle,var(--aura-c),transparent 66%);animation-duration:42s}
+@keyframes auraFloat{
+  from{transform:translate3d(-54%,-46%,0) scale(1)}
+  to{transform:translate3d(-46%,-54%,0) scale(1.12)}
+}
+@media(max-width:560px){
+  .bg-aura .ba1{width:720px;height:720px}
+  .bg-aura .ba2{width:600px;height:600px}
+  .bg-aura .ba3{width:560px;height:560px}
+}
+@media(prefers-reduced-motion:reduce){.bg-aura i{animation:none}}
 a{color:var(--acc);text-decoration:none}
 .hidden{display:none!important}
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;color:var(--dim)}
@@ -1229,6 +1246,32 @@ html[data-palette="capsule"][data-theme="dark"]{
   --input-bg:rgba(7,10,24,.5);--gate-glow:rgba(40,60,120,.35);--tabbar-desk:rgba(16,22,40,.9);--tabbar-desk-l:rgba(250,245,232,.94);--tg-track:#0b0f22;--tg-knob:#313c5e;--tg-glow:rgba(255,189,102,.5);--tg-ink:#e9edff;--tg-ring:rgba(255,189,102,.7);
   --acc-line:#ffbd66;
 }
+/* ========== 背景氛围色：四套主题 × 昼夜 ========== */
+:root{
+  --aura-a:rgba(88,180,132,.16);--aura-b:rgba(209,248,121,.05);--aura-c:rgba(40,110,150,.10);
+}
+html[data-theme="light"]{
+  --aura-a:rgba(87,135,72,.10);--aura-b:rgba(209,248,121,.16);--aura-c:rgba(70,130,150,.07);
+}
+html[data-palette="paper"]{
+  --aura-a:rgba(243,240,231,.055);--aura-b:rgba(243,240,231,.022);--aura-c:rgba(180,175,160,.03);
+}
+html[data-palette="paper"][data-theme="light"]{
+  --aura-a:rgba(35,35,31,.038);--aura-b:rgba(160,152,132,.045);--aura-c:rgba(35,35,31,.025);
+}
+html[data-palette="daynight"]{
+  --aura-a:rgba(143,125,255,.18);--aura-b:rgba(112,92,255,.10);--aura-c:rgba(255,160,90,.045);
+}
+html[data-palette="daynight"][data-theme="light"]{
+  --aura-a:rgba(179,116,15,.075);--aura-b:rgba(143,125,255,.055);--aura-c:rgba(226,172,110,.08);
+}
+html[data-palette="capsule"]{
+  --aura-a:rgba(48,72,150,.30);--aura-b:rgba(255,189,102,.06);--aura-c:rgba(120,90,200,.07);
+}
+html[data-palette="capsule"][data-theme="light"]{
+  --aura-a:rgba(169,99,26,.09);--aura-b:rgba(47,95,150,.05);--aura-c:rgba(210,160,100,.07);
+}
+
 
 .theme-color-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:10px 0 8px}
 .theme-color-choice:last-child:nth-child(odd){grid-column:1/-1}
@@ -1827,6 +1870,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 </style>
 </head>
 <body>
+<div class="bg-aura" aria-hidden="true"><i class="ba1"></i><i class="ba2"></i><i class="ba3"></i></div>
 
 <!-- 纸油组件的描边滤镜：feTurbulence 噪声 + feDisplacementMap 位移，做出手绘/纸张的抖动边 -->
 <svg class="sk-defs" aria-hidden="true" focusable="false"><defs>

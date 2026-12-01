@@ -186,6 +186,28 @@ async function test(name,fn){
     assert(area.includes('搜索群名或群 ID'));
     assert(html.includes('.search input{width:100%;padding-left:12px;padding-right:40px}'));
   });
+  await test('背景氛围层：三团柔光，四套主题昼夜各有一套颜色',async()=>{
+    assert(html.includes('<div class="bg-aura" aria-hidden="true"><i class="ba1"></i><i class="ba2"></i><i class="ba3"></i></div>'));
+    assert(/\.bg-aura\{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden/.test(html));
+    assert(html.includes('radial-gradient(circle,var(--aura-a),transparent 66%)'));
+    assert(html.includes('@keyframes auraFloat'));
+    assert(html.includes('@media(prefers-reduced-motion:reduce){.bg-aura i{animation:none}}'));
+    // 基础（森林）暗/亮
+    assert(html.includes('--aura-a:rgba(88,180,132,.16)'));
+    assert(html.includes('--aura-a:rgba(87,135,72,.10)'));
+    // 墨纸
+    assert(html.includes('html[data-palette="paper"]{\n  --aura-a:rgba(243,240,231,.055)'));
+    assert(html.includes('html[data-palette="paper"][data-theme="light"]{\n  --aura-a:rgba(35,35,31,.038)'));
+    // 昼夜（紫，最接近 Drivemby）
+    assert(html.includes('html[data-palette="daynight"]{\n  --aura-a:rgba(143,125,255,.18)'));
+    assert(html.includes('html[data-palette="daynight"][data-theme="light"]{\n  --aura-a:rgba(179,116,15,.075)'));
+    // 罐景
+    assert(html.includes('html[data-palette="capsule"]{\n  --aura-a:rgba(48,72,150,.30)'));
+    assert(html.includes('html[data-palette="capsule"][data-theme="light"]{\n  --aura-a:rgba(169,99,26,.09)'));
+    // 亮色透明度整体低于暗色，避免糊白
+    assert(!/--aura-a:rgba\([^)]*,\.(2|3|4|5|6|7|8|9)\)/.test(html.split('html[data-palette="capsule"][data-theme="light"]')[1]||''));
+  });
+
   await test('深色顶部减重与底部托底样式存在',async()=>{
     assert(html.includes('--acc-line:#8fa957'));
     assert(html.includes('html[data-theme="light"]{--acc-line:#527923}'));
