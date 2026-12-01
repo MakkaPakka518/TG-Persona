@@ -2,6 +2,7 @@
 # 可选能力（ddddocr / Playwright / Chrome / Xvfb / 字体）由用户在面板按需安装。
 telethon>=1.36
 qrcode[pil]>=7.4
+Pillow>=10.0
 fastapi>=0.110
 uvicorn>=0.29
 pydantic>=2.5

@@ -15049,6 +15049,10 @@ async def _cf_run_worker(target, target_id, dry, emit, runtime=None):
                     timeout=CF_RUN_TIMEOUT)
     except asyncio.TimeoutError:
         phase = str(job.get("phase") or "未知")
+        try:
+            await asyncio.wait_for(cf_signin.capture_timeout(job), timeout=10)
+        except Exception:  # noqa: BLE001
+            pass
         emit("超时：当前阶段「%s」超过限制，已中止（已用 %d 秒）"
              % (phase, int(time.time() - int(job.get("started") or time.time()))))
         result = {"ok": False, "text": "执行超时（卡在%s）" % phase, "shots": []}
@@ -15203,12 +15207,14 @@ async def _cf_watchdog(target_id, task):
         if time.monotonic() - started >= CF_HARD_TIMEOUT:
             shot = ""
             try:
-                shot = await asyncio.wait_for(cf_signin.capture_timeout(job), timeout=7)
+                shot = await asyncio.wait_for(cf_signin.capture_timeout(job), timeout=10)
             except Exception:  # noqa: BLE001
                 pass
             reason = "超过 %d 秒没结束，判定卡死，已强制收尾" % CF_HARD_TIMEOUT
             if shot:
                 reason += "；已留现场截图"
+            else:
+                reason += "；现场截图没拿到（页面卡死且 Xvfb 抓屏失败）"
             _cf_force_stop(reason)
             log.warning("CF 签到卡死强制收尾：%s", target_id)
             return

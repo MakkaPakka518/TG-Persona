@@ -667,6 +667,23 @@ class CfBudgetTests(unittest.TestCase):
         self.assertTrue(result['ok'])
         self.assertEqual(wait_result.await_count, 1)
 
+    def test_drive_page_does_not_skip_wait_cf_after_click(self):
+        """乐队是 click → wait_cf → wait_result；点击后的人机验证不能跳。"""
+        page = SimpleNamespace(on=lambda *args: None, wait_for_timeout=AsyncMock())
+        target = {'flow': 'click:签到|wait_cf|wait_result',
+                  'steps': [{'type': 'click', 'text': '签到'}, {'type': 'wait_cf'},
+                            {'type': 'wait_result'}],
+                  'success_kw': '签到成功'}
+        wait_cf = AsyncMock(return_value='页面')
+        wait_result = AsyncMock(return_value='签到成功')
+        with patch.object(cf_signin, '_step_click', AsyncMock(return_value='页面')),              patch.object(cf_signin, '_step_wait_cf', wait_cf),              patch.object(cf_signin, '_step_wait_result', wait_result),              patch.object(cf_signin, '_page_text', AsyncMock(return_value='页面')),              patch.object(cf_signin, '_hit_success', lambda text, row: text == '签到成功'):
+            result = asyncio.run(cf_signin._drive_page(
+                page, '', target, lambda message: None, None, [],
+                navigate=False, deadline=time.monotonic() + 5, skip_first_wait_cf=True))
+        self.assertTrue(result['ok'])
+        self.assertEqual(wait_cf.await_count, 1)
+        self.assertEqual(wait_result.await_count, 1)
+
     def test_timeout_capture_keeps_one_shot(self):
         page = SimpleNamespace(screenshot=AsyncMock())
         state = {'page': page, 'shot_dir': tempfile.mkdtemp(), 'shots': []}
@@ -674,6 +691,25 @@ class CfBudgetTests(unittest.TestCase):
         self.assertTrue(name.endswith('-timeout.png'))
         self.assertEqual(state['timeout_shot'], name)
         self.assertEqual(state['shots'], [name])
+
+    def test_timeout_capture_falls_back_to_x11_when_page_hung(self):
+        page = SimpleNamespace(screenshot=AsyncMock(side_effect=RuntimeError('cdp hung')))
+        state = {'page': page, 'shot_dir': tempfile.mkdtemp(), 'shots': [], 'display': ':99'}
+        with patch.object(cf_signin, '_x11_shot', return_value='cf-x11.png') as x11:
+            name = asyncio.run(cf_signin.capture_timeout(state))
+        self.assertEqual(name, 'cf-x11.png')
+        self.assertEqual(state['timeout_shot'], 'cf-x11.png')
+        self.assertEqual(state['shots'], ['cf-x11.png'])
+        x11.assert_called_once()
+
+    def test_auto_flow_does_not_scan_buttons_while_waiting_for_cf(self):
+        """月饼是 wait_cf|wait_result 自动签到，没有按钮，不能在等待时反复扫按钮。"""
+        page = object()
+        with patch.object(cf_signin, '_turnstile_state', AsyncMock(return_value=('none', ''))),              patch.object(cf_signin, '_confirm_enabled', AsyncMock(side_effect=AssertionError('不应扫按钮'))),              patch.object(cf_signin, '_any_confirm_button', AsyncMock(side_effect=AssertionError('不应扫按钮'))):
+            ready = asyncio.run(cf_signin._wait_confirm_ready(
+                page, {'confirm': '立即签到'}, lambda message: None,
+                timeout=0.2, min_none=0, need_button=False))
+        self.assertTrue(ready)
 
     def test_drive_page_stops_before_step_when_budget_is_gone(self):
         page = SimpleNamespace(on=lambda *args: None, wait_for_timeout=AsyncMock())
@@ -711,6 +747,38 @@ class CfForceStopTests(unittest.TestCase):
         self.assertGreaterEqual(kwargs['detail']['elapsed'], 12)
         self.assertEqual(kwargs['detail']['shots'], ['cf-timeout.png'])
         self.assertTrue(job['hit_written'])
+
+
+class ScrollIntoViewTests(unittest.TestCase):
+    """按钮可能在页面顶部也可能在底部，统一按按钮自身位置滚动，不能写死回顶部。"""
+
+    def test_scrolls_target_button_into_view(self):
+        button = SimpleNamespace(scroll_into_view_if_needed=AsyncMock())
+        self.assertTrue(asyncio.run(cf_signin._scroll_into_view(button)))
+        button.scroll_into_view_if_needed.assert_awaited_once()
+
+    def test_falls_back_to_dom_scroll_into_view(self):
+        button = SimpleNamespace(
+            scroll_into_view_if_needed=AsyncMock(side_effect=RuntimeError('not scrollable')),
+            evaluate=AsyncMock(return_value=None),
+        )
+        self.assertTrue(asyncio.run(cf_signin._scroll_into_view(button)))
+        button.evaluate.assert_awaited_once()
+
+    def test_scroll_failure_does_not_break_signin(self):
+        button = SimpleNamespace(
+            scroll_into_view_if_needed=AsyncMock(side_effect=RuntimeError('closed')),
+            evaluate=AsyncMock(side_effect=RuntimeError('closed')),
+        )
+        self.assertFalse(asyncio.run(cf_signin._scroll_into_view(button)))
+
+
+class Python38CompatTests(unittest.TestCase):
+    """线上 venv 是 Python 3.8，不能用 asyncio.to_thread。"""
+
+    def test_cf_signin_does_not_require_asyncio_to_thread(self):
+        source = Path('cf_signin.py').read_text(encoding='utf-8')
+        self.assertNotIn('asyncio.to_thread', source)
 
 
 class GlArgsTests(unittest.TestCase):

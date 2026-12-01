@@ -331,6 +331,15 @@ def playwright_ready():
     return True
 
 
+def pillow_ready():
+    """超时 Xvfb 抓屏用 Pillow；它已随 qrcode[pil] 安装，这里显式检查。"""
+    try:
+        from PIL import ImageGrab  # noqa: F401
+    except Exception:
+        return False
+    return True
+
+
 FONT_PACKAGES = ["fonts-noto-cjk", "fonts-wqy-zenhei"]
 
 
@@ -660,9 +669,13 @@ def env_detail(base_dir=""):
             "当前是 %s 架构，Google 没有发布 Linux 版 Chrome，CF 验证签到不支持；其他功能不受影响" % arch]
     elif not chrome:
         problems = list(problems) + ["没有检测到官方 Chrome，CF 验证签到需要它（点「装 Chrome」）"]
+    if not pillow_ready():
+        problems = list(problems) + [
+            "缺 Pillow：超时截图只能走页面截图，CDP 卡死时抓不到 Xvfb 整屏；更新面板依赖会补装"]
     return {
         "playwright": playwright_ready(),
         "playwright_version": playwright_version(),
+        "pillow": pillow_ready(),
         "chromium": chrome,
         "chromium_version": chromium_version(chrome),
         "chrome_official": official,
@@ -834,7 +847,7 @@ def install_env(target, log, base_dir=""):
             log("libatomic1 安装失败，Playwright 可能无法启动")
         log("== 安装 Playwright（Python 包，只作驱动，不下载它自带的 Chromium）")
         ok, code = _run_step([sys.executable, "-m", "pip", "install", "--upgrade",
-                              "--progress-bar", "on", "playwright"], log)
+                              "--progress-bar", "on", "playwright", "Pillow>=10.0"], log)
         if not ok:
             log("pip 安装失败（退出码 %s）" % code)
         results["playwright"] = ok
@@ -854,7 +867,7 @@ def install_env(target, log, base_dir=""):
                 "libatspi2.0-0", "libcups2", "libdrm2", "libgbm1", "libxkbcommon0",
                 "libxcomposite1", "libxdamage1", "libxfixes3", "libxrandr2",
                 "libpango-1.0-0", "libcairo2", "libasound2", "libx11-xcb1",
-                "libatomic1"]
+                "libxcb1", "libatomic1"]
         if not _apt_install(deps, log):
             log("系统库安装不完整，浏览器可能起不来（继续尝试装浏览器本体）")
         browser_ok = _install_chrome(log)
@@ -1250,26 +1263,35 @@ async def _click_turnstile(page, log):
     return False
 
 
-async def _confirm_button(page, confirm_text):
-    """只认真正的按钮，避免匹配到包着按钮的大容器。"""
+async def _confirm_buttons(page, confirm_text, limit=10):
+    """列出所有文字匹配的按钮，按页面顺序返回；不因第一个不可见就放弃后面的。"""
+    found = []
     for selector in ("button", "[role=button]"):
-        locator = page.locator(selector).filter(has_text=confirm_text).first
+        locator = page.locator(selector).filter(has_text=confirm_text)
         try:
-            if await locator.count():
-                return locator
+            count = min(await locator.count(), limit)
         except Exception:
             continue
-    return None
+        for index in range(count):
+            found.append(locator.nth(index))
+    return found
+
+
+async def _confirm_button(page, confirm_text):
+    """只认真正的按钮，避免匹配到包着按钮的大容器。"""
+    buttons = await _confirm_buttons(page, confirm_text, limit=1)
+    return buttons[0] if buttons else None
 
 
 async def _confirm_enabled(page, confirm_text):
-    button = await _confirm_button(page, confirm_text)
-    if not button:
-        return False
-    try:
-        return await button.is_enabled() and await button.is_visible()
-    except Exception:
-        return False
+    for button in await _confirm_buttons(page, confirm_text):
+        try:
+            await _scroll_into_view(button)
+            if await button.is_enabled() and await button.is_visible():
+                return True
+        except Exception:
+            continue
+    return False
 
 
 CONFIRM_WORDS = ("立即签到", "确认签到", "点击签到", "签到", "确定", "确认", "继续")
@@ -1291,6 +1313,20 @@ async def _any_confirm_button(page, target):
         if button:
             return text, button
     return "", None
+
+
+async def _scroll_into_view(button):
+    """把目标按钮滚进视口；不假设按钮一定在顶部，底部/中间的按钮同样适用。"""
+    try:
+        await button.scroll_into_view_if_needed(timeout=3000)
+        return True
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        await button.evaluate("el => el.scrollIntoView({block: 'center', inline: 'nearest'})")
+        return True
+    except Exception:  # noqa: BLE001
+        return False
 
 
 async def _page_text(page):
@@ -1407,14 +1443,17 @@ async def _wait_confirm_ready(page, target, log, timeout=45, click_after=40, min
     deadline = started + timeout
     while time.monotonic() < deadline:
         state, detail = await _turnstile_state(page)
-        enabled = await _confirm_enabled(page, confirm_text) or bool((await _any_confirm_button(page, target))[1])
-        if not need_button:
-            enabled = True  # 页面验证完自己提交，没有按钮可等
+        if need_button:
+            enabled = await _confirm_enabled(page, confirm_text) or bool(
+                (await _any_confirm_button(page, target))[1])
+        else:
+            enabled = True  # 页面验证完自己提交，没有按钮可等；不要再去扫按钮
         if state == "ok":
             log("Turnstile 已通过（自动通过）")
             return True
         if state == "none" and enabled and (time.monotonic() - started) >= min_none:
-            log("等了 %d 秒都没出现 Turnstile 控件，按钮可用" % min_none)
+            log("等了 %d 秒都没出现 Turnstile 控件，%s"
+                % (min_none, "按钮可用" if need_button else "按自动签到继续"))
             return True
         if state == "fail" and detail and detail != last_note:
             last_note = detail
@@ -1434,23 +1473,30 @@ async def _wait_confirm_ready(page, target, log, timeout=45, click_after=40, min
 
 
 async def _click_confirm(page, target, log):
-    """按候选文字依次找按钮；禁用/找不到就再等一轮。"""
-    for text, button in [(t, await _confirm_button(page, t)) for t in _confirm_texts(target)]:
-        if not button:
+    """按候选文字和页面顺序找按钮；每个按钮先滚到自身位置，再判断可用/可见。"""
+    for text in _confirm_texts(target):
+        buttons = await _confirm_buttons(page, text)
+        if not buttons:
             continue
-        try:
-            for _ in range(4):
-                if await button.is_enabled() and await button.is_visible():
-                    break
-                await asyncio.sleep(1.2)
-            if not await button.is_enabled() or not await button.is_visible():
-                log("「%s」仍是禁用状态" % text)
-                return False, text
-            await button.click(timeout=8000)
-            log("已点击「%s」" % text)
-            return True, text
-        except Exception as error:  # noqa: BLE001
-            log("点击「%s」失败：%s" % (text, type(error).__name__))
+        usable = False
+        for button in buttons:
+            usable = False
+            try:
+                for _ in range(4):
+                    await _scroll_into_view(button)
+                    if await button.is_enabled() and await button.is_visible():
+                        usable = True
+                        break
+                    await asyncio.sleep(1.2)
+                if not usable:
+                    continue
+                await button.click(timeout=8000)
+                log("已点击「%s」" % text)
+                return True, text
+            except Exception as error:  # noqa: BLE001
+                log("点击「%s」失败：%s" % (text, type(error).__name__))
+        if not usable:
+            log("「%s」仍是禁用状态" % text)
     return False, ""
 
 
@@ -1575,15 +1621,25 @@ def _set_phase(state, phase, log=None):
 
 
 async def capture_timeout(state):
-    """强制收尾前尽量留一张现场截图；页面已关/卡死就安静放弃。"""
+    """强制收尾前尽量留一张现场截图：先走页面截图，CDP 卡死再抓 Xvfb 整屏。"""
     page = (state or {}).get("page")
     shot_dir = (state or {}).get("shot_dir")
-    if page is None or not shot_dir:
+    display = (state or {}).get("display") or os.environ.get("DISPLAY")
+    if not shot_dir:
         return ""
-    try:
-        name = await asyncio.wait_for(_shot(page, shot_dir, "timeout"), 6)
-    except Exception:  # noqa: BLE001
-        return ""
+    name = ""
+    if page is not None:
+        try:
+            name = await asyncio.wait_for(_shot(page, shot_dir, "timeout"), 3)
+        except Exception:  # noqa: BLE001
+            name = ""
+    if not name and display:
+        try:
+            loop = asyncio.get_running_loop()
+            name = await asyncio.wait_for(
+                loop.run_in_executor(None, _x11_shot, display, shot_dir, "timeout"), 5)
+        except Exception:  # noqa: BLE001
+            name = ""
     if name:
         shots = state.setdefault("shots", [])
         if name not in shots:
@@ -1748,11 +1804,14 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
             log("页面已显示签到结果，不用往下走")
             break
         skip_pending = bool(skip_first_wait_cf and attempt == 1)
+        clicked = False
         try:
             for name, arg in steps:
-                if name == "wait_cf" and skip_pending:
+                if name == "click":
+                    clicked = True
+                if name == "wait_cf" and skip_pending and not clicked:
                     skip_pending = False
-                    log("原生模式已验证，跳过重复的人机验证等待")
+                    log("原生模式已验证，跳过点击前重复的人机验证等待")
                     continue
                 phase = _PHASE_LABELS.get(name, "流程")
                 _set_phase(state, phase, log)
@@ -1899,8 +1958,19 @@ async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir
             verify_timeout = _budget_timeout(deadline, 45 if auto else 110)
             if _budget_left(deadline) is not None and _budget_left(deadline) <= 1:
                 raise TimeoutError("原生阶段预算用完（卡在人机验证）")
-            if await _wait_confirm_ready(page, target, log, timeout=verify_timeout,
-                                         need_button=not auto):
+            remaining = _budget_left(deadline)
+            wait_timeout = verify_timeout if remaining is None else min(verify_timeout, remaining)
+            try:
+                ready = await asyncio.wait_for(
+                    _wait_confirm_ready(page, target, log, timeout=wait_timeout,
+                                        need_button=not auto),
+                    timeout=max(1.0, wait_timeout))
+            except asyncio.TimeoutError:
+                shot = await capture_timeout(job_state)
+                log("原生验证等待超时（预算 %.0f 秒），%s"
+                    % (wait_timeout, "已留截图" if shot else "截图没拿到"))
+                raise TimeoutError("原生验证等待超过阶段预算")
+            if ready:
                 if auto:
                     body = await _page_text(page)
                     if len(body.strip()) < 20:
@@ -1965,6 +2035,7 @@ async def run_browser(url, target, proxy, log, shot_dir=None, state=None):
     if state is not None:
         state["shots"] = shots
         state["shot_dir"] = shot_dir
+        state["display"] = display
     sweep_stale_chrome(log)
     async with async_playwright() as pw:
         # --proxy-server 带不了账号密码，带认证的节点只能走 Playwright 的代理通道
@@ -1973,8 +2044,10 @@ async def run_browser(url, target, proxy, log, shot_dir=None, state=None):
             _set_phase(state, "原生 Chrome 验证", log)
             log("阶段预算：原生 Chrome 最多 %d 秒" % CF_NATIVE_TIMEOUT)
             try:
-                result = await _run_native(pw, chrome, display, url, target, proxy_cfg, log,
-                                           shot_dir, shots, deadline=native_deadline, job_state=state)
+                result = await asyncio.wait_for(
+                    _run_native(pw, chrome, display, url, target, proxy_cfg, log,
+                                shot_dir, shots, deadline=native_deadline, job_state=state),
+                    timeout=CF_NATIVE_TIMEOUT + 5)
                 if result.get("ok"):
                     return result
                 log("原生模式没拿到成功结果，转 Playwright 兜底")
@@ -2013,9 +2086,11 @@ async def run_browser(url, target, proxy, log, shot_dir=None, state=None):
         if state is not None:
             state["page"] = page
         try:
-            return await _drive_page(page, url, target, log, shot_dir, shots,
-                                     deadline=fallback_deadline, state=state)
-        except TimeoutError:
+            return await asyncio.wait_for(
+                _drive_page(page, url, target, log, shot_dir, shots,
+                            deadline=fallback_deadline, state=state),
+                timeout=CF_FALLBACK_TIMEOUT + 5)
+        except (TimeoutError, asyncio.TimeoutError):
             await capture_timeout(state)
             raise
         finally:
@@ -2030,6 +2105,19 @@ async def _shot(page, shot_dir, tag):
         Path(shot_dir).mkdir(parents=True, exist_ok=True)
         name = "cf-%s-%s.png" % (time.strftime("%Y%m%d-%H%M%S"), tag)
         await page.screenshot(path=str(Path(shot_dir) / name))
+        return name
+    except Exception:
+        return ""
+
+
+def _x11_shot(display, shot_dir, tag):
+    """Page.screenshot 走 CDP；页面卡死时改抓 Xvfb 整屏，至少留下可见现场。"""
+    try:
+        from PIL import ImageGrab
+        Path(shot_dir).mkdir(parents=True, exist_ok=True)
+        name = "cf-%s-%s-x11.png" % (time.strftime("%Y%m%d-%H%M%S"), tag)
+        image = ImageGrab.grab(xdisplay=display)
+        image.save(str(Path(shot_dir) / name))
         return name
     except Exception:
         return ""
