@@ -15871,11 +15871,19 @@ async def save_proxy_pro_nodes(body: dict):
     if len(incoming) > 20:
         raise HTTPException(400, "Pro 节点最多 20 个")
     nodes, seen, ports = [], set(), set()
+    # 面板列表不返回 link（避免把完整订阅链接送到浏览器），再次保存时按 id 从服务端补回，
+    # 否则已有节点会被当成「链接为空」，导致新节点也加不进去。
+    old_links = {n["id"]: n["link"] for n in proxy_pro_nodes()}
     for index, item in enumerate(incoming, 1):
         if not isinstance(item, dict):
             raise HTTPException(400, "第 %d 个节点格式不对" % index)
+        node_id = str(item.get("id") or "").strip()[:32] or "p" + secrets.token_hex(5)
+        if node_id in seen:
+            raise HTTPException(400, "节点 ID 重复")
+        seen.add(node_id)
+        link = str(item.get("link") or "").strip() or old_links.get(node_id, "")
         try:
-            parsed = proxy_kernel.parse_link(item.get("link") or "")
+            parsed = proxy_kernel.parse_link(link)
         except ValueError as error:
             raise HTTPException(400, "第 %d 个节点：%s" % (index, error)) from None
         flavor = proxy_pro_kernel()
@@ -15885,17 +15893,13 @@ async def save_proxy_pro_nodes(body: dict):
             raise HTTPException(400, "第 %d 个节点：%s 要 %s 内核才跑，先在上方把内核切过去再加" % (
                 index, proxy_kernel.PROTOCOL_TITLES.get(parsed["protocol"], parsed["protocol"]),
                 " / ".join(proxy_kernel.KERNEL_META[k]["title"] for k in proxy_kernel.protocol_kernels(parsed["protocol"]))))
-        node_id = str(item.get("id") or "").strip()[:32] or "p" + secrets.token_hex(5)
-        if node_id in seen:
-            raise HTTPException(400, "节点 ID 重复")
-        seen.add(node_id)
         port = int(item.get("local_port") or 0)
         if port and (port in ports or not proxy_kernel._port_free(port)):
             port = 0
         if port:
             ports.add(port)
         parsed.update(id=node_id, name=str(item.get("name") or parsed["name"])[:40] or parsed["name"],
-                      local_port=port, link=str(item.get("link") or ""))
+                      local_port=port, link=link)
         nodes.append(parsed)
     try:
         proxy_kernel.allocate_ports(nodes)

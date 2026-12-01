@@ -1,4 +1,5 @@
 """Pro 出口：链接解析、配置生成、端口分配与「当前出口」映射（纯逻辑，不装内核）。"""
+import asyncio
 import base64
 import json
 import unittest
@@ -170,6 +171,19 @@ class MainIntegrationTests(unittest.TestCase):
         self.b['set_setting']('proxy_active', 'pro:nope')
         self.b['proxy_pro_running'] = lambda: True
         self.assertIsNone(self.b['proxy_active_node']())
+
+    def test_add_node_when_panel_omits_existing_link(self):
+        """面板列表不返回 link，再保存时应按 id 从服务端补回，不能报「链接为空」。"""
+        self.b['proxy_pro_apply'] = lambda *args, **kwargs: None
+        result = asyncio.run(self.b['save_proxy_pro_nodes']({
+            'nodes': [
+                {'id': 'p1', 'name': '日本', 'link': '', 'local_port': 20011},
+                {'id': '', 'name': '美国 VMess', 'link': VMESS, 'local_port': 0},
+            ]}))
+        self.assertEqual(len(result['nodes']), 2)
+        raw = json.loads(self.b['get_setting']('proxy_pro_nodes'))
+        self.assertEqual(raw[0]['link'], VLESS)
+        self.assertEqual(raw[1]['link'], VMESS)
 
 
 if __name__ == '__main__':
