@@ -3088,8 +3088,9 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <div class="hint">保存时校验身份自洽：UA 必须以 Client 开头且包含 Version，Client 不能是 Web 身份。</div>
             <div class="flex">
               <div style="flex:1"><label for="eInterval">间隔上限（天）</label><input type="number" id="eInterval" min="0.1" max="60" step="0.1" value="3"></div>
-              <div style="flex:1"><label for="eCap">拉流上限（MB）</label><input type="number" id="eCap" min="20" max="1024" value="400"></div>
+              <div style="flex:1"><label for="eCap">拉流上限（MB）</label><input type="number" id="eCap" min="0" max="1024" value="0"></div>
             </div>
+            <div class="hint">拉流上限填 0 表示跟随保活中心的全局值；填了也只会在全局值以内收紧。</div>
             <div class="hint">实际观看时间在「上限的一半 ~ 上限」之间随机挑一天、随机挑时刻（比如上限填 20 天，就是 10~20 天内某天某个时间）。成功看完一次后会重新抽下一次，不会固定成每 14 天准点看一次。</div>
             <div class="hint">服务重启 / 面板升级后，已到期的账号会自动延后 5~10 分钟再跑，等网络和上游鉴权稳定下来。</div>
             <label for="eNotify">通知</label><select id="eNotify"><option value="all">成功和失败都通知</option><option value="fail">仅失败通知</option><option value="off">不通知</option></select>
@@ -3128,6 +3129,21 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         <div style="flex:1"><label for="kaRetry">失败重试（小时）</label><input type="number" id="kaRetry" min="0.5" max="48" step="0.5" value="4"></div>
         <div style="flex:1"><label for="kaCapCfg">默认拉流上限（MB）</label><input type="number" id="kaCapCfg" min="20" max="1024" value="400"></div>
       </div>
+      <label for="kaDurMode">观看时长</label>
+      <select id="kaDurMode" onchange="kaDurModeSync()">
+        <option value="bytes">按拉流上限换算（拉多少 MB 就看多久）</option>
+        <option value="range">固定时间范围内随机结束</option>
+        <option value="quota">观看时长任务（按周期累计，如 21 天 20 分钟）</option>
+      </select>
+      <div class="flex" id="kaDurRange" style="display:none">
+        <div style="flex:1"><label for="kaDurMin">最短（分钟）</label><input type="number" id="kaDurMin" min="1" max="120" value="3"></div>
+        <div style="flex:1"><label for="kaDurMax">最长（分钟）</label><input type="number" id="kaDurMax" min="1" max="120" value="5"></div>
+      </div>
+      <div class="flex" id="kaDurQuota" style="display:none">
+        <div style="flex:1"><label for="kaQuotaDays">周期（天）</label><input type="number" id="kaQuotaDays" min="1" max="90" value="14"></div>
+        <div style="flex:1"><label for="kaQuotaMin">周期内目标（分钟）</label><input type="number" id="kaQuotaMin" min="1" max="600" value="20"></div>
+      </div>
+      <div class="hint" id="kaDurHint">按拉流上限换算能看多久；无论哪种模式，单次观看都不会超过当前片片长。</div>
       <div class="flex" style="gap:8px;margin-top:10px;flex-wrap:wrap">
         <button class="btn" type="button" onclick="saveKaSettings()">保存设置</button>
         <button class="ghost" type="button" onclick="loadKaHistory()">刷新历史</button>
@@ -6872,6 +6888,35 @@ function embyState(a){
   if(a.last_result==='fail'||a.last_result==='circuit_open')return ['warn','待重试'];
   return ['ok',a.next_run_at?`已启用 · 下次 ${embyFmt(a.next_run_at)}`:'已启用 · 待首次执行'];
 }
+function embyCapText(a){
+  const cap=Number(a.stream_cap_mb||0);
+  return cap>0?cap+'MB':'跟随全局 '+(a.cap_mb_effective||'')+'MB';
+}
+function embyDurationText(a){
+  const q=a.quota||{},d=a.duration||{},mode=a.duration_mode||'bytes';
+  const watched=((q.watched_sec||0)/60);
+  const win=(q.days||d.quota_days||14);
+  if(mode==='quota'){
+    const target=Math.round((q.target_sec||0)/60)||d.quota_minutes||20;
+    return `观看任务：${win} 天 ${target} 分钟 · 已看 ${watched.toFixed(1)} 分钟${watched>=target?'（已达标）':'（还差 '+(target-watched).toFixed(1)+' 分钟）'}`;
+  }
+  if(mode==='range'){
+    const lo=Math.max(1,Math.round((d.min_sec||180)/60)),hi=Math.max(lo,Math.round((d.max_sec||300)/60));
+    return `每次观看 ${lo}~${hi} 分钟随机 · 近 ${win} 天累计 ${watched.toFixed(1)} 分钟`;
+  }
+  return `按拉流上限换算观看时长 · 近 ${win} 天累计 ${watched.toFixed(1)} 分钟`;
+}
+function kaDurModeSync(){
+  const m=$('#kaDurMode')?$('#kaDurMode').value:'bytes';
+  const range=$('#kaDurRange'),quota=$('#kaDurQuota'),hint=$('#kaDurHint');
+  if(range)range.style.display=m==='range'?'flex':'none';
+  if(quota)quota.style.display=m==='quota'?'flex':'none';
+  if(hint)hint.textContent=m==='quota'
+    ?'每次看够剩余时长：当前片不够长就换下一部接着看，累计到周期目标为止；单次不会超过片长，任务卡显示周期内已看多少分钟。'
+    :(m==='range'
+      ?'每次在最短~最长之间随机结束，不超过当前片片长；拉流上限只作为流量保护。'
+      :'按拉流上限换算能看多久：上限越大、码率越低，观看时间越长；同样不超过片长。');
+}
 function renderEmbyAccounts(){
   const box=$('#embyKaList');if(!box)return;
   $('#embyKaCount').textContent=embyAccounts.length;
@@ -6882,7 +6927,8 @@ function renderEmbyAccounts(){
       <div class="auto-top">
         <div class="grow"><div class="auto-title" title="${esc(a.base_url)}">${esc(a.name)}</div>
           <div class="s" style="font-size:10px">${esc(a.base_url)} · ${esc(a.client||'')}/${esc(a.version||'')} · ${esc(a.device||'')} · ID ${esc(String(a.device_id||'').slice(0,8))}…</div>
-          <div class="s" style="font-size:10px">间隔上限 ${esc(String(a.interval_days))} 天（实际 ${esc(String(a.interval_days/2))}~${esc(String(a.interval_days))} 天随机） · 上限 ${esc(String(a.stream_cap_mb))}MB · ${a.clean_userdata?'清记录':'保留记录'}${a.mode==='probe'?' · 仅探测':''}</div>
+          <div class="s" style="font-size:10px">间隔上限 ${esc(String(a.interval_days))} 天（实际 ${esc(String(a.interval_days/2))}~${esc(String(a.interval_days))} 天随机） · 拉流 ${esc(embyCapText(a))} · ${a.clean_userdata?'清记录':'保留记录'}${a.mode==='probe'?' · 仅探测':''}</div>
+          <div class="s" style="font-size:10px">${esc(embyDurationText(a))}</div>
           <div class="s" style="font-size:10px">${a.enabled&&a.next_run_at?'下次观看 '+embyFmt(a.next_run_at)+'（'+embyRel(a.next_run_at)+'）':'未排期'}</div>
           ${a.last_detail?`<div class="s" style="font-size:10px">${esc(a.last_detail)}</div>`:''}
           <div class="s" style="font-size:10px;margin-top:2px">${a.last_run_at?('最近执行 '+embyFmt(a.last_run_at)):'尚未执行'}</div>
@@ -6925,7 +6971,7 @@ function openEmbyForm(id){
   $('#eDeviceId').value=a?(a.device_id||''):'';
   $('#eUa').value=a?(a.ua||''):'';
   $('#eInterval').value=a?a.interval_days:3;
-  $('#eCap').value=a?a.stream_cap_mb:400;
+  $('#eCap').value=a?Number(a.stream_cap_mb||0):0;
   $('#eNotify').value=a?(a.notify_mode||'all'):'all';
   $('#eClean').checked=a?!!a.clean_userdata:true;
   $('#eEnabled').checked=a?!!a.enabled:true;
@@ -6955,7 +7001,7 @@ async function saveEmbyAccount(){
     api_key:$('#eApiKey').value.trim(),
     template_key:$('#eTpl').value,
     interval_days:Number($('#eInterval').value)||3,
-    stream_cap_mb:Number($('#eCap').value)||400,
+    stream_cap_mb:Number($('#eCap').value)||0,
     notify_mode:$('#eNotify').value,
     clean_userdata:$('#eClean').checked?1:0,
     enabled:$('#eEnabled').checked?1:0
@@ -7025,13 +7071,26 @@ async function refreshKaCenter(){
   if(document.activeElement!==$('#kaConc'))$('#kaConc').value=cfg.concurrency||1;
   if(document.activeElement!==$('#kaRetry'))$('#kaRetry').value=cfg.retry_hours||4;
   if(document.activeElement!==$('#kaCapCfg'))$('#kaCapCfg').value=cfg.cap_mb||400;
+  const dm=cfg.duration_mode||'bytes';
+  if($('#kaDurMode')&&document.activeElement!==$('#kaDurMode'))$('#kaDurMode').value=dm;
+  if($('#kaDurMin')&&document.activeElement!==$('#kaDurMin'))$('#kaDurMin').value=Math.max(1,Math.round((cfg.dur_min_sec||180)/60));
+  if($('#kaDurMax')&&document.activeElement!==$('#kaDurMax'))$('#kaDurMax').value=Math.max(1,Math.round((cfg.dur_max_sec||300)/60));
+  if($('#kaQuotaDays')&&document.activeElement!==$('#kaQuotaDays'))$('#kaQuotaDays').value=cfg.quota_days||14;
+  if($('#kaQuotaMin')&&document.activeElement!==$('#kaQuotaMin'))$('#kaQuotaMin').value=cfg.quota_minutes||20;
+  kaDurModeSync();
 }
 async function cancelKaJob(id){
   try{await api('/api/emby/keepalive/cancel/'+id,{method:'POST'});toast('已取消');await refreshKaCenter()}
   catch(e){toast(e.message||'取消失败',1)}
 }
 async function saveKaSettings(){
-  const body={concurrency:Number($('#kaConc').value)||1,retry_hours:Number($('#kaRetry').value)||4,cap_mb:Number($('#kaCapCfg').value)||400};
+  const body={concurrency:Number($('#kaConc').value)||1,retry_hours:Number($('#kaRetry').value)||4,
+    cap_mb:Number($('#kaCapCfg').value)||400,
+    duration_mode:$('#kaDurMode').value,
+    dur_min_sec:Math.max(1,Number($('#kaDurMin').value)||3)*60,
+    dur_max_sec:Math.max(1,Number($('#kaDurMax').value)||5)*60,
+    quota_days:Math.max(1,Number($('#kaQuotaDays').value)||14),
+    quota_minutes:Math.max(1,Number($('#kaQuotaMin').value)||20)};
   try{await api('/api/emby/keepalive/settings',{method:'PUT',body:JSON.stringify(body)});toast('设置已保存');await refreshKaCenter()}
   catch(e){toast(e.message||'保存失败',1)}
 }

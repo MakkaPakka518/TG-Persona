@@ -25,7 +25,8 @@ class FakeEmby:
     """把 httpx 请求转到内存假站点，同时记录请求序列"""
 
     def __init__(self, stream_status=206, login_ok=True, cached_token_valid=True,
-                 play_session="ps-1", size=900 * 1024 * 1024, bitrate=8 * 1000 * 1000):
+                 play_session="ps-1", size=900 * 1024 * 1024, bitrate=8 * 1000 * 1000,
+                 items=None):
         self.requests = []
         self.stream_status = stream_status
         self.login_ok = login_ok
@@ -34,6 +35,8 @@ class FakeEmby:
         self.size = size
         self.bitrate = bitrate
         self.content = b"x" * (2 * 1024 * 1024)
+        self.items = items if items is not None else [
+            {"Id": "i1", "Name": "示例剧集", "RunTimeTicks": 30 * 60 * 10000000}]
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -55,8 +58,7 @@ class FakeEmby:
         if path == "/emby/Users":
             return httpx.Response(200, json=[{"Id": "u1", "Name": "test"}])
         if path == "/emby/Items":
-            return httpx.Response(200, json={"Items": [{
-                "Id": "i1", "Name": "示例剧集", "RunTimeTicks": 30 * 60 * 10000000}]})
+            return httpx.Response(200, json={"Items": self.items})
         if path.endswith("/PlaybackInfo"):
             return httpx.Response(200, json={
                 "PlaySessionId": self.play_session,
@@ -180,6 +182,148 @@ class RhythmTests(unittest.TestCase):
         # 每次连坐落的时钟都不一样，不会永远同一时刻
         hours = {((o // 3600000) % 24) for o in offsets}
         self.assertGreater(len(hours), 6)
+
+
+class DurationTests(unittest.TestCase):
+    def test_config_defaults_and_validation(self):
+        db = make_db()
+        cfg = ka.get_config(db)
+        self.assertEqual(cfg["duration_mode"], "bytes")
+        self.assertLessEqual(cfg["dur_min_sec"], cfg["dur_max_sec"])
+        cfg = ka.save_config(db, {"duration_mode": "range", "dur_min_sec": 300, "dur_max_sec": 120})
+        self.assertEqual(cfg["duration_mode"], "range")
+        self.assertLessEqual(cfg["dur_min_sec"], cfg["dur_max_sec"])
+        cfg = ka.save_config(db, {"duration_mode": "乱写"})
+        self.assertEqual(cfg["duration_mode"], "range")
+        cfg = ka.save_config(db, {"quota_days": 200, "quota_minutes": 9999})
+        self.assertEqual(cfg["quota_days"], 90)
+        self.assertEqual(cfg["quota_minutes"], 600)
+
+    def test_target_never_exceeds_runtime(self):
+        cfg = {"dur_min_sec": 600, "dur_max_sec": 900, "quota_minutes": 20}
+        # 16 分钟的片，目标 10~15 分钟也只能看满 16 分钟以内
+        sec = ka.target_play_sec("range", cfg, 16 * 60, 8 * 1000 * 1000, 1024 ** 3)
+        self.assertLessEqual(sec, int(16 * 60 * 0.97))
+        # 时长任务剩余 20 分钟，片只有 3 分钟
+        sec = ka.target_play_sec("quota", cfg, 180, 8 * 1000 * 1000, 1024 ** 3,
+                                 remaining_sec=1200)
+        self.assertLessEqual(sec, 174)
+        self.assertGreater(sec, 100)
+
+    def test_target_by_bytes_and_cap(self):
+        # 8Mbps、400MB ≈ 400 秒
+        sec = ka.target_play_sec("bytes", {}, 3600, 8 * 1000 * 1000, 400 * 1024 * 1024)
+        self.assertTrue(380 <= sec <= 420, sec)
+        # 码率未知时给一个保守值，不超过片长
+        sec = ka.target_play_sec("bytes", {}, 120, 0, 400 * 1024 * 1024)
+        self.assertEqual(sec, 116)
+
+    def test_quota_progress_window(self):
+        db = make_db()
+        account = account_row(db)
+        now = int(time.time())
+        rows = [(account["id"], 1, "ok", 600, now - 3600),
+                (account["id"], 1, "ok", 300, now - 86400 * 3),
+                (account["id"], 1, "ok", 999, now - 86400 * 20),   # 窗口外
+                (account["id"], 0, "fail", 500, now - 600)]        # 失败不算
+        for acc, ok, msg, sec, ts in rows:
+            db.execute("INSERT INTO emby_runs(account_id,ok,msg,item,play_sec,bytes,steps_json,finished_at) "
+                       "VALUES(?,?,?,?,?,?,?,?)", (acc, ok, msg, "片", sec, 0, "[]", ts))
+        db.commit()
+        q = ka.quota_progress(db, account["id"], 14, 20)
+        self.assertEqual(q["days"], 14)
+        self.assertEqual(q["target_sec"], 1200)
+        self.assertEqual(q["watched_sec"], 900)
+        self.assertEqual(q["remaining_sec"], 300)
+        self.assertEqual(q["runs"], 2)
+        self.assertEqual(q["pct"], 75)
+
+    def test_account_cap_follows_global(self):
+        db = make_db()
+        ka.save_config(db, {"cap_mb": 1024})
+        follow = account_row(db, name="跟随")
+        explicit = account_row(db, name="写死", stream_cap_mb=400)
+        cfg = ka.get_config(db)
+        self.assertEqual(ka.effective_cap_mb(cfg, follow), 1024)
+        self.assertEqual(ka.effective_cap_mb(cfg, explicit), 400)
+        listed = {a["name"]: a for a in ka.list_accounts(db)}
+        self.assertEqual(listed["跟随"]["cap_mb_effective"], 1024)
+        self.assertEqual(listed["写死"]["cap_mb_effective"], 400)
+        self.assertIn("quota", listed["跟随"])
+
+    def test_old_accounts_migrate_to_follow_global_once(self):
+        db = make_db()
+        account = account_row(db)
+        db.execute("UPDATE emby_accounts SET stream_cap_mb=400 WHERE id=?", (account["id"],))
+        db.execute("DELETE FROM settings WHERE key='emby_cap_follow_v1'")
+        db.commit()
+        ka.init_schema(db)
+        self.assertEqual(ka.get_account(db, account["id"])["stream_cap_mb"], 0)
+        # 用户后来明确改成 400，不会被再次覆盖
+        ka.update_account(db, account["id"], {"stream_cap_mb": 400})
+        ka.init_schema(db)
+        self.assertEqual(ka.get_account(db, account["id"])["stream_cap_mb"], 400)
+
+
+class QuotaRunTests(unittest.IsolatedAsyncioTestCase):
+    """quota 模式：一部片不够长就换下一部，直到凑够周期目标。"""
+
+    def setUp(self):
+        self.db = make_db()
+        self.fake = FakeEmby(items=[
+            {"Id": "i1", "Name": "短片", "RunTimeTicks": 120 * 10000000},
+            {"Id": "i2", "Name": "长片", "RunTimeTicks": 3600 * 10000000}])
+
+    async def _run(self, account):
+        with patch.object(ka.httpx, "AsyncClient", self.fake.factory), \
+             patch.object(ka, "HEARTBEAT_SEC", 0.005), \
+             patch.object(ka, "CLEAN_DELAY_SEC", 0), \
+             patch.object(ka, "SEGMENT_MB", 1), \
+             patch.object(ka, "STALL_RANGE", (0, 0)):
+            return await ka.run_keepalive(self.db, account, key="test")
+
+    async def test_quota_switches_to_next_item_when_short(self):
+        ka.save_config(self.db, {"duration_mode": "quota", "quota_days": 21,
+                                 "quota_minutes": 5, "cap_mb": 1024})
+        account = account_row(self.db)
+        with patch.object(ka.random, "choice", side_effect=lambda seq: seq[0]):
+            result = await self._run(account)
+        self.assertTrue(result["ok"], result["msg"])
+        # 目标 300 秒：短片 2 分钟(≤116s) 不够，必须换片
+        self.assertGreaterEqual(result["play_sec"], 250)
+        self.assertLessEqual(result["play_sec"], 300)
+        names = [s["name"] for s in result["steps"]]
+        self.assertIn("继续看下一部", names)
+        self.assertIn("观看时长任务", names)
+        self.assertIn("21 天累计", result["msg"])
+
+    async def test_quota_skips_when_goal_reached(self):
+        ka.save_config(self.db, {"duration_mode": "quota", "quota_days": 7,
+                                 "quota_minutes": 20, "cap_mb": 1024})
+        account = account_row(self.db)
+        self.db.execute("INSERT INTO emby_runs(account_id,ok,msg,item,play_sec,bytes,steps_json,finished_at) "
+                        "VALUES(?,?,?,?,?,?,?,?)",
+                        (account["id"], 1, "ok", "片", 20 * 60, 0, "[]", int(time.time()) - 3600))
+        self.db.commit()
+        account = ka.get_account(self.db, account["id"])
+        result = await self._run(account)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["play_sec"], 0)
+        self.assertIn("已达标", result["msg"])
+        paths = [p for _m, p, _q in self.fake.requests]
+        self.assertNotIn("/emby/Sessions/Playing", paths)
+
+    async def test_single_run_still_capped_by_runtime(self):
+        ka.save_config(self.db, {"duration_mode": "range", "dur_min_sec": 600,
+                                 "dur_max_sec": 900, "cap_mb": 1024})
+        account = account_row(self.db)
+        with patch.object(ka.random, "choice", side_effect=lambda seq: seq[0]):
+            result = await self._run(account)
+        self.assertTrue(result["ok"], result["msg"])
+        # 短片 120 秒，观看时长不能超过片长
+        self.assertLessEqual(result["play_sec"], 120)
+        paths = [p for _m, p, _q in self.fake.requests]
+        self.assertEqual(paths.count("/emby/Sessions/Playing"), 1)
 
 
 class RunTests(unittest.IsolatedAsyncioTestCase):
