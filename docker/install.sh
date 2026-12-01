@@ -32,8 +32,12 @@ fi
 if docker inspect "$NAME" >/dev/null 2>&1; then
   say "容器 $NAME 已存在，直接启动。"
   docker start "$NAME" >/dev/null
-  say "访问：http://服务器IP:$(docker port "$NAME" 8090/tcp 2>/dev/null | head -1 | sed 's/.*://' || echo "$PORT")"
-  say "密码用之前设置的那个；忘记可在宿主机执行：docker stop $NAME && docker run ...（或看 README 重置）"
+  IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  [ -n "$IP" ] || IP="服务器IP"
+  EXIST_PORT="$(docker port "$NAME" 8090/tcp 2>/dev/null | head -1 | sed 's/.*://')"
+  [ -n "$EXIST_PORT" ] || EXIST_PORT="$PORT"
+  say "访问：http://${IP}:${EXIST_PORT}"
+  say "密码用之前设置的那个；忘记可在宿主机执行：docker logs $NAME | grep 面板密码，或按 README 重置。"
   exit 0
 fi
 
