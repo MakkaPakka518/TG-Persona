@@ -8294,6 +8294,23 @@ def _signin_captcha_source(task):
     return {"text"} if _signin_recognition_mode(task) == "text" else {"image"}
 
 
+def _signin_answer_action(task, mode, has_image=False, has_text=False):
+    """验证答案的提交方式：回复文字，或点机器人给出的选项按钮。
+
+    ``signin_image_action`` 原本只服务图片识别；数学/文字验证也复用它，
+    这样旧任务不填新字段时仍然按回复处理，不需要额外迁移。
+    """
+    if mode == "poem":
+        return "click"
+    if mode not in ("captcha", "text", "image") or not (has_image or has_text):
+        return "reply"
+    try:
+        action = str(task["signin_image_action"] or "reply").strip().lower()
+    except (KeyError, IndexError, TypeError):
+        action = "reply"
+    return "click" if action == "click" else "reply"
+
+
 async def run_signin(a):
     """单次签到尝试;重试/成功时间由统一执行器管理,不在协程内无限重发。"""
     if _signin_poem_mode(a):
@@ -8458,8 +8475,7 @@ async def run_signin(a):
                        else "本轮未收到可识别的验证内容")
             return _task_failure(a, message + "；已忽略欢迎图和旧图，未提交识别结果", cmd)
         image_buttons, image_options = [], []
-        image_action = "click" if recognition_mode == "poem" else (
-            str(a["signin_image_action"] or "reply") if (recognition_mode == "image" and img) else "reply")
+        image_action = _signin_answer_action(a, recognition_mode, bool(img), bool(text_question))
         if image_action == "click":
             try:
                 image_buttons = await cap_m.get_buttons() or []
@@ -8469,7 +8485,8 @@ async def run_signin(a):
             if recognition_mode == "poem" and poem_options:
                 image_options = poem_options
             if not image_options:
-                return _task_failure(a, "图片识别未找到可选择的机器人按钮", cmd)
+                kind = "图片识别" if recognition_mode == "image" else "验证题"
+                return _task_failure(a, kind + "未找到可选择的机器人按钮", cmd)
         poem_answers = []
         try:
             if text_question:
@@ -8519,14 +8536,18 @@ async def run_signin(a):
                     result_min_id = max(captcha_min_id, cap_m.id)
                     log.info("签到古诗填空已依次点击: %s", cap_ans)
                 else:
+                    matched = _matched_image_option(cap_ans, image_options)
+                    kind = "图片识别结果" if recognition_mode == "image" else "验证答案"
+                    if not matched:
+                        return _task_failure(a, kind + "「" + cap_ans + "」无法匹配机器人按钮", cmd)
                     image_button = next((button for row in image_buttons for button in row
-                                         if str(getattr(button, "text", "") or "").strip() == cap_ans), None)
+                                         if str(getattr(button, "text", "") or "").strip() == matched), None)
                     if image_button is None:
-                        return _task_failure(a, "图片识别结果无法匹配机器人按钮", cmd)
+                        return _task_failure(a, kind + "「" + cap_ans + "」无法匹配机器人按钮", cmd)
                     await gated("点击按钮", lambda: image_button.click())
-                    image_btn_clicked = cap_ans
+                    image_btn_clicked = matched
                     result_min_id = max(captcha_min_id, cap_m.id)
-                    log.info("签到图片识别已点击选项: %s", cap_ans)
+                    log.info("签到%s已点击选项: %s", "图片识别" if recognition_mode == "image" else "验证答案", matched)
             else:
                 cap_sent = await _send_generated_message(ent, cap_ans)
                 min_id = cap_sent.id
@@ -8558,13 +8579,18 @@ async def run_signin(a):
         except re.error:
             pass
     desc = f"发送: {cmd}"
+    answer_action_label = ""
+    if recognition_mode in ("image", "captcha", "text"):
+        answer_action_label = ("选择答案" if str(a["signin_image_action"] or "reply").strip().lower() == "click"
+                               else "发送答案")
     if a["click_btn"]:
         desc += " + 点按钮"
     if cap_ans:
         cap_label = ("表情顺序" if recognition_mode == "emoji" else "文本验证" if text_question
                      else "验证码" if recognition_mode == "captcha"
                      else "古诗填空" if recognition_mode == "poem"
-                     else "图片选项" if image_btn_clicked else "图片答案")
+                     else "图片选项" if image_btn_clicked and recognition_mode == "image"
+                     else "选项" if image_btn_clicked else "图片答案")
         desc += f" + {cap_label}「{cap_ans}」"
     if points:
         desc += f" · 积分 {points}"
@@ -8586,7 +8612,7 @@ async def run_signin(a):
                     "captcha_message_id": cap_m.id if cap_m is not None else None,
                     "captcha_prompt": (text_question or image_context)[:160] if (text_question or image_context) else str(getattr(cap_m, "raw_text", "") or "")[:160],
                     "recognition_mode": recognition_mode,
-                    "image_action": (a["signin_image_action"] if recognition_mode == "image" else ""),
+                    "image_action": answer_action_label,
                     "image_button": image_btn_clicked,
                     "command_delay": a["command_delay"], "button_delay": a["button_delay"],
                     "refresh_buttons": a["refresh_buttons"], "error": failure_reason,

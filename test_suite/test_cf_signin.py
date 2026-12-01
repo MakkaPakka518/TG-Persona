@@ -1,7 +1,7 @@
 """CF 验证签到（小程序 + Turnstile）：配置与载荷的纯逻辑，不联网、不起浏览器。"""
 import json
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 from types import SimpleNamespace
 from pathlib import Path
 
@@ -969,6 +969,89 @@ class StepListTests(unittest.TestCase):
         for item in cf_signin.PRESETS:
             self.assertTrue(item['target'].get('steps'), item['key'])
             self.assertTrue(item['target']['steps'][-1]['type'] == 'wait_result', item['key'])
+
+
+class ButtonChainTests(unittest.TestCase):
+    """点完第一个面板按钮后，bot 又回一个新面板时的按钮链。"""
+
+    def test_default_uses_single_btn_kw(self):
+        self.assertEqual(cf_signin._button_stages({'btn_kw': '签到,小程序签到'}),
+                         [['签到', '小程序签到']])
+        self.assertEqual(cf_signin._button_stages({'btn_kw': '签到'}), [['签到']])
+
+    def test_chain_is_ordered_and_supports_aliases(self):
+        stages = cf_signin._button_stages({'btn_kw': '签到', 'btn_chain': '签到 > 开始验证|立即验证'})
+        self.assertEqual(stages, [['签到'], ['开始验证', '立即验证']])
+
+    def test_single_second_stage_prepends_btn_kw(self):
+        self.assertEqual(cf_signin._button_stages({'btn_kw': '签到', 'btn_chain': '开始验证'}),
+                         [['签到'], ['开始验证']])
+        self.assertEqual(cf_signin._button_stages({'btn_kw': '签到', 'btn_chain': '签到|每日签到'}),
+                         [['签到', '每日签到']])
+
+    def test_chain_round_trips_in_target(self):
+        row = cf_signin.normalize_target({'bot': '@XGFree_bot', 'btn_chain': '签到 > 开始验证'})
+        self.assertEqual(row['btn_chain'], '签到 > 开始验证')
+
+    def test_xgf_preset(self):
+        presets = {item['key']: item['target'] for item in cf_signin.PRESETS}
+        self.assertIn('xgf', presets)
+        target = presets['xgf']
+        self.assertEqual(target['name'], '常温西瓜')
+        self.assertEqual(target['bot'], '@XGFree_bot')
+        self.assertEqual(target['btn_chain'], '签到 > 开始验证')
+        self.assertEqual([s['type'] for s in target['steps']], ['wait_cf', 'wait_result'])
+
+    def test_click_chain_uses_new_panel_button(self):
+        import asyncio
+
+        class FakeButton:
+            def __init__(self, text):
+                self.text = text
+                self.type = 'callback'
+
+        class FakeMessage:
+            def __init__(self, mid, text, labels):
+                self.id = mid
+                self.raw_text = text
+                self.reply_markup = SimpleNamespace(
+                    rows=[SimpleNamespace(buttons=[FakeButton(label) for label in labels])])
+
+        class FakeClient:
+            def __init__(self):
+                self.messages = [
+                    FakeMessage(2, '用户功能 服务器 签到', ['签到']),
+                    FakeMessage(3, '请点击下方按钮完成安全验证', ['开始验证']),
+                ]
+
+            async def get_entity(self, _bot):
+                return object()
+
+            async def send_message(self, _entity, _cmd):
+                return FakeMessage(1, '面板', [])
+
+            async def get_messages(self, _entity, limit=15):
+                return self.messages
+
+        clicked = []
+
+        async def fake_click(_message, _button, label):
+            clicked.append(label)
+            if label == '签到':
+                return SimpleNamespace(url='', message='请点击下方按钮完成安全验证')
+            return SimpleNamespace(url='https://mini.example/x', message='')
+
+        async def go():
+            with patch.object(cf_signin, '_click_button', fake_click), \
+                 patch.object(cf_signin.asyncio, 'sleep', AsyncMock()):
+                return await cf_signin._find_webapp_button(
+                    FakeClient(), {'bot': '@XGFree_bot', 'start_cmd': '/start',
+                                   'btn_kw': '签到', 'btn_chain': '签到 > 开始验证',
+                                   'success_kw': '签到成功'}, lambda *_: None)
+
+        result = asyncio.run(go())
+        self.assertEqual(clicked, ['签到', '开始验证'])
+        self.assertEqual(result['url'], 'https://mini.example/x')
 
 
 class CfShotRouteTests(unittest.TestCase):

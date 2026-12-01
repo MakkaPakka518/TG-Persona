@@ -62,8 +62,8 @@ WEBAPP_UA = (
     "(KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
 )
 
-TARGET_FIELDS = ("id", "name", "bot", "start_cmd", "panel_kw", "btn_kw", "confirm", "success_kw",
-                 "auto", "auto_sign", "flow", "steps", "run_at", "run_end")
+TARGET_FIELDS = ("id", "name", "bot", "start_cmd", "panel_kw", "btn_kw", "btn_chain", "confirm",
+                 "success_kw", "auto", "auto_sign", "flow", "steps", "run_at", "run_end")
 
 DEFAULTS = {
     "name": "",
@@ -71,6 +71,7 @@ DEFAULTS = {
     "start_cmd": "/start",
     "panel_kw": "请选择功能,用户面板",
     "btn_kw": "签到",
+    "btn_chain": "",
     "confirm": "立即签到",
     "success_kw": "签到成功,今日已签到,已签到",
     "run_at": "08:30",
@@ -127,6 +128,24 @@ PRESETS = [
             "btn_kw": "签到",
             "confirm": "",
             "success_kw": "签到成功,今日已经签到,已经签到",
+            "auto_sign": True,
+            "flow": "wait_cf|wait_result",
+            "steps": [{"type": "wait_cf", "text": ""},
+                      {"type": "wait_result", "text": ""}],
+        },
+    },
+    {
+        "key": "xgf",
+        "label": "常温西瓜（XGFree_bot）",
+        "target": {
+            "name": "常温西瓜",
+            "bot": "@XGFree_bot",
+            "start_cmd": "/start",
+            "panel_kw": "用户功能,服务器,签到",
+            "btn_kw": "签到",
+            "btn_chain": "签到 > 开始验证",
+            "confirm": "",
+            "success_kw": "签到成功,今日已签到,已经签到,签到完成,已完成签到",
             "auto_sign": True,
             "flow": "wait_cf|wait_result",
             "steps": [{"type": "wait_cf", "text": ""},
@@ -203,6 +222,10 @@ def normalize_target(raw, existing_id=""):
     row["start_cmd"] = _text(raw, "start_cmd", DEFAULTS["start_cmd"], 60)
     row["panel_kw"] = str(raw.get("panel_kw") or "").strip()[:120]  # 空就是不做面板词校验，别替用户编
     row["btn_kw"] = _text(raw, "btn_kw", DEFAULTS["btn_kw"], 40)
+    chain = raw.get("btn_chain")
+    if isinstance(chain, (list, tuple)):
+        chain = " > ".join(str(part).strip() for part in chain if str(part).strip())
+    row["btn_chain"] = str(chain or "").strip()[:200]
     row["auto_sign"] = bool(raw.get("auto_sign"))
     # 自动签到型没有确认按钮，confirm 允许留空；其余站点仍兜底「立即签到」
     row["confirm"] = (str(raw.get("confirm") or "").strip()[:40] if row["auto_sign"]
@@ -915,47 +938,82 @@ async def _click_button(message, button, label):
     return await message.click(text=label)
 
 
-async def _find_webapp_button(client, target, log, allow_click=True):
-    """发 /start，找「签到」按钮并拿到小程序地址。
+def _button_stages(target):
+    """把「签到 > 开始验证」拆成按顺序点击的面板按钮阶段。
 
-    三种站都能处理：
+    单个阶段里可以用 | 或 / 写同一按钮的多种叫法；不填 btn_chain 时
+    完全沿用原来的 btn_kw（逗号分隔的备选词），旧目标行为不变。
+    """
+    target = target or {}
+    raw = target.get("btn_chain")
+    if isinstance(raw, (list, tuple)):
+        raw = " > ".join(str(part).strip() for part in raw if str(part).strip())
+    raw = str(raw or "").strip()
+    if raw:
+        stages = []
+        for part in re.split(r"[>→\n,，]+", raw):
+            words = [word.strip() for word in re.split(r"[|/]", part) if word.strip()]
+            if words:
+                stages.append(words)
+        if stages:
+            # 兼容 issue 里的「二次验证按钮」写法：只填第二个时，自动接在 btn_kw 后面。
+            base = _split(target.get("btn_kw"))
+            if len(stages) == 1 and base and not any(word in stages[0] for word in base):
+                stages.insert(0, base)
+            return stages
+    return [_split(target.get("btn_kw"))]
+
+
+async def _find_webapp_button(client, target, log, allow_click=True):
+    """发 /start，找面板按钮并拿到小程序地址。
+
+    支持一条或多条面板按钮链（target["btn_chain"]）：
     1. 按钮本身带 webview 地址 —— 直接用；
-    2. 回调按钮，点了才回地址 —— 替你点一次，从回执或新消息里取；
+    2. 回调按钮，点了才回地址 —— 按顺序替你点，每点完一个等下一个面板；
     3. 回调按钮，点了就是直接签到（bot 回「签到成功」）—— 当成完成，不再开浏览器。
     """
     entity = await client.get_entity(target["bot"])
     sent = await client.send_message(entity, target["start_cmd"])
     log("已发送 %s 给 %s" % (target["start_cmd"], target["bot"]))
-    keywords = _split(target.get("btn_kw"))
+    stages = _button_stages(target)
     panel_words = _split(target.get("panel_kw"))
     success_words = _split(target.get("success_kw"))
     base_id = int(getattr(sent, "id", 0) or 0)
-    deadline = time.monotonic() + 45
+    stage_index = 0
+    stage_min_id = base_id
+    deadline = time.monotonic() + 45 + 30 * max(0, len(stages) - 1)
     newest_text = ""
-    clicked = {}
+    clicked = set()
     seen = set()
     click_at = 0.0
     clicked_label = ""
     while time.monotonic() < deadline:
         messages = await client.get_messages(entity, limit=15)
+        stage_words = stages[stage_index] if stage_index < len(stages) else []
+        advanced = False
         for message in messages:
             text = _text_of(message)
-            fresh = int(getattr(message, "id", 0) or 0) > base_id
+            msg_id = int(getattr(message, "id", 0) or 0)
+            fresh = msg_id > base_id
             if text and (fresh or not newest_text):
                 newest_text = text[:400]
             if fresh and success_words and any(word in text for word in success_words):
                 log("检测到签到回执：%s" % text[:80].replace("\n", " "))
                 return {"url": "", "direct": True, "text": text[:200], "panel": text}
+            if msg_id <= stage_min_id:
+                continue
             for button in _iter_buttons(message):
                 label = str(getattr(button, "text", "") or "")
                 url = _button_url(button)
                 kind = _button_kind(button)
                 if text or url:
-                    key = (int(getattr(message, "id", 0) or 0), label, url, kind)
+                    key = (msg_id, label, url, kind)
                     if key not in seen:
                         seen.add(key)
                         log("候选按钮：%s ｜类型 %s ｜地址 %s" % (label or "(无文字)", kind, url or "无"))
-                if not any(word in label for word in keywords):
+                if stage_index >= len(stages):
+                    continue
+                if not any(word in label for word in stage_words):
                     continue
                 if url:
                     log("找到签到按钮：%s" % label)
@@ -964,12 +1022,14 @@ async def _find_webapp_button(client, target, log, allow_click=True):
                     raise RuntimeError(
                         "签到按钮「%s」是回调型（%s，点了才下发地址或直接签到），"
                         "「只取地址」不会替你点，请直接点「立即签到」" % (label or "(无文字)", kind))
-                if label in clicked:
+                click_key = (stage_index, msg_id, label, kind)
+                if click_key in clicked:
                     continue
-                clicked[label] = time.monotonic()
+                clicked.add(click_key)
                 clicked_label = label
                 click_at = time.monotonic()
-                log("「%s」是 %s（没有网页地址），替你点一次，看它是回地址还是直接签到" % (label, kind))
+                log("第 %d/%d 个面板按钮「%s」是 %s（没有网页地址），替你点一次"
+                    % (stage_index + 1, len(stages), label, kind))
                 try:
                     answer = await _click_button(message, button, label)
                 except Exception as error:  # noqa: BLE001
@@ -982,13 +1042,33 @@ async def _find_webapp_button(client, target, log, allow_click=True):
                 if answer_url.startswith("http"):
                     log("点击后拿到小程序地址（回调返回）")
                     return {"url": answer_url, "direct": False, "text": label, "panel": text}
+                if answer_text and success_words and any(word in answer_text for word in success_words):
+                    log("点击后直接收到签到成功")
+                    return {"url": "", "direct": True, "text": answer_text[:200], "panel": text}
+                stage_index += 1
+                stage_min_id = max(base_id, msg_id - 1)
+                clicked.clear()
+                advanced = True
+                break
+            if advanced:
+                break
         if clicked_label and time.monotonic() - click_at > 20:
             break
         await asyncio.sleep(2)
     if clicked_label:
+        if stage_index < len(stages):
+            raise RuntimeError(
+                "已点「%s」，但没等到第 %d 个面板按钮「%s」；bot 最后一条：%s"
+                % (clicked_label, stage_index + 1, " / ".join(stages[stage_index]),
+                   (newest_text or "无")[:100].replace("\n", " ")))
         raise RuntimeError(
-            "已点「%s」，但这 20 秒里 bot 既没回地址也没回签到成功，最后一条：%s"
+            "已点完面板按钮「%s」，但这 20 秒里 bot 既没回地址也没回签到成功，最后一条：%s"
             % (clicked_label, (newest_text or "无")[:100].replace("\n", " ")))
+    if stage_index < len(stages):
+        raise RuntimeError(
+            "没找到第 %d 个面板按钮（%s），bot 最后回复：%s"
+            % (stage_index + 1, " / ".join(stages[stage_index]),
+               (newest_text or "无")[:120].replace("\n", " ")))
     if newest_text:
         raise RuntimeError("没找到签到按钮，bot 最后回复：%s" % newest_text[:120].replace("\n", " "))
     raise RuntimeError("没找到签到按钮（bot 未回复或没有可用按钮）")

@@ -171,6 +171,30 @@ class SigninFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(options,['苹果','香蕉']);self.assertIn(('image_click','苹果'),self.events)
         self.assertNotIn(('send','苹果'),self.events);self.assertEqual(self.row(aid)['last_status'],'success')
 
+    async def test_text_math_can_click_answer_option(self):
+        clicked=[]
+        async def choose(value):
+            clicked.append(value)
+            if value=='7': self.phase='result'
+        async def choose8(): await choose('8')
+        async def choose10(): await choose('10')
+        async def choose1(): await choose('1')
+        async def choose7(): await choose('7')
+        buttons=[[SimpleNamespace(text='8',click=AsyncMock(side_effect=choose8)),
+                  SimpleNamespace(text='10',click=AsyncMock(side_effect=choose10))],
+                 [SimpleNamespace(text='1',click=AsyncMock(side_effect=choose1)),
+                  SimpleNamespace(text='7',click=AsyncMock(side_effect=choose7))]]
+        question=message(102,'签到验证\n6 + 1 = ?',buttons=buttons)
+        aid=await self.create(signin_captcha=0,signin_recognition_mode='text',
+                              signin_image_action='click')
+        self.b['_await_signin_text_captcha']=AsyncMock(return_value=(question,'6 + 1 = ?'))
+        await self.run_flow(aid)
+        self.assertEqual(clicked,['7'])
+        self.assertNotIn(('send','7'),self.events)
+        detail=self.b['conn'].execute('SELECT detail FROM hits ORDER BY id DESC').fetchone()[0]
+        self.assertIn('"image_action": "选择答案"',detail)
+        self.assertEqual(self.row(aid)['last_status'],'success')
+
     async def test_image_wait_accepts_fresh_non_captcha_picture_but_rejects_welcome_card(self):
         target=photo_message(102,'图中是什么物品？',2)
         self.b['client'].get_messages=AsyncMock(return_value=[target])

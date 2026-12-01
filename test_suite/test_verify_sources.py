@@ -52,6 +52,31 @@ class TextCaptchaTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await solve('请把“春天”的拼音发我'), ('chuntian', 'ai'))
 
 
+class AnswerActionTests(unittest.TestCase):
+    """数学/文字验证也能选择「点按钮」，旧任务默认仍是回复。"""
+
+    def setUp(self):
+        self.b = load_backend()
+
+    def test_defaults_to_reply(self):
+        action = self.b['_signin_answer_action']
+        self.assertEqual(action({}, 'text', has_text=True), 'reply')
+        self.assertEqual(action({'signin_image_action': ''}, 'captcha', has_image=True), 'reply')
+        self.assertEqual(action({'signin_image_action': 'reply'}, 'image', has_image=True), 'reply')
+
+    def test_math_and_text_can_click(self):
+        action = self.b['_signin_answer_action']
+        self.assertEqual(action({'signin_image_action': 'click'}, 'text', has_text=True), 'click')
+        self.assertEqual(action({'signin_image_action': 'click'}, 'captcha', has_image=True), 'click')
+
+    def test_poem_always_clicks(self):
+        self.assertEqual(self.b['_signin_answer_action']({}, 'poem'), 'click')
+
+    def test_no_content_stays_reply(self):
+        action = self.b['_signin_answer_action']
+        self.assertEqual(action({'signin_image_action': 'click'}, 'text', has_text=False), 'reply')
+
+
 class SourceFieldTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.b = load_backend()

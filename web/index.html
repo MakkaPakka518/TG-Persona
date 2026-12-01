@@ -2772,15 +2772,18 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <div id="sCaptchaProviders" class="grp-pick"></div>
             <div class="hint">不选择表示使用设置中全部已启用 API；多选后按所选列表轮询，失败自动切换。</div>
           </div>
-          <div id="sImagePromptWrap" class="hidden">
-            <label for="sImageAction">识别后执行</label>
+          <div id="sAnswerActionWrap" class="hidden">
+            <label for="sImageAction">验证答案提交方式</label>
             <select id="sImageAction">
-              <option value="reply" selected>回复识别答案</option>
-              <option value="click">点击机器人给出的匹配选项</option>
+              <option value="reply" selected>发送答案（回复文字）</option>
+              <option value="click">选择答案（点击机器人按钮）</option>
             </select>
+            <div class="hint">数学题默认回复答案；如果 bot 把答案做成按钮（例如 6+1=? 下面有 8 / 10 / 1 / 7），选「选择答案」后会按识别结果点对应按钮。</div>
+          </div>
+          <div id="sImagePromptWrap" class="hidden">
             <label for="sImagePrompt">图片识别提示词</label>
             <textarea id="sImagePrompt" maxlength="2000" rows="5">你是一个高精度的验证码与图像识别助手。请仔细观察图片中的核心事物、场景、服装或物品，并根据机器人题目说明给出最匹配的名称。必须且只能输出答案本身，严禁输出任何多余字符、标点符号、解释、理由或思考过程！</textarea>
-            <div class="hint">识别结果会直接发送给机器人。图片识别仅调用所选 AI API，不使用本地 OCR。</div>
+            <div class="hint">识别结果会按上面的提交方式处理。图片识别仅调用所选 AI API，不使用本地 OCR。</div>
           </div>
           <div class="flex">
             <div><label for="sResultDelay">结果判断前延迟（秒）</label><input type="number" id="sResultDelay" value="0" min="0" max="120" step="0.1" required></div>
@@ -2890,7 +2893,9 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <label for="cfBot">目标机器人</label><input type="text" id="cfBot" maxlength="40" placeholder="@Levildebot" required>
           <label for="cfStart">1 · 开始命令（发给机器人的那条）</label><input type="text" id="cfStart" maxlength="60" placeholder="例如 /start">
           <label for="cfPanel">2 · 面板确认关键词（收到这些字才算真拿到面板，逗号分隔）</label><input type="text" id="cfPanel" maxlength="120" placeholder="例如 用户面板,积分余额">
-          <label for="cfBtn">3 · 签到按钮关键词（面板里点哪个按钮开小程序）</label><input type="text" id="cfBtn" maxlength="40" placeholder="例如 签到" required>
+          <label for="cfBtn">3 · 第一个签到按钮关键词（面板里点哪个按钮开小程序）</label><input type="text" id="cfBtn" maxlength="40" placeholder="例如 签到" required>
+          <label for="cfBtnChain">4 · 面板按钮链（可选，可只填第二个，用 &gt; 分隔）</label><input type="text" id="cfBtnChain" maxlength="200" placeholder="例如 签到 &gt; 开始验证">
+          <div class="hint">点完第一个按钮后，bot 又回一条新面板、要点新按钮才进小程序时填这里。可只填第二个按钮（会自动接在第 3 项后面），也可写完整链「签到 &gt; 开始验证」；同一按钮多种叫法用 | 分隔。留空只点第一个按钮。</div>
           <label for="cfSuccess">成功关键词（逗号分隔）</label><input type="text" id="cfSuccess" maxlength="200" placeholder="例如 签到成功,今日已签到">
           <div class="flex">
             <div><label>每天执行窗口(开始)</label><input type="text" id="cfRunAt" value="08:30" readonly onclick="openTimePicker('cfRunAt')"></div>
@@ -2902,8 +2907,8 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <div class="hint" id="cfStepHint">等人机验证=等 Turnstile 过；点击按钮=点页面上的那个按钮；等签到结果=盯成功关键词。月饼这类验证完自己签到的站，把「点击按钮」删掉即可。</div>
           <label class="check"><input type="checkbox" id="cfAuto"> 每天在窗口内自动签到</label>
           <div class="hint">窗口内随机一个时刻执行，同一天固定、重启不漂移；当天成功后不再重复，失败最多再试 1 次。结束要晚于开始，不支持跨天。</div>
-          <div class="hint">只对「签到按钮是打开小程序的 webview 按钮」有效；纯回调按钮的站用上面的「BOT 签到」。验证 token 一次性，失败请重跑一次，不要连点。</div>
-          <div class="flex" style="margin-top:14px"><button class="btn" type="submit">保存</button><button class="ghost" type="button" onclick="closeCfForm()">取消</button><button class="ghost" type="button" onclick="fillCfPreset(0)">Levilde</button><button class="ghost" type="button" onclick="fillCfPreset(1)">乐队</button><button class="ghost" type="button" onclick="fillCfPreset(2)">月饼</button></div>
+          <div class="hint">支持直接带小程序地址的 webview 按钮，也支持「先点回调按钮、bot 再回一条新面板」的链式流程；纯文字回复或点了直接签到型的站仍用上面的「BOT 签到」。验证 token 一次性，失败请重跑一次，不要连点。</div>
+          <div class="flex" style="margin-top:14px"><button class="btn" type="submit">保存</button><button class="ghost" type="button" onclick="closeCfForm()">取消</button><button class="ghost" type="button" onclick="fillCfPreset(0)">Levilde</button><button class="ghost" type="button" onclick="fillCfPreset(1)">乐队</button><button class="ghost" type="button" onclick="fillCfPreset(2)">月饼</button><button class="ghost" type="button" onclick="fillCfPreset(3)">常温西瓜</button></div>
         </form></div></div>
         <div id="cfRunBox" class="hidden" style="margin-top:12px">
           <div class="hint" id="cfRunHead" style="margin:0 0 6px"></div>
@@ -6103,7 +6108,7 @@ function autoWindow(a){
 }
 function autoUnconfirmed(a){return a.status==='unconfirmed'||a.last_result?.status==='unconfirmed'||a.last_result?.detail?.status==='unconfirmed'}
 const AUTO_KIND_CN={signin:'签到',signin_poem:'诗词签到',keepalive:'群发言保号',scheduled_register:'定时注册',link_register:'链接注册',code_register:'验证码注册',custom:'自定义任务'};
-const AUTO_DETAIL_FIELDS=[['group','群',''],['bot','机器人',''],['command','命令',''],['button','按钮',''],['button_source','按钮来源',''],['clicks','点击次数',' 次'],['captcha','验证题答案',''],['captcha_prompt','验证题面',''],['recognition_mode','识别方式',''],['image_action','图片动作',''],['image_button','图片按钮',''],['command_delay','命令后间隔',' 秒'],['button_delay','按钮后间隔',' 秒'],['result_delay','判结果前延迟',' 秒'],['result_timeout','等回复上限',' 秒'],['refresh_buttons','刷新按钮',''],['points','积分',''],['box','盲盒',''],['box_button','盲盒按钮',''],['box_reply','盲盒回复',''],['first','上句',''],['second','下句',''],['final','触发词',''],['poem_source','诗库来源',''],['poem_box_wait','盲盒等待',' 秒'],['sent_messages','已发消息',''],['deleted_messages','已删消息',''],['delete_errors','删除失败',''],['stream_path','命中路径',''],['error','错误',''],['reason','原因','']];
+const AUTO_DETAIL_FIELDS=[['group','群',''],['bot','机器人',''],['command','命令',''],['button','按钮',''],['button_source','按钮来源',''],['clicks','点击次数',' 次'],['captcha','验证题答案',''],['captcha_prompt','验证题面',''],['recognition_mode','识别方式',''],['image_action','答案提交',''],['image_button','选项按钮',''],['command_delay','命令后间隔',' 秒'],['button_delay','按钮后间隔',' 秒'],['result_delay','判结果前延迟',' 秒'],['result_timeout','等回复上限',' 秒'],['refresh_buttons','刷新按钮',''],['points','积分',''],['box','盲盒',''],['box_button','盲盒按钮',''],['box_reply','盲盒回复',''],['first','上句',''],['second','下句',''],['final','触发词',''],['poem_source','诗库来源',''],['poem_box_wait','盲盒等待',' 秒'],['sent_messages','已发消息',''],['deleted_messages','已删消息',''],['delete_errors','删除失败',''],['stream_path','命中路径',''],['error','错误',''],['reason','原因','']];
 function autoDetailHuman(d){
   if(d===undefined||d===null||d==='')return '';
   if(typeof d!=='object')return '详情：'+String(d);
@@ -6386,7 +6391,7 @@ function renderCf(){
     return `<div class="card auto-card">
       <div class="auto-top">
         <div class="grow" style="cursor:pointer" onclick="cfToggleDetail('${esc(t.id)}')"><div class="auto-title">${esc(t.name||t.bot)}</div>
-          <div class="s" style="font-size:10px">${esc(t.bot)} · ${t.auto?('自动 '+esc(t.run_at||'08:30')+'–'+esc(t.run_end||'09:00')):'手动'} · 按钮「${esc(t.btn_kw)}」→「${esc(t.confirm)}」</div>
+          <div class="s" style="font-size:10px">${esc(t.bot)} · ${t.auto?('自动 '+esc(t.run_at||'08:30')+'–'+esc(t.run_end||'09:00')):'手动'} · 按钮「${esc(t.btn_chain||t.btn_kw)}」${t.confirm?('→「'+esc(t.confirm)+'」'):''}</div>
           <div class="s" style="font-size:10px">${when} ${state}${detail?(' · '+esc(detail)):''}</div>
         </div>
         <button type="button" class="cf-exp" data-cf-action="detail" data-cf-id="${esc(t.id)}" aria-expanded="false" aria-label="展开最近一次详情"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
@@ -6463,6 +6468,7 @@ function openCfForm(id){
   $('#cfName').value=t?t.name:'';
   $('#cfBot').value=t?t.bot:'';
   $('#cfBtn').value=t?(t.btn_kw||''):'';
+  $('#cfBtnChain').value=t?(t.btn_chain||''):'';
   $('#cfPanel').value=t?(t.panel_kw||''):'';
   $('#cfStart').value=t?(t.start_cmd||''):'';
   $('#cfSuccess').value=t?(t.success_kw||''):'';
@@ -6484,6 +6490,7 @@ function fillCfPreset(index){
   $('#cfName').value=t.name||'';
   $('#cfBot').value=t.bot||'';
   $('#cfBtn').value=t.btn_kw||'';
+  $('#cfBtnChain').value=t.btn_chain||'';
   $('#cfPanel').value=t.panel_kw||'';
   $('#cfStart').value=t.start_cmd||'';
   $('#cfSuccess').value=t.success_kw||'';
@@ -6620,8 +6627,10 @@ async function saveCfTarget(){
     start_cmd:$('#cfStart').value.trim()||'/start',
     panel_kw:$('#cfPanel').value.trim(),
     btn_kw:$('#cfBtn').value.trim(),
+    btn_chain:$('#cfBtnChain').value.trim(),
     success_kw:$('#cfSuccess').value.trim(),
     steps:cfStepData,
+    auto_sign:!cfStepData.some(s=>s.type==='click'),
     run_at:$('#cfRunAt').value.trim()||'08:30',
     run_end:$('#cfRunEnd').value.trim()||'09:00',
     auto:$('#cfAuto').checked
@@ -10236,6 +10245,7 @@ function renderAITestProviders(){
 function syncSigninRecognitionFields(){
   const mode=$('#sRecognitionMode').value;
   $('#sCaptchaProviderWrap').classList.toggle('hidden',mode==='none'||mode==='emoji');
+  $('#sAnswerActionWrap').classList.toggle('hidden',!['captcha','text','image'].includes(mode));
   $('#sImagePromptWrap').classList.toggle('hidden',mode!=='image');
   $('#sPoemHintWrap').classList.toggle('hidden',mode!=='poem');
   $('#sEmojiHintWrap').classList.toggle('hidden',mode!=='emoji');
