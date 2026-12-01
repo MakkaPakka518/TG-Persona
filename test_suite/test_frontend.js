@@ -385,7 +385,7 @@ async function test(name,fn){
     assert(html.includes('onclick="openPoemForm()"'));
     assert(html.includes('<select id="pTarget" required>'));
     assert(!html.includes('id="pSecondWindow"'));
-    assert(!html.includes('id="pFirst"')&&!html.includes('id="pSecond"')&&html.includes('诗句来源：内置诗库'));
+    assert(!html.includes('id="pFirst"')&&!html.includes('id="pSecond"')&&html.includes('诗句来源：内置诗库')&&html.includes('七言'));
     assert(!formOf('signin').includes('sPoemMode'));
     run("openPoemForm()");
     assert.strictEqual(element('#pName').value,'群诗词签到');

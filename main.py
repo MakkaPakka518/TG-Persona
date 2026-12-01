@@ -8083,13 +8083,17 @@ async def _message_buttons(message):
 
 
 def _pick_library_poem_pair():
-    """从古诗填空 OCR 的同一份诗库随机抽一联：优先五言/七言，整句无标点、无缺字标记。"""
+    """从古诗填空 OCR 的同一份诗库随机抽一联七言：每句 7 字，整句无标点、无缺字标记。
+
+    部分群要求单条消息至少 6 字，五言每句只有 5 字会被拒；这里只取 14 字的
+    七言联，避免再把五言发进这种群。
+    """
     lines = _poem_load() or []
     if not lines:
         return None
     for _ in range(300):
         line = random.choice(lines)
-        if len(line) not in (10, 14):
+        if len(line) != 14:
             continue
         half = len(line) // 2
         first, second = line[:half], line[half:]

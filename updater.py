@@ -34,6 +34,9 @@ REPO = "MakkaPakka518/TG-Persona"
 BRANCH = "main"
 SERVICE = "tg-persona"
 SUPERVISOR_PROGRAM = str(os.environ.get("TG_SUPERVISOR_PROGRAM") or SERVICE)
+HEALTH_TIMEOUT = 180
+HEALTH_TIMEOUT_MIN = 30
+HEALTH_TIMEOUT_MAX = 900
 BASE = Path(__file__).resolve().parent
 DATA = BASE / "data"
 VERSION_FILE = BASE / "VERSION"
@@ -821,8 +824,29 @@ def _restart(plan, txdir):
         raise RuntimeError("新进程已退出")
 
 
-def _health_check(plan, timeout=60):
-    deadline, consecutive = time.monotonic() + timeout, 0
+def _health_timeout():
+    """冷启动可能很慢；默认给 3 分钟，可用环境变量覆盖。
+
+    低配 VPS 上 Python + Telethon 首次导入经常超过 60 秒。旧版写死 60 秒会把
+    正常冷启动误判成失败并回滚，所以这里放宽默认值；仍保留上限，避免进程
+    卡死时无限等待。
+    """
+    raw = str(os.environ.get("TG_PERSONA_HEALTH_TIMEOUT") or "").strip()
+    if not raw:
+        return HEALTH_TIMEOUT
+    try:
+        value = int(raw)
+    except ValueError:
+        return HEALTH_TIMEOUT
+    if not HEALTH_TIMEOUT_MIN <= value <= HEALTH_TIMEOUT_MAX:
+        return HEALTH_TIMEOUT
+    return value
+
+
+def _health_check(plan, timeout=None):
+    timeout = _health_timeout() if timeout is None else max(1, int(timeout))
+    started = time.monotonic()
+    deadline, next_note, consecutive = started + timeout, started + 15, 0
     while time.monotonic() < deadline:
         alive = _process_identity(plan["active_pid"]) == plan["identity"]
         if not plan["identity"] or not alive:
@@ -839,8 +863,13 @@ def _health_check(plan, timeout=60):
         consecutive = consecutive + 1 if alive and _healthy(plan["health_url"]) else 0
         if consecutive >= 3:
             return
+        now = time.monotonic()
+        if now >= next_note:
+            _log("等待新服务通过健康检查：已 %d 秒，最多 %d 秒" %
+                 (int(now - started), timeout))
+            next_note = now + 15
         time.sleep(1)
-    raise RuntimeError("重启后健康检查超时")
+    raise RuntimeError("重启后健康检查超时（上限 %d 秒）" % timeout)
 
 
 def _launch_helper(txdir, plan):

@@ -31,13 +31,13 @@ PANEL_PASSWORD='至少六位' docker compose up -d
 默认镜像：`ghcr.io/makkapakka518/tg-persona:latest`。也可以指定版本：
 
 ```bash
-TG_PERSONA_IMAGE=ghcr.io/makkapakka518/tg-persona:1.46.1 docker compose up -d
+TG_PERSONA_IMAGE=ghcr.io/makkapakka518/tg-persona:1.46.2 docker compose up -d
 ```
 
 ## 数据与升级
 
 - 所有账号会话、`config.db`、备份、代理内核、面板安装的 Python 依赖都在 `tg-persona-data:/app/data`，重建容器不丢。
-- 面板「设置 → 检查更新」在 Docker 里会通过 supervisord 重启应用，不会退出容器。
+- 面板「设置 → 检查更新」在 Docker 里会通过 supervisord 重启应用，不会退出容器。低配机器默认最多等 180 秒（`TG_PERSONA_HEALTH_TIMEOUT` 可调 30–900 秒）。
 - 如果一定要 `docker compose pull` 重建容器，先备份数据卷；重建后需要重新点面板里的依赖安装（Chrome 解压在 `/app/data/tools/chrome`，会保留；apt 安装的 Xvfb/字体/Chrome 系统库会回到镜像初始状态）。
 - 不要把 SQLite 数据卷放到 SMB/NFS，使用 Docker named volume。
 

@@ -134,11 +134,11 @@ class PoemSigninTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('"poem_source": "library"', detail)
         self.assertIn('"first": "床前明月光"', detail)
 
-    def test_library_picker_returns_clean_five_or_seven_char_couplet(self):
+    def test_library_picker_returns_clean_seven_char_couplet(self):
         for _ in range(20):
             first, second = self.pick_library()
             self.assertEqual(len(first), len(second))
-            self.assertIn(len(first), (5, 7))
+            self.assertEqual(len(first), 7)
             self.assertTrue(all('\u4e00' <= ch <= '\u9fff' for ch in first + second))
 
     async def test_standard_signin_path_is_unchanged(self):

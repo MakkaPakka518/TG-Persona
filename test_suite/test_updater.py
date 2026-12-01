@@ -599,6 +599,36 @@ class UpdaterTest(unittest.TestCase):
         self.assertEqual(popen.call_args.kwargs["cwd"], str(self.base))
         self.assertEqual(plan["active_pid"], 11)
 
+    def test_health_timeout_defaults_to_180_and_allows_env_override(self):
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("TG_PERSONA_HEALTH_TIMEOUT", None)
+            self.assertEqual(u._health_timeout(), 180)
+        for raw, expected in (("240", 240), ("29", 180), ("901", 180), ("abc", 180)):
+            with patch.dict(os.environ, {"TG_PERSONA_HEALTH_TIMEOUT": raw}):
+                self.assertEqual(u._health_timeout(), expected)
+
+    def test_health_allows_slow_cold_start_beyond_old_60_seconds(self):
+        plan = {"mode": "systemd", "active_pid": 11, "identity": "new",
+                "health_url": "http://localhost:9123/"}
+        clock = {"now": 0}
+
+        def mono():
+            value = clock["now"]
+            clock["now"] += 1
+            return value
+
+        def healthy(_url):
+            return clock["now"] >= 58
+
+        with patch.object(u, "_process_identity", return_value="new"), \
+                patch.object(u, "_service_pid", return_value=11), \
+                patch("updater.subprocess.run", return_value=Mock(returncode=0)), \
+                patch.object(u, "_healthy", side_effect=healthy), \
+                patch.object(u.time, "monotonic", side_effect=mono), \
+                patch.object(u.time, "sleep"):
+            u._health_check(plan)
+        self.assertGreaterEqual(clock["now"], 60)
+
     def test_health_requires_stable_process_and_three_http_successes(self):
         plan = {"mode": "systemd", "active_pid": 11, "identity": "new", "health_url": "http://localhost:9123/"}
         with patch.object(u, "_process_identity", return_value="new"), \
@@ -610,20 +640,20 @@ class UpdaterTest(unittest.TestCase):
         self.assertEqual(health.call_count, 5)
         with patch.object(u, "_process_identity", return_value=None):
             with self.assertRaises(RuntimeError):
-                u._health_check(plan)
+                u._health_check(plan, timeout=60)
         with patch.object(u.time, "monotonic", side_effect=[0, 61]):
             with self.assertRaises(RuntimeError):
-                u._health_check(plan)
+                u._health_check(plan, timeout=60)
 
     def test_health_rejects_inactive_systemd_even_with_http_200(self):
         plan = {"mode": "systemd", "active_pid": 11, "identity": "new", "health_url": "http://localhost:9123/"}
         with patch.object(u, "_process_identity", return_value="new"), \
                 patch("updater.subprocess.run", return_value=Mock(returncode=1)), \
                 patch.object(u, "_healthy", return_value=True), \
-                patch.object(u.time, "monotonic", side_effect=[0, 0, 61]), \
+                patch.object(u.time, "monotonic", side_effect=[0, 0, 0, 61]), \
                 patch.object(u.time, "sleep"):
             with self.assertRaises(RuntimeError):
-                u._health_check(plan)
+                u._health_check(plan, timeout=60)
 
     def test_stop_process_never_signals_reused_pid(self):
         plan = {"active_pid": 10, "identity": "old"}
