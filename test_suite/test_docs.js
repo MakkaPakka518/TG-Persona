@@ -1,6 +1,6 @@
 'use strict';
 // 文档校验：VERSION 是唯一版本来源；CHANGELOG 顶部必须是同版本、带日期、按组分类；
-// README 不再复制更新历史，只保留版本徽章和 CHANGELOG 链接。
+// README 不再复制更新历史，只保留版本徽章、快捷导航和文档链接。
 const fs=require('fs'),path=require('path'),assert=require('assert');
 const root=path.join(__dirname,'..');
 const version=fs.readFileSync(path.join(root,'VERSION'),'utf8').trim();

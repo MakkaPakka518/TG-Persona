@@ -51,4 +51,4 @@ GitHub → Actions →「发布公开版」→ Run workflow，选择 `main`：
 - 只有不兼容或整体重构才动首位；中位尽量少动，避免版本号膨胀。
 - 每条只写用户能感知的行为与影响，一行一条；实现细节放提交记录。
 - 发布顺序固定：改代码 → 跑测试 → 改 `VERSION` → 在 `CHANGELOG.md` 顶部加条目 → 部署 → 提交推送。
-- README 只保留版本徽章和 `CHANGELOG.md` 链接，不再复制更新历史。
+- README 不复制更新历史；只保留版本徽章、快捷导航、`CHANGELOG.md` 和 docs 链接。
