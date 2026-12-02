@@ -948,11 +948,33 @@ async function test(name,fn){
     assert.strictEqual(sent[0],'/api/game-tasks');
     assert.strictEqual(sent[1].chat,'-1001234567890');
     assert.strictEqual(sent[1].sender_filter,'@hsuys_bot');
+    assert.strictEqual(sent[1].answer_mode,'poem');
     assert(!element('#gameForm').classList.contains('show'));
   });
+  await test('群游戏可从古诗填空切换为从众跟答并只保存单字模式',async()=>{
+    context.api=async(p,o)=>{if(p==='/api/game-tasks'&&(!o||!o.method))return {items:[]};return {ok:true,id:8}};
+    await run('loadGameTasks()');
+    run('openGameForm()');
+    element('#gChat').value='-1001234567890';
+    element('#gKeyword').value='猜字游戏开始';
+    element('#gAnswerMode').value='crowd';
+    run("setGameMode('crowd')");
+    assert(element('#gPromptLabel').classList.contains('hidden')&&element('#gPrompt').classList.contains('hidden'));
+    assert(element('#gWaitLabel').classList.contains('hidden')&&element('#gWait').disabled);
+    assert(element('#gDefendLabel').classList.contains('hidden'));
+    assert.strictEqual(element('#gWaitTimeoutLabel').textContent,'观察时长（秒）');
+    element('#gDefend').checked=true;element('#gWait').checked=true;
+    let sent;context.api=async(p,o)=>{sent=[p,JSON.parse(o.body)];return {ok:true}};
+    await run('saveGameTask()');
+    assert.strictEqual(sent[1].answer_mode,'crowd');
+    assert.strictEqual(sent[1].wait_others,0);
+    assert.strictEqual(sent[1].defend_ai,0);
+    run("setGameMode('poem')");
+    assert(!element('#gPrompt').classList.contains('hidden')&&!element('#gWait').disabled);
+  });
   await test('群游戏卡片含古诗填空任务与可信出题人配置',async()=>{
-    assert(html.includes('id="gameCard"')&&html.includes('自动识别被遮住的字'));
-    for(const id of ['gChat','gChatSearch','gKeyword','gSender','gDelay','gPrompt','gDefend','gEnabled'])assert(html.includes('id="'+id+'"'));
+    assert(html.includes('id="gameCard"')&&html.includes('从众跟答'));
+    for(const id of ['gChat','gChatSearch','gKeyword','gSender','gDelay','gPrompt','gDefend','gEnabled','gAnswerMode','gAnswerModeSeg'])assert(html.includes('id="'+id+'"'));
     assert(html.includes('/api/game-tasks'));
     context.api=async(p)=>{if(p==='/api/game-tasks')return {items:[{id:3,subtype:'poem',chat:'-100123',trigger_kw:'猜字游戏开始',sender_filter:'@hsuys_bot',reply_delay:1,defend_ai:1,enabled:1,total:2,last_status:'success',last_detail:'西（ocr）'}]};return {ok:true}};
     await run('loadGameTasks()');
@@ -2851,6 +2873,29 @@ async function test(name,fn){
     assert(js.includes('async function saveCfProxy('),'缺少 saveCfProxy 实现');
     assert(js.includes("id==='account'?'CF 签到改回跟随当前出口'"),'切换后要提示当前选择');
     assert(js.includes('loadCfProxy();'),'打开环境卡片时要加载出口选择');
+  });
+  await test('观看保号可独立选择出口且默认折叠',async()=>{
+    const start=html.indexOf('id="proxyCard"');
+    const card=html.slice(start,html.indexOf('<div id="pxyList"',start));
+    assert(card.includes('id="embyProxyFold"'),'出口设置里要有观看保号独立出口区域');
+    assert(card.indexOf('id="embyProxyFold"')<card.indexOf('id="pxyNow"'),'观看保号出口要放在当前出口上方');
+    const sub=html.slice(html.indexOf('id="embyProxyFold"'),html.indexOf('<div class="pxy-now">',start));
+    assert(card.includes('<div class="fold sub-fold" id="embyProxyFold">'),'观看保号出口默认要折叠');
+    assert(sub.includes('id="embyProxyNode"'),'展开后要有出口选择');
+    assert(sub.includes('saveEmbyProxy(this.value)'),'选择后要直接保存');
+    assert(sub.includes('只影响自动观看保号发出的 Emby 请求'),'要说明只影响观看保号');
+    assert(js.includes('function renderEmbyProxy('),'缺少观看出口渲染');
+    assert(js.includes("api('/api/proxy/emby'"),'要接观看保号专用出口接口');
+    assert(js.includes('renderEmbyProxy(d);'),'加载出口时要同步观看保号选择');
+    element('#embyProxyNode');element('#embyProxyBadge');element('#embyProxyHint');
+    await ex("renderEmbyProxy({nodes:[{id:'us1',name:'美国节点',host:'1.2.3.4',port:1080}],pro_nodes:[],emby_node:'us1',active_label:'日本节点'})");
+    assert.strictEqual(ex("$('#embyProxyBadge').textContent"),'美国节点');
+    assert(ex("$('#embyProxyHint').textContent").includes('固定走这个节点'),'选中节点后要说明只影响观看保号');
+    await ex("renderEmbyProxy({nodes:[],pro_nodes:[],emby_node:'follow',active_label:'日本节点'})");
+    assert.strictEqual(ex("$('#embyProxyBadge').textContent"),'跟随当前出口');
+    const requests=[];app.api=async(p,o)=>{requests.push([p,JSON.parse(o.body)]);return {emby_node:'us1',emby_label:'指定节点 · 美国节点'}};
+    await ex("saveEmbyProxy('us1')");
+    assert.deepStrictEqual(requests,[['/api/proxy/emby',{node:'us1'}]]);
   });
   await test('CF 签到折叠计数在首屏就加载',async()=>{
     const boot=html.slice(html.indexOf("renderAccounts();loadAccounts();"));

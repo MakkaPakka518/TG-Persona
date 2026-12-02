@@ -2549,13 +2549,13 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M12 2l3 7h7l-5.6 4.3 2.1 7.7L12 17l-6.5 4 2.1-7.7L2 9h7z"/></svg>群游戏</span><span class="cnt" id="gameTaskCount">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
         <div class="fold sub-fold open">
-          <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl">古诗填空</span><span class="cnt" id="gamePoemCount">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+          <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl">答题任务</span><span class="cnt" id="gamePoemCount">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
           <div class="fold-b">
-            <div class="hint">群里出题机器人发「古诗图 + 开始关键词」时自动识别被遮住的字并抢答。识别通道跟随「能力测试」里的开关：只开本地 OCR 就走纯 OCR，只开 AI 就走纯 AI，两个都开则 OCR 优先、AI 兜底。</div>
-            <button class="btn addtask" type="button" onclick="openGameForm()">＋ 添加古诗填空任务</button>
+            <div class="hint">群里出题机器人发「开始关键词」时触发。可选「古诗填空」：识别被遮住的字并抢答，通道跟随能力测试里的 OCR/AI 开关；或「从众跟答」：只等 3 个不同的人发同一个单字后直接跟，不下载图片、不调用 OCR/AI。</div>
+            <button class="btn addtask" type="button" onclick="openGameForm()">＋ 添加群游戏任务</button>
             <div id="gameTaskList"></div>
-            <div class="empty" id="gameTaskEmpty">暂无古诗填空任务,点上面按钮添加</div>
-            <div class="autof" id="gameForm"><div class="autof-card"><div class="autof-head"><b>新增 / 编辑古诗填空任务</b><button class="ghost" type="button" onclick="closeGameForm()">关闭</button></div>
+            <div class="empty" id="gameTaskEmpty">暂无群游戏任务,点上面按钮添加</div>
+            <div class="autof" id="gameForm"><div class="autof-card"><div class="autof-head"><b>新增 / 编辑群游戏任务</b><button class="ghost" type="button" onclick="closeGameForm()">关闭</button></div>
               <form onsubmit="saveGameTask();return false">
                 <label for="gChatSearch">监听的群</label>
                 <input type="hidden" id="gChat">
@@ -2568,19 +2568,26 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
                 <label for="gSender">可信出题人（只识别这些人发的消息，逗号分隔）</label>
                 <input type="text" id="gSender" placeholder="如: @hsuys_bot" maxlength="200">
                 <div class="hint">填 @username 或名字，留空表示不限制。群里有捣乱的人时必须填，否则有人发假关键词会被识别。</div>
+                <label>答题方式</label>
+                <div class="seg" id="gAnswerModeSeg" role="group" aria-label="答题方式">
+                  <button type="button" class="on" data-game-mode="poem" onclick="setGameMode('poem')">古诗填空</button>
+                  <button type="button" data-game-mode="crowd" onclick="setGameMode('crowd')">从众跟答</button>
+                </div>
+                <input type="hidden" id="gAnswerMode" value="poem">
+                <div class="hint" id="gModeHint">古诗填空会读取题目图片，按能力测试里的 OCR/AI 开关识别缺字；答案仍受候选按钮和成功词约束。</div>
                 <div class="flex">
                   <div><label for="gDelay">答题延迟（秒）</label><input type="number" id="gDelay" value="1" min="0" max="10" step="0.5" inputmode="decimal"></div>
                 </div>
                 <div class="hint">在延迟基础上再随机 0–0.8 秒，避免秒答太像脚本。</div>
-                <label class="check"><input type="checkbox" id="gWait"> 等 1–3 人答对后再跟（降低脚本嫌疑）</label>
-                <div class="hint">开启后先识别出答案但不马上发，随机等到群里 1–3 个人说出正确答案后再跟；超过下面的时限就直接答。</div>
+                <label class="check" id="gWaitLabel"><input type="checkbox" id="gWait"> 等 1–3 人答对后再跟（降低脚本嫌疑）</label>
+                <div class="hint" id="gWaitHint">开启后先识别出答案但不马上发，随机等到群里 1–3 个人说出正确答案后再跟；超过下面的时限就直接答。</div>
                 <div class="flex">
-                  <div><label for="gWaitTimeout">最长等待（秒）</label><input type="number" id="gWaitTimeout" value="30" min="3" max="120" step="1" inputmode="numeric"></div>
+                  <div><label for="gWaitTimeout" id="gWaitTimeoutLabel">最长等待（秒）</label><input type="number" id="gWaitTimeout" value="30" min="3" max="120" step="1" inputmode="numeric"></div>
                 </div>
-                <label for="gPrompt">古诗提示词（可选，留空用内置）</label>
+                <label for="gPrompt" id="gPromptLabel">古诗提示词（可选，留空用内置）</label>
                 <textarea id="gPrompt" rows="3" maxlength="2000" placeholder="留空则使用内置古诗填空提示词"></textarea>
-                <label class="check"><input type="checkbox" id="gDefend"> 被质疑时启用 AI 水群</label>
-                <div class="hint">有人回复我们的答案表示怀疑时，用 AI 水群接口自然回复一句。</div>
+                <label class="check" id="gDefendLabel"><input type="checkbox" id="gDefend"> 被质疑时启用 AI 水群</label>
+                <div class="hint" id="gDefendHint">有人回复我们的答案表示怀疑时，用 AI 水群接口自然回复一句；从众模式不会触发。</div>
                 <label class="check"><input type="checkbox" id="gEnabled" checked> 启用任务</label>
                 <button class="btn" type="submit" id="gSaveBtn" style="margin-top:10px">保存任务</button>
                 <div class="hint" id="gFormResult" role="status" aria-live="polite"></div>
@@ -3656,6 +3663,15 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       <div class="card fold" id="proxyCard">
       <h3 class="fold-h" onclick="foldToggle(this);loadProxy();loadProxyPro();loadProxySubs()"><span class="lbl"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.4 4 5.6 4 9s-1.4 6.6-4 9c-2.6-2.4-4-5.6-4-9s1.4-6.6 4-9"/></svg>出口IP设置</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
         <div class="fold-b">
+          <div class="fold sub-fold" id="embyProxyFold">
+            <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl">观看保号使用的IP</span><span class="cnt" id="embyProxyBadge">本机直连</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+            <div class="fold-b">
+              <div class="hint">只影响自动观看保号发出的 Emby 请求。Telegram、签到和其他自动化仍走上面的「当前出口」，所以可以做到 TG 用日本 IP、观看保号单独走美国或其他节点。</div>
+              <label for="embyProxyNode">观看保号出口</label>
+              <select id="embyProxyNode" onchange="saveEmbyProxy(this.value)"></select>
+              <div class="hint" id="embyProxyHint">默认本机直连，和升级前一致。Emby 服限制日本 IP 时，在这里单独选一个非日本节点即可。</div>
+            </div>
+          </div>
           <div class="pxy-now"><span>当前出口</span><b id="pxyNow">-</b></div>
           <div id="pxyList" class="pxy-list"><div class="dev-empty">展开后自动读取…</div></div>
           <button class="ghost" type="button" id="pxyAddToggle" style="margin-top:12px;width:100%" onclick="toggleProxyAdd()">＋ 添加节点</button>
@@ -11807,10 +11823,46 @@ function renderPerAccount(d){
     box.appendChild(tip);
   }
 }
+function embyProxyOptions(d){
+  const opts=[{id:'',label:'本机直连（VPS 出口）'},{id:'follow',label:'跟随当前出口 · '+(d.active_label||'本机 IP')}];
+  for(const n of (d.nodes||[]))opts.push({id:n.id,label:'指定节点 · '+(n.name||n.host)+' · '+n.host+':'+n.port});
+  for(const n of (d.pro_nodes||[]))opts.push({id:n.id,label:'指定节点 · '+n.name+' · 127.0.0.1:'+n.port});
+  return opts;
+}
+function renderEmbyProxy(d){
+  d=d||{};
+  const sel=$('#embyProxyNode'); if(!sel)return;
+  const opts=embyProxyOptions(d);
+  const current=String(d.emby_node||'');
+  sel.replaceChildren();
+  for(const o of opts){const el=document.createElement('option');el.value=o.id;el.textContent=o.label;sel.appendChild(el)}
+  if(current&&!opts.some(o=>o.id===current)){
+    const el=document.createElement('option');el.value=current;el.textContent='原选择已失效，请重新选择';sel.appendChild(el);
+  }
+  sel.value=current;
+  const picked=opts.find(o=>o.id===current);
+  let badge='本机直连';
+  if(current==='follow')badge='跟随当前出口';
+  else if(current&&picked){const n=(d.nodes||[]).find(x=>x.id===current)||(d.pro_nodes||[]).find(x=>x.id===current);badge=(n&&n.name)||'指定节点'}
+  else if(current)badge='已失效';
+  if(badge.length>10)badge=badge.slice(0,10)+'…';
+  const b=$('#embyProxyBadge'); if(b)b.textContent=badge;
+  const hint=$('#embyProxyHint');
+  if(hint)hint.textContent=current==='follow'
+    ?'跟随当前出口。当前出口是日本、而 Emby 服限制日本时，请改选一个非日本节点。'
+    :(current?'观看保号固定走这个节点；Telegram、签到和其他自动化仍走「当前出口」。':'默认本机直连，和升级前一致。Emby 服限制日本 IP 时，在这里单独选一个非日本节点即可。');
+}
+async function saveEmbyProxy(value){
+  try{
+    const d=await api('/api/proxy/emby',{method:'POST',body:JSON.stringify({node:value||''})});
+    renderEmbyProxy(Object.assign({},proxyPayload||{},d));
+    toast('观看保号出口已改为 '+(d.emby_label||'本机直连'));
+  }catch(e){toast(e&&e.message?e.message:'保存失败',1)}
+}
 async function savePerAccount(enabled,list){
   try{
     const d=await api('/api/proxy/per_account',{method:'POST',body:JSON.stringify({enabled:!!enabled,accounts:list||[]})});
-    renderPerAccount(d); proxyNodes=d.nodes||[]; proxyActiveId=d.active||'';
+    renderPerAccount(d); renderEmbyProxy(d); proxyNodes=d.nodes||[]; proxyActiveId=d.active||'';
     toast(enabled?'已开启：账号按分配走各自出口':'已关闭：全部账号跟随全局出口');
   }catch(e){toast(e&&e.message?e.message:'保存失败',1)}
 }
@@ -11828,6 +11880,7 @@ async function loadProxy(){
     const d=await api('/api/proxy');
     proxyNodes=d.nodes||[]; proxyActiveId=d.active||'';
     renderPerAccount(d);
+    renderEmbyProxy(d);
     $('#pxyNow').textContent=d.active_label||'本机 IP（VPS 直连）';
     box.replaceChildren();
     const mk=(id,name,addr,type)=>{
@@ -12963,10 +13016,11 @@ function renderGameTasks(){
   const owner=accountContext();
   box.innerHTML=rows.map(t=>{
     const open=openedGameIds.has(t.id),st=gameLogStats[String(t.id)]||{};
-    const wait=t.wait_others?' · 等 1–3 人答对后跟（'+Number(t.wait_timeout||30)+'s 内）':'';
+    const mode=t.answer_mode==='crowd'?'从众跟答':'古诗填空';
+    const wait=t.answer_mode==='crowd'?(' · 3 人同字后跟（'+Number(t.wait_timeout||30)+'s 内）'):(t.wait_others?' · 等 1–3 人答对后跟（'+Number(t.wait_timeout||30)+'s 内）':'');
     return `<div class="card auto-card" data-game-card="${t.id}" style="margin-top:10px">
       <div class="auto-top">
-        <div class="grow"><div class="auto-title">古诗填空 · ${esc(t.chat||'未设置群')}</div>
+        <div class="grow"><div class="auto-title">${mode} · ${esc(t.chat||'未设置群')}</div>
           <div class="s" style="font-size:10px">${esc(gameStatusText(t))}</div></div>
         <div class="auto-tail">
           <span class="tag ${t.enabled?'ok':'off'}">${t.enabled?'已启用':'已停用'}</span>
@@ -12977,7 +13031,7 @@ function renderGameTasks(){
         </div>
       </div>
       ${open?`<div class="auto-details">
-        <div class="s">关键词：${esc(t.trigger_kw||'—')} · 出题人：${esc(t.sender_filter||'不限')} · 延迟：${esc(t.reply_delay||1)}s${wait}${t.defend_ai?' · 被质疑 AI 水群':''}</div>
+        <div class="s">方式：${mode} · 关键词：${esc(t.trigger_kw||'—')} · 出题人：${esc(t.sender_filter||'不限')} · 延迟：${esc(t.reply_delay||1)}s${wait}${t.defend_ai?' · 被质疑 AI 水群':''}</div>
         <div class="s">今日 成功 ${Number(st.today_success||0)} · 失败 ${Number(st.today_failed||0)} ｜ 累计 成功 ${Number(st.success||0)} · 失败 ${Number(st.failed||0)}</div>
         <pre class="auto-result">${esc(gameLastResult(t))}</pre>
         <button type="button" class="ghost" data-game-action="probe" data-game-id="${t.id}" style="font-size:11px;padding:4px 10px">自检最近消息</button>
@@ -13014,12 +13068,34 @@ function pickGameGroup(e){
   const s=$('#gChatSearch');if(s)s.value='';
   renderGameGroupOptions('');
 }
+function setGameMode(mode){
+  mode=mode==='crowd'?'crowd':'poem';
+  const input=$('#gAnswerMode');if(input)input.value=mode;
+  const seg=$('#gAnswerModeSeg');
+  if(seg&&typeof seg.querySelectorAll==='function')seg.querySelectorAll('[data-game-mode]').forEach(btn=>{
+    btn.classList.toggle('on',btn.dataset.gameMode===mode);
+    btn.setAttribute('aria-pressed',String(btn.dataset.gameMode===mode));
+  });
+  const crowd=mode==='crowd';
+  const hint=$('#gModeHint');
+  if(hint)hint.textContent=crowd
+    ?'从众跟答只统计游戏开始后的单字消息：同一个字有 3 个不同的人发出就直接跟发；全程不下载图片、不调用 OCR/AI，不会消耗识别 Token。'
+    :'古诗填空会读取题目图片，按能力测试里的 OCR/AI 开关识别缺字；答案仍受候选按钮和成功词约束。';
+  [['#gPromptLabel',crowd],['#gPrompt',crowd],['#gWaitLabel',crowd],['#gWaitHint',crowd],
+   ['#gDefendLabel',crowd],['#gDefendHint',crowd]].forEach(([selector,crowdOnly])=>{
+    const el=$(selector);if(el)el.classList.toggle('hidden',crowdOnly);
+  });
+  const waitLabel=$('#gWaitTimeoutLabel');
+  if(waitLabel)waitLabel.textContent=crowd?'观察时长（秒）':'最长等待（秒）';
+  const wait=$('#gWait');if(wait)wait.disabled=crowd;
+}
 function openGameForm(id){
   gameEditId=id||null;
   const t=gameTasks.find(x=>x.id===id);
   $('#gChat').value=t?(t.chat||''):'';if($('#gChatSearch'))$('#gChatSearch').value='';renderGameGroupOptions('');
   $('#gKeyword').value=t?(t.trigger_kw||'猜字游戏开始'):'猜字游戏开始';
   $('#gSender').value=t?(t.sender_filter||''):'';
+  setGameMode(t&&t.answer_mode==='crowd'?'crowd':'poem');
   $('#gDelay').value=t?(t.reply_delay||1):1;
   $('#gWait').checked=!!(t&&t.wait_others);
   $('#gWaitTimeout').value=t?(t.wait_timeout||30):30;
@@ -13034,9 +13110,11 @@ function openGameForm(id){
 function closeGameForm(){gameEditId=null;$('#gameForm').classList.remove('show')}
 async function saveGameTask(){
   const out=$('#gFormResult');
-  const body={subtype:'poem',chat:$('#gChat').value.trim(),trigger_kw:$('#gKeyword').value.trim(),
+  const mode=$('#gAnswerMode').value==='crowd'?'crowd':'poem';
+  const body={subtype:'poem',answer_mode:mode,chat:$('#gChat').value.trim(),trigger_kw:$('#gKeyword').value.trim(),
     sender_filter:$('#gSender').value.trim(),prompt:$('#gPrompt').value.trim(),
-    reply_delay:Number($('#gDelay').value)||0,defend_ai:$('#gDefend').checked?1:0,enabled:$('#gEnabled').checked?1:0,wait_others:$('#gWait').checked?1:0,wait_timeout:Number($('#gWaitTimeout').value)||30};
+    reply_delay:Number($('#gDelay').value)||0,defend_ai:mode==='poem'&&$('#gDefend').checked?1:0,enabled:$('#gEnabled').checked?1:0,
+    wait_others:mode==='poem'&&$('#gWait').checked?1:0,wait_timeout:Number($('#gWaitTimeout').value)||30};
   if(!body.chat){out.textContent='请填写监听的群';return}
   if(!body.trigger_kw){out.textContent='请填写任务开始关键词';return}
   try{
@@ -13045,14 +13123,14 @@ async function saveGameTask(){
     out.textContent='已保存';
     closeGameForm();
     await loadGameTasks();
-    toast('古诗填空任务已保存');
+    toast('群游戏任务已保存');
   }catch(e){out.textContent='保存失败：'+e.message}
 }
 async function toggleGameTask(id){
   try{await api('/api/game-tasks/'+id+'/toggle',{method:'POST',_account:accountContext()});await loadGameTasks()}catch(e){toast(e.message,1)}
 }
 async function deleteGameTask(id){
-  if(!confirm('删除这个古诗填空任务?'))return;
+  if(!confirm('删除这个群游戏任务?'))return;
   try{await api('/api/game-tasks/'+id,{method:'DELETE',_account:accountContext()});await loadGameTasks()}catch(e){toast(e.message,1)}
 }
 

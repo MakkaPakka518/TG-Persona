@@ -362,6 +362,7 @@ def db_init(database=None):
         CREATE TABLE IF NOT EXISTS game_tasks (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             subtype TEXT DEFAULT 'poem',
+            answer_mode TEXT DEFAULT 'poem',
             chat TEXT DEFAULT '',
             trigger_kw TEXT DEFAULT '猜字游戏开始',
             sender_filter TEXT DEFAULT '',
@@ -466,7 +467,8 @@ def db_init(database=None):
     # 1.29.51：诗词签到从 BOT 签到中拆成独立任务类型，旧任务自动迁移。
     conn.execute("UPDATE automations SET type='signin_poem', signin_poem_mode=1 "
                  "WHERE type='signin' AND signin_poem_mode=1")
-    for col, ddl in (("wait_others", "INTEGER DEFAULT 0"), ("wait_timeout", "INTEGER DEFAULT 30"), ("failed", "INTEGER DEFAULT 0")):
+    for col, ddl in (("wait_others", "INTEGER DEFAULT 0"), ("wait_timeout", "INTEGER DEFAULT 30"),
+                     ("failed", "INTEGER DEFAULT 0"), ("answer_mode", "TEXT DEFAULT 'poem'")):
         try:
             conn.execute(f"ALTER TABLE game_tasks ADD COLUMN {col} {ddl}")
         except sqlite3.OperationalError:
@@ -1215,11 +1217,45 @@ def proxy_pro_apply(force=False):
     return proxy_kernel.apply_nodes(BASE, proxy_pro_kernel(), nodes, force=force)
 
 
-def proxy_label():
-    node = proxy_active_node()
+def proxy_node_label(node):
     if not node:
         return "本机 IP（VPS 直连）"
-    return "%s · %s:%d" % (node["name"], node["host"], node["port"])
+    return "%s · %s:%d" % (node["name"], node["host"], int(node["port"]))
+
+
+def proxy_label():
+    return proxy_node_label(proxy_active_node())
+
+
+def proxy_choice_node(choice):
+    """出口选择：空/direct=本机，follow=当前全局出口，其余按节点 id。"""
+    choice = str(choice or "").strip()
+    if not choice or choice == "direct":
+        return None
+    if choice == "follow":
+        return proxy_active_node()
+    return proxy_node_by_id(choice)
+
+
+def proxy_choice_label(choice):
+    choice = str(choice or "").strip()
+    if not choice or choice == "direct":
+        return "本机直连"
+    if choice == "follow":
+        return "跟随当前出口 · " + proxy_label()
+    node = proxy_node_by_id(choice)
+    return "指定节点 · " + proxy_node_label(node) if node else "节点已失效，请重新选择"
+
+
+def emby_watch_proxy(account=None):
+    """观看保号独立出口：空/direct 本机；follow 跟全局；否则指定节点。"""
+    choice = (get_setting("proxy_emby_node", "") or "").strip()
+    if not choice or choice == "direct":
+        return ""
+    node = proxy_choice_node(choice)
+    if not node:
+        raise ValueError("观看保号出口节点已失效，请到「出口IP设置 → 观看保号使用的IP」重新选择")
+    return proxy_url(node)
 
 
 def proxy_url(node):
@@ -1227,6 +1263,10 @@ def proxy_url(node):
     if node.get("user"):
         auth = "%s:%s@" % (node["user"], quote(node.get("pass") or "", safe=""))
     return "%s://%s%s:%d" % (node["type"], auth, node["host"], int(node["port"]))
+
+
+# 观看保号只把「Emby 的 httpx 请求」交给自己选的出口；Telegram 仍用当前出口。
+emby_keepalive.set_proxy_resolver(emby_watch_proxy)
 
 
 PROXY_IP_ENDPOINTS = ("https://api.ipify.org", "https://ifconfig.me/ip", "https://ip.sb", "http://ip-api.com/line/?fields=query")
@@ -7283,8 +7323,6 @@ async def on_auto_event(event):
                          chat, a["name"], btn_label, outcome, re.sub(r"\s+", " ", popup)[:80])
                 if outcome == "success":
                     await _redpacket_after_success(a, event.chat_id, popup)
-                if outcome == "success":
-                    await _redpacket_after_success(a, event.chat_id, popup)
             run_status = "success" if a["type"] != "redpacket" else outcome
             add_hit(a["type"], a["type"] != "redpacket" or outcome == "success",
                     chat_id=chat, rule_id=-a["id"], msg_id=event.id,
@@ -11277,6 +11315,8 @@ _poem_lines = None
 _poem_lock = threading.Lock()
 _game_recent = {}
 _game_last_answer = {}
+_game_crowd_jobs = {}
+CROWD_NEED = 3
 
 
 def _poem_data_path():
@@ -11653,6 +11693,38 @@ async def _game_message_image(event, chat_id):
     return b""
 
 
+def _game_single_char(text):
+    """从众只认一个汉字；多字、带标点、表情和空白都直接忽略。"""
+    value = str(text or "").strip()
+    if len(value) != 1:
+        return ""
+    return value if "\u4e00" <= value <= "\u9fff" else ""
+
+
+def _game_sender_key(message):
+    """同一个人连续发多次只算一票。"""
+    for key in ("sender_id", "from_id"):
+        value = getattr(message, key, None)
+        if value is not None:
+            return str(value)
+    sender = getattr(message, "sender", None)
+    if sender is not None:
+        value = getattr(sender, "id", None)
+        if value is not None:
+            return str(value)
+    return "msg:%s" % id(message)
+
+
+def _game_crowd_vote(votes, text, sender):
+    """记一票；同一个字凑够 3 个不同的人时返回这个字。"""
+    char = _game_single_char(text)
+    if not char:
+        return ""
+    voters = votes.setdefault(char, set())
+    voters.add(str(sender))
+    return char if len(voters) >= CROWD_NEED else ""
+
+
 def _game_log(task_id, chat_id, status, detail, answer="", channel="", elapsed_ms=0):
     """群游戏每次作答都落一条记录，面板可查成功/失败次数与原因。"""
     try:
@@ -11711,6 +11783,34 @@ def _game_mark_failed(db, task, chat_id, detail):
     log.info("群游戏未作答 任务=%s 原因=%s", task["id"], text[:120])
 
 
+async def _game_send_answer(task, chat_id, answer, channel, elapsed_ms=0, wait_note="", baseline=0):
+    """统一发送并落库；古诗识别和从众跟答共用，保证成功/失败统计一致。"""
+    db = get_account_db()
+    delay = max(0.3, min(float(task["reply_delay"] or 1.0), 10.0))
+    await asyncio.sleep(delay + random.uniform(0, 0.8))
+    try:
+        sent = await _send_generated_message(int(chat_id), answer, generated_kind="game_poem")
+    except errors.UserBannedInChannelError:
+        return _game_mark_failed(db, task, chat_id, "该群禁止你发言（UserBannedInChannelError），答案没发出：%s" % answer)
+    except errors.ChatWriteForbiddenError:
+        return _game_mark_failed(db, task, chat_id, "没有该群发言权限（ChatWriteForbiddenError），答案没发出：%s" % answer)
+    except errors.ChatAdminRequiredError:
+        return _game_mark_failed(db, task, chat_id, "需要管理员权限才能发言，答案没发出：%s" % answer)
+    except Exception as exc:
+        return _game_mark_failed(db, task, chat_id, "发送失败（%s）：%s" % (type(exc).__name__, answer))
+    stamp = now_local().strftime("%Y-%m-%d %H:%M:%S")
+    detail = "%s（%s，%s ms%s）" % (answer, channel, int(elapsed_ms or 0),
+                                   "，" + wait_note if wait_note else "")
+    db.execute("UPDATE game_tasks SET last_at=?,last_status='success',last_detail=?,total=COALESCE(total,0)+1 WHERE id=?",
+               (stamp, detail, task["id"]))
+    db.commit()
+    _game_log(task["id"], chat_id, "success", "%s（%s，%s ms）" % (answer, channel, int(elapsed_ms or 0)),
+              answer=answer, channel=channel, elapsed_ms=elapsed_ms)
+    _game_last_answer[(str(chat_id), task["id"])] = int(getattr(sent, "id", 0) or baseline or 0)
+    log.info("群游戏作答 任务=%s 答案=%s 通道=%s", task["id"], answer, channel)
+    return sent
+
+
 async def _game_poem_handle(task, event, chat_id):
     runtime = get_runtime()
     db = get_account_db()
@@ -11747,28 +11847,74 @@ async def _game_poem_handle(task, event, chat_id):
         if not done:
             wait_note += "(超时)"
             log.info("群游戏等待他人作答超时 需=%s 已见=%s 任务=%s", need, hits, task["id"])
-    delay = max(0.3, min(float(task["reply_delay"] or 1.0), 10.0))
-    await asyncio.sleep(delay + random.uniform(0, 0.8))
+    return await _game_send_answer(task, chat_id, result["answer"], result["channel"],
+                                   result.get("elapsed_ms", 0), wait_note,
+                                   getattr(event, "id", 0) or 0)
+
+
+async def _game_crowd_handle(task, event, chat_id):
+    """从众模式：只认单字，凑够 3 个不同的人发同一个字就发，不读图、不调 OCR/AI。"""
+    key = (str(chat_id), int(task["id"]))
+    started = time.time()
     try:
-        await _send_generated_message(int(chat_id), result["answer"], generated_kind="game_poem")
-    except errors.UserBannedInChannelError:
-        return _game_mark_failed(db, task, chat_id, "该群禁止你发言（UserBannedInChannelError），答案没发出：%s" % result["answer"])
-    except errors.ChatWriteForbiddenError:
-        return _game_mark_failed(db, task, chat_id, "没有该群发言权限（ChatWriteForbiddenError），答案没发出：%s" % result["answer"])
-    except errors.ChatAdminRequiredError:
-        return _game_mark_failed(db, task, chat_id, "需要管理员权限才能发言，答案没发出：%s" % result["answer"])
-    except Exception as exc:
-        return _game_mark_failed(db, task, chat_id, "发送失败（%s）：%s" % (type(exc).__name__, result["answer"]))
-    stamp = now_local().strftime("%Y-%m-%d %H:%M:%S")
-    db.execute("UPDATE game_tasks SET last_at=?,last_status='success',last_detail=?,total=COALESCE(total,0)+1 WHERE id=?",
-               (stamp, "%s（%s，%s ms%s）" % (result["answer"], result["channel"], result.get("elapsed_ms", 0),
-                                             "，" + wait_note if wait_note else ""), task["id"]))
-    db.commit()
-    _game_log(task["id"], chat_id, "success", "%s（%s，%s ms）" % (result["answer"], result["channel"],
-                                                                 result.get("elapsed_ms", 0)),
-              answer=result["answer"], channel=result["channel"], elapsed_ms=result.get("elapsed_ms", 0))
-    _game_last_answer[(str(chat_id), task["id"])] = getattr(event, "id", 0) or 0
-    log.info("群游戏作答 任务=%s 答案=%s 通道=%s", task["id"], result["answer"], result["channel"])
+        runtime = get_runtime()
+        try:
+            perms = await runtime.client.get_permissions(int(chat_id), "me")
+            can_send = getattr(perms, "can_send_messages", True)
+        except Exception:
+            can_send = True
+        if can_send is False:
+            return _game_mark_failed(get_account_db(), task, chat_id,
+                                     "你在该群被禁言（can_send_messages=false），跳过本次从众")
+        try:
+            timeout = max(3.0, min(float(task["wait_timeout"] or 60), 120.0))
+        except Exception:
+            timeout = 60.0
+        baseline = int(getattr(event, "id", 0) or 0)
+        votes = {}
+        seen = set()
+        log.info("从众开始 任务=%s 群=%s 等待 %d 个不同的人发同一个单字（%ss 内）",
+                 task["id"], chat_id, CROWD_NEED, int(timeout))
+        while time.time() - started < timeout:
+            await asyncio.sleep(0.8)
+            try:
+                history = await runtime.client.get_messages(int(chat_id), limit=100, min_id=baseline)
+            except Exception as error:
+                log.warning("从众拉取群消息失败 任务=%s：%s", task["id"], str(error)[:120])
+                continue
+            batch = []
+            for item in history or []:
+                mid = int(getattr(item, "id", 0) or 0)
+                if mid <= baseline or mid in seen or getattr(item, "out", False):
+                    continue
+                batch.append((mid, item))
+            batch.sort(key=lambda pair: pair[0])
+            for mid, item in batch:
+                seen.add(mid)
+                baseline = max(baseline, mid)
+                body = str(getattr(item, "raw_text", "") or "").strip()
+                char = _game_single_char(body)
+                if not char:
+                    continue
+                sender = _game_sender_key(item)
+                hit = _game_crowd_vote(votes, body, sender)
+                if hit:
+                    elapsed_ms = int((time.time() - started) * 1000)
+                    log.info("从众命中 任务=%s 群=%s 字=%s", task["id"], chat_id, hit)
+                    return await _game_send_answer(task, chat_id, hit, "crowd", elapsed_ms,
+                                                   "%d 人同字" % CROWD_NEED, baseline)
+        _game_mark_failed(get_account_db(), task, chat_id,
+                          "从众超时：%d 秒内没凑够 %d 个不同的人发同一个单字" % (int(timeout), CROWD_NEED))
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        log.exception("群游戏从众处理失败 任务=%s", task["id"])
+        try:
+            _game_mark_failed(get_account_db(), task, chat_id, "从众处理异常，详见日志")
+        except Exception:
+            pass
+    finally:
+        _game_crowd_jobs.pop(key, None)
 
 
 _GAME_DBG_AT = {}
@@ -11811,6 +11957,12 @@ async def on_game_event(event):
         if _game_recent.get((chat_id, task["id"])) == getattr(event, "id", 0):
             continue
         _game_recent[(chat_id, task["id"])] = getattr(event, "id", 0)
+        if str(task["answer_mode"] or "poem") == "crowd":
+            job_key = (chat_id, int(task["id"]))
+            if job_key not in _game_crowd_jobs:
+                _game_crowd_jobs[job_key] = asyncio.get_running_loop().create_task(
+                    _game_crowd_handle(task, event, chat_id))
+            continue
         try:
             await _game_poem_handle(task, event, chat_id)
         except Exception:
@@ -11825,6 +11977,8 @@ async def on_game_event(event):
         continue
     # 被质疑时用 AI 水群顶一句
     for task in tasks:
+        if str(task["answer_mode"] or "poem") == "crowd":
+            continue
         if not int(task["defend_ai"] or 0):
             continue
         scope = str(task["chat"] or "").strip()
@@ -12770,7 +12924,7 @@ DEPS_TABLE = [
     ("PIL", "qrcode[pil]>=7.4", "二维码图片编码"),
     ("ddddocr", "ddddocr>=1.4.11", "验证码识别"),
     ("playwright", "playwright>=1.40", "MiniApp 签到浏览器"),
-    ("httpx", "httpx>=0.27", "通知与 AI 请求"),
+    ("httpx", "httpx[socks]>=0.27", "通知、AI 请求与 SOCKS 观看出口"),
     ("yaml", "PyYAML>=6.0", "配置文件读写"),
     ("cryptography", "cryptography>=42.0", "凭据加密"),
     ("regex", "regex>=2024.0.0", "文本规则匹配"),
@@ -15062,6 +15216,7 @@ def _web_signin_validate(body: WebSigninIn):
 
 class GameTaskIn(BaseModel):
     subtype: str = Field("poem", max_length=20)
+    answer_mode: str = Field("poem", max_length=10)
     chat: str = Field("", max_length=80)
     trigger_kw: str = Field("猜字游戏开始", max_length=100)
     sender_filter: str = Field("", max_length=200)
@@ -15076,6 +15231,8 @@ class GameTaskIn(BaseModel):
 def _game_validate(body: GameTaskIn):
     if body.subtype not in ("poem",):
         raise HTTPException(400, "暂只支持古诗填空")
+    if body.answer_mode not in ("poem", "crowd"):
+        raise HTTPException(400, "答题方式只能是古诗填空或从众跟答")
     if not body.chat.strip():
         raise HTTPException(400, "请填写监听的群（群 ID 或 @用户名）")
     if not body.trigger_kw.strip():
@@ -15188,10 +15345,11 @@ async def create_game_task(body: GameTaskIn):
     _game_validate(body)
     db = get_account_db()
     cur = db.execute(
-        "INSERT INTO game_tasks(subtype,chat,trigger_kw,sender_filter,prompt,reply_delay,defend_ai,enabled,"
-        "wait_others,wait_timeout,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-        (body.subtype, body.chat.strip(), body.trigger_kw.strip(), body.sender_filter.strip(),
-         body.prompt.strip(), float(body.reply_delay), 1 if body.defend_ai else 0,
+        "INSERT INTO game_tasks(subtype,answer_mode,chat,trigger_kw,sender_filter,prompt,reply_delay,"
+        "defend_ai,enabled,wait_others,wait_timeout,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+        (body.subtype, body.answer_mode, body.chat.strip(), body.trigger_kw.strip(), body.sender_filter.strip(),
+         body.prompt.strip(), float(body.reply_delay),
+         1 if body.defend_ai and body.answer_mode != "crowd" else 0,
          1 if body.enabled else 0, 1 if body.wait_others else 0, int(body.wait_timeout), int(time.time())))
     db.commit()
     return {"id": cur.lastrowid}
@@ -15203,11 +15361,12 @@ async def update_game_task(tid: int, body: GameTaskIn):
     db = get_account_db()
     if db.execute("SELECT 1 FROM game_tasks WHERE id=?", (tid,)).fetchone() is None:
         raise HTTPException(404, "任务不存在")
-    db.execute("UPDATE game_tasks SET chat=?,trigger_kw=?,sender_filter=?,prompt=?,reply_delay=?,defend_ai=?,enabled=?,"
-               "wait_others=?,wait_timeout=? WHERE id=?",
-               (body.chat.strip(), body.trigger_kw.strip(), body.sender_filter.strip(), body.prompt.strip(),
-                float(body.reply_delay), 1 if body.defend_ai else 0, 1 if body.enabled else 0,
-                1 if body.wait_others else 0, int(body.wait_timeout), tid))
+    db.execute("UPDATE game_tasks SET answer_mode=?,chat=?,trigger_kw=?,sender_filter=?,prompt=?,reply_delay=?,"
+               "defend_ai=?,enabled=?,wait_others=?,wait_timeout=? WHERE id=?",
+               (body.answer_mode, body.chat.strip(), body.trigger_kw.strip(), body.sender_filter.strip(),
+                body.prompt.strip(), float(body.reply_delay),
+                1 if body.defend_ai and body.answer_mode != "crowd" else 0,
+                1 if body.enabled else 0, 1 if body.wait_others else 0, int(body.wait_timeout), tid))
     db.commit()
     return {"ok": True}
 
@@ -16241,10 +16400,11 @@ def _proxy_payload():
               "port": n["port"], "user": n["user"], "has_pass": bool(n["pass"])} for n in proxy_nodes()]
     pro = [{"id": "pro:" + n["id"], "name": n["name"], "port": n.get("local_port") or 0}
            for n in proxy_pro_nodes() if n.get("local_port") and proxy_pro_running()]
+    emby_choice = (get_setting("proxy_emby_node", "") or "").strip()
     return {"nodes": nodes, "active": proxy_active_id(), "active_label": proxy_label(),
             "local_label": "本机 IP（VPS 直连）",
             "per_account": proxy_per_account_on(), "accounts": _proxy_account_rows(),
-            "pro_nodes": pro}
+            "pro_nodes": pro, "emby_node": emby_choice, "emby_label": proxy_choice_label(emby_choice)}
 
 
 @app.get("/api/proxy")
@@ -16296,6 +16456,14 @@ async def save_proxy_nodes(body: dict):
     active = proxy_active_id()
     if active and active not in seen:
         set_setting("proxy_active", "")
+    emby = (get_setting("proxy_emby_node", "") or "").strip()
+    if emby not in ("", "direct", "follow"):
+        # 保存基础节点时别误清仍然存在的 Pro 选择。
+        if emby.startswith("pro:"):
+            if not any(n["id"] == emby[4:] for n in proxy_pro_nodes()):
+                set_setting("proxy_emby_node", "")
+        elif emby not in seen:
+            set_setting("proxy_emby_node", "")
     return {"ok": True, "nodes": len(nodes), "active": proxy_active_id()}
 
 
@@ -16315,6 +16483,22 @@ async def set_proxy_active(body: dict):
     else:
         set_setting("proxy_active", "")  # 空 = 本机 IP 直连
     return {"ok": True, "active": proxy_active_id(), "label": proxy_label()}
+
+
+@app.post("/api/proxy/emby")
+async def set_proxy_emby(body: dict):
+    """观看保号独立出口：只影响 Emby 请求，不影响 Telegram 当前出口。"""
+    target = str((body or {}).get("node") or "").strip()
+    if target in ("", "direct"):
+        set_setting("proxy_emby_node", "")
+    elif target == "follow":
+        set_setting("proxy_emby_node", "follow")
+    else:
+        if not proxy_node_by_id(target):
+            raise HTTPException(404, "观看保号出口节点不存在或内核未运行")
+        set_setting("proxy_emby_node", target)
+    return {"ok": True, "emby_node": (get_setting("proxy_emby_node", "") or "").strip(),
+            "emby_label": proxy_choice_label(get_setting("proxy_emby_node", ""))}
 
 
 @app.post("/api/proxy/test")
@@ -16487,6 +16671,9 @@ async def save_proxy_pro_nodes(body: dict):
     active = proxy_active_id()
     if active.startswith("pro:") and active[4:] not in seen:
         set_setting("proxy_active", "")
+    emby = (get_setting("proxy_emby_node", "") or "").strip()
+    if emby.startswith("pro:") and emby[4:] not in seen:
+        set_setting("proxy_emby_node", "")
     try:
         proxy_pro_apply()
     except Exception as error:

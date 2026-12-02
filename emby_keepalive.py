@@ -125,6 +125,25 @@ CREATE TABLE IF NOT EXISTS emby_runs (
 _LIVE: Dict[str, dict] = {}       # key(账号上下文) -> 实时进度
 _TASKS: Dict[str, dict] = {}      # key -> {job_id: task}
 _ADVANCING: set = set()
+_PROXY_RESOLVER = None            # 由宿主注册：给观看保号解析独立出口 URL
+
+
+def set_proxy_resolver(resolver) -> None:
+    """宿主注入出口解析器；返回空串表示本机直连。"""
+    global _PROXY_RESOLVER
+    _PROXY_RESOLVER = resolver
+
+
+def watch_proxy_for(account) -> str:
+    """观看保号专用出口；未配置返回空串，配置失效时抛 ValueError。"""
+    if _PROXY_RESOLVER is None:
+        return ""
+    try:
+        return str(_PROXY_RESOLVER(account) or "")
+    except ValueError:
+        raise
+    except Exception as error:
+        raise ValueError("观看保号出口解析失败：%s" % error) from None
 
 
 # ---------------------------------------------------------------- 基础工具
@@ -989,9 +1008,18 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
     headers = build_headers(profile)
     cfg = get_config(db)
     timeout = httpx.Timeout(connect=10.0, read=60.0, write=20.0, pool=10.0)
+    try:
+        proxy = watch_proxy_for(account)
+    except ValueError as error:
+        step("准备观看出口", False, str(error))
+        return {"ok": False, "msg": str(error), "steps": steps, "reason": "proxy"}
+    if proxy:
+        step("准备观看出口", True, "使用独立出口")
 
-    async with httpx.AsyncClient(timeout=timeout, follow_redirects=True,
-                                 trust_env=False) as client:
+    client_kwargs = {"timeout": timeout, "follow_redirects": True, "trust_env": False}
+    if proxy:
+        client_kwargs["proxy"] = proxy
+    async with httpx.AsyncClient(**client_kwargs) as client:
         # 1) 连通性
         try:
             r = await client.get(base + "/emby/System/Info/Public", headers=headers)
@@ -1358,8 +1386,15 @@ async def _abort_job(db, job_row, note: str) -> None:
              "play_session_id": job_row["play_session_id"], "end_ticks": job_row["end_ticks"]}
     body = _session_body(state, account.get("user_id") or "", profile, state["end_ticks"])
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(10.0, read=20.0),
-                                     trust_env=False) as client:
+        try:
+            proxy = watch_proxy_for(account)
+        except ValueError as error:
+            log.warning("观看保号自愈用出口不可用，跳过清理，避免换 IP 误操作：%s", error)
+            return
+        client_kwargs = {"timeout": httpx.Timeout(10.0, read=20.0), "trust_env": False}
+        if proxy:
+            client_kwargs["proxy"] = proxy
+        async with httpx.AsyncClient(**client_kwargs) as client:
             if not token and account.get("username"):
                 token, account["user_id"], _ok, _detail = await _login(client, base, headers, account)
                 if not token:
