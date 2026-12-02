@@ -942,6 +942,26 @@ class CfBudgetTests(unittest.TestCase):
                     None, [], navigate=True, deadline=time.monotonic() + 5))
         self.assertEqual(page.goto.await_count, 1)
 
+    def test_default_template_skips_login_click_when_already_logged_in(self):
+        """账号已绑定、页面直接有签到按钮时，默认模板不应因为找不到登录按钮而失败。"""
+        page = SimpleNamespace(goto=AsyncMock(), on=lambda *args: None,
+                               wait_for_timeout=AsyncMock())
+        target = {'flow': 'click:登录/注册|click:签到|wait_result',
+                  'steps': [{'type': 'click', 'text': '登录/注册'},
+                            {'type': 'click', 'text': '签到'},
+                            {'type': 'wait_result', 'text': ''}],
+                  'confirm': '签到', 'success_kw': '签到成功'}
+        click = AsyncMock(return_value='签到成功')
+        with patch.object(cf_signin, '_page_text', AsyncMock(return_value='用户中心 签到')), \
+             patch.object(cf_signin, '_confirm_enabled', AsyncMock(return_value=True)), \
+             patch.object(cf_signin, '_any_confirm_button', AsyncMock(return_value=('签到', object()))), \
+             patch.object(cf_signin, '_step_click', click):
+            result = asyncio.run(cf_signin._drive_page(
+                page, 'https://example.test/app', target, lambda message: None,
+                None, [], navigate=True, deadline=time.monotonic() + 5))
+        self.assertTrue(result['ok'])
+        self.assertEqual([call.args[2] for call in click.await_args_list], ['签到'])
+
     def test_login_wall_allows_first_step_login_click(self):
         """登录/注册就是一键登录时，先让流程点它，不能提前判登录墙。"""
         page = SimpleNamespace(goto=AsyncMock(), on=lambda *args: None,
@@ -1238,13 +1258,28 @@ class AutoSignTests(unittest.TestCase):
         self.assertEqual(presets['moonkk']['bot'], '@Moonkkbot')
         self.assertTrue(presets['moonkk']['auto_sign'])
 
+    def test_legacy_holivator_target_upgraded_on_load(self):
+        """旧版已保存的默认流程在读取时补上登录步骤，老用户不用重套模板。"""
+        rows = cf_signin.load_targets(json.dumps([{
+            'name': '假日飞行中心', 'bot': '@holivator_bot',
+            'flow': 'click:签到|wait_result',
+            'steps': [{'type': 'click', 'text': '签到'},
+                      {'type': 'wait_result', 'text': ''}],
+            'confirm': '签到', 'success_kw': '签到成功'}]))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['flow'], 'click:登录/注册|click:签到|wait_result')
+        self.assertEqual([step['text'] for step in rows[0]['steps'] if step['type'] == 'click'],
+                         ['登录/注册', '签到'])
+
     def test_holivator_preset(self):
         presets = {item['key']: item['target'] for item in cf_signin.PRESETS}
         self.assertIn('holivator', presets)
         target = presets['holivator']
         self.assertEqual(target['bot'], '@holivator_bot')
         self.assertEqual(target['btn_kw'], '打开 Mini App')
-        self.assertEqual(target['flow'], 'click:签到|wait_result')
+        self.assertEqual(target['flow'], 'click:登录/注册|click:签到|wait_result')
+        self.assertEqual([step['text'] for step in target['steps'] if step['type'] == 'click'],
+                         ['登录/注册', '签到'])
         self.assertFalse(target['auto_sign'])
         self.assertNotIn('wait_cf', target['flow'])
 

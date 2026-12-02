@@ -170,8 +170,9 @@ PRESETS = [
             "confirm": "签到",
             "success_kw": "已签到,今日已签到,签到成功",
             "auto_sign": False,
-            "flow": "click:签到|wait_result",
-            "steps": [{"type": "click", "text": "签到"},
+            "flow": "click:登录/注册|click:签到|wait_result",
+            "steps": [{"type": "click", "text": "登录/注册"},
+                      {"type": "click", "text": "签到"},
                       {"type": "wait_result", "text": ""}],
         },
     },
@@ -268,6 +269,24 @@ def normalize_target(raw, existing_id=""):
     return row
 
 
+HOLIVATOR_OLD_FLOW = "click:签到|wait_result"
+HOLIVATOR_FLOW = "click:登录/注册|click:签到|wait_result"
+
+
+def _upgrade_legacy_holivator(row):
+    """旧版假日飞行模板没带登录步骤；只升级完全一致的旧默认流程。"""
+    if str((row or {}).get("bot") or "").lower() != "@holivator_bot":
+        return row
+    if row.get("flow") != HOLIVATOR_OLD_FLOW:
+        return row
+    out = dict(row)
+    out["flow"] = HOLIVATOR_FLOW
+    out["steps"] = [{"type": "click", "text": "登录/注册"},
+                    {"type": "click", "text": "签到"},
+                    {"type": "wait_result", "text": ""}]
+    return out
+
+
 def load_targets(blob):
     """settings 里的 JSON 字符串 → 列表（丢弃坏数据，不抛异常）。"""
     try:
@@ -277,7 +296,8 @@ def load_targets(blob):
     out = []
     for item in rows if isinstance(rows, list) else []:
         try:
-            out.append(normalize_target(item, existing_id=str(item.get("id") or "")))
+            out.append(_upgrade_legacy_holivator(
+                normalize_target(item, existing_id=str(item.get("id") or ""))))
         except Exception:
             continue
     return out[:MAX_TARGETS]
@@ -2495,12 +2515,18 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
                     skip_pending = False
                     log("原生模式已验证，跳过点击前重复的人机验证等待")
                     continue
-                phase = _PHASE_LABELS.get(name, "流程")
+                phase = (("点「%s」" % arg) if name == "click"
+                         else _PHASE_LABELS.get(name, "流程"))
                 _set_phase(state, phase, log)
                 if deadline is not None and _budget_left(deadline) <= 1:
                     raise TimeoutError("阶段预算用完（卡在%s）" % phase)
                 if name == "click" and str((state or {}).get("return_url") or "").strip():
                     log("已经拿到 return_url，跳过重复点击「%s」" % arg)
+                    continue
+                if (name == "click" and login_click_pending and _is_login_click_label(arg)
+                        and not login_wall):
+                    login_click_pending = False
+                    log("页面没有登录墙，跳过「%s」" % arg)
                     continue
                 if name == "wait_cf":
                     text = await _step_wait_cf(page, target, log, deadline=deadline)
