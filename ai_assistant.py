@@ -290,9 +290,9 @@ def build_ai_assistant_router(get_db, model_type, validate, values, columns, ai_
                     raise ValueError('AI 返回包含密钥，已阻止该草稿')
                 draft,warnings = normalized_draft(obj,model_type,validate,values,columns)
             except ValueError as error:
-                raise HTTPException(422,redact(safe_error(error,cfg.get('key','')),limit=250)) from None
+                raise HTTPException(422,redact(safe_error(error,cfg.get('key','')),limit=None)) from None
             except Exception as error:
-                return {'ok':False,'error':redact(safe_error(error,cfg.get('key','')),limit=250),'elapsed_ms':int((time.perf_counter()-started)*1000)}
+                return {'ok':False,'error':redact(safe_error(error,cfg.get('key','')),limit=None),'elapsed_ms':int((time.perf_counter()-started)*1000)}
         warnings.append('仅生成配置预览；保存后默认停用，不会发送 Telegram 消息')
         if get_shared_setting('signin_global_enabled','0')=='1' and draft['type']=='signin':
             warnings.append('统一签到时间已开启，草稿中的单任务窗口暂不生效')
