@@ -1416,6 +1416,89 @@ html[data-palette="capsule"][data-theme="light"]{
 .dev-kick:hover,.dev-kick:focus-visible{background:rgba(255,90,90,.16);border-color:rgba(255,120,120,.45)}
 .dev-kick:hover span,.dev-kick:focus-visible span{max-width:48px;opacity:1;margin-left:5px}
 @media(max-width:560px){.uiv-row{padding:8px 10px}.flood-bar{font-size:12px}}
+/* ---------- 移动端设置分组入口 ---------- */
+#mSettingsHub,#mSettingsDetail{display:none}
+.mset-hero{padding:2px 2px 0}
+.mset-kicker{display:block;font-size:10px;font-weight:700;letter-spacing:.24em;color:var(--acc)}
+.mset-hero h2{display:block;margin:7px 0 5px;font-size:29px;line-height:1.1;letter-spacing:-.02em}
+.mset-hero p{margin:0;font-size:12px;color:var(--dim)}
+.mset-group{margin-top:19px}
+.mset-label{padding:0 4px 8px;font-size:11px;font-weight:700;letter-spacing:.08em;color:var(--dim)}
+.mset-list{border:1px solid var(--hair);border-radius:16px;background:var(--panel);overflow:hidden;box-shadow:0 8px 26px rgba(0,0,0,.10)}
+.mset-row{display:flex;align-items:center;gap:12px;width:100%;min-height:60px;padding:11px 13px;border:0;border-top:1px solid var(--hair);background:transparent;color:var(--text);text-align:left;cursor:pointer;font:inherit}
+.mset-row:first-child{border-top:0}
+.mset-row:active{background:var(--panel2)}
+.mset-ico{display:grid;place-items:center;width:35px;height:35px;flex:none;border:1px solid var(--hair);border-radius:11px;background:var(--panel2);color:var(--sub)}
+.mset-ico svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.mset-copy{min-width:0;flex:1;display:flex;align-items:baseline;gap:8px}
+.mset-copy b{font-size:14px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mset-val{font-size:11.5px;color:var(--dim);white-space:nowrap;margin-left:auto;max-width:48%;overflow:hidden;text-overflow:ellipsis}
+.mset-val.ok{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;background:var(--ok-soft);color:var(--ok);font-weight:650}
+.mset-val.ok::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--ok)}
+.mset-arrow{width:15px;height:15px;flex:none;fill:none;stroke:var(--dim);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.mset-detail-head{display:flex;align-items:center;gap:10px;padding:0 0 13px;border-bottom:1px solid var(--hair);margin-bottom:13px}
+.mset-back{display:inline-flex;align-items:center;gap:5px;border:0;background:transparent;color:var(--acc);font:inherit;font-size:13px;padding:5px 0;cursor:pointer}
+.mset-back svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.mset-detail-head b{font-size:15px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#mSettingsDetailBody .fold-h .lbl{display:flex;align-items:center;gap:8px;flex:1;min-width:0;color:var(--text)}
+.mset-fixed>.fold-h{cursor:default}
+.mset-fixed>.fold-h .arrow{display:none}
+#mSettingsDetailBody .fold-h .lbl svg{width:17px;height:17px;flex:none;stroke:var(--acc);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.mset-detail-body>.card,.mset-detail-body>.fold{margin:0 0 10px;width:100%}
+.mset-detail-body>.card>.fold-b,.mset-detail-body>.fold>.fold-b{padding-bottom:4px}
+@media(max-width:759px){
+  #tab-settings>h2,#tab-settings>.sub,#tab-settings>.card{display:none}
+  #mSettingsHub{display:block}
+  #tab-settings.m-set-detail #mSettingsHub{display:none}
+  #tab-settings.m-set-detail #mSettingsDetail{display:block}
+}
+/* ---------- 移动端自动化分类入口 ---------- */
+.m-auto-kicker{display:none}
+#mAutoHub,#mAutoSub,#mAutoDetail{display:none}
+.mauto-list{border:1px solid var(--hair);border-radius:16px;background:var(--panel);overflow:hidden;box-shadow:0 8px 26px rgba(0,0,0,.10)}
+.mauto-row{display:flex;align-items:center;gap:12px;width:100%;min-height:60px;padding:11px 12px;border:0;border-top:1px solid var(--hair);background:transparent;color:var(--text);text-align:left;cursor:pointer;font:inherit}
+.mauto-row:first-child{border-top:0}
+.mauto-row:active{background:var(--panel2)}
+.mauto-row.is-empty{opacity:.55}
+.mauto-ico{display:grid;place-items:center;width:35px;height:35px;flex:none;border:1px solid var(--hair);border-radius:11px;background:var(--panel2);color:var(--sub)}
+.mauto-ico svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.mauto-main{min-width:0;flex:1;display:flex;flex-direction:column;gap:3px}
+.mauto-main b{font-size:14px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mauto-main small{font-size:11px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mauto-meta{margin-left:auto;display:flex;align-items:center;gap:8px;flex:none}
+.mauto-status{font-style:normal;font-size:11px;color:var(--dim);white-space:nowrap}
+.mauto-status.ok{color:var(--ok)}
+.mauto-status.warn{color:var(--warn)}
+.mauto-status.err{color:var(--err)}
+.mauto-count{display:inline-grid;place-items:center;min-width:23px;height:23px;padding:0 6px;border:1px solid var(--hair);border-radius:7px;background:var(--panel2);font-size:11px;font-weight:700;color:var(--sub)}
+.mauto-arrow{width:15px;height:15px;flex:none;fill:none;stroke:var(--dim);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.mauto-back{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--hair);border-radius:999px;background:var(--panel2);color:var(--text);font:inherit;font-size:13px;padding:6px 12px;cursor:pointer}
+.mauto-back svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.mauto-detail-head{display:flex;align-items:center;gap:10px;padding:0 0 13px;border-bottom:1px solid var(--hair);margin-bottom:13px}
+.mauto-detail-head b{font-size:15px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mauto-page-title{display:flex;align-items:baseline;gap:9px;flex-wrap:wrap;padding:2px 2px 13px}
+.mauto-page-title b{font-size:27px;line-height:1.1;letter-spacing:-.02em}
+.mauto-page-title span{font-size:12px;color:var(--dim)}
+.mauto-new{display:block;width:100%;margin-top:12px;padding:13px;border:1px dashed var(--hair2);border-radius:14px;background:transparent;color:var(--text);font:inherit;font-size:13px;cursor:pointer}
+.mauto-new:active{background:var(--panel2)}
+.mauto-note{margin:9px 2px 0;font-size:11px}
+.mauto-fixed>.fold-h{cursor:default}
+.mauto-fixed>.fold-h .arrow{display:none}
+#mAutoDetailBody>.card,#mAutoDetailBody>.fold{margin:0 0 10px;width:100%}
+#mAutoDetailBody .fold-h .lbl{display:flex;align-items:center;gap:8px;flex:1;min-width:0;color:var(--text)}
+#mAutoDetailBody .fold-h .lbl svg{width:17px;height:17px;flex:none;stroke:var(--acc);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+@media(max-width:759px){
+  .m-auto-kicker{display:block;padding-left:13px;margin:2px 0 2px;font-size:10px;font-weight:700;letter-spacing:.24em;color:var(--acc)}
+  #tab-autos>.sub{display:none}
+  #tab-autos>.card[data-auto-cat]{display:none}
+  #mAutoHub{display:block}
+  #tab-autos.m-auto-sub #mAutoHub{display:none}
+  #tab-autos.m-auto-sub #mAutoSub{display:block}
+  #tab-autos.m-auto-detail #mAutoHub,#tab-autos.m-auto-detail #mAutoSub{display:none}
+  #tab-autos.m-auto-detail #mAutoDetail{display:block}
+}
+html[data-theme="dark"] #mAutoHub .mset-val.ok{background:transparent;color:var(--dim);padding:0;font-weight:500}
+html[data-theme="dark"] #mAutoHub .mset-val.ok::before{width:5px;height:5px;background:var(--ok);opacity:.7}
 </style>
 <style>
 /* ---------- 主题组件：主题 / 组件 ---------- */
@@ -2195,6 +2278,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
   <!-- 群管理 -->
   <!-- 自动化 -->
   <section id="tab-autos">
+    <div class="mset-kicker m-auto-kicker">AUTOMATION</div>
     <h2><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>自动化</h2>
     <div class="sub">定时签到、定时抢注、抢注监控、抢红包和自定义任务</div>
     <div class="seg auto-cats" id="autoCats" role="tablist" aria-label="任务类型筛选">
@@ -2205,10 +2289,22 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       <button type="button" data-auto-view="keepalive" onclick="setAutoView('keepalive')">保号</button>
       <button type="button" data-auto-view="custom" onclick="setAutoView('custom')">自定义</button>
     </div>
+    <div id="mAutoHub" aria-label="自动化分类"></div>
+    <div id="mAutoSub">
+      <div class="mauto-detail-head"><button class="mauto-back" type="button" onclick="mAutoShowHub()"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>自动化</button></div>
+      <div class="mauto-page-title"><b id="mAutoSubTitle">抢注</b><span id="mAutoSubMeta">6 类 · 0 个任务</span></div>
+      <div class="mauto-list" id="mAutoSubList"></div>
+      <button class="mauto-new" type="button" id="mAutoNewBtn" onclick="mAutoNewTask()">＋ 新建抢注任务</button>
+      <div class="hint mauto-note">任务数为 0 的类别会变灰，仍可点进去新建。</div>
+    </div>
+    <div id="mAutoDetail">
+      <div class="mauto-detail-head"><button class="mauto-back" type="button" onclick="mAutoBack()"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg><span id="mAutoBackLabel">自动</span></button><b id="mAutoDetailTitle">自动化</b></div>
+      <div id="mAutoDetailBody"></div>
+    </div>
     <div class="card fold" id="registerHubCard" data-auto-cat="register">
       <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>抢注</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b" id="registerHubBody">
-      <div class="fold sub-fold">
+      <div class="fold sub-fold" id="timedRegisterCard">
         <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2M8 3l-2-2M16 3l2-2"/></svg>群定时抢注</span><span class="cnt" id="aCntTimed">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
         <div class="fold-b">
           <div class="hint" style="margin-bottom:10px">在指定秒执行一次，完成后自动停用。</div>
@@ -2257,7 +2353,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           </form></div></div>
         </div>
       </div>
-      <div class="fold sub-fold">
+      <div class="fold sub-fold" id="linkRegisterCard">
         <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg>群链接抢注</span><span class="cnt" id="aCntLink">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
         <div class="fold-b">
           <div class="hint" style="margin-bottom:10px">监听群消息里的 t.me 注册链接，自动发送 /start 参数、点击注册并提交用户名和安全码。</div>
@@ -2453,7 +2549,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           </form></div></div>
         </div>
       </div>
-      <div class="fold sub-fold">
+      <div class="fold sub-fold" id="grabMonitorCard">
         <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M17 20h5v-2a3 3 0 0 0-5.36-1.65M5 20H0v-2a3 3 0 0 1 5.36-1.65M12 20H7a3 3 0 0 1 5.36-1.65"/><circle cx="16" cy="8" r="3"/><path d="M19 4a3 3 0 1 1-3-3 3 3 0 0 1 3 3z"/></svg>群抢注监控</span><span class="cnt" id="aCntGrab">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
         <div class="fold-b">
           <button class="btn addtask" type="button" onclick="openAutoForm('grabcodes')">＋ 添加抢注任务</button>
@@ -2679,7 +2775,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
     <div class="card fold" id="signinCard" data-auto-cat="signin">
       <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M9 11l3 3 8-8M21 12a9 9 0 1 1-9-9"/></svg>签到任务</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
-        <div class="fold sub-fold">
+        <div class="fold sub-fold" id="botSigninCard">
           <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl">BOT 签到</span><span class="cnt" id="aCntSign">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
           <div class="fold-b">
         <div class="card" id="signinGlobalCard" style="margin-bottom:12px">
@@ -2840,7 +2936,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       </div>
           </div>
         </div>
-        <div class="fold sub-fold">
+        <div class="fold sub-fold" id="poemSigninCard">
       <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl">群诗词签到</span><span class="cnt" id="aCntPoem">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
         <div class="hint">和 BOT 签到完全独立：从内置诗库随机抽一联，连同触发词分三条发送；只认回复我们这三条消息的机器人结果，只点这些回复上的盲盒按钮。签到成功后可选删除刚发的两句诗词，不删「就位」。</div>
@@ -2960,7 +3056,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         </div>
       </div>
     </div>
-    <div class="fold sub-fold">
+    <div class="fold sub-fold" id="webSigninCard">
       <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl">WEB 签到（账号密码站）</span><span class="cnt" id="aCntWeb">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
         <div class="hint">适用于有网页版登录入口的站点。后台自动登录 → 取算术验证码 → 算答案 → 提交签到。点「执行」可立即试跑一次，结果显示在下方和日志里。</div><div class="hint" style="border-left:2px solid var(--accent,#e6a45f);padding-left:8px"><b>当前阶段仅支持「叶子 emby」这类站点</b>（账号密码登录 + 算术题验证码）。登录、验证码、签到三类接口路径和返回字段是按这类站写死的，其他站点大概率跑不通；遇到新站请先反馈站点信息，不要直接配上去。</div>
@@ -3465,6 +3561,34 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
   <section id="tab-settings">
     <h2><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>设置</h2>
     <div class="sub">触发行为与面板安全</div>
+
+    <div id="mSettingsHub" aria-label="设置分组">
+      <div class="mset-hero"><span class="mset-kicker">SETTINGS</span><h2>设置</h2><p>触发行为与面板安全</p></div>
+      <div class="mset-group"><div class="mset-label">外观</div><div class="mset-list">
+        <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="appearanceCard" data-mset-title="主题组件"><span class="mset-ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></svg></span><span class="mset-copy"><b>主题组件</b></span><span class="mset-val" id="msetThemeVal">昼夜·像素</span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="iconLibraryCard" data-mset-title="共享图标库"><span class="mset-ico"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m5 17 4-4 3 3 2-2 5 3"/></svg></span><span class="mset-copy"><b>共享图标库</b></span><span class="mset-val" id="msetIconVal">—</span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+      </div></div>
+      <div class="mset-group"><div class="mset-label">账号与 AI</div><div class="mset-list">
+        <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="acctHubCard" data-mset-title="账号与行为"><span class="mset-ico"><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></span><span class="mset-copy"><b>账号与行为</b></span><span class="mset-val" id="msetAccountVal">—</span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="apiHubCard" data-mset-title="API 与用量"><span class="mset-ico"><svg viewBox="0 0 24 24"><path d="M12 3a4 4 0 0 0-4 4v1a4 4 0 0 0-3 6v1a4 4 0 0 0 4 4h6a4 4 0 0 0 4-4v-1a4 4 0 0 0-3-6V7a4 4 0 0 0-4-4zM9 12h6M12 9v6"/></svg></span><span class="mset-copy"><b>API 与用量</b></span><span class="mset-val" id="msetApiVal">—</span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="learnHubCard" data-mset-title="AI学习拓展"><span class="mset-ico"><svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20M4 19.5V5a2 2 0 0 1 2-2h14v14H6.5A2.5 2.5 0 0 0 4 19.5zM8 7h8M8 11h6"/></svg></span><span class="mset-copy"><b>AI学习拓展</b></span><span class="mset-val" id="msetLearnVal"></span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+      </div></div>
+      <div class="mset-group"><div class="mset-label">网络与环境</div><div class="mset-list">
+        <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="proxyCard" data-mset-title="出口 IP 设置"><span class="mset-ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.4 4 5.6 4 9s-1.4 6.6-4 9c-2.6-2.4-4-5.6-4-9s1.4-6.6 4-9"/></svg></span><span class="mset-copy"><b>出口 IP 设置</b></span><span class="mset-val" id="msetProxyVal">直连</span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="cfEnvCard" data-mset-title="CF 验证环境"><span class="mset-ico"><svg viewBox="0 0 24 24"><path d="M4 6h16v12H4z"/><path d="M8 10h8M8 14h5"/></svg></span><span class="mset-copy"><b>CF 验证环境</b></span><span class="mset-val" id="msetCfVal">—</span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+      </div></div>
+      <div class="mset-group"><div class="mset-label">系统</div><div class="mset-list">
+        <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="systemUpdateCard" data-mset-title="系统更新"><span class="mset-ico"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg></span><span class="mset-copy"><b>系统更新</b></span><span class="mset-val" id="msetUpdVal">—</span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="configIoCard,migrationCard" data-mset-title="导出与迁移"><span class="mset-ico"><svg viewBox="0 0 24 24"><path d="M7 4v14m0 0-3-3m3 3 3-3M17 20V6m0 0-3 3m3-3 3 3"/></svg></span><span class="mset-copy"><b>导出与迁移</b></span><span class="mset-val"></span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="notificationCard,timezoneCard" data-mset-title="通知与时区"><span class="mset-ico"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/></svg></span><span class="mset-copy"><b>通知与时区</b></span><span class="mset-val"></span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="panelSecurityCard,loginDeviceCard" data-mset-title="面板安全"><span class="mset-ico"><svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span><span class="mset-copy"><b>面板安全</b></span><span class="mset-val"></span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="guideCard" data-mset-title="使用引导"><span class="mset-ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg></span><span class="mset-copy"><b>使用引导</b></span><span class="mset-val"></span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+      </div></div>
+    </div>
+    <div id="mSettingsDetail">
+      <div class="mset-detail-head"><button class="mset-back" type="button" onclick="closeSettingsDetail()"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>返回设置</button><b id="mSettingsDetailTitle">设置</b></div>
+      <div class="mset-detail-body" id="mSettingsDetailBody"></div>
+    </div>
     <div class="card fold" id="sysHubCard">
       <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg>系统与设置</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
@@ -3517,7 +3641,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           </div>
         </div>
       </div>
-      <div class="fold sub-fold">
+      <div class="fold sub-fold" id="systemUpdateCard">
         <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg>系统更新</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
         <div class="fold-b">
           <div class="hint" id="updInfo">版本信息加载中…</div>
@@ -3579,7 +3703,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           </div>
         </div>
       </div>
-      <div class="fold sub-fold">
+      <div class="fold sub-fold" id="panelSecurityCard">
         <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>面板安全</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
         <div class="fold-b">
         <label>修改面板访问密码(至少 8 位)</label>
@@ -3594,7 +3718,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         <div class="hint">面板对外暴露时建议只监听 127.0.0.1 并用反向代理 + HTTPS</div>
         </div>
       </div>
-      <div class="fold sub-fold">
+      <div class="fold sub-fold" id="loginDeviceCard">
         <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>登录设备</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
         <div class="fold-b">
           <div class="dev-head">
@@ -3605,14 +3729,14 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <div class="hint">「本面板」那一条不能踢；踢掉别的设备后如果 Telegram 提示新登录，说明有脚本正在反复登录。</div>
         </div>
       </div>
-      <div class="fold sub-fold">
+      <div class="fold sub-fold" id="guideCard">
         <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg>使用引导</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
         <div class="fold-b">
         <button class="ghost" onclick="restartTour()">重新认识</button>
         <div class="hint">重新走一遍四步引导：底栏、今日执行、任务健康、日志。全程可以点「跳过」，结束后不再自动弹出。</div>
         </div>
       </div>
-      <div class="fold sub-fold">
+      <div class="fold sub-fold" id="notificationCard">
         <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/></svg>通知推送</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
         <div class="fold-b">
           <label>Bark 推送(Bark Key 或完整 URL,如 https://api.day.app/xxxx)</label>
@@ -3636,7 +3760,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <div class="hint">配置任一(Bark 或 TG Bot)即可;签到成功/失败、抢注命中、自定义任务结束时按开关推送。汇总与静默默认关闭，开启后才改变推送节奏。任务自己配了通知策略的（如观看保号的成功/失败都通知）按任务设置照常推，抢注命中、会话失效这类任务内直发通知也不受静默和汇总影响。</div>
         </div>
       </div>
-      <div class="fold sub-fold">
+      <div class="fold sub-fold" id="timezoneCard">
         <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>时区设置</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
         <div class="fold-b">
           <label>时区</label>
@@ -3646,7 +3770,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <div class="hint">签到任务的「时间窗口」和「今天已签」都按这个时区计算;VPS 系统是 UTC 时也只需在这里选对</div>
         </div>
       </div>
-      <div class="fold sub-fold">
+      <div class="fold sub-fold" id="iconLibraryCard">
         <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m5 17 4-4 3 3 2-2 5 3"/></svg>共享图标库</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
         <div class="fold-b">
           <div class="hint">图标库配置跨账号、跨设备共享。默认 TFEL：https://icon.ouo.xwx.me/TFEL-Emby.json。内置库可禁用，不可删除。仅点击按钮时加载或刷新，不定时拉取。</div>
@@ -3663,15 +3787,6 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       <div class="card fold" id="proxyCard">
       <h3 class="fold-h" onclick="foldToggle(this);loadProxy();loadProxyPro();loadProxySubs()"><span class="lbl"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.4 4 5.6 4 9s-1.4 6.6-4 9c-2.6-2.4-4-5.6-4-9s1.4-6.6 4-9"/></svg>出口IP设置</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
         <div class="fold-b">
-          <div class="fold sub-fold" id="embyProxyFold">
-            <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl">观看保号使用的IP</span><span class="cnt" id="embyProxyBadge">本机直连</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
-            <div class="fold-b">
-              <div class="hint">只影响自动观看保号发出的 Emby 请求。Telegram、签到和其他自动化仍走上面的「当前出口」，所以可以做到 TG 用日本 IP、观看保号单独走美国或其他节点。</div>
-              <label for="embyProxyNode">观看保号出口</label>
-              <select id="embyProxyNode" onchange="saveEmbyProxy(this.value)"></select>
-              <div class="hint" id="embyProxyHint">默认本机直连，和升级前一致。Emby 服限制日本 IP 时，在这里单独选一个非日本节点即可。</div>
-            </div>
-          </div>
           <div class="pxy-now"><span>当前出口</span><b id="pxyNow">-</b></div>
           <div id="pxyList" class="pxy-list"><div class="dev-empty">展开后自动读取…</div></div>
           <button class="ghost" type="button" id="pxyAddToggle" style="margin-top:12px;width:100%" onclick="toggleProxyAdd()">＋ 添加节点</button>
@@ -3691,6 +3806,15 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <div class="flex" style="gap:8px;margin-top:10px">
               <button class="btn" type="button" style="flex:1" onclick="addProxyNode()">添加节点</button>
               <button class="ghost" type="button" onclick="toggleProxyAdd(false)">取消</button>
+            </div>
+          </div>
+          <div class="fold sub-fold" id="embyProxyFold">
+            <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl">观看保号使用的IP</span><span class="cnt" id="embyProxyBadge">本机直连</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+            <div class="fold-b">
+              <div class="hint">只影响自动观看保号发出的 Emby 请求。Telegram、签到和其他自动化仍走上面的「当前出口」，所以可以做到 TG 用日本 IP、观看保号单独走美国或其他节点。</div>
+              <label for="embyProxyNode">观看保号出口</label>
+              <select id="embyProxyNode" onchange="saveEmbyProxy(this.value)"></select>
+              <div class="hint" id="embyProxyHint">默认本机直连，和升级前一致。Emby 服限制日本 IP 时，在这里单独选一个非日本节点即可。</div>
             </div>
           </div>
           <div class="pxy-pro">
@@ -5245,6 +5369,7 @@ function renderAccounts(){
   const phase=({ready:'就绪',idle:'',code_sent:'等待登录验证码',need_password:'等待两步密码'})[a.phase]??String(a.phase||'');
   $('#accountStatus').textContent=String(a.label||a.id)+' · '+(a.logged_in?(a.paused?'已登录 · 已暂停':'已登录 · 运行中'):'未登录')+(phase?' · '+phase:'');
   $('#accountDelete').disabled=accountsBusy||(selectedAccount==='default'&&!accounts.some(a=>a.id!=='default'&&!a.closing));
+  if(typeof updateSettingsHub==='function')updateSettingsHub();
 }
 function syncAccountButtons(){for(const id of ['accountReload','accountNew','accountRename'])$('#'+id).disabled=accountsBusy;renderAccounts()}
 async function loadAccounts(){
@@ -5660,20 +5785,120 @@ function stopThinking(el){
   el.innerHTML='';
 }
 function goTab(t){
+  if(t!=='settings')closeSettingsDetail();
   activeTab=t;
   ['overview','autos','groups','rules','logs','settings'].forEach(x=>{
     $('#tab-'+x).classList.toggle('act',x===t);
     $('#t-'+x).classList.toggle('act',x===t);
   });
-  if(t==='autos'){loadAutos();loadCf();loadEmbyAccounts();enhanceNumberFields()}
+  if(t==='autos'){loadAutos();loadCf();loadEmbyAccounts();enhanceNumberFields();renderAutoHub()}
   if(t==='groups')loadDialogs();
   if(t==='logs'){clearAutofilledLogSearch();loadLogs();loadActivityCenter()}
   if(t==='overview')maybeLoadDashboard(true);
-  if(t==='settings'){renderTgCard();loadUpd(false);loadGithubToken();loadPeople();enhanceNumberFields()}
+  if(t==='settings'){renderTgCard();loadUpd(false);loadGithubToken();loadPeople();enhanceNumberFields();loadSettingsHub()}
 }
 function foldToggle(el){
   el.closest('.fold').classList.toggle('open');
 }
+// ---------- 移动端设置分组入口 ----------
+let mSetDetailState=[], settingsProxyData=null;
+function msetSetText(id,text){
+  const el=document.getElementById(id);
+  if(el)el.textContent=text;
+}
+function settingsExitLabel(d){
+  d=d||settingsProxyData||{};
+  const assigned=(d.accounts||[]).some(a=>a&&a.node_id);
+  if(d.per_account&&assigned)return '规则';
+  if(d.active)return '代理';
+  return '直连';
+}
+function settingsUpdateLabel(){
+  const s=settingsUpdState;
+  if(s){
+    if(s.running)return '更新中';
+    if(s.ok===false)return '更新失败';
+    if(s.available)return '可更新';
+    if(s.latest||s.current)return '已是最新';
+  }
+  const text=String(document.getElementById('updInfo')?.textContent||'');
+  if(text.includes('正在更新')||text.includes('更新中'))return '更新中';
+  if(text.includes('更新失败'))return '更新失败';
+  if(text.includes('有新版本'))return '可更新';
+  if(text.includes('已是最新'))return '已是最新';
+  return '—';
+}
+function settingsCfLabel(){
+  const st=cfEnvState.status||{}, job=cfEnvState.job||{};
+  if(job&&job.running)return '安装中';
+  if(st.ready&&st.xvfb)return '就绪';
+  if(st.ready)return '可运行';
+  if(st.chrome_supported===false)return '不支持';
+  if(Object.keys(st).length)return '未安装';
+  return '—';
+}
+function updateSettingsHub(){
+  if(!document.getElementById('msetThemeVal'))return;
+  const theme=(THEME_COLORS[currentThemeColor()]||{name:'昼夜'}).name;
+  const comp=(UI_COMPONENTS[currentComponentName()]||{name:'像素'}).name;
+  msetSetText('msetThemeVal',theme+'·'+comp);
+  msetSetText('msetAccountVal',accounts.length+' 个账号');
+  msetSetText('msetApiVal',aiProvidersLoaded?aiProviders.length+' 条线路':'—');
+  msetSetText('msetProxyVal',settingsExitLabel());
+  const cfLabel=settingsCfLabel();msetSetText('msetCfVal',cfLabel);const cfVal=document.getElementById('msetCfVal');if(cfVal)cfVal.classList.toggle('ok',cfLabel==='就绪');
+  msetSetText('msetUpdVal',settingsUpdateLabel());
+  msetSetText('msetIconVal',iconLibraries.length?iconLibraries.length+' 个':'—');
+}
+async function loadSettingsHub(){
+  if(typeof updateSettingsHub==='function')updateSettingsHub();
+  try{settingsProxyData=await api('/api/proxy');updateSettingsHub()}catch(e){}
+  if(!Object.keys(cfEnvState.status||{}).length){
+    try{cfEnvState=await api('/api/cf/env');updateSettingsHub()}catch(e){}
+  }
+}
+function openSettingsDetail(btn){
+  const ids=String(btn&&btn.dataset?btn.dataset.msetTarget:'')||'';
+  const nodes=ids.split(',').map(id=>document.getElementById(id.trim())).filter(Boolean);
+  if(!nodes.length)return;
+  closeSettingsDetail();
+  const body=document.getElementById('mSettingsDetailBody');
+  mSetDetailState=nodes.map(el=>{
+    const ph=document.createComment('mset-placeholder');
+    el.parentNode.insertBefore(ph,el);
+    const wasOpen=el.classList.contains('open');
+    const head=el.querySelector(':scope > .fold-h');
+    const headClick=head?head.getAttribute('onclick'):null;
+    if(head)head.removeAttribute('onclick');
+    el.classList.add('open','mset-detail-target','mset-fixed');
+    body.appendChild(el);
+    return {el,ph,wasOpen,head,headClick};
+  });
+  const title=document.getElementById('mSettingsDetailTitle');
+  if(title)title.textContent=String(btn.dataset.msetTitle||'设置');
+  document.getElementById('tab-settings').classList.add('m-set-detail');
+  if(ids.includes('proxyCard')){loadProxy();loadProxyPro();loadProxySubs()}
+  if(ids.includes('cfEnvCard'))loadCfEnv();
+  if(ids.includes('acctHubCard'))loadAccounts();
+  if(ids.includes('apiHubCard'))loadAIProviders();
+  if(ids.includes('appearanceCard')){renderThemeColor();renderComponentChoice()}
+  if(ids.includes('systemUpdateCard'))loadUpd(false);
+  if(ids.includes('iconLibraryCard'))loadIconLibraries();
+  window.scrollTo(0,0);
+}
+function closeSettingsDetail(){
+  if(!mSetDetailState.length){document.getElementById('tab-settings').classList.remove('m-set-detail');return}
+  for(const item of mSetDetailState){
+    if(item.ph.parentNode)item.ph.parentNode.insertBefore(item.el,item.ph);
+    item.ph.remove();
+    item.el.classList.remove('mset-detail-target','mset-fixed');
+    if(item.head&&item.headClick!==null)item.head.setAttribute('onclick',item.headClick);
+    item.el.classList.toggle('open',item.wasOpen);
+  }
+  mSetDetailState=[];
+  document.getElementById('mSettingsDetailBody').replaceChildren();
+  document.getElementById('tab-settings').classList.remove('m-set-detail');
+}
+try{const smq=window.matchMedia('(max-width:759px)');smq.addEventListener?smq.addEventListener('change',e=>{if(!e.matches)closeSettingsDetail()}):smq.addListener(e=>{if(!e.matches)closeSettingsDetail()})}catch(e){}
 
 // ---------- 长按拖动排序（只排外层折叠卡，内部子项不参与） ----------
 let reorderState=null,reorderSuppressClickUntil=0,reorderGlobalBound=false;
@@ -5840,7 +6065,7 @@ async function saveGithubToken(){
   }catch(e){toast(e.message,true)}
 }
 
-let updTimer=null, updPolling=false;
+let updTimer=null, updPolling=false, settingsUpdState=null;
 let backupsBusy=false, backupsCleanupAllowed=false, backupsCount=0, backupsUpdateBusy=false;
 function backupBytes(value){
   const n=Number(value);
@@ -5937,7 +6162,7 @@ function renderBrandVersion(s){
   badge.title=available&&s.latest?'最新版本 '+String(s.latest):'';
 }
 function renderUpd(s){
-  renderBrandVersion(s);
+  settingsUpdState=s;renderBrandVersion(s);
   backupsUpdateBusy=!!s.running;syncBackupButtons();
   const info=$('#updInfo'); if(!info) return;
   let line=`当前版本 <b>${esc(s.current)}</b>`;
@@ -6094,6 +6319,7 @@ function renderIconLibraries(){
     row.appendChild(actions);box.appendChild(row);
   }
   if(!iconLibraries.length)box.textContent='尚无已加载图标库；点击加载查看共享配置。';renderIconErrors();
+  if(typeof updateSettingsHub==='function')updateSettingsHub();
 }
 function syncIconLibraryButtons(){for(const id of ['iconLibrariesLoad','iconLibrariesRefresh','iconLibraryAdd'])$('#'+id).disabled=iconLibrariesBusy;renderIconLibraries()}
 async function loadIconLibraries(){
@@ -6314,8 +6540,186 @@ function writeUiPref(key,value){try{localStorage.setItem(key,value)}catch(e){}}
 function applyAutoView(view=readUiPref('tgp_auto_view','all')){
   document.querySelectorAll('#tab-autos .card[data-auto-cat]').forEach(c=>c.classList.toggle('hidden',view!=='all'&&c.dataset.autoCat!==view));
   document.querySelectorAll('#autoCats [data-auto-view]').forEach(b=>b.classList.toggle('on',b.dataset.autoView===view));
+  if(typeof mAutoApplyFilter==='function')mAutoApplyFilter(view);
 }
 function setAutoView(view){writeUiPref('tgp_auto_view',view);applyAutoView(view)}
+// ---------- 移动端自动化：分类 → 子类 → 任务 ----------
+const MAUTO_ICONS={
+  register:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/>',
+  signin:'<path d="M20 6 9 17l-5-5"/>',
+  redpacket:'<path d="M20 12v10H4V12M12 22v-7M2 8h20v4H2zM12 2a3 3 0 0 0-3 3v3h6V5a3 3 0 0 0-3-3z"/>',
+  water:'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM19 8v6M22 11h-6"/>',
+  game:'<path d="M12 2l3 7h7l-5.6 4.3 2.1 7.7L12 17l-6.5 4 2.1-7.7L2 9h7z"/>',
+  keepalive:'<path d="M4 4h16v12H5.2L4 17.5z"/><path d="M8 9h8M8 12h5"/>',
+  emby:'<path d="M3 5h18v14H3z"/><path d="M10 9l5 3-5 3z"/>',
+  custom:'<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+  tool:'<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
+  test:'<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/>',
+  link:'<path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>',
+  code:'<path d="m8 5-6 7 6 7m8-14 6 7-6 7m-3-16-2 18"/>',
+  button:'<path d="M4 4h16v12H9l-5 4zM8 8h8M8 12h5"/>',
+  cc:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9h10M7 13h6"/>',
+  monitor:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2M8 3l-2-2M16 3l2-2"/>',
+  poem:'<path d="M4 5h16v14H4zM8 9h8M8 13h5"/><path d="M17 3v3M19 4h-4"/>',
+  guard:'<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
+  web:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 13h8M8 17h5"/>'
+};
+const MAUTO_GROUPS=['保号与水群','红包与抢注','AI能力与自定义'];
+const MAUTO_TOP=[
+  {key:'water',cat:'interact',group:'保号与水群',title:'AI 水群',target:'waterAiCard',mode:'card',icon:'water'},
+  {key:'signin',cat:'signin',group:'保号与水群',title:'签到',target:'signinCard',mode:'sub',icon:'signin'},
+  {key:'keepalive',cat:'keepalive',group:'保号与水群',title:'群聊保号',target:'keepaliveCard',mode:'card',icon:'keepalive'},
+  {key:'emby',cat:'keepalive',group:'保号与水群',title:'观看保号',target:'embyKaCard',mode:'card',icon:'emby'},
+  {key:'redpacket',cat:'interact',group:'红包与抢注',title:'抢红包',target:'redpacketCard',mode:'card',icon:'redpacket'},
+  {key:'register',cat:'register',group:'红包与抢注',title:'抢注',target:'registerHubCard',mode:'sub',icon:'register'},
+  {key:'game',cat:'interact',group:'红包与抢注',title:'群游戏',target:'gameCard',mode:'card',icon:'game'},
+  {key:'custom',cat:'custom',group:'AI能力与自定义',title:'自定义任务',target:'customCard',mode:'card',icon:'custom'},
+  {key:'aitest',cat:'tool',group:'AI能力与自定义',title:'能力测试',target:'aiTestCard',mode:'card',icon:'test'},
+  {key:'assistant',cat:'tool',group:'AI能力与自定义',title:'AI 助手',target:'aiAssistantCard',mode:'card',icon:'tool'}
+];
+const MAUTO_SUBS={
+  register:{title:'抢注',newLabel:'新建抢注任务',newTarget:'timedRegisterCard',newType:'scheduled_register',items:[
+    {target:'timedRegisterCard',title:'群定时抢注',countId:'aCntTimed',icon:'monitor',status:'监听中'},
+    {target:'linkRegisterCard',title:'群链接抢注',countId:'aCntLink',icon:'link',status:'监听中'},
+    {target:'codeRegisterCard',title:'兑换码抢注',countId:'aCntCodeReg',icon:'code',status:'监听中'},
+    {target:'buttonRegisterCard',title:'群按钮抢注',countId:'aCntButtonReg',icon:'button',status:'监听中'},
+    {target:'ccRegisterCard',title:'CC 抢注',countId:'aCntCC',icon:'cc',status:'监听中'},
+    {target:'grabMonitorCard',title:'群抢注监控',countId:'aCntGrab',icon:'monitor',status:'监听中'}
+  ]},
+  signin:{title:'签到任务',newLabel:'新建签到任务',newTarget:'botSigninCard',newType:'signin',items:[
+    {target:'botSigninCard',title:'BOT 签到',countId:'aCntSign',icon:'signin',status:'已启用'},
+    {target:'poemSigninCard',title:'群诗词签到',countId:'aCntPoem',icon:'poem',status:'已启用'},
+    {target:'guardFold',title:'防群验证',countId:'aCntGuard',icon:'guard',status:'已启用'},
+    {target:'cfFold',title:'MiniApp 签到',countId:'aCntCf',icon:'web',status:'已启用'},
+    {target:'webSigninCard',title:'WEB 签到（账号密码站）',countId:'aCntWeb',icon:'web',status:'已启用'}
+  ]}
+};
+let mAutoState={cat:'',detail:null};
+function mAutoNum(id){const el=document.getElementById(id);return el?Number(String(el.textContent||'').replace(/[^0-9-]/g,''))||0:0}
+function mAutoSum(ids){return ids.reduce((n,id)=>n+mAutoNum(id),0)}
+function mAutoEnabled(type){try{return (autos||[]).some(a=>a.type===type&&a.enabled)}catch(e){return false}}
+function mAutoNextWatch(){
+  try{
+    const list=typeof embyAccounts!=='undefined'?embyAccounts:[];
+    const a=list.find(x=>x.enabled&&x.next_run_at);if(!a)return '';
+    const d=new Date(Number(a.next_run_at)*1000);
+    return '下次 '+d.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false});
+  }catch(e){return ''}
+}
+function mAutoTopInfo(item){
+  if(item.key==='register'){const n=mAutoSum(['aCntTimed','aCntLink','aCntCodeReg','aCntButtonReg','aCntCC','aCntGrab']);return {desc:'6 类 · '+n+' 个任务',count:n,status:n?'监控中':'未配置',tone:n?'ok':''}}
+  if(item.key==='signin'){const n=mAutoSum(['aCntSign','aCntPoem','aCntGuard','aCntCf','aCntWeb']);return {desc:'5 类 · '+n+' 个任务',count:n,status:n?'监控中':'未配置',tone:n?'ok':''}}
+  if(item.key==='redpacket'){const n=mAutoNum('aCntPack');return {desc:item.desc,count:n,status:mAutoEnabled('redpacket')?'已开启':(n?'已关闭':'未配置'),tone:mAutoEnabled('redpacket')?'ok':''}}
+  if(item.key==='water'){const n=mAutoNum('waterAiCount');const on=typeof waterAIJobs!=='undefined'&&waterAIJobs.some(j=>j.enabled);return {desc:item.desc,count:n,status:on?'运行中':(n?'已暂停':'未配置'),tone:on?'ok':''}}
+  if(item.key==='game'){const n=mAutoNum('gameTaskCount');return {desc:item.desc,count:n,status:n?'已配置':'未配置',tone:n?'ok':''}}
+  if(item.key==='keepalive'){const n=mAutoNum('aCntKeep');return {desc:item.desc,count:n,status:mAutoEnabled('keepalive')?'已开启':(n?'已关闭':'未配置'),tone:mAutoEnabled('keepalive')?'ok':''}}
+  if(item.key==='emby'){const n=mAutoNum('embyKaCount');const next=mAutoNextWatch();return {desc:item.desc,count:n,status:next||(n?'已配置':'未配置'),tone:next?'ok':(n?'':'')}}
+  if(item.key==='custom'){const n=mAutoNum('aCntCustom');return {desc:item.desc,count:n,status:mAutoEnabled('custom')?'已启用':(n?'已关闭':'未配置'),tone:mAutoEnabled('custom')?'ok':''}}
+  return {desc:item.desc,count:0,status:'',tone:''}
+}
+function mAutoRow(item,info,attrs,onclick,emptyMuted){
+  const count=Number(info.count)||0;
+  const showCount=attrs.alwaysCount||count>0;
+  return `<button class="mauto-row${emptyMuted&&!count?' is-empty':''}" type="button" ${attrs.data||''} onclick="${onclick}">
+    <span class="mauto-ico"><svg viewBox="0 0 24 24">${MAUTO_ICONS[item.icon]||''}</svg></span>
+    <span class="mauto-main"><b>${esc(item.title)}</b>${info.desc?`<small>${esc(info.desc)}</small>`:''}</span>
+    <span class="mauto-meta">${info.status?`<em class="mauto-status ${info.tone||''}">${esc(info.status)}</em>`:''}${showCount?`<span class="mauto-count">${count}</span>`:''}<svg class="mauto-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></span>
+  </button>`;
+}
+function mAutoHubValue(item,info){
+  if(item.cat==='tool')return info.status||'—';
+  if(!info.count)return '未配置';
+  return info.count+' 个'+(info.status?' · '+info.status:'');
+}
+function mAutoHubRow(item){
+  const info=mAutoTopInfo(item),value=mAutoHubValue(item,info);
+  return `<button class="mset-row" type="button" data-auto-cat="${item.cat}" data-mauto-key="${item.key}" onclick="mAutoOpen(this)">
+    <span class="mset-ico"><svg viewBox="0 0 24 24">${MAUTO_ICONS[item.icon]||''}</svg></span>
+    <span class="mset-copy"><b>${esc(item.title)}</b></span>
+    <span class="mset-val${info.tone?' '+info.tone:''}">${esc(value)}</span>
+    <svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+  </button>`;
+}
+function renderAutoHub(){
+  const hub=document.getElementById('mAutoHub');if(!hub)return;
+  hub.innerHTML=MAUTO_GROUPS.map(label=>`<div class="mset-group"><div class="mset-label">${label}</div><div class="mset-list">`+MAUTO_TOP.filter(item=>item.group===label).map(mAutoHubRow).join('')+'</div></div>').join('');
+  mAutoApplyFilter(readUiPref('tgp_auto_view','all'));
+  if(mAutoState.cat)mAutoFillSub(mAutoState.cat);
+}
+function mAutoApplyFilter(view){
+  view=view||readUiPref('tgp_auto_view','all');
+  document.querySelectorAll('#mAutoHub [data-auto-cat]').forEach(row=>row.classList.toggle('hidden',view!=='all'&&row.dataset.autoCat!==view));
+  document.querySelectorAll('#mAutoHub .mset-group').forEach(group=>group.classList.toggle('hidden',!group.querySelector('[data-auto-cat]:not(.hidden)')));
+  if(mAutoState.cat&&view!=='all'&&mAutoState.cat!==view)mAutoShowHub();
+}
+function mAutoSetPage(page){
+  const tab=document.getElementById('tab-autos');if(!tab)return;
+  tab.classList.toggle('m-auto-sub',page==='sub');
+  tab.classList.toggle('m-auto-detail',page==='detail');
+}
+function mAutoFillSub(key){
+  const cfg=MAUTO_SUBS[key];if(!cfg)return;
+  const list=document.getElementById('mAutoSubList');if(!list)return;
+  const rows=cfg.items.map(item=>mAutoRow(item,{desc:'',count:mAutoNum(item.countId),status:mAutoNum(item.countId)?item.status:'' ,tone:mAutoNum(item.countId)?'ok':''},{data:`data-mauto-target="${item.target}" data-mauto-title="${esc(item.title)}"`,alwaysCount:true},'mAutoOpenSub(this)',true)).join('');
+  list.innerHTML=rows;
+  document.getElementById('mAutoSubTitle').textContent=cfg.title;
+  const total=cfg.items.reduce((n,item)=>n+mAutoNum(item.countId),0);
+  document.getElementById('mAutoSubMeta').textContent=cfg.items.length+' 类 · '+total+' 个任务';
+  const btn=document.getElementById('mAutoNewBtn');btn.textContent='＋ '+cfg.newLabel;btn.dataset.mautoKey=key;
+}
+function mAutoShowHub(){
+  mAutoRestoreDetail();mAutoState.cat='';mAutoSetPage('hub');
+}
+function mAutoShowSub(key){
+  mAutoRestoreDetail();mAutoState.cat=key;mAutoFillSub(key);mAutoSetPage('sub');window.scrollTo(0,0);
+}
+function mAutoOpen(btn){
+  const item=MAUTO_TOP.find(x=>x.key===btn.dataset.mautoKey);if(!item)return;
+  if(item.mode==='sub')mAutoShowSub(item.key);else mAutoOpenCard(item.target,item.title,'');
+}
+function mAutoOpenSub(btn){mAutoOpenCard(btn.dataset.mautoTarget,btn.dataset.mautoTitle,mAutoState.cat)}
+function mAutoOpenCard(target,title,catKey){
+  mAutoRestoreDetail();
+  const el=document.getElementById(target);if(!el)return;
+  const body=document.getElementById('mAutoDetailBody');
+  const ph=document.createComment('mauto-placeholder');
+  el.parentNode.insertBefore(ph,el);
+  const wasOpen=el.classList.contains('open');
+  const head=el.querySelector(':scope > .fold-h');
+  const headClick=head?head.getAttribute('onclick'):null;
+  if(head)head.removeAttribute('onclick');
+  el.classList.add('open','mauto-detail-target','mauto-fixed');
+  body.appendChild(el);
+  mAutoState.detail={el,ph,wasOpen,head,headClick};
+  document.getElementById('mAutoDetailTitle').textContent=title;
+  document.getElementById('mAutoBackLabel').textContent=catKey?(MAUTO_SUBS[catKey]||{}).title||'自动':'自动';
+  mAutoSetPage('detail');window.scrollTo(0,0);
+}
+function mAutoRestoreDetail(){
+  const d=mAutoState.detail;if(!d)return;
+  if(d.ph.parentNode)d.ph.parentNode.insertBefore(d.el,d.ph);
+  d.ph.remove();
+  d.el.classList.remove('mauto-detail-target','mauto-fixed');
+  if(d.head&&d.headClick!==null)d.head.setAttribute('onclick',d.headClick);
+  d.el.classList.toggle('open',d.wasOpen);
+  const body=document.getElementById('mAutoDetailBody');if(body)body.replaceChildren();
+  mAutoState.detail=null;
+}
+function mAutoBack(){
+  if(mAutoState.detail){mAutoRestoreDetail();if(mAutoState.cat)mAutoShowSub(mAutoState.cat);else mAutoSetPage('hub')}
+  else mAutoShowHub();
+}
+function mAutoNewTask(){
+  const key=document.getElementById('mAutoNewBtn').dataset.mautoKey;const cfg=MAUTO_SUBS[key];if(!cfg)return;
+  mAutoOpenCard(cfg.newTarget,cfg.items[0].title,key);
+  if(typeof openAutoForm==='function')openAutoForm(cfg.newType);
+}
+function updateAutoHub(){if(document.getElementById('mAutoHub'))renderAutoHub()}
+function mAutoOnBreakpoint(e){
+  if(e.matches){if(document.getElementById('mAutoHub'))renderAutoHub();return}
+  mAutoRestoreDetail();mAutoState.cat='';mAutoSetPage('hub');
+}
+try{const mq=window.matchMedia('(max-width:759px)');mq.addEventListener?mq.addEventListener('change',mAutoOnBreakpoint):mq.addListener(mAutoOnBreakpoint)}catch(e){}
 function applyAIToolView(tool=readUiPref('tgp_ai_tool','draft')){
   const run=tool==='run';
   document.querySelectorAll('#aiToolTabs [data-ai-tool]').forEach(b=>b.classList.toggle('on',b.dataset.aiTool===(run?'run':'draft')));
@@ -6340,7 +6744,7 @@ async function loadWebSignins(){
 }
 function renderWebSignins(){
   const box=$('#aListWeb');if(!box)return;
-  $('#aCntWeb').textContent=webSignins.length;
+  $('#aCntWeb').textContent=webSignins.length;if(typeof updateAutoHub==='function')updateAutoHub();
   $('#aEmptyWeb').style.display=webSignins.length?'none':'block';
   box.innerHTML=webSignins.map(w=>`<div class="card auto-card">
       <div class="auto-top">
@@ -6436,7 +6840,7 @@ function renderCf(){
   const openDetails=[...box.querySelectorAll('[data-cf-detail]:not(.hidden)')].map(d=>d.dataset.cfDetail);
   const pageY=window.scrollY;
   const list=cfData.targets||[];
-  $('#aCntCf').textContent=list.length;
+  $('#aCntCf').textContent=list.length;if(typeof updateAutoHub==='function')updateAutoHub();
   const empty=$('#aEmptyCf');if(empty)empty.style.display=list.length?'none':'block';
   const env=$('#cfEnv');
   if(env){
@@ -6936,6 +7340,7 @@ function renderCfEnv(){
     b.disabled=!!(job&&job.running)||(unsupported&&chromeBtn);
     if(unsupported&&chromeBtn)b.title='当前架构不支持官方 Chrome';
   });
+  if(typeof updateSettingsHub==='function')updateSettingsHub();
 }
 function ensureCfEnvPolling(){
   const running=!!(cfEnvState.job&&cfEnvState.job.running);
@@ -7039,7 +7444,7 @@ function embyDurationText(a){
 }
 function renderEmbyAccounts(){
   const box=$('#embyKaList');if(!box)return;
-  $('#embyKaCount').textContent=embyAccounts.length;
+  $('#embyKaCount').textContent=embyAccounts.length;if(typeof updateAutoHub==='function')updateAutoHub();
   $('#embyKaEmpty').style.display=embyAccounts.length?'none':'block';
   box.innerHTML=embyAccounts.map(a=>{
     const [tone,label]=embyState(a);
@@ -7268,6 +7673,7 @@ function renderAutoList(type){
     else if(action==='run')runAuto(id,button);
     else ({test:testAuto,toggle:toggleAuto,edit:editAutoItem,duplicate:dupAuto,delete:delAuto}[action])?.(id);
   };
+  if(typeof updateAutoHub==='function')updateAutoHub();
 }
 function autoCanRun(a){
   if(['signin','signin_poem','keepalive'].includes(a.type))return true;
@@ -9786,6 +10192,7 @@ function renderThemeColor(){
   }
   const status=document.getElementById('themeColorStatus');
   if(status)status.textContent='当前：'+THEME_COLORS[color].name;
+  if(typeof updateSettingsHub==='function')updateSettingsHub();
 }
 function applyThemeColor(value,persist){
   const color=normalizeThemeColor(value);
@@ -10138,6 +10545,7 @@ function renderComponentChoice(){
   });
   const st=document.getElementById('componentStatus');
   if(st)st.textContent='当前：'+UI_COMPONENTS[cur].name;
+  if(typeof updateSettingsHub==='function')updateSettingsHub();
 }
 function setAppearanceTab(tab){
   const t=tab==='component'?'component':'theme';
@@ -10479,6 +10887,7 @@ function renderAIProviders(){
     ${aiTestResults[p.id]?`<div class="hint ai-provider-result" role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(aiTestResults[p.id])}</div>`:''}
   </div>`).join(''):'<div class="empty">尚未添加 AI API</div>';
   renderSigninAIProviders();renderAITestProviders();for(const prefix of ['br','lk','cr'])renderRegistrationAIProviders(prefix);renderWaterAIProviderPicks();
+  if(typeof updateSettingsHub==='function')updateSettingsHub();
 }
 function renderAIProviderHealth(health={}){
   if(!health.successes&&!health.failures)return '<div class="ai-provider-meta ai-provider-health">尚无调用记录</div>';
@@ -10644,7 +11053,7 @@ function syncInactiveMode(){const on=$('#waterAiJobInactiveMode').checked;$('#wa
 function waterAIJobPayload(job){const hourly=job.hourly_limit===undefined||job.hourly_limit===null?12:Number(job.hourly_limit);return {name:String(job.name||'').trim(),enabled:job.enabled?1:0,groups:watchedGroupCsv(job.groups),start_time:String(job.start_time||'09:00'),end_time:String(job.end_time||'22:00'),prompt:String(job.prompt||'').trim(),provider_ids:enabledProviderCsv(job.provider_ids),reaction:String(job.reaction||'').trim(),context_messages:Number(job.context_messages??15),message_chars:Number(job.message_chars??400),skill_chars:Number(job.skill_chars??8000),max_tokens:Number(job.max_tokens??600),knowledge_chars:Number(job.knowledge_chars??2000),knowledge_on_demand:Number(job.knowledge_on_demand??0),end_next_day:Number(job.end_next_day??0),min_messages:Number(job.min_messages??6),max_messages:Number(job.max_messages??8),hourly_limit:hourly<0?-1:Number(job.hourly_limit??12),active_minutes:Number(job.active_minutes??5),inactive_mode:job.inactive_mode?1:0,budget_messages:Number(job.budget_messages??0),gap_min:Number(job.gap_min??1),gap_max:Number(job.gap_max??3),skip_reason:job.skip_reason?1:0,group_memory:job.group_memory?1:0,quality_review:job.quality_review?1:0}}
 async function refreshWaterAiAutoStat(){try{const d=await api('/api/ai/flock/knowledge/auto',{_account:accountContext()});const text=d.enabled?('（自动知识 '+(d.items||0)+' 条，已验证 '+(d.verified||0)+'）'):'（自动知识已关闭，不参与引用）';document.querySelectorAll('[data-auto-stat]').forEach(el=>{el.textContent=text})}catch(e){document.querySelectorAll('[data-auto-stat]').forEach(el=>{el.textContent='（自动知识统计读取失败）'})}}
 function renderWaterAIJobs(){
-  $('#waterAiCount').textContent=waterAIJobs.length;const box=$('#waterAiJobsList'),c=accountContext();
+  $('#waterAiCount').textContent=waterAIJobs.length;if(typeof updateAutoHub==='function')updateAutoHub();const box=$('#waterAiJobsList'),c=accountContext();
   box.innerHTML=waterAIJobs.length?waterAIJobs.map(job=>{const groups=csvValues(job.groups),providers=csvValues(job.provider_ids),limits=waterAIJobPayload(job);return `<div class="water-ai-job" data-water-job-id="${esc(String(job.id))}"><div class="water-ai-job-head"><div class="water-ai-job-name">${esc(job.name||'未命名任务')}</div><span class="tag ${job.enabled?'ok':'off'}">${job.enabled?'已启用':'已停用'}</span></div><div class="water-ai-job-meta">${esc(groups.map(waterAIGroupName).join('、')||'未选择群')}<br>${esc(job.start_time)}–${settingEnabled(job.end_next_day)?'次日 ':''}${esc(job.end_time)}　${providers.length?'已选 '+providers.length+' 个 API':'全部已启用 API'}${job.reaction?'　表情 '+esc(job.reaction):''}<br>${limits.inactive_mode?'自己决定说不说（兜底 '+limits.gap_min+'–'+limits.gap_max+' 分钟）':'每 '+limits.min_messages+'–'+limits.max_messages+' 条尝试（兜底 '+limits.gap_min+'–'+limits.gap_max+' 分钟）'}　每小时最多 ${limits.hourly_limit===-1?'不限':limits.hourly_limit} 条　接话活跃 ${limits.active_minutes} 分钟${limits.budget_messages>0?'　活跃额度 '+limits.budget_messages+' 条/小时':''}<br>${limits.skip_reason?'记理由开':'记理由关'}　${limits.group_memory?'群记忆开':'群记忆关'}　${limits.quality_review?(job.quality&&job.quality.total?'回评开（近 7 天被回应 '+job.quality.replied+'/'+job.quality.total+' 条）':'回评开（近 7 天暂无数据）'):'回评关'}<br>上下文 ${limits.context_messages} 条　消息 ${limits.message_chars} 字　skill ${limits.skill_chars} 字　输出 ${limits.max_tokens} Token　study + knowledge ${limits.knowledge_chars===-1?'无上限':limits.knowledge_chars+' 字'} <span data-auto-stat class="hint">（自动知识统计载入中…）</span>${job.last_reply_at?'<br>最近回复 '+esc(job.last_reply_at)+'：'+esc(job.last_reply):''}</div><div class="water-ai-actions"><button class="ghost" type="button" data-water-action="test">水群测试</button><button class="ghost" type="button" data-water-action="edit">编辑</button><button class="ghost" type="button" data-water-action="toggle">${job.enabled?'停用':'启用'}</button><button class="ghost" type="button" data-water-action="duplicate">复制</button><button class="danger" type="button" data-water-action="delete">删除</button></div></div>`}).join(''):'<div class="empty">暂无水群任务</div>';
   box.onclick=e=>{const button=e.target.closest('[data-water-action]'),row=e.target.closest('[data-water-job-id]');if(!button||!row||!box.contains(button)||!isCurrentAccount(c))return;mutateWaterAIJob(row.dataset.waterJobId,button.dataset.waterAction,c)};
   renderWaterAITestGroups();
@@ -11862,7 +12271,7 @@ async function saveEmbyProxy(value){
 async function savePerAccount(enabled,list){
   try{
     const d=await api('/api/proxy/per_account',{method:'POST',body:JSON.stringify({enabled:!!enabled,accounts:list||[]})});
-    renderPerAccount(d); renderEmbyProxy(d); proxyNodes=d.nodes||[]; proxyActiveId=d.active||'';
+    renderPerAccount(d); renderEmbyProxy(d); proxyNodes=d.nodes||[]; proxyActiveId=d.active||'';settingsProxyData=d;if(typeof updateSettingsHub==='function')updateSettingsHub();
     toast(enabled?'已开启：账号按分配走各自出口':'已关闭：全部账号跟随全局出口');
   }catch(e){toast(e&&e.message?e.message:'保存失败',1)}
 }
@@ -11910,6 +12319,7 @@ async function loadProxy(){
       const tip=document.createElement('div'); tip.className='hint'; tip.textContent='还没有节点，点下面「添加节点」填一个 SOCKS5。';
       box.appendChild(tip);
     }
+    settingsProxyData=d;if(typeof updateSettingsHub==='function')updateSettingsHub();
   }catch(e){ box.innerHTML='<div class="dev-empty">'+esc(e&&e.message?e.message:'读取失败')+'</div>'; }
 }
 async function setProxyActive(id){
@@ -13012,6 +13422,7 @@ function renderGameTasks(){
   const rows=gameTasks.filter(t=>t.subtype==='poem');
   if(cnt)cnt.textContent=String(rows.length);
   if(cnt2)cnt2.textContent=String(rows.length);
+  if(typeof updateAutoHub==='function')updateAutoHub();
   if(empty)empty.style.display=rows.length?'none':'';
   const owner=accountContext();
   box.innerHTML=rows.map(t=>{
@@ -13630,6 +14041,15 @@ function kaHudSync(live){
   window.addEventListener('scroll',onTourScroll,{passive:true});
   window.addEventListener('resize',function(){if(tourRunning)place(tourIdx)});
   window.addEventListener('keydown',function(e){if(tourRunning&&e.key==='Escape')finish(true)});
+})();
+
+// 移动端设置详情在桌面断点或离页时恢复原位，避免节点留在隐藏容器
+(function(){
+  if(!window.matchMedia)return;
+  const mq=window.matchMedia('(max-width:759px)');
+  const sync=function(){if(!mq.matches)closeSettingsDetail();else updateSettingsHub()};
+  if(mq.addEventListener)mq.addEventListener('change',sync);
+  else if(mq.addListener)mq.addListener(sync);
 })();
 </script>
 </body>

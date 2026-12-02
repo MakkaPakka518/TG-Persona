@@ -242,6 +242,23 @@ async function test(name,fn){
     assert(!autos.includes('id="configExportAll"')&&settings.includes('id="configExportAll"'));
     assert(settings.includes('</svg>系统与设置</span>')&&settings.includes('</svg>导入与导出</span>')&&settings.includes('</svg>AI学习拓展</span>'));
   });
+  await test('移动端自动化按分类与子分类分层，详情独立展开',async()=>{
+    const autos=html.slice(html.indexOf('<section id="tab-autos">'),html.indexOf('<section id="tab-groups">'));
+    for(const id of ['mAutoHub','mAutoSub','mAutoSubList','mAutoNewBtn','mAutoDetail','mAutoDetailBody'])assert(autos.includes('id="'+id+'"'));
+    assert(autos.includes('class="mauto-back"')&&autos.includes('mAutoShowHub()')&&autos.includes('mAutoNewTask()'));
+    assert(js.includes('const MAUTO_TOP=')&&js.includes("title:'抢注'")&&js.includes("title:'签到'"));
+    for(const group of ['保号与水群','红包与抢注','AI能力与自定义'])assert(js.includes(group),'缺少大类 '+group);
+    assert(js.includes('class="mset-row"')&&js.includes('class="mset-label"'),'自动化大类要复用设置页的分组列表样式');
+    assert(js.includes("group:'保号与水群',title:'AI 水群'")&&js.includes("group:'红包与抢注',title:'抢红包'"));
+    for(const fn of ['mAutoOpen','mAutoOpenSub','mAutoShowSub','mAutoShowHub','mAutoOpenCard','mAutoBack','mAutoNewTask','updateAutoHub'])assert(js.includes('function '+fn+'('),'缺少 '+fn);
+    assert(js.includes("document.querySelectorAll('#mAutoHub [data-auto-cat]')"),'胶囊筛选要同步过滤分类入口');
+    assert(js.includes('if(typeof mAutoApplyFilter===\'function\')mAutoApplyFilter(view)'),'setAutoView 要刷新分类入口');
+    assert(js.includes("if(typeof updateAutoHub==='function')updateAutoHub();"),'任务计数渲染后要刷新分类汇总');
+    assert(js.includes("el.classList.add('open','mauto-detail-target','mauto-fixed')"),'详情外层要固定展开');
+    const css=html.slice(0,html.indexOf('</style>'));
+    assert(css.includes('#tab-autos>.card[data-auto-cat]{display:none}'),'移动端要隐藏原来的平铺任务卡');
+    assert(css.includes('#tab-autos.m-auto-sub #mAutoSub{display:block}')&&css.includes('#tab-autos.m-auto-detail #mAutoDetail{display:block}'));
+  });
   await test('统一备份上传控件包含开关时间账号与手动入口',async()=>{
     const settings=html.slice(html.indexOf('<section id="tab-settings">'),html.indexOf('</main>'));
     for(const id of ['unifiedBackupEnabled','unifiedBackupTime','unifiedBackupAccount','unifiedBackupSave','unifiedBackupNow','unifiedBackupStatus'])assert(settings.includes('id="'+id+'"'));
@@ -2476,13 +2493,56 @@ async function test(name,fn){
     assert.strictEqual((part.match(/onclick="clearLogs\(/g)||[]).length,2);assert(part.includes('class="danger" onclick="clearLogs(0)"'));
     assert(html.includes('.log-toolbar{position:sticky'));assert(html.includes('.log-toolbar input,.log-toolbar button{min-height:44px}'));assert(html.includes('overflow-x:hidden;overflow-x:clip'));
   });
-  await test('系统更新位于设置最顶部且默认收起',async()=>{
+  await test('系统更新卡保留在桌面设置且移动入口可进入',async()=>{
     const start=html.indexOf('<section id="tab-settings">'),end=html.indexOf('</section>',start);
-    const part=html.slice(start,end),update=part.indexOf('系统更新');
-    assert(update>0&&update<12000,'系统更新应排在设置页最前几块');
-    const before=part.slice(Math.max(0,update-300),update);
+    const part=html.slice(start,end),update=part.indexOf('id="systemUpdateCard"');
+    assert(update>0,'设置页应有系统更新卡');
+    const before=part.slice(Math.max(0,update-80),update);
     assert(before.includes('class="fold sub-fold"'));
-    assert(!before.includes('class="fold sub-fold open"')&&!before.includes('class="card fold open"'));
+    const tag=part.slice(update,part.indexOf('>',update)+1);
+    assert(!tag.includes(' open'),'系统更新默认收起');
+    assert(part.includes('data-mset-target="systemUpdateCard"'),'移动入口应包含系统更新');
+  });
+  await test('移动端设置按外观账号AI网络系统四组呈现',async()=>{
+    const start=html.indexOf('id="mSettingsHub"'),end=html.indexOf('id="mSettingsDetail"',start);
+    const hub=html.slice(start,end);
+    for(const label of ['外观','账号与 AI','网络与环境','系统'])assert(hub.includes('>'+label+'<'),'缺少分组 '+label);
+    for(const title of ['主题组件','共享图标库','账号与行为','API 与用量','AI学习拓展','出口 IP 设置','CF 验证环境','系统更新','导出与迁移','通知与时区','面板安全','使用引导'])assert(hub.includes('>'+title+'</b>'),'缺少入口 '+title);
+    assert(!hub.includes('学习记忆')&&!hub.includes('AI学习与记忆'),'必须保留 AI学习拓展 原名');
+  });
+  await test('CF 验证环境就绪使用状态标签',async()=>{
+    assert(html.includes('.mset-val.ok{')&&html.includes('.mset-val.ok::before'));
+    const fn=slice('function updateSettingsHub','async function loadSettingsHub');
+    assert(fn.includes("cfLabel==='就绪'")&&fn.includes("classList.toggle('ok'"));
+  });
+  await test('移动端入口只在小屏接管原有设置卡',async()=>{
+    assert(html.includes('#mSettingsHub,#mSettingsDetail{display:none}'));
+    assert(html.includes('#tab-settings>h2,#tab-settings>.sub,#tab-settings>.card{display:none}'));
+    assert(html.includes('#mSettingsHub{display:block}'));
+    assert(html.includes('#tab-settings.m-set-detail #mSettingsDetail{display:block}'));
+  });
+  await test('设置出口状态只显示直连规则代理',async()=>{
+    run(slice('function settingsExitLabel','function settingsUpdateLabel'));
+    assert.strictEqual(run("settingsExitLabel({active:'',per_account:false,accounts:[]})"),'直连');
+    assert.strictEqual(run("settingsExitLabel({active:'pro:x',per_account:false,accounts:[]})"),'代理');
+    assert.strictEqual(run("settingsExitLabel({active:'',per_account:true,accounts:[{id:'default',node_id:'pro:jp'}]})"),'规则');
+    assert.strictEqual(run("settingsExitLabel({active:'pro:x',per_account:true,accounts:[{id:'default',node_id:''}]})"),'代理','分别配置未落节点时按全局出口显示代理');
+    assert(!html.includes(`msetProxyVal">'+esc(`),'出口状态不能显示节点名');
+  });
+  await test('设置主题入口显示主题与组件组合',async()=>{
+    const fn=slice('function updateSettingsHub','async function loadSettingsHub');
+    assert(fn.includes("theme+'·'+comp"));
+    assert(fn.includes('THEME_COLORS[currentThemeColor()]')&&fn.includes('UI_COMPONENTS[currentComponentName()]'));
+    assert(html.includes('id="msetThemeVal"'));
+  });
+  await test('移动详情移动真实节点并按占位原位恢复',async()=>{
+    const fn=slice('function openSettingsDetail','function closeSettingsDetail');
+    assert(fn.includes('document.createComment')&&fn.includes('insertBefore')&&fn.includes('mset-detail-target'));
+    const back=slice('function closeSettingsDetail','let reorderState=null');
+    assert(back.includes('item.ph.parentNode.insertBefore(item.el,item.ph)'));
+    assert(back.includes('replaceChildren()'));
+    assert(html.includes("if(t!=='settings')closeSettingsDetail()"));
+    assert(html.includes("window.matchMedia('(max-width:759px)')"));
   });
   await test('品牌显示当前版本并在每次面板启动静默检测更新',async()=>{
     assert(html.includes('id="brandVersion"'));
@@ -2876,10 +2936,11 @@ async function test(name,fn){
   });
   await test('观看保号可独立选择出口且默认折叠',async()=>{
     const start=html.indexOf('id="proxyCard"');
-    const card=html.slice(start,html.indexOf('<div id="pxyList"',start));
+    const card=html.slice(start,html.indexOf('id="cfEnvCard"',start));
     assert(card.includes('id="embyProxyFold"'),'出口设置里要有观看保号独立出口区域');
-    assert(card.indexOf('id="embyProxyFold"')<card.indexOf('id="pxyNow"'),'观看保号出口要放在当前出口上方');
-    const sub=html.slice(html.indexOf('id="embyProxyFold"'),html.indexOf('<div class="pxy-now">',start));
+    assert(card.indexOf('id="embyProxyFold"')>card.indexOf('id="pxyAddBox"'),'观看保号出口不再放在界面顶部，要放到节点列表之后');
+    assert(card.indexOf('id="embyProxyFold"')<card.indexOf('<div class="pxy-pro">'),'观看保号出口要挨着 Pro 节点栏目上方');
+    const sub=html.slice(html.indexOf('id="embyProxyFold"'),html.indexOf('<div class="pxy-pro">',start));
     assert(card.includes('<div class="fold sub-fold" id="embyProxyFold">'),'观看保号出口默认要折叠');
     assert(sub.includes('id="embyProxyNode"'),'展开后要有出口选择');
     assert(sub.includes('saveEmbyProxy(this.value)'),'选择后要直接保存');
