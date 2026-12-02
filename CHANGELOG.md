@@ -8,6 +8,7 @@
 - **SOCKS5 账号密码节点可用**：Chrome/Playwright 本身不支持 SOCKS5 认证，带密码的 SOCKS5 节点现在会自动在本机起一个临时无认证转发入口，签到结束即关；账号密码不会写进浏览器参数。
 - **CDP 穿透 closed shadow root**：Playwright 兜底不再只靠 `page.frames` 找 Turnstile；新增 CDP `DOM.getDocument(pierce:true)` 遍历 shadow root / iframe，再用 `DOM.getBoxModel` 取真实坐标，按左侧勾选框位置真实点击。原生 Chrome 能找到、Playwright 找不到的 widget，现在走同一条 CDP 路径。
 - **先点验证页的「开始验证/继续」**：页面只有少量按钮且文案像验证/继续时，先把 Turnstile 叫出来再等；不再把目标站自己的「立即签到/确认」当成验证入口提前点掉，找不到明确入口就只等不点。
+- **原生 Chrome 先等 35 秒再接管**：首次和重试都先让页面自己跑 35 秒 Turnstile，确认自动验证有时间完成，避免 12/18 秒就 `connect_over_cdp` 打断验证。
 - **点签到前校验通行证和验证完成**：`wait_cf → click` 的站必须先拿到 `cf_clearance`，并且 Turnstile 状态为 `ok` 或 token 已出现，才允许点签到；缺任何一个只等/明确报错，不带着未完成的验证发 `/checkin/verify`。
 - **等结果阶段不再补点 Turnstile**：点完签到后只等结果，不再因为页面残留的 Turnstile iframe 去点一个已经完成/隐藏的勾选框，避免幽灵点击干扰原站请求。
 - **状态和 token 也深查 shadow root**：`page.frames` 看不到 closed shadow root 时，不再误报 `state=none`；`cf-turnstile-response` 也会在 shadow root 里找，避免控件明明在、却被当成「没有验证」提前放行。

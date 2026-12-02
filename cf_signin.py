@@ -2335,7 +2335,7 @@ async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir
     import tempfile
 
     last_error = None
-    for attempt, wait in enumerate((12, 18), 1):
+    for attempt, wait in enumerate((35, 35), 1):
         fresh = await _refresh_address(refresh_url, log, "原生第 %d 次" % attempt)
         if fresh:
             url = fresh
