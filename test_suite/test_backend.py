@@ -668,6 +668,43 @@ class BackendBase(unittest.IsolatedAsyncioTestCase):
         self.b['_call_ai_any'].assert_awaited_once()
         self.assertEqual(self.b['_call_ai_any'].await_args.kwargs['max_tokens'], 128)
 
+    async def test_custom_miniapp_step_runs_cf_flow(self):
+        aid = await self.create(type='custom', target='@holivator_bot', custom_steps=json.dumps([
+            {'t': 'miniapp', 'bot': 'target', 'start_cmd': '/start', 'panel_kw': '',
+             'btn_kw': '打开 Mini App', 'btn_chain': '', 'success_kw': '已签到',
+             'flow': 'wait_cf|click:签到|wait_result', 'timeout_ms': 450000},
+        ]))
+        calls = []
+
+        async def fake_run(client, target, proxy=None, shot_dir=None, dry=False, log=None):
+            calls.append(target)
+            self.assertEqual(target['bot'], '@holivator_bot')
+            self.assertEqual(target['flow'], 'wait_cf|click:签到|wait_result')
+            self.assertFalse(dry)
+            return {'ok': True, 'text': '已签到', 'shots': [], 'url': '', 'signed': True}
+
+        parsed = self.b['parse_steps'](self.row(aid)['custom_steps'])
+        self.assertTrue(self.b['_has_extended_step'](parsed))
+        with patch.object(cf_signin, 'run_target', new=AsyncMock(side_effect=fake_run)):
+            ok = await self.b['run_custom'](self.row(aid))
+        self.assertTrue(ok, dict(self.b['conn'].execute('SELECT reply,detail FROM hits ORDER BY id DESC').fetchone()))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(self.b['conn'].execute('SELECT ok FROM hits ORDER BY id DESC').fetchone()[0], 1)
+
+    async def test_custom_miniapp_failure_resets_checkpoint(self):
+        aid = await self.create(type='custom', target='@holivator_bot', custom_steps=json.dumps([
+            {'t': 'miniapp', 'bot': 'target', 'btn_kw': '打开 Mini App',
+             'flow': 'click:签到|wait_result'},
+        ]))
+        async def fake_run(*args, **kwargs):
+            return {'ok': False, 'text': '页面停在登录/注册', 'shots': [], 'url': '', 'signed': False}
+        with patch.object(cf_signin, 'run_target', new=AsyncMock(side_effect=fake_run)):
+            self.assertFalse(await self.b['run_custom'](self.row(aid)))
+        state = self.b['conn'].execute('SELECT state FROM workflow_checkpoints WHERE task_id=?', (aid,)).fetchone()
+        self.assertNotEqual(state[0], 'pending')
+        reply = self.b['conn'].execute('SELECT reply FROM hits ORDER BY id DESC').fetchone()[0]
+        self.assertIn('页面停在登录/注册', reply)
+
     async def test_custom_send_wait_reply_does_not_use_old_success(self):
         aid = await self.create(type='custom', custom_steps=json.dumps([
             {'t': 'send', 'to': 'target', 'text': '/start', 'reply': False},

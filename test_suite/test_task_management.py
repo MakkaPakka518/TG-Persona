@@ -40,7 +40,8 @@ def load_model_callbacks():
                    and any(isinstance(target, ast.Name) and target.id in ("_AUTO_COLS", "DEFAULT_SIGNIN_IMAGE_PROMPT", "DEFAULT_AI_FLOCK_PROMPT", "DEFAULT_REGISTRATION_AI_FLOCK_PROMPT", "AI_FLOCK_CONTEXT_MESSAGES", "AI_FLOCK_MESSAGE_CHARS", "AI_FLOCK_SKILL_CHARS", "AI_FLOCK_MAX_TOKENS", "AI_FLOCK_KNOWLEDGE_CHARS", "KNOWLEDGE_MAX_BYTES", "AI_FLOCK_BUDGET_RANGES",
                                  "_REDPACKET_REPEAT_WORDS", "_REDPACKET_BLOCK_WORDS", "_REDPACKET_EXPIRED_WORDS",
                                  "_REDPACKET_SUCCESS_WORDS", "_REDPACKET_HINT_WORDS", "_REDPACKET_RESULT_LABELS",
-                                 "EMOJI_SEQ_WORDS", "_EMOJI_CHAR_RE", "_EMOJI_SPLIT_RE") for target in node.targets)]
+                                 "EMOJI_SEQ_WORDS", "_EMOJI_CHAR_RE", "_EMOJI_SPLIT_RE",
+                                 "GUARD_DEFAULT_BOT", "GUARD_DEFAULT_BTN", "GUARD_BUTTON_HINTS", "GUARD_BUTTON_SKIP") for target in node.targets)]
     nodes = assignments + [node for node in source.body if isinstance(node, (ast.ClassDef, ast.FunctionDef)) and node.name in wanted]
     namespace = {"BaseModel": BaseModel, "Field": Field, "HTTPException": HTTPException,
                    "math": math, "json": json, "re": re, "_win_minutes": win_minutes,

@@ -1176,11 +1176,12 @@ async function test(name,fn){
     assert.throws(()=>ex("parseSteps(JSON.stringify(Array.from({length:51},()=>({t:'wait',ms:0}))))"),/50/);
     ex("setVisualSteps(JSON.stringify(Array.from({length:50},()=>({t:'wait',ms:0}))));fillStep('wait')");assert.strictEqual(JSON.parse(q('#cSteps').value).length,50);
   });
-  await test('三个模板都确认替换，注册链接模板使用触发变量和凭证',async()=>{
+  await test('四个模板都确认替换，注册链接模板使用触发变量和凭证',async()=>{
     ex("setVisualSteps(JSON.stringify([{t:'wait',ms:1}]))");q('#stepTemplate').value='basic';const before=q('#cSteps').value;app.window.confirm=()=>false;ex('applyStepTemplate()');assert.strictEqual(q('#cSteps').value,before);
     app.window.confirm=()=>true;ex('applyStepTemplate()');assert.deepStrictEqual(JSON.parse(q('#cSteps').value).map(step=>step.t),['send','wait','click','wait_reply']);assert.deepStrictEqual(copy(ex('buildCustomTrigger()')),{mode:'manual'});
     q('#stepTemplate').value='registration';ex('applyStepTemplate()');const registration=q('#cSteps').value;assert(registration.includes('{trigger.bot}')&&registration.includes('{trigger.payload}')&&registration.includes('{credential.user}')&&registration.includes('{credential.secret}'));assert.strictEqual(copy(ex('buildCustomTrigger()')).mode,'group');assert.strictEqual(q('#cTarget').value,'{trigger.bot}');
     q('#stepTemplate').value='scheduled';ex('applyStepTemplate()');assert.strictEqual(copy(ex('buildCustomTrigger()')).mode,'schedule');assert(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(copy(ex('buildCustomTrigger()')).at));
+    q('#stepTemplate').value='miniapp';ex('applyStepTemplate()');const mini=JSON.parse(q('#cSteps').value);assert.deepStrictEqual(mini.map(step=>step.t),['miniapp']);assert.strictEqual(mini[0].bot,'target');assert.strictEqual(q('#cTarget').value,'@holivator_bot');assert.strictEqual(copy(ex('buildCustomTrigger()')).mode,'manual');
   });
   await test('自定义任务精确保存触发与步骤，凭证只通过独立POST发送',async()=>{
     ex("cancelAutoEdit('custom');editAutoAccount=accountContext()");q('#cName').value='凭证流程';q('#cTarget').value='{trigger.bot}';q('#cRetry').value='2';q('#cUser').value='测试用户';q('#cSecret').value='test-secret';
@@ -2713,6 +2714,19 @@ async function test(name,fn){
     assert(ex("stepIssue([{t:'captcha',from:'target',length:4,send_to:'target',template:'{captcha}',source:'video'}],true)").includes('验证来源'));
     ex("setVisualSteps('[{\"t\":\"wait\",\"ms\":1}]')");ex("fillStep('captcha')");
     const step=JSON.parse(q('#cSteps').value)[1];assert.strictEqual(step.source,'image');
+  });
+  await test('小程序流程步骤可添加并通过严格校验',async()=>{
+    ex("setVisualSteps('[]')");ex("fillStep('miniapp')");
+    const step=JSON.parse(q('#cSteps').value)[0];
+    assert.strictEqual(step.t,'miniapp');
+    assert.strictEqual(step.bot,'@holivator_bot');
+    assert.strictEqual(step.flow,'click:签到|wait_result');
+    assert.strictEqual(ex("stepIssue([{...STEP_HINTS.miniapp}],true)"),'');
+    assert(ex("stepIssue([{...STEP_HINTS.miniapp,bot:'bad name'}],true)").includes('机器人用户名'));
+    assert(ex("stepIssue([{...STEP_HINTS.miniapp,flow:'click:签到'}],true)").includes('wait_result'));
+    assert(ex("stepIssue([{...STEP_HINTS.miniapp,flow:'wait_cf|wait_result'}],true)").includes('点击步骤'));
+    assert(ex("stepIssue([{...STEP_HINTS.miniapp,flow:'click:签到|unknown'}],true)").includes('不认识'));
+    assert(ex("stepIssue([{...STEP_HINTS.miniapp,timeout_ms:0}],true)").includes('小程序总超时'));
   });
   await test('表情顺序验证只在签到表单出现且不带验证来源',async()=>{
     prepareSignin();element('#sRecognitionMode').value='emoji';run('syncSigninRecognitionFields()');

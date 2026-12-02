@@ -31,7 +31,7 @@ PANEL_PASSWORD='至少六位' docker compose up -d
 默认镜像：`ghcr.io/makkapakka518/tg-persona:latest`。也可以指定版本：
 
 ```bash
-TG_PERSONA_IMAGE=ghcr.io/makkapakka518/tg-persona:1.51.1 docker compose up -d
+TG_PERSONA_IMAGE=ghcr.io/makkapakka518/tg-persona:1.52.0 docker compose up -d
 ```
 
 每次 `main` 有推送，GitHub Actions 会自动构建并推送 `amd64` / `arm64` 镜像，标签取当时的 `VERSION`，同时更新 `latest`；不需要手动打 tag。连续推送时，旧的构建会被新构建取消。

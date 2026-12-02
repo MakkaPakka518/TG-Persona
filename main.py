@@ -9785,6 +9785,7 @@ async def _run_custom_extended(a, steps, trigger_context=None):
                         reply_messages[rendered] = previous
             return rendered, entities[rendered], is_source
 
+        kind = ""
         try:
             if intent:
                 dest, entity, _ = await destination(intent["dest"])
@@ -9965,6 +9966,45 @@ async def _run_custom_extended(a, steps, trigger_context=None):
                         sent = await _send_generated_message(send_entity, captcha_text, parse_mode=None)
                         watermarks[send_dest], baselines[send_dest] = sent.id, None
                     log_desc.append("captcha: ok")
+                elif kind == "miniapp":
+                    # 小程序要发指令、点按钮、开浏览器；中途重启不能盲目重放。
+                    checkpoint("pending", {"kind": "miniapp"}, queue)
+                    runtime = get_runtime()
+                    if runtime.client is None or runtime.tg_state["phase"] != "ready":
+                        raise ValueError("Telegram 尚未就绪，无法打开小程序")
+                    bot = _custom_value(step["bot"], context).strip()
+                    if bot in ("target", "source"):
+                        bot = _custom_value(str(a["target"] or context["trigger"].get("bot") or ""), context).strip()
+                    target = cf_signin.normalize_target({
+                        "name": "%s / 小程序" % a["name"],
+                        "bot": bot,
+                        "start_cmd": _custom_value(step["start_cmd"], context),
+                        "panel_kw": _custom_value(step["panel_kw"], context),
+                        "btn_kw": _custom_value(step["btn_kw"], context),
+                        "btn_chain": _custom_value(step["btn_chain"], context),
+                        "success_kw": _custom_value(step["success_kw"], context),
+                        "flow": step["flow"],
+                    })
+                    proxy, proxy_label = cf_proxy_for_run(runtime.id)
+                    lines = []
+
+                    def emit_miniapp(message):
+                        text = str(message)[:300]
+                        lines.append(text)
+                        log.info("自定义小程序 %s: %s", a["name"], text)
+
+                    emit_miniapp("开始：%s（出口 %s）" % (target["bot"], proxy_label))
+                    async with _cf_guard():
+                        result = await asyncio.wait_for(
+                            cf_signin.run_target(runtime.client, target, proxy=proxy,
+                                                 shot_dir=str(globals().get("CF_SHOTS") or (BASE / "data" / "cf_shots")),
+                                                 dry=False, log=emit_miniapp),
+                            timeout=step["timeout_ms"] / 1000)
+                    if not result.get("ok"):
+                        reason = str(result.get("text") or (lines[-1] if lines else "") or "未命中成功关键词")
+                        raise ValueError("小程序流程失败：%s" % reason[:180])
+                    context.setdefault("last", {})["text"] = str(result.get("text") or "")
+                    log_desc.append("miniapp: ok")
                 else:
                     raise ValueError("不支持的步骤类型：" + str(kind))
                 queue = queue[1:]
@@ -9975,6 +10015,8 @@ async def _run_custom_extended(a, steps, trigger_context=None):
             checkpoint()
             raise _RetryLater(error.seconds) from error
         except Exception as error:
+            if kind == "miniapp":
+                checkpoint("ready", None, queue)
             if _telegram_rejected(error):
                 checkpoint()
             ok = False

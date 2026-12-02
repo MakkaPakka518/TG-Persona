@@ -3251,6 +3251,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <button class="ghost" type="button" onclick="fillStep('repeat')">＋ 重复做几次</button>
             <button class="ghost" type="button" onclick="fillStep('while')">＋ 一直做到条件满足</button>
             <button class="ghost" type="button" onclick="fillStep('ai_generate')">＋ 让 AI 写一段</button>
+            <button class="ghost" type="button" onclick="fillStep('miniapp')">＋ 打开小程序跑流程</button>
           </div>
           <details class="hint" style="margin-top:10px"><summary>不知道怎么填“变量”？点开看常用写法</summary>
             <div style="margin-top:8px;line-height:1.8">
@@ -3264,10 +3265,10 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             </div>
           </details>
           <label for="stepTemplate">流程模板（可以直接套一个再改）</label>
-          <div class="custom-template-row"><select id="stepTemplate"><option value="basic">新手：发 /start → 等 2 秒 → 点签到 → 等结果</option><option value="registration">注册链接：监听群 → 点注册 → 填账号</option><option value="scheduled">定时：到点发 /start → 点签到</option></select><button class="ghost" type="button" onclick="applyStepTemplate()">替换为模板</button></div>
+          <div class="custom-template-row"><select id="stepTemplate"><option value="basic">新手：发 /start → 等 2 秒 → 点签到 → 等结果</option><option value="registration">注册链接：监听群 → 点注册 → 填账号</option><option value="scheduled">定时：到点发 /start → 点签到</option><option value="miniapp">小程序：打开 Mini App → 签到 → 等结果</option></select><button class="ghost" type="button" onclick="applyStepTemplate()">替换为模板</button></div>
           <details id="stepAdvanced" style="margin-top:12px"><summary>高级：严格格式原始 JSON（一般不用点）</summary>
             <textarea id="cSteps" rows="7" oninput="readStepJSON()" placeholder="[]"></textarea>
-            <div class="hint">仅接受 send、wait、click、wait_reply、extract、captcha、set、if、repeat、while、ai_generate 格式；字段类型和名称必须完全符合步骤卡片。</div>
+            <div class="hint">仅接受 send、wait、click、wait_reply、extract、captcha、set、if、repeat、while、ai_generate、miniapp 格式；字段类型和名称必须完全符合步骤卡片。</div>
           </details>
           <div class="flex">
             <div><label>整条失败重试(1-5)</label><input type="number" id="cRetry" value="1" min="1" max="5"></div>
@@ -7428,16 +7429,18 @@ const STEP_HINTS={
   if:{t:'if',left:'{last.text}',op:'contains',right:'成功',then:[{t:'wait',ms:1000}],else:[]},
   repeat:{t:'repeat',times:2,steps:[{t:'wait',ms:1000}]},
   while:{t:'while',left:'{last.text}',op:'contains',right:'成功',max:20,steps:[{t:'wait',ms:1000}]},
-  ai_generate:{t:'ai_generate',prompt:'根据对方最新回复，写一句自然、简短的中文回复',save:'ai_text',max_tokens:512}
+  ai_generate:{t:'ai_generate',prompt:'根据对方最新回复，写一句自然、简短的中文回复',save:'ai_text',max_tokens:512},
+  miniapp:{t:'miniapp',bot:'@holivator_bot',start_cmd:'/start',panel_kw:'',btn_kw:'打开 Mini App',btn_chain:'',success_kw:'已签到,今日已签到,签到成功',flow:'click:签到|wait_result',timeout_ms:450000}
 };
 const STEP_FIELDS={
   send:['t','to','text','reply'],wait:['t','ms'],click:['t','to','text','emoji','index','any','ai','mode','fresh','timeout_ms'],
   wait_reply:['t','from','success','fail','regex','timeout_ms','save'],extract:['t','from','regex','group','save'],captcha:['t','from','length','send_to','template'],
   set:['t','name','value'],if:['t','left','op','right','then','else'],repeat:['t','times','steps'],
-  while:['t','left','op','right','max','steps'],ai_generate:['t','prompt','save','max_tokens']
+  while:['t','left','op','right','max','steps'],ai_generate:['t','prompt','save','max_tokens'],
+  miniapp:['t','bot','start_cmd','panel_kw','btn_kw','btn_chain','success_kw','flow','timeout_ms']
 };
 const STEP_NAMES={send:'发一句话',wait:'等一会儿',click:'点一下按钮',wait_reply:'等对方回复',extract:'从回复里取内容',captcha:'识别验证码/文本题',
-  set:'记住一个值',if:'如果…就…否则…',repeat:'重复做几次',while:'一直做到条件满足',ai_generate:'让 AI 写一段'};
+  set:'记住一个值',if:'如果…就…否则…',repeat:'重复做几次',while:'一直做到条件满足',ai_generate:'让 AI 写一段',miniapp:'打开小程序跑流程'};
 const STEP_DESCS={
   send:'给指定聊天发一句话。大多数签到任务第一步就是给机器人发 /start。',
   wait:'先等几秒，避免发得太快。',
@@ -7449,7 +7452,8 @@ const STEP_DESCS={
   if:'先判断一个条件，成立就做“条件成立时”的步骤，不成立就做“否则”的步骤。',
   repeat:'把里面的步骤原样重复做几次。',
   while:'只要条件一直成立，就反复做里面的步骤；最多做指定次数，防止死循环。',
-  ai_generate:'让 AI 根据你的提示写一段文字，存成变量，后面可以发出去。'
+  ai_generate:'让 AI 根据你的提示写一段文字，存成变量，后面可以发出去。',
+  miniapp:'给机器人发指令，点开 Mini App，再按小程序里的步骤走：可先等人机验证、点按钮、等结果、回机器人。适合 Holivator 这类要在网页里签到的站点。'
 };
 const STEP_ADD_TYPES=Object.keys(STEP_NAMES);
 const CAPTCHA_SOURCES=[['image','图片验证（验证码图片 / 图片题）'],['text','文本验证（数学题 / 文字题）'],['both','图片和文本都要试'],['emoji','表情顺序验证（按顺序点表情）']];
@@ -7490,6 +7494,7 @@ function stepSummary(s){
   if(s.t==='repeat')return '把里面的步骤重复 '+Number(s.times||0)+' 次';
   if(s.t==='while')return '只要 '+condSentence(s.left,s.op,s.right)+'，就反复做里面的步骤，最多 '+Number(s.max||0)+' 次';
   if(s.t==='ai_generate')return '让 AI 按提示写一段，存成变量 '+(s.save||'（还没命名）');
+  if(s.t==='miniapp')return '打开 '+(s.bot||'（还没填机器人）')+' 的小程序，按流程 '+(s.flow||'（还没填步骤）');
   return '';
 }
 function fieldChips(parent,step,key){
@@ -7518,7 +7523,8 @@ const STEP_TEMPLATES={
     {...STEP_HINTS.send,to:'{trigger.bot}',text:'{credential.secret}'},
     {...STEP_HINTS.wait_reply,from:'{trigger.bot}',success:'成功',fail:'失败'}
   ],target:'{trigger.bot}'}),
-  scheduled:()=>({trigger:nextScheduleTrigger(),steps:[STEP_HINTS.send,STEP_HINTS.wait,{...STEP_HINTS.click,text:'签到'},STEP_HINTS.wait_reply]})
+  scheduled:()=>({trigger:nextScheduleTrigger(),steps:[STEP_HINTS.send,STEP_HINTS.wait,{...STEP_HINTS.click,text:'签到'},STEP_HINTS.wait_reply]}),
+  miniapp:()=>({trigger:{mode:'manual'},target:'@holivator_bot',steps:[{...STEP_HINTS.miniapp,bot:'target'}]})
 };
 function triggerIssue(trigger){
   if(!trigger||typeof trigger!=='object'||Array.isArray(trigger))return '触发条件必须是 JSON 对象';
@@ -7591,7 +7597,7 @@ function stepsUseCredential(list,target=''){
 function stepsUseDefaultTarget(list){
   return list.some(step=>{
     if(!step||typeof step!=='object')return false;
-    if(['to','from','send_to'].some(key=>step[key]==='target'))return true;
+    if(['to','from','send_to'].some(key=>step[key]==='target')||(step.t==='miniapp'&&step.bot==='target'))return true;
     return ['then','else','steps'].some(key=>Array.isArray(step[key])&&stepsUseDefaultTarget(step[key]));
   });
 }
@@ -7613,6 +7619,20 @@ function templateIssue(value){
   }
   return '';
 }
+function miniFlowIssue(flow){
+  const parts=String(flow||'').split(/[|,，;；\n]+/).map(part=>part.trim()).filter(Boolean);
+  if(!parts.length)return '请填写小程序流程';
+  let click=false,result=false;
+  for(const part of parts){
+    const at=part.search(/[:：]/),head=(at<0?part:part.slice(0,at)).trim().toLowerCase(),arg=at<0?'':part.slice(at+1).trim();
+    if(head==='click'){if(!arg)return '点击步骤要写按钮文字，例如 click:签到';click=true}
+    else if(['wait_cf','wait_result','follow_return_url'].includes(head)){if(arg)return head+' 步骤后面不用带文字';if(head!=='wait_cf')result=true}
+    else return '小程序流程里有不认识的步骤：'+head;
+  }
+  if(!click)return '小程序流程至少要有一个点击步骤';
+  if(!result)return '小程序流程要有 wait_result 或 follow_return_url，不然判断不了成功';
+  return '';
+}
 function stepIssue(list,requireOne=false){
   if(!Array.isArray(list))return '步骤必须是数组';
   let total=0;
@@ -7626,14 +7646,15 @@ function stepIssue(list,requireOne=false){
       const fields=STEP_FIELDS[s.t];if(!fields)return prefix+'不支持步骤类型 '+String(s.t||'（空）');
       const optional=s.t==='captcha'?['source']:[],missing=fields.find(key=>!Object.prototype.hasOwnProperty.call(s,key)),extra=Object.keys(s).find(key=>!fields.includes(key)&&!optional.includes(key));
       if(missing)return prefix+'缺少字段 '+missing;if(extra)return prefix+'包含未知字段 '+extra;
-      const strings={send:['to','text'],click:['to','text','emoji'],wait_reply:['from','success','fail','save'],extract:['from','regex','save'],captcha:['from','send_to','template'],set:['name','value'],if:['left','op','right'],while:['left','op','right'],ai_generate:['prompt','save']}[s.t]||[];
+      const strings={send:['to','text'],click:['to','text','emoji'],wait_reply:['from','success','fail','save'],extract:['from','regex','save'],captcha:['from','send_to','template'],set:['name','value'],if:['left','op','right'],while:['left','op','right'],ai_generate:['prompt','save'],miniapp:['bot','start_cmd','panel_kw','btn_kw','btn_chain','success_kw','flow']}[s.t]||[];
       if(strings.some(key=>typeof s[key]!=='string'))return prefix+'文本字段类型不正确';
       const booleans={send:['reply'],click:['any','ai','fresh'],wait_reply:['regex']}[s.t]||[];
       if(booleans.some(key=>typeof s[key]!=='boolean'))return prefix+'开关字段类型不正确';
-      const integers={wait:['ms'],click:['index','timeout_ms'],wait_reply:['timeout_ms'],extract:['group'],captcha:['length'],repeat:['times'],while:['max'],ai_generate:['max_tokens']}[s.t]||[];
+      const integers={wait:['ms'],click:['index','timeout_ms'],wait_reply:['timeout_ms'],extract:['group'],captcha:['length'],repeat:['times'],while:['max'],ai_generate:['max_tokens'],miniapp:['timeout_ms']}[s.t]||[];
       if(integers.some(key=>!Number.isInteger(s[key])))return prefix+'数值字段必须是整数';
       if(s.t==='send'&&!s.text.trim())return prefix+'请填写要发送的消息';
       if((s.t==='send'||s.t==='click')&&!s.to.trim()||s.t==='wait_reply'&&!s.from.trim()||s.t==='extract'&&!s.from.trim()||s.t==='captcha'&&(!s.from.trim()||!s.send_to.trim()))return prefix+'步骤目标或来源不能为空';
+      if(s.t==='miniapp'&&(!s.bot.trim()||!s.start_cmd.trim()||!s.btn_kw.trim()||!s.success_kw.trim()))return prefix+'请填写机器人、启动指令、按钮关键词和成功关键词';
       if(s.t==='wait'&&(s.ms<0||s.ms>3600000))return prefix+'等待时间须为 0–3600 秒';
       if((s.t==='click'||s.t==='wait_reply')&&(s.timeout_ms<1||s.timeout_ms>3600000))return prefix+'等待上限须为 0.001–3600 秒';
       if(s.t==='click'&&(s.index<0||s.index>100))return prefix+'按钮序号须为 0–100';
@@ -7663,6 +7684,11 @@ function stepIssue(list,requireOne=false){
         if(!s.prompt.trim())return prefix+'请填写 AI 提示词';
         if(!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(s.save))return prefix+'AI 结果变量名不合法';
         if(s.max_tokens<64||s.max_tokens>4096)return prefix+'AI 输出上限须为 64–4096';
+      }
+      if(s.t==='miniapp'){
+        if(!['target','source'].includes(s.bot)&&!s.bot.includes('{')&&!/^@?[A-Za-z][A-Za-z0-9_]{3,31}$/.test(s.bot))return prefix+'机器人用户名不合法，例如 @holivator_bot';
+        const flowErr=miniFlowIssue(s.flow);if(flowErr)return prefix+flowErr;
+        if(s.timeout_ms<1000||s.timeout_ms>900000)return prefix+'小程序总超时须为 1–900 秒';
       }
       for(const key of strings){const issue=templateIssue(s[key]);if(issue)return prefix+issue}
       if(s.t==='click'&&s.mode!=='script'&&[s.to,s.text,s.emoji].some(value=>value.includes('{credential.')))return prefix+'AI 选按钮不能使用账号凭据变量';
@@ -7793,6 +7819,17 @@ function renderStepList(list,box,prefix,depth){
       stepField(card,s,'prompt','告诉 AI 要写什么','textarea',{hint:'例如“根据对方最新回复，写一句自然、简短的群聊回复”'});
       stepField(card,s,'save','写好后存成变量名（可留空）',{hint:'例如填 reply，之后用 {var.reply} 取用'});
       stepField(card,s,'max_tokens','最多写多少（token）','number',{min:64,max:4096,step:1,hint:'512 大约一段话；越长越贵'});
+    }
+    if(type==='miniapp'){
+      const help=document.createElement('div');help.className='field-hint';help.textContent='这条会自己给机器人发启动指令、找 Mini App 按钮、取网页地址并跑下面的流程。网页里要做的步骤写在“流程”里，格式和签到目标一致。';card.appendChild(help);
+      stepField(card,s,'bot','小程序在哪个机器人里',{hint:'例如 @holivator_bot；也可以填 target（用任务默认目标）或 {trigger.bot}'});
+      stepField(card,s,'start_cmd','先发什么指令',{hint:'通常是 /start；有些机器人要先发 /sign 才出按钮'});
+      stepField(card,s,'panel_kw','面板上出现什么词才算打开（可留空）',{hint:'例如“用户中心”“签到”；留空就不检查面板文字'});
+      stepField(card,s,'btn_kw','点哪个按钮打开小程序',{hint:'填按钮文字，例如“打开 Mini App”“签到”；找不到会按下面的链路继续找'});
+      stepField(card,s,'btn_chain','按钮找不到时的备选词（用 > 分隔，可留空）',{hint:'例如“打开 Mini App > 签到 > 进入”；按顺序尝试'});
+      stepField(card,s,'success_kw','页面出现什么算成功',{hint:'多个词用英文逗号分开，例如“已签到,今日已签到,签到成功”'});
+      stepField(card,s,'flow','网页里按什么步骤走',{hint:'示例：wait_cf|click:签到|wait_result。可用：wait_cf（等人机验证）、click:按钮文字、wait_result（等成功词）、follow_return_url（回机器人）'});
+      stepField(card,s,'timeout_ms','整条流程最多跑多久（秒）','number',{milliseconds:true,step:1,min:1,max:900,hint:'包含取地址、开浏览器和网页步骤；Holivator 这类一般 300–450 秒'});
     }
     const actions=document.createElement('div');actions.className='custom-step-actions';
     for(const [label,offset] of [['上移',-1],['下移',1],['删除',0]]){const b=document.createElement('button');b.type='button';b.className=offset?'ghost':'danger';b.textContent=label;b.disabled=offset!==0&&(i+offset<0||i+offset>=list.length);b.addEventListener('click',()=>offset?moveStep(list,i,offset):removeStep(list,i));actions.appendChild(b)}
@@ -8456,6 +8493,7 @@ function readableCustomSteps(value){
       if(step.t==='repeat')return '重复 '+step.times+' 次';
       if(step.t==='while')return '最多 '+step.max+' 次，直到 '+step.left+' '+step.op+' '+step.right;
       if(step.t==='ai_generate')return 'AI → '+step.save;
+      if(step.t==='miniapp')return (step.bot||'默认机器人')+' / '+(step.flow||'未填流程');
       return '';
     };
     const walk=(items,indent)=>items.map((step,index)=>{

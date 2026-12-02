@@ -58,6 +58,28 @@ class CustomWorkflowValidationTests(unittest.TestCase):
         self.assertEqual(steps[1]["then"][0]["ms"], 1)
         self.assertEqual(steps[2]["times"], 2)
 
+    def test_miniapp_step_is_canonical(self):
+        steps = parse_steps(json.dumps([
+            {"t": "miniapp", "bot": "@holivator_bot", "btn_kw": "打开 Mini App",
+             "success_kw": "已签到,今日已签到", "flow": "wait_cf|click:签到|wait_result"},
+        ]))
+        self.assertEqual(steps[0]["t"], "miniapp")
+        self.assertEqual(steps[0]["bot"], "@holivator_bot")
+        self.assertEqual(steps[0]["start_cmd"], "/start")
+        self.assertEqual(steps[0]["timeout_ms"], 450000)
+        self.assertEqual(steps[0]["flow"], "wait_cf|click:签到|wait_result")
+        self.assertEqual(parse_steps([{"t":"miniapp","bot":"target","btn_kw":"签到",
+                                       "flow":"click:签到|follow_return_url"}])[0]["bot"], "target")
+        for bad in (
+            [{"t":"miniapp","bot":"bad name","btn_kw":"签到","flow":"click:签到|wait_result"}],
+            [{"t":"miniapp","bot":"@holivator_bot","btn_kw":"签到","flow":"click:签到"}],
+            [{"t":"miniapp","bot":"@holivator_bot","btn_kw":"签到","flow":"wait_cf|wait_result"}],
+            [{"t":"miniapp","bot":"@holivator_bot","btn_kw":"签到","flow":"click:签到|unknown"}],
+            [{"t":"miniapp","bot":"@holivator_bot","btn_kw":"","flow":"click:签到|wait_result"}],
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                canonical_steps(bad)
+
     def test_extended_variables_and_nested_limits(self):
         with self.assertRaisesRegex(ValueError, 'unavailable variable'):
             canonical_steps([{"t": "send", "text": "{var.missing}"},

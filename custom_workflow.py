@@ -133,7 +133,7 @@ def canonical_trigger(value):
     return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
 
 
-EXTENDED_STEP_TYPES = {"set", "if", "repeat", "while", "ai_generate"}
+EXTENDED_STEP_TYPES = {"set", "if", "repeat", "while", "ai_generate", "miniapp"}
 MAX_TOTAL_STEPS = 120
 MAX_DEPTH = 4
 _CONDITION_OPS = {"contains", "equals", "not_contains", "regex", "empty", "truthy"}
@@ -254,6 +254,25 @@ def _canonical_extended_list(steps, depth, counter):
             result.append({"t": "ai_generate", "prompt": _string(raw.get("prompt"), "ai prompt", MAX_TEXT, empty=False),
                            "save": _identifier(raw.get("save"), "ai save", empty=False),
                            "max_tokens": _integer(raw.get("max_tokens", 512), "ai max_tokens", 64, 4096)})
+        elif kind == "miniapp":
+            _object(raw, {"t", "bot", "start_cmd", "panel_kw", "btn_kw", "btn_chain",
+                          "success_kw", "flow", "timeout_ms"}, "miniapp step")
+            bot = _string(raw.get("bot"), "miniapp bot", 40, empty=False)
+            if bot not in ("target", "source") and "{" not in bot and not re.fullmatch(
+                    r"@?[A-Za-z][A-Za-z0-9_]{3,31}", bot):
+                raise ValueError("miniapp bot must be a Telegram username")
+            flow = _string(raw.get("flow", "click:签到|wait_result"), "miniapp flow", 200, empty=False)
+            _validate_miniapp_flow(flow)
+            result.append({"t": "miniapp", "bot": bot,
+                           "start_cmd": _string(raw.get("start_cmd", "/start"), "miniapp start_cmd", 60, empty=False),
+                           "panel_kw": _string(raw.get("panel_kw", ""), "miniapp panel_kw", 120),
+                           "btn_kw": _string(raw.get("btn_kw", "签到"), "miniapp btn_kw", 40, empty=False),
+                           "btn_chain": _string(raw.get("btn_chain", ""), "miniapp btn_chain", 200),
+                           "success_kw": _string(raw.get("success_kw", "签到成功,今日已签到,已签到"),
+                                                  "miniapp success_kw", 200, empty=False),
+                           "flow": flow,
+                           "timeout_ms": _integer(raw.get("timeout_ms", 450000),
+                                                   "miniapp timeout_ms", 1000, 900000)})
         else:
             result.append(_canonical_extended_legacy(raw, kind, depth, counter))
     return result
@@ -327,6 +346,38 @@ def _captcha_source(value):
     if raw in ("emoji", "表情", "表情顺序"):
         return "emoji"
     raise ValueError("captcha source must be image, text, both or emoji")
+
+
+_MINIAPP_FLOW_TYPES = {"wait_cf", "wait_result", "follow_return_url"}
+
+
+def _validate_miniapp_flow(flow):
+    """校验小程序步骤串，支持 wait_cf / click:按钮 / wait_result / follow_return_url。"""
+    parts = [part.strip() for part in re.split(r"[|,，;；\n]+", flow) if part.strip()]
+    if not parts:
+        raise ValueError("miniapp flow must contain at least one step")
+    has_click = has_result = False
+    for part in parts:
+        if ":" in part or "：" in part:
+            head, arg = re.split(r"[:：]", part, maxsplit=1)
+        else:
+            head, arg = part, ""
+        head = head.strip().lower()
+        if head == "click":
+            if not arg.strip():
+                raise ValueError("miniapp click step requires button text")
+            has_click = True
+        elif head in _MINIAPP_FLOW_TYPES:
+            if arg.strip():
+                raise ValueError("miniapp %s step does not take text" % head)
+            if head in ("wait_result", "follow_return_url"):
+                has_result = True
+        else:
+            raise ValueError("miniapp flow has an unsupported step: %s" % head)
+    if not has_click:
+        raise ValueError("miniapp flow requires at least one click step")
+    if not has_result:
+        raise ValueError("miniapp flow requires wait_result or follow_return_url")
 
 
 def canonical_steps(value):
@@ -495,7 +546,8 @@ def uses_default_target(steps):
     if isinstance(steps, str):
         steps = parse_steps(steps)
     fields = {"send": ("to",), "click": ("to",), "wait_reply": ("from",),
-              "extract": ("from",), "captcha": ("from", "send_to")}
+              "extract": ("from",), "captcha": ("from", "send_to"),
+              "miniapp": ("bot",)}
     return any(step.get(field) == "target" for step in _walk_steps(steps) for field in fields.get(step["t"], ()))
 
 
@@ -503,7 +555,8 @@ def uses_trigger_context(steps):
     if isinstance(steps, str):
         steps = parse_steps(steps)
     destination_fields = {"send": ("to",), "click": ("to",), "wait_reply": ("from",),
-                          "extract": ("from",), "captcha": ("from", "send_to")}
+                          "extract": ("from",), "captcha": ("from", "send_to"),
+                          "miniapp": ("bot",)}
     return any(("{trigger." in value or value.startswith("trigger.")
                 or (field in destination_fields.get(step["t"], ()) and value == "source"))
                for step in _walk_steps(steps) for field, value in step.items() if isinstance(value, str))
