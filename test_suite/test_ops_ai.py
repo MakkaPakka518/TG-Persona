@@ -112,6 +112,14 @@ class OpsServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result["steps"][0]["ok"])
         self.assertEqual(result["steps"][0]["command"], "free -m")
 
+    def test_pro_ready_requires_successful_test(self):
+        self.assertFalse(self.service.config()["pro"]["ready"])
+        self.service._opencode = lambda *args, **kwargs: []
+        self.assertTrue(self.service.pro_test()["ok"])
+        self.assertTrue(self.service.config()["pro"]["ready"])
+        self.service.save_config({"pro": {"model": "opencode/test"}})
+        self.assertFalse(self.service.config()["pro"]["ready"])
+
     def test_password_never_echoed(self):
         self.service.save_config({"pro": {"password": "top-secret", "url": "http://127.0.0.1:4096"}})
         cfg = self.service.config()

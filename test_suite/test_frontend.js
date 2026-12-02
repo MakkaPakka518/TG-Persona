@@ -180,11 +180,22 @@ async function test(name,fn){
     assert(!/定时抢注|链接抢注|按钮开注|兑换码抢注/.test(kinds));
   });
   await test('群组统一列表筛选、ID搜索和批量入口存在',async()=>{
-    const area=html.slice(html.indexOf('id="groupListCard"'),html.indexOf('<section id="tab-rules"'));
+    const area=html.slice(html.indexOf('<section id="tab-groups">'),html.indexOf('<section id="tab-rules"'));
     for(const v of ['all','watched','unwatched'])assert(area.includes('data-group-filter="'+v+'"'));
     assert(area.includes('id="gBatchToggle"')&&area.includes('id="gBatchAdd"'));
     assert(area.includes('搜索群名或群 ID'));
     assert(html.includes('.search input{width:100%;padding-left:12px;padding-right:40px}'));
+    assert(!area.includes('id="groupListCard" class="card fold'),'监听群不应再有群组折叠层');
+    assert(area.includes('class="group-batch-pill"')&&area.includes('group-filter'));
+    assert(js.includes('class="group-switch')&&js.includes('groupMemberText(g.members)')&&!js.includes('class="s mono">${esc(String(g.chat_id))'));
+  });
+  await test('关键词规则页：标签、开关、更多菜单与快速添加',async()=>{
+    const area=html.slice(html.indexOf('<section id="tab-rules">'),html.indexOf('<section id="tab-logs">'));
+    assert(area.includes('class="rules-head"')&&area.includes('class="rule-add"')&&!area.includes('class="btn addtask"'));
+    assert(area.includes('class="rule-quick"')&&area.includes('data-rule-quick="reply"')&&area.includes('data-rule-quick="react"')&&area.includes('data-rule-quick="both"'));
+    assert(js.includes('class="rule-kws"')&&js.includes('class="rule-kw"')&&js.includes('ruleScopeParts'));
+    assert(js.includes('class="rule-menu"')&&js.includes('删除规则')&&js.includes('function quickAddRule'));
+    assert(!js.includes('onclick="editRule(${r.id})">编辑</button>'),'编辑和删除不应并排');
   });
   await test('背景氛围层：三团柔光，四套主题昼夜各有一套颜色',async()=>{
     assert(html.includes('<div class="bg-aura" aria-hidden="true"><i class="ba1"></i><i class="ba2"></i><i class="ba3"></i></div>'));
@@ -2519,11 +2530,15 @@ async function test(name,fn){
     assert(js.includes('data-log-id='));
     assert(!js.includes('class="logitem" onclick="this.classList.toggle'));
   });
-  await test('日志清理操作在列表上方吸顶且手机触控尺寸足够',async()=>{
+  await test('日志页按模板收口：头部操作菜单、横滑分类与日期分组',async()=>{
     const start=html.indexOf('<section id="tab-logs">'),end=html.indexOf('</section>',start),part=html.slice(start,end);
-    const toolbar=part.indexOf('class="log-toolbar"'),list=part.indexOf('id="logList"');assert(toolbar>0&&toolbar<list);
-    assert.strictEqual((part.match(/onclick="clearLogs\(/g)||[]).length,2);assert(part.includes('class="danger" onclick="clearLogs(0)"'));
-    assert(html.includes('.log-toolbar{position:sticky'));assert(html.includes('.log-toolbar input,.log-toolbar button{min-height:44px}'));assert(html.includes('overflow-x:hidden;overflow-x:clip'));
+    const actions=part.indexOf('class="logs-actions"'),list=part.indexOf('id="logList"');assert(actions>0&&actions<list);
+    assert.strictEqual((part.match(/clearLogs\(/g)||[]).length,2);assert(part.includes('class="danger"')&&part.includes('clearLogs(0)'));
+    assert(part.includes('onclick="exportLogs()"')&&part.includes('class="log-act"'));
+    assert(part.includes('class="log-entries"')&&part.includes('id="personaCenter"')&&part.includes('id="actCenterCard"'));
+    assert(html.includes('#tab-logs #logSeg.log-kinds{display:flex;flex-wrap:nowrap;overflow-x:auto'));
+    assert(js.includes('function logDayInfo')&&js.includes('class="log-date"')&&js.includes('function logTags'));
+    assert(html.includes('#tab-logs #logList .logitem.ok::before')&&html.includes('#tab-logs #logList .logitem.no::before'));
   });
   await test('系统更新卡保留在桌面设置且移动入口可进入',async()=>{
     const start=html.indexOf('<section id="tab-settings">'),end=html.indexOf('</section>',start);
@@ -2632,7 +2647,7 @@ async function test(name,fn){
     app.loadLogs=realLogLoader;ex("selectedAccount='trace-a';accountEpoch++;logKind='ai_flock';logQ='';resetLogOpenState();logOpenIds.add('90')");app.traceHit={id:90,ts:1,action:'ai_flock',ok:1,chat_id:'-1',detail:{has_trace:true}};
     let done,traceCalls=0;app.api=async path=>{if(path.includes('/traces/')){traceCalls++;return new Promise(r=>done=r)}return {hits:[app.traceHit],counts:{}}};
     const pending=ex('loadFlockTrace(90)');await ex('loadFlockTrace(90)');assert.strictEqual(traceCalls,1,'重复点击不应重复请求引用');await ex('loadLogs()');assert(q('#logList').innerHTML.includes('正在加载引用'),'引用加载中标记未出现');
-    done({references:{study:'<img src=x onerror=bad()>私有记忆'}});await pending;await ex('loadLogs()');const first=q('#logList').innerHTML;assert(first.includes('logitem open'));assert(first.includes('收起引用明细'));assert(first.includes('&lt;img'));assert(!first.includes('<img src=x'));assert(first.includes('私有记忆'));
+    done({references:{study:'<img src=x onerror=bad()>私有记忆'}});await pending;await ex('loadLogs()');const first=q('#logList').innerHTML;assert(/logitem[^\"]* open/.test(first),'展开日志应保留 open 状态');assert(first.includes('收起引用明细'));assert(first.includes('&lt;img'));assert(!first.includes('<img src=x'));assert(first.includes('私有记忆'));
     await ex('loadLogs()');assert.strictEqual(q('#logList').innerHTML,first);assert.strictEqual(traceCalls,1);
     await ex('loadFlockTrace(90)');await ex('loadLogs()');assert(!q('#logList').innerHTML.includes('<pre class="trace-body">'));await ex('loadFlockTrace(90)');await ex('loadLogs()');assert(q('#logList').innerHTML.includes('私有记忆'));assert.strictEqual(traceCalls,1);
   });
@@ -3098,6 +3113,10 @@ async function test(name,fn){
     assert(html.includes('最长 8 份')||html.includes('最多 8 份'),'会话快照要说明上限');
     assert(html.includes('data-ops-mode="plus" onclick="opsSetMode(\'plus\')">巡检')&&html.includes('data-ops-mode="pro" onclick="opsSetMode(\'pro\')">代维'),'用户可见模式名不能叫 Plus/Pro');
     assert(!html.includes('>Plus<')&&!html.includes('>Pro<'),'按钮上不能出现套餐式英文名');
+    assert(html.includes('<dialog class="ops-modal"')&&html.includes('aria-label="关闭问问AI"'),'问问AI要用真正的顶层 dialog 并有关闭按钮');
+    assert(html.includes('<details class="ops-pro" id="opsProBox">')&&!html.includes('id="opsProBox" open'),'opencode 设置要默认折叠');
+    assert(html.includes('showModal()')&&html.includes('ops-lock')&&html.includes('overscroll-behavior:contain'),'弹窗要锁背景并隔离滚动');
+    assert(html.includes('巡检依赖未安装')&&html.includes('代维未连接 opencode'),'未装依赖/未连接时点击要给出提示');
   });
   const declared=(fs.readFileSync(__filename,'utf8').match(/^\s*await test\(/gm)||[]).length;
   if(failures.length)throw new Error('前端回归失败 '+failures.length+' 项：'+failures.map(([n])=>n).join('；'));

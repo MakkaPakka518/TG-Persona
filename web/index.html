@@ -1499,26 +1499,41 @@ html[data-palette="capsule"][data-theme="light"]{
 }
 html[data-theme="dark"] #mAutoHub .mset-val.ok{background:transparent;color:var(--dim);padding:0;font-weight:500}
 html[data-theme="dark"] #mAutoHub .mset-val.ok::before{width:5px;height:5px;background:var(--ok);opacity:.7}
-/* 问问AI：移动端全屏、桌面端居中对话窗 */
-.ops-modal{position:fixed;inset:0;z-index:12000;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(4,6,12,.62);backdrop-filter:blur(8px)}
-.ops-modal.hidden{display:none}
-.ops-shell{width:min(920px,100%);height:min(88vh,860px);display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--hair2);border-radius:20px;background:var(--panel);box-shadow:var(--sh-lg)}
-.ops-head{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--hair);background:linear-gradient(180deg,var(--panel2),var(--panel))}
+/* 问问AI：原生 dialog 顶层弹窗，背景不可滚动 */
+.ops-modal{position:fixed;inset:0;z-index:12000;width:100%;height:100vh;height:100dvh;max-width:none;max-height:none;margin:0;padding:18px;border:0;background:transparent;color:inherit;overflow:hidden;overscroll-behavior:contain;display:none;align-items:center;justify-content:center}
+.ops-modal[open]{display:flex}
+.ops-modal::backdrop{background:rgba(4,6,12,.62);backdrop-filter:blur(8px)}
+html.ops-lock,html.ops-lock body{overflow:hidden!important;overscroll-behavior:none}
+.ops-shell{width:min(920px,100%);height:min(88vh,860px);max-height:100%;display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--hair2);border-radius:20px;background:var(--panel);box-shadow:var(--sh-lg)}
+.ops-head{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--hair);background:linear-gradient(180deg,var(--panel2),var(--panel));flex:none}
+.ops-head-copy{min-width:0;flex:1}
 .ops-head .ops-title{font-weight:800;font-size:16px;letter-spacing:.2px}
-.ops-head .ops-sub{font-size:11px;color:var(--dim);margin-top:2px}
-.ops-head .ops-spacer{flex:1}
-.ops-iconbtn{width:34px;height:34px;border:1px solid var(--hair2);border-radius:10px;background:transparent;color:var(--sub);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.ops-head .ops-sub{font-size:11px;color:var(--dim);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ops-head .ops-spacer{display:none}
+.ops-iconbtn{width:34px;height:34px;flex:none;border:1px solid var(--hair2);border-radius:10px;background:transparent;color:var(--sub);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
 .ops-iconbtn:hover{color:var(--txt);background:var(--panel2)}
-.ops-modes{display:flex;gap:7px;align-items:center;padding:9px 14px;border-bottom:1px solid var(--hair);overflow-x:auto;scrollbar-width:none}
+.ops-iconbtn.ops-close{background:var(--panel2);color:var(--txt);font-size:20px;line-height:1}
+.ops-modes{display:flex;gap:7px;align-items:center;padding:9px 14px;border-bottom:1px solid var(--hair);overflow-x:auto;scrollbar-width:none;flex:none}
 .ops-modes::-webkit-scrollbar{display:none}
 .ops-mode{border:1px solid var(--hair2);background:transparent;color:var(--sub);border-radius:999px;padding:6px 11px;font-size:12px;white-space:nowrap;cursor:pointer}
 .ops-mode.on{background:var(--acc-soft);border-color:var(--acc-soft2);color:var(--acc);font-weight:700}
 .ops-mode-note{margin-left:auto;font-size:11px;color:var(--dim);white-space:nowrap}
-.ops-tools{display:none;padding:11px 14px;border-bottom:1px solid var(--hair);background:var(--panel2);font-size:12px}
+.ops-tools{display:none;padding:11px 14px;border-bottom:1px solid var(--hair);background:var(--panel2);font-size:12px;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 .ops-tools.show{display:block}
+.ops-shell.configuring .ops-msgs,.ops-shell.configuring .ops-compose{display:none}
+.ops-shell.configuring .ops-tools{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-bottom:max(14px,env(safe-area-inset-bottom))}
 .ops-tools input{width:100%;margin:5px 0}
 .ops-tools .ops-tool-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .ops-tools .ops-tool-grid label{margin-top:4px}
+.ops-pro{margin-top:12px;border-top:1px solid var(--hair);padding-top:10px}
+.ops-pro summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;font-size:12px;font-weight:700;color:var(--txt)}
+.ops-pro summary::-webkit-details-marker{display:none}
+.ops-pro summary::after{content:"展开";margin-left:auto;font-weight:500;font-size:11px;color:var(--acc)}
+.ops-pro[open] summary::after{content:"收起"}
+.ops-pro-state{margin-left:auto;font-weight:500;font-size:11px;color:var(--dim)}
+.ops-pro-state.ok{color:var(--ok)}
+.ops-pro summary::after{margin-left:8px}
+.ops-pro-body{padding-top:2px}
 .ops-msgs{flex:1;overflow:auto;padding:18px 16px 8px;display:flex;flex-direction:column;gap:14px;scroll-behavior:smooth}
 .ops-empty{margin:auto;text-align:center;max-width:520px;color:var(--sub);font-size:13px;line-height:1.8}
 .ops-empty b{display:block;color:var(--txt);font-size:18px;margin-bottom:6px}
@@ -1555,7 +1570,10 @@ html[data-theme="dark"] #mAutoHub .mset-val.ok::before{width:5px;height:5px;back
 @media(max-width:700px){
   .ops-modal{padding:0;align-items:stretch}
   .ops-shell{width:100%;height:100%;max-height:none;border-radius:0;border:0}
-  .ops-head{padding:12px 14px;padding-top:max(12px,env(safe-area-inset-top))}
+  .ops-head{padding:12px 14px;padding-top:max(12px,env(safe-area-inset-top));gap:7px}
+  .ops-head .ops-title{font-size:15px}
+  .ops-head .ops-sub{font-size:10px}
+  .ops-iconbtn{width:38px;height:38px}
   .ops-msg{max-width:92%}
   .ops-tools .ops-tool-grid{grid-template-columns:1fr}
   .ops-mode-note{display:none}
@@ -2033,6 +2051,173 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 .desc b{display:block;margin-top:2px;font-size:12.5px;font-weight:600;color:inherit;word-break:break-word}
 .desc > div.desc-ok b{color:#3ecf8e}
 .desc > div.desc-no b{color:#ff8080}
+
+/* ---------- 日志页：参考移动端日志模板 ---------- */
+#tab-logs .logs-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:2px 2px 14px}
+#tab-logs .logs-heading{min-width:0}
+#tab-logs .logs-kicker{font-size:10px;font-weight:800;letter-spacing:1.4px;color:var(--acc);margin-bottom:2px}
+#tab-logs .logs-title{display:block;border:0;padding:0;margin:0;font-size:31px;line-height:1.05;font-weight:750;letter-spacing:-.035em;color:var(--txt)}
+#tab-logs .logs-sub{display:block;margin:7px 0 0;color:var(--sub);font-size:11.5px;line-height:1.45}
+#tab-logs .logs-actions{display:flex;align-items:center;gap:7px;flex:none;padding-top:15px}
+#tab-logs .log-act{width:40px;height:40px;min-width:40px;min-height:40px;display:grid;place-items:center;border:1px solid var(--hair);border-radius:50%;background:var(--panel);color:var(--txt);font-size:18px;font-weight:800;line-height:1;cursor:pointer;padding:0;box-shadow:var(--sh)}
+#tab-logs .log-act:hover{border-color:var(--acc-border);color:var(--acc);background:var(--acc-soft)}
+#tab-logs .log-act svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+#tab-logs .log-menu-wrap{position:relative}
+#tab-logs .log-menu-wrap>summary{list-style:none;padding-bottom:2px}
+#tab-logs .log-menu-wrap>summary::-webkit-details-marker{display:none}
+#tab-logs .log-menu{position:absolute;right:0;top:46px;z-index:60;min-width:160px;padding:6px;border:1px solid var(--hair2);border-radius:14px;background:var(--panel);box-shadow:var(--sh-lg)}
+#tab-logs .log-menu button{display:block;width:100%;min-height:40px;padding:9px 12px;border:0;border-radius:9px;background:transparent;color:var(--txt);font-size:12.5px;text-align:left;white-space:nowrap;cursor:pointer}
+#tab-logs .log-menu button:hover{background:var(--panel2)}
+#tab-logs .log-menu button.danger{color:var(--err)}
+#tab-logs .log-entries{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+#tab-logs .log-entry{padding:0;margin:0;border-radius:16px;overflow:hidden;transition:grid-column .2s ease,border-color .2s ease,box-shadow .2s ease}
+#tab-logs .log-entry .fold-h{min-height:48px;margin:0;padding:0 14px;gap:8px;font-size:13.5px;font-weight:650}
+#tab-logs .log-entry .lbl{min-width:0;white-space:nowrap}
+#tab-logs .log-entry .lbl svg{width:17px;height:17px;flex:none}
+#tab-logs .log-entry .arrow{width:15px;height:15px;margin-left:2px}
+#tab-logs .log-entry.open{grid-column:1/-1;box-shadow:var(--sh)}
+#tab-logs .log-entry>.fold-b{margin:0;padding:0 14px 14px;border-top:1px solid var(--hair)}
+#tab-logs .log-entry.open>.fold-b{padding-top:12px}
+#tab-logs #actCenterCard .act-badge{margin-left:auto}
+#tab-logs .log-search{position:relative;margin:0 0 10px}
+#tab-logs .log-search input{width:100%;min-height:48px;padding:0 16px 0 42px;border-radius:999px;background:var(--panel);border:1px solid var(--hair);font-size:13px;color:var(--txt)}
+#tab-logs .log-search input:focus{border-color:var(--acc-border);box-shadow:0 0 0 3px var(--acc-soft)}
+#tab-logs .log-search svg{left:15px;right:auto;top:16px;width:16px;height:16px;stroke:var(--dim);fill:none;stroke-width:1.9;stroke-linecap:round}
+#tab-logs #logSeg.log-kinds{display:flex;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;gap:8px;padding:0 2px 13px;margin:0 -2px;scrollbar-width:none;overscroll-behavior-x:contain}
+#tab-logs #logSeg.log-kinds::-webkit-scrollbar{display:none;width:0;height:0}
+#tab-logs #logSeg button{min-height:38px;padding:7px 14px;border-radius:999px;border:1px solid var(--hair);background:var(--panel);font-size:12px;white-space:nowrap;color:var(--sub)}
+#tab-logs #logSeg button.on{background:var(--acc-soft);border-color:var(--acc-border);color:var(--acc);font-weight:700;box-shadow:none;transform:none}
+#tab-logs #logSeg .log-more{min-height:38px;max-width:132px;padding:7px 28px 7px 12px;border-radius:999px;border:1px solid var(--hair);background:var(--panel);color:var(--sub);font-size:12px}
+#tab-logs #logList{padding:0 14px;border-radius:18px;overflow:hidden}
+#tab-logs #logList .logitem{position:relative;padding:13px 12px 13px 16px;border-bottom:1px solid var(--hair);border-radius:0;background:transparent;font-size:12.5px}
+#tab-logs #logList .logitem:last-child{border-bottom:0}
+#tab-logs #logList .logitem:hover{background:var(--panel2)}
+#tab-logs #logList .logitem::before{content:"";position:absolute;left:0;top:13px;bottom:13px;width:3px;border-radius:3px;background:var(--hair2)}
+#tab-logs #logList .logitem.ok::before{background:var(--ok)}
+#tab-logs #logList .logitem.no::before{background:var(--err)}
+#tab-logs #logList .logitem.pending::before{background:var(--warn)}
+#tab-logs #logList .logitem.old::before{background:var(--hair2)}
+#tab-logs .logrow{gap:8px}
+#tab-logs .logrow .st{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+#tab-logs .logrow .t{font-size:13.5px;font-weight:650;letter-spacing:-.01em;color:var(--txt)}
+#tab-logs .logrow .tm{font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums}
+#tab-logs .log-tags{display:flex;align-items:center;gap:5px;margin-top:7px;min-width:0;overflow:hidden}
+#tab-logs .log-tags span{display:inline-block;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 8px;border:1px solid var(--hair);border-radius:999px;background:var(--panel2);color:var(--sub);font-size:10.5px;line-height:1.25}
+#tab-logs .log-date{display:flex;align-items:center;gap:9px;padding:15px 2px 8px;color:var(--dim);font-size:10.5px;font-weight:600;letter-spacing:.02em;white-space:nowrap}
+#tab-logs #logList .log-date:first-child{padding-top:4px}
+#tab-logs .log-date::after{content:"";flex:1;height:1px;background:var(--hair)}
+#tab-logs #logList .logdetail{margin-top:10px;padding:11px 12px;border-radius:12px;background:var(--panel2);font-size:12.5px;line-height:1.6}
+@media(max-width:520px){
+  #tab-logs .logs-title{font-size:30px}
+  #tab-logs .logs-sub{font-size:11px}
+  #tab-logs .log-entries{gap:8px}
+  #tab-logs .log-entry .fold-h{padding:0 12px;font-size:13px;gap:7px}
+  #tab-logs #logList{padding:0 11px}
+  #tab-logs #logList .logitem{padding-left:14px}
+}
+
+/* ---------- 监听群页：胶囊筛选 + 紧凑开关行 ---------- */
+#tab-groups .groups-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin:2px 2px 14px}
+#tab-groups .groups-heading{min-width:0}
+#tab-groups .groups-kicker{font-size:10px;font-weight:800;letter-spacing:1.4px;color:var(--acc);margin-bottom:2px}
+#tab-groups .groups-title{display:block;border:0;padding:0;margin:0;font-size:31px;line-height:1.05;font-weight:750;letter-spacing:-.035em;color:var(--txt)}
+#tab-groups .groups-sub{display:block;margin:7px 0 0;color:var(--sub);font-size:11.5px;line-height:1.45}
+#tab-groups .group-batch-pill{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;margin-top:15px;padding:0 15px;border:1px solid var(--hair);border-radius:999px;background:var(--panel);color:var(--txt);font-size:12.5px;font-weight:650;white-space:nowrap;cursor:pointer;box-shadow:var(--sh);transition:background .16s,border-color .16s,color .16s,transform .16s}
+#tab-groups .group-batch-pill svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+#tab-groups .group-batch-pill:hover{border-color:var(--acc-border);color:var(--acc);background:var(--acc-soft)}
+#tab-groups .group-batch-pill:active{transform:scale(.97)}
+#tab-groups #gBatchToggle.sel{background:var(--acc-soft);border-color:var(--acc-border);color:var(--acc)}
+#tab-groups .group-panel{min-width:0}
+#tab-groups .group-filter{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;width:100%;padding:4px;margin:0 0 10px;border:1px solid var(--hair);border-radius:999px;background:var(--panel2);overflow:visible}
+#tab-groups .group-filter button{min-width:0;min-height:38px;padding:7px 6px;border:0;border-radius:999px;background:transparent;color:var(--sub);font-size:12px;font-weight:600;white-space:nowrap;box-shadow:none;transform:none}
+#tab-groups .group-filter button span{color:var(--dim);font-variant-numeric:tabular-nums;margin-left:3px;font-weight:500}
+#tab-groups .group-filter button.on{background:var(--panel);border-color:transparent;color:var(--acc);font-weight:750;box-shadow:0 2px 8px -3px rgba(0,0,0,.22),inset 0 0 0 1px var(--hair)}
+#tab-groups .group-filter button.on span{color:var(--acc);opacity:.78}
+#tab-groups .group-search{position:relative;margin:0 0 12px}
+#tab-groups .group-search input{width:100%;min-height:48px;padding:0 16px 0 42px;border-radius:999px;background:var(--panel);border:1px solid var(--hair);font-size:13px;color:var(--txt)}
+#tab-groups .group-search input:focus{border-color:var(--acc-border);box-shadow:0 0 0 3px var(--acc-soft)}
+#tab-groups .group-search svg{left:15px;right:auto;top:16px;width:16px;height:16px;stroke:var(--dim);fill:none;stroke-width:1.9;stroke-linecap:round}
+#tab-groups .group-list{background:var(--panel);border:1px solid var(--hair);border-radius:18px;overflow:hidden;box-shadow:var(--sh)}
+#tab-groups .group-row{display:flex;align-items:center;gap:11px;min-height:60px;padding:8px 12px;border-bottom:1px solid var(--hair);background:transparent;cursor:default}
+#tab-groups .group-row:last-child{border-bottom:0}
+#tab-groups .group-row:hover{background:var(--panel2)}
+#tab-groups .group-ava{flex:none;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:var(--acc-soft);color:var(--acc);font-size:15px;font-weight:750;line-height:1;border:1px solid var(--acc-border-soft)}
+#tab-groups .group-row .grow{min-width:0;flex:1}
+#tab-groups .group-name{font-size:14px;font-weight:650;line-height:1.3;color:var(--txt);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tab-groups .group-meta{font-size:11px;color:var(--dim);line-height:1.35;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tab-groups .group-switch{position:relative;flex:none;width:46px;height:28px;padding:0;border:1px solid var(--hair2);border-radius:999px;background:var(--panel2);cursor:pointer;transition:background .16s,border-color .16s}
+#tab-groups .group-switch i{position:absolute;left:3px;top:2px;width:22px;height:22px;border-radius:50%;background:var(--panel);box-shadow:0 1px 4px rgba(0,0,0,.22);transition:transform .18s ease,background .18s ease}
+#tab-groups .group-switch.on{background:var(--acc);border-color:var(--acc)}
+#tab-groups .group-switch.on i{transform:translateX(18px);background:#fff}
+#tab-groups .group-switch:active i{transform:scale(.92)}
+#tab-groups .group-switch.on:active i{transform:translateX(18px) scale(.92)}
+#tab-groups .group-row .group-check{display:flex;align-items:center;justify-content:center;width:24px;flex:none;margin:0;align-self:stretch}
+#tab-groups .group-row .group-check input{width:20px;height:20px;margin:0}
+#tab-groups .group-batchbar{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:8px;margin:0 0 10px;padding:8px;border:1px solid var(--hair);border-radius:14px;background:var(--panel)}
+#tab-groups .group-loading{margin-top:10px}
+@media(max-width:520px){
+  #tab-groups .groups-title{font-size:30px}
+  #tab-groups .groups-sub{font-size:11px}
+  #tab-groups .group-batch-pill{min-height:38px;padding:0 13px;font-size:12px}
+  #tab-groups .group-filter button{font-size:11.5px}
+}
+
+/* ---------- 关键词规则页：标签 + 两行信息 + 更多菜单 ---------- */
+#tab-rules .rules-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin:2px 2px 14px}
+#tab-rules .rules-heading{min-width:0}
+#tab-rules .rules-kicker{font-size:10px;font-weight:800;letter-spacing:1.4px;color:var(--acc);margin-bottom:2px}
+#tab-rules .rules-title{display:block;border:0;padding:0;margin:0;font-size:31px;line-height:1.05;font-weight:750;letter-spacing:-.035em;color:var(--txt)}
+#tab-rules .rules-sub{display:block;margin:7px 0 0;color:var(--sub);font-size:11.5px;line-height:1.45}
+#tab-rules .rule-add{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:3px;min-height:40px;margin-top:15px;padding:0 16px;border:1px solid var(--acc);border-radius:999px;background:var(--acc);color:var(--on-acc);font-size:13px;font-weight:700;white-space:nowrap;cursor:pointer;box-shadow:0 10px 22px -12px var(--acc);transition:filter .16s,transform .16s}
+#tab-rules .rule-add svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
+#tab-rules .rule-add:hover{filter:brightness(1.06)}
+#tab-rules .rule-add:active{transform:scale(.97)}
+#tab-rules .rule-list{display:grid;gap:12px;min-width:0}
+#tab-rules .rule-card{min-width:0;width:100%;background:var(--panel);border:1px solid var(--hair);border-radius:18px;padding:14px;box-shadow:var(--sh)}
+#tab-rules .rule-top{display:flex;align-items:flex-start;gap:10px}
+#tab-rules .rule-kws{display:flex;align-items:center;flex-wrap:wrap;gap:5px;min-width:0;flex:1}
+#tab-rules .rule-kw{display:inline-flex;align-items:center;max-width:100%;padding:4px 9px;border:1px solid var(--acc-border-soft);border-radius:999px;background:var(--acc-soft);color:var(--acc);font-size:11.5px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tab-rules .rule-kw.more{background:var(--panel2);color:var(--dim);border-color:var(--hair)}
+#tab-rules .rule-kw.regex{background:var(--violet-soft);color:var(--violet);border-color:transparent}
+#tab-rules .rule-kw.empty{background:var(--panel2);color:var(--dim);border-color:var(--hair)}
+#tab-rules .rule-card .switch{flex:none;margin-top:1px}
+#tab-rules .rule-act{display:flex;align-items:center;gap:8px;margin-top:12px;min-width:0}
+#tab-rules .rule-act-chip{flex:none;display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border:1px solid var(--hair);border-radius:999px;background:var(--panel2);color:var(--sub);font-size:11.5px;font-weight:600;white-space:nowrap}
+#tab-rules .rule-act-chip svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#tab-rules .rule-act-val{min-width:0;flex:1;color:var(--txt);font-size:12.5px;line-height:1.45;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tab-rules .rule-emoji{font-size:16px;vertical-align:-2px;margin-left:3px}
+#tab-rules .rule-scope{display:flex;align-items:center;gap:6px;margin-top:11px;min-width:0;overflow:hidden;color:var(--dim);font-size:11.5px;line-height:1.4}
+#tab-rules .rule-scope svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#tab-rules .rule-scope b{flex:none;color:var(--txt);font-size:12px;font-weight:650}
+#tab-rules .rule-scope span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#tab-rules .rule-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;padding-top:10px;border-top:1px solid var(--hair)}
+#tab-rules .rule-id{color:var(--dim);font-size:10.5px;font-variant-numeric:tabular-nums}
+#tab-rules .rule-tools{display:flex;align-items:center;gap:7px}
+#tab-rules .rule-tool{width:34px;height:34px;min-width:34px;min-height:34px;display:grid;place-items:center;padding:0;border:1px solid var(--hair);border-radius:50%;background:var(--panel);color:var(--sub);font-size:17px;font-weight:800;line-height:1;cursor:pointer;list-style:none}
+#tab-rules .rule-tool svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#tab-rules .rule-tool:hover{border-color:var(--acc-border);color:var(--acc);background:var(--acc-soft)}
+#tab-rules .rule-menu{position:relative}
+#tab-rules .rule-menu>summary::-webkit-details-marker{display:none}
+#tab-rules .rule-menu[open]>summary{border-color:var(--acc-border);color:var(--acc);background:var(--acc-soft)}
+#tab-rules .rule-menu-pop{position:absolute;right:0;top:calc(100% + 6px);z-index:50;min-width:128px;padding:6px;border:1px solid var(--hair2);border-radius:12px;background:var(--panel);box-shadow:var(--sh-lg)}
+#tab-rules .rule-menu-pop button{display:block;width:100%;min-height:38px;padding:8px 11px;border:0;border-radius:8px;background:transparent;color:var(--err);font-size:12px;text-align:left;white-space:nowrap;cursor:pointer}
+#tab-rules .rule-menu-pop button:hover{background:var(--err-soft)}
+#tab-rules .rule-quick{margin-top:18px}
+#tab-rules .rule-quick-label{color:var(--sub);font-size:12px;font-weight:600;margin:0 2px 9px}
+#tab-rules .rule-quick-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#tab-rules .rule-quick-card{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:94px;padding:12px 6px;border:1px dashed var(--hair2);border-radius:16px;background:transparent;color:var(--sub);font-size:12px;font-weight:600;cursor:pointer;transition:border-color .16s,background .16s,color .16s,transform .16s}
+#tab-rules .rule-quick-card svg{width:22px;height:22px;fill:none;stroke:var(--acc);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#tab-rules .rule-quick-card:hover{border-color:var(--acc-border);background:var(--acc-soft);color:var(--acc)}
+#tab-rules .rule-quick-card:active{transform:scale(.97)}
+#tab-rules .rule-empty{margin:0}
+@media(max-width:520px){
+  #tab-rules .rules-title{font-size:30px}
+  #tab-rules .rules-sub{font-size:11px}
+  #tab-rules .rule-add{min-height:38px;padding:0 13px;font-size:12.5px}
+  #tab-rules .rule-card{padding:12px;border-radius:16px}
+  #tab-rules .rule-kw{font-size:11.5px;padding:4px 10px}
+  #tab-rules .rule-act-val{font-size:12px}
+}
 </style>
 </head>
 <body>
@@ -3509,39 +3694,67 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
   </section>
 
   <section id="tab-groups">
-    <h2><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>监听群</h2>
-    <div class="sub">勾选要监听的群 · 群成员发了命中关键词的消息才会触发</div>
-    <div class="card fold open" id="groupListCard">
-      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.9"/></svg>群组</span><span class="cnt" id="gCnt">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
-      <div class="fold-b">
-        <div class="group-toolbar">
-          <div class="seg group-filter" id="gFilter" role="tablist" aria-label="群组筛选">
-            <button type="button" class="on" data-group-filter="all" onclick="setGroupView('all')">全部 <span id="gAllCnt">0</span></button>
-            <button type="button" data-group-filter="watched" onclick="setGroupView('watched')">已监听 <span id="gWatchedCnt">0</span></button>
-            <button type="button" data-group-filter="unwatched" onclick="setGroupView('unwatched')">未监听 <span id="gUnwatchedCnt">0</span></button>
-          </div>
-          <button class="ghost" type="button" id="gBatchToggle" onclick="toggleGroupBatch()">批量</button>
-        </div>
-        <div class="search">
-          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
-          <input type="search" placeholder="搜索群名或群 ID…" id="gSearch" oninput="onGroupSearch()">
-        </div>
-        <div class="group-batchbar hidden" id="gBatchBar">
-          <button class="ghost" type="button" id="gBatchSelectAll" onclick="selectAllVisibleGroups()">全选当前</button>
-          <button class="btn" type="button" id="gBatchAdd" onclick="batchAddSelectedGroups()" disabled>加入选中（0）</button>
-        </div>
-        <div style="margin-top:12px" id="gAll"></div>
-        <div class="empty hidden" id="gLoading">拉取群列表中...</div>
+    <div class="groups-head">
+      <div class="groups-heading">
+        <div class="groups-kicker">GROUPS</div>
+        <h2 class="groups-title">监听群</h2>
+        <p class="groups-sub">群成员发了命中关键词的消息才会触发</p>
       </div>
+      <button class="group-batch-pill" type="button" id="gBatchToggle" onclick="toggleGroupBatch()" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/></svg>
+        <span id="gBatchToggleText">批量</span>
+      </button>
+    </div>
+    <div class="group-panel" id="groupListCard">
+      <span id="gCnt" class="hidden">0</span>
+      <div class="seg group-filter" id="gFilter" role="tablist" aria-label="群组筛选">
+        <button type="button" class="on" data-group-filter="all" onclick="setGroupView('all')">全部 <span id="gAllCnt">0</span></button>
+        <button type="button" data-group-filter="watched" onclick="setGroupView('watched')">已监听 <span id="gWatchedCnt">0</span></button>
+        <button type="button" data-group-filter="unwatched" onclick="setGroupView('unwatched')">未监听 <span id="gUnwatchedCnt">0</span></button>
+      </div>
+      <div class="search group-search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
+        <input type="search" placeholder="搜索群名或群 ID…" id="gSearch" oninput="onGroupSearch()">
+      </div>
+      <div class="group-batchbar hidden" id="gBatchBar">
+        <button class="ghost" type="button" id="gBatchSelectAll" onclick="selectAllVisibleGroups()">全选当前</button>
+        <button class="btn" type="button" id="gBatchAdd" onclick="batchAddSelectedGroups()" disabled>加入选中（0）</button>
+      </div>
+      <div id="gAll" class="group-list"></div>
+      <div class="empty hidden group-loading" id="gLoading">拉取群列表中...</div>
     </div>
   </section>
 
   <!-- 规则 -->
   <section id="tab-rules">
-    <h2><svg viewBox="0 0 24 24"><path d="M9 11l3 3 8-8M21 12a9 9 0 1 1-9-9"/></svg>关键词规则</h2>
-    <div class="sub">命中即行动 · 回复文本 / 点表情 / 两者同时</div>
-    <div id="rList"></div>
-    <button class="btn addtask" onclick="openRuleForm()">＋ 添加规则</button>
+    <div class="rules-head">
+      <div class="rules-heading">
+        <div class="rules-kicker">RULES</div>
+        <h2 class="rules-title">关键词规则</h2>
+        <p class="rules-sub" id="ruleSummary">命中即行动 · 暂无规则，点右上角添加</p>
+      </div>
+      <button class="rule-add" type="button" onclick="quickAddRule('reply')">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>添加
+      </button>
+    </div>
+    <div id="rList" class="rule-list"></div>
+    <div class="rule-quick">
+      <div class="rule-quick-label">快速添加</div>
+      <div class="rule-quick-grid">
+        <button type="button" class="rule-quick-card" data-rule-quick="reply" onclick="quickAddRule('reply')">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/><path d="M8 9h8M8 13h5"/></svg>
+          <span>回复文本</span>
+        </button>
+        <button type="button" class="rule-quick-card" data-rule-quick="react" onclick="quickAddRule('react')">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01"/></svg>
+          <span>点表情</span>
+        </button>
+        <button type="button" class="rule-quick-card" data-rule-quick="both" onclick="quickAddRule('both')">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 9a4 4 0 0 1 4 4v1h2l3 2V6a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v1"/><path d="M3 12a4 4 0 0 1 4-4h7a4 4 0 0 1 4 4v5l3 2H7a4 4 0 0 1-4-4z"/><path d="M7 13h8M7 16h5"/></svg>
+          <span>回复 + 表情</span>
+        </button>
+      </div>
+    </div>
     <div class="autof" id="af-rule"><div class="autof-card"><div class="autof-head"><b>新增 / 编辑关键词规则</b><button class="ghost" type="button" onclick="closeRuleForm()">关闭</button></div>
 <label>关键词</label>
       <div class="flex">
@@ -3576,10 +3789,28 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 
   <!-- 日志 -->
   <section id="tab-logs">
-    <h2><svg viewBox="0 0 24 24"><path d="M1 8h22M4 16h10M8 4v16M16 4v16"/></svg>日志</h2>
-    <div class="sub">按类型分开 · 点一行展开完整记录</div>
-    <div class="card fold" id="personaCenter">
-      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl">执行与学习中心</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+    <div class="logs-head">
+      <div class="logs-heading">
+        <div class="logs-kicker">LOGS</div>
+        <h2 class="logs-title">日志</h2>
+        <p class="logs-sub">按类型分开 · 点一行展开完整记录</p>
+      </div>
+      <div class="logs-actions">
+        <button class="log-act" type="button" onclick="exportLogs()" aria-label="导出日志" title="导出 CSV">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>
+        </button>
+        <details class="log-menu-wrap">
+          <summary class="log-act" aria-label="更多日志操作" title="更多操作">···</summary>
+          <div class="log-menu">
+            <button type="button" onclick="this.closest('details').open=false;clearLogs(30)">清理 30 天前</button>
+            <button type="button" class="danger" onclick="this.closest('details').open=false;clearLogs(0)">清空全部日志</button>
+          </div>
+        </details>
+      </div>
+    </div>
+    <div class="log-entries">
+    <div class="card fold log-entry" id="personaCenter">
+      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-5 4 3 7-8"/><path d="M3 21h18"/></svg>执行与学习</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
         <div class="seg" id="personaTabs">
           <button type="button" onclick="loadPersona('runs')">执行时间线</button>
@@ -3594,7 +3825,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         <pre id="personaDetail" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:600px;overflow:auto"></pre>
       </div>
     </div>
-    <div class="card fold" id="actCenterCard">
+    <div class="card fold log-entry" id="actCenterCard">
       <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10.3 21a2 2 0 0 0 3.4 0"/></svg>活动中心</span><span class="act-badge hidden" id="actUnread" aria-label="未读活动">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
         <div class="seg act-tabs" id="actTabs" role="tablist" aria-label="活动筛选">
@@ -3606,14 +3837,10 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         <div class="act-foot"><span class="hint" id="actHint">最近需要处理的任务结果集中在这里</span><button class="ghost" type="button" id="actReadBtn" onclick="markActivityRead()">全部已读</button></div>
       </div>
     </div>
-    <div class="log-toolbar">
-      <div class="search">
-        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
-        <input type="text" placeholder="搜索群名 / 账号 / 影片 / 消息内容…" id="logQ" oninput="onLogSearch()">
-      </div>
-      <button class="ghost" onclick="clearLogs(30)">清理 30 天前</button>
-      <button class="danger" onclick="clearLogs(0)">清空全部日志</button>
-      <button class="ghost" type="button" onclick="exportLogs()">导出 CSV</button>
+    </div>
+    <div class="search log-search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
+      <input type="text" placeholder="搜索群名 / 账号 / 影片 / 消息内容…" id="logQ" oninput="onLogSearch()">
     </div>
     <div class="seg log-kinds" id="logSeg">
       <button class="on" data-k="reply" onclick="pickLogKind('reply')">回复</button>
@@ -5928,7 +6155,8 @@ function goTab(t){
   if(t==='settings'){renderTgCard();loadUpd(false);loadDockerRepair();loadGithubToken();loadPeople();enhanceNumberFields();loadSettingsHub()}
 }
 function foldToggle(el){
-  el.closest('.fold').classList.toggle('open');
+  const fold=el.closest('.fold'),open=fold.classList.toggle('open');
+  el.setAttribute('aria-expanded',open?'true':'false');
 }
 // ---------- 移动端设置分组入口 ----------
 let mSetDetailState=[], settingsProxyData=null;
@@ -13214,8 +13442,10 @@ function updateGroupCounts(){
 function renderGroupBatch(){
   if(!$('#gBatchBar'))return;
   $('#gBatchBar').classList.toggle('hidden',!groupBatch);
-  $('#gBatchToggle').classList.toggle('sel',groupBatch);
-  $('#gBatchToggle').textContent=groupBatch?'退出批量':'批量';
+  const toggle=$('#gBatchToggle');
+  toggle.classList.toggle('sel',groupBatch);
+  toggle.setAttribute('aria-pressed',groupBatch?'true':'false');
+  const toggleText=$('#gBatchToggleText');if(toggleText)toggleText.textContent=groupBatch?'退出批量':'批量';
   const visible=groupVisible().filter(g=>!g.watched);
   const selected=[...groupSelected].filter(id=>visible.some(g=>String(g.chat_id)===id));
   $('#gBatchAdd').disabled=!selected.length||groupBusy;
@@ -13223,15 +13453,26 @@ function renderGroupBatch(){
   $('#gBatchSelectAll').disabled=!visible.length||groupBusy;
   $('#gBatchSelectAll').textContent=selected.length===visible.length&&visible.length?'取消全选':'全选当前';
 }
+function groupInitial(g){
+  const text=String(g&&(g.name||g.chat_id)||'#').trim();
+  const ch=Array.from(text)[0]||'#';
+  return /[a-z]/i.test(ch)?ch.toUpperCase():ch;
+}
+function groupMemberText(value){
+  const n=Number(value);
+  if(!Number.isFinite(n)||n<=0)return '';
+  return n.toLocaleString('en-US')+' 成员';
+}
 function renderGroups(){
   updateGroupCounts();
   const q=String($('#gSearch')?.value||'').trim(), list=groupVisible();
   $('#gAll').innerHTML=list.length?list.map(g=>`
-    <div class="item group-row">
+    <div class="group-row${g.watched?' on':''}">
       ${groupBatch&&!g.watched?`<label class="group-check" title="选择这个群"><input type="checkbox" data-select-group="${esc(String(g.chat_id))}" ${groupSelected.has(String(g.chat_id))?'checked':''} aria-label="选择 ${esc(g.name||String(g.chat_id))}"></label>`:''}
-      <div class="grow"><div class="t">${esc(g.name||String(g.chat_id))}</div>
-      <div class="s mono">${esc(String(g.chat_id))}${g.members?' · '+esc(String(g.members))+' 成员':''}</div></div>
-      ${g.watched?'<span class="tag ok group-state">已监听</span><button class="ghost group-btn" data-remove-group="'+esc(String(g.chat_id))+'">取消</button>':'<button class="ghost group-btn" data-add-group="'+esc(String(g.chat_id))+'">加入监听</button>'}
+      <span class="group-ava" aria-hidden="true">${esc(groupInitial(g))}</span>
+      <div class="grow"><div class="group-name">${esc(g.name||String(g.chat_id))}</div>
+      ${groupMemberText(g.members)?'<div class="group-meta">'+esc(groupMemberText(g.members))+'</div>':''}</div>
+      <button type="button" class="group-switch${g.watched?' on':''}" role="switch" aria-checked="${g.watched?'true':'false'}" aria-label="${g.watched?'取消监听':'加入监听'} ${esc(g.name||String(g.chat_id))}" ${g.watched?('data-remove-group="'+esc(String(g.chat_id))+'"'):('data-add-group="'+esc(String(g.chat_id))+'"')}><i></i></button>
     </div>`).join(''):'<div class="empty empty-wf"><canvas class="wf-empty" aria-hidden="true"></canvas><span>'+esc(groupEmptyText(q))+'</span></div>';
   renderGroupBatch();
 }
@@ -13343,24 +13584,56 @@ function pickEmoji(el,e){
   if(actType==='react')$('#rValue').value=e;
 }
 let allRules=[];
+function ruleKeywordList(r){
+  return String(r.keywords||'').split(/[,，\n]/).map(x=>x.trim()).filter(Boolean);
+}
+function ruleScopeParts(r){
+  const ids=String(r.groups||'').split(/[,，]/).map(x=>x.trim()).filter(Boolean);
+  if(!ids.length)return {count:'全部',names:'所有监听群'};
+  const names=ids.map(id=>{const g=watchedGroups.find(x=>String(x.chat_id)===id);return g?g.name:id});
+  return {count:ids.length+' 个群',names:names.slice(0,3).join('、')+(ids.length>3?' 等 '+ids.length+' 个群':'')};
+}
+function ruleActionIcon(action){
+  if(action==='react')return '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01"/></svg>';
+  if(action==='both')return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 9a4 4 0 0 1 4 4v1h2l3 2V6a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v1"/><path d="M3 12a4 4 0 0 1 4-4h7a4 4 0 0 1 4 4v5l3 2H7a4 4 0 0 1-4-4z"/></svg>';
+  return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/><path d="M8 9h8M8 13h5"/></svg>';
+}
 async function loadRules(){
   const c=accountContext();
   try{
     const d=await api('/api/rules',{_account:c});if(!isCurrentAccount(c))return;
-    d.rules=(d.rules||[]).filter(r=>Number.isSafeInteger(r.id));allRules=d.rules;
+    d.rules=(d.rules||[]).filter(r=>Number.isSafeInteger(r.id)).sort((a,b)=>a.id-b.id);allRules=d.rules;
+    const enabled=d.rules.filter(r=>r.enabled).length;
+    const sum=$('#ruleSummary');
+    if(sum)sum.textContent=d.rules.length?('命中即行动 · '+d.rules.length+' 条规则，'+enabled+' 条启用'):'命中即行动 · 暂无规则，点右上角添加';
     $('#rList').innerHTML=d.rules.length?d.rules.map(r=>{
-      const val=r.action==='both'?(r.reaction?`${esc(r.value)} + ${esc(r.reaction)}`:esc(r.value)):(r.action==='react'?esc(r.reaction||r.value):esc(r.value));
-      return `<div class="item">
-        <div class="switch ${r.enabled?'on':''}" onclick="toggleRule(${r.id})"></div>
-        <div class="grow">
-          <div class="t">${esc(r.keywords)}${r.regex?' <span class="tag">正则</span>':''}</div>
-          <div class="s">#${r.id} · ${r.action==='react'?'点表情':r.action==='both'?'回复+表情':'回复文本'} · ${val}</div>
-          <div class="s">${esc(groupScopeText(r))}</div>
+      const kws=ruleKeywordList(r),shown=kws.slice(0,6);
+      const kwHtml=shown.map(k=>'<span class="rule-kw">'+esc(k)+'</span>').join('')+(kws.length>6?'<span class="rule-kw more">+'+Number(kws.length-6)+'</span>':'')+(r.regex?'<span class="rule-kw regex">正则</span>':'');
+      const label=r.action==='react'?'点表情':r.action==='both'?'回复 + 表情':'回复文本';
+      const val=r.action==='react'?esc(r.reaction||r.value):r.action==='both'?(esc(r.value)+(r.reaction?' <span class="rule-emoji">'+esc(r.reaction)+'</span>':'')):esc(r.value);
+      const scope=ruleScopeParts(r);
+      return `<div class="rule-card" data-rule-card="${r.id}">
+        <div class="rule-top">
+          <div class="rule-kws">${kwHtml||'<span class="rule-kw empty">未填关键词</span>'}</div>
+          <div class="switch ${r.enabled?'on':''}" role="switch" aria-checked="${r.enabled?'true':'false'}" aria-label="${r.enabled?'关闭':'开启'}规则 #${r.id}" onclick="toggleRule(${r.id})"></div>
         </div>
-        <button class="ghost" onclick="editRule(${r.id})">编辑</button>
-        <button class="danger" onclick="delRule(${r.id})">删除</button>
+        <div class="rule-act">
+          <span class="rule-act-chip">${ruleActionIcon(r.action)}${label}</span>
+          <span class="rule-act-val">${val||'—'}</span>
+        </div>
+        <div class="rule-scope"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg><b>${esc(scope.count)}</b><span>${esc(scope.names)}</span></div>
+        <div class="rule-foot">
+          <span class="rule-id">#${r.id}</span>
+          <div class="rule-tools">
+            <button type="button" class="rule-tool" onclick="editRule(${r.id})" aria-label="编辑规则 #${r.id}" title="编辑">${'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>'}</button>
+            <details class="rule-menu">
+              <summary class="rule-tool" aria-label="更多操作" title="更多">···</summary>
+              <div class="rule-menu-pop"><button type="button" class="danger" onclick="this.closest('details').open=false;delRule(${r.id})">删除规则</button></div>
+            </details>
+          </div>
+        </div>
       </div>`;
-    }).join(''):'<div class="empty">还没有关键词规则,在下方添加第一条</div>';
+    }).join(''):'<div class="empty rule-empty">还没有关键词规则，点右上角「添加」或下面的快速添加入口</div>';
   }catch(e){toast(e.message,1)}
 }
 let ruleGroupSel=new Set();
@@ -13398,6 +13671,14 @@ function openRuleForm(){
   if(!el)return;
   ruleEditAccount=accountContext();el.classList.add('show');document.body.style.overflow='hidden';
 }
+function quickAddRule(action){
+  openRuleForm();
+  pickAction(['reply','react','both'].includes(action)?action:'reply');
+}
+document.addEventListener('click',e=>{
+  if(e.target.closest('.rule-menu'))return;
+  document.querySelectorAll('.rule-menu[open]').forEach(d=>{d.open=false});
+});
 function closeRuleForm(){
   const el=document.getElementById('af-rule');
   if(el)el.classList.remove('show');
@@ -13520,6 +13801,33 @@ async function resolveAnomaly(id,action,c=accountContext()){
 }
 let logOpenIds=new Set();
 let logTraceCache=new Map();
+let logRenderDate='';
+const LOG_WEEK=['周日','周一','周二','周三','周四','周五','周六'];
+function logDayInfo(ts){
+  const d=new Date(Number(ts)*1000);
+  if(!Number.isFinite(d.getTime()))return {key:'unknown',label:'日期未知'};
+  const y=d.getFullYear(),m=d.getMonth(),day=d.getDate();
+  const now=new Date(),today=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+  const diff=Math.round((today-new Date(y,m,day))/86400000);
+  const label=diff===0?'今天':diff===1?'昨天':((m+1)+'/'+day+' · '+LOG_WEEK[d.getDay()]);
+  return {key:y+'-'+String(m+1).padStart(2,'0')+'-'+String(day).padStart(2,'0'),label};
+}
+function logTags(h,title){
+  const d=h.detail||{},out=[],seen=new Set();
+  const add=v=>{
+    if(v===undefined||v===null||typeof v==='object')return;
+    let text=String(v).replace(/\s+/g,' ').trim();
+    if(!text||text==='—'||text==='undefined'||text==='null')return;
+    if(title&&title.includes(text))return;
+    if(text.length>18)text=text.slice(0,17)+'…';
+    if(seen.has(text))return;
+    seen.add(text);out.push(text);
+  };
+  add(d.bot);add(d.account);add(d.sender);add(d.site);add(d.item);add(d.rule);add(d.group);
+  if(d.cf)add('MiniApp');
+  if(h.action==='game')add(d.answer);
+  return out.slice(0,4);
+}
 function flockTraceMarkup(id){const entry=logTraceCache.get(String(id)),open=entry?.open,loading=entry?.loading;return '<button type="button" class="ghost" aria-expanded="'+String(!!open)+'" '+(loading?'disabled ':'')+'onclick="event.stopPropagation();loadFlockTrace('+Number(id)+')">'+(loading?'正在加载引用…':open?'收起引用明细':'查看本次引用明细')+'</button>'+(open&&!loading?'<pre class="trace-body">'+esc(entry.text)+'</pre>':'')}
 function rememberFlockTraceScroll(){document.querySelectorAll('[data-flock-trace]').forEach(node=>{const entry=logTraceCache.get(node.dataset.flockTrace),pre=node.querySelector('.trace-body');if(entry&&pre)entry.scrollTop=pre.scrollTop})}
 function restoreFlockTraceScroll(){document.querySelectorAll('[data-flock-trace]').forEach(node=>{const entry=logTraceCache.get(node.dataset.flockTrace),pre=node.querySelector('.trace-body');if(entry&&pre)pre.scrollTop=entry.scrollTop||0})}
@@ -13680,9 +13988,13 @@ function logRow(h){
   }
   if(pending){add('待确认原因',d.reason||d.error||'等待最终回复超时，结果仍未知');if(h.action==='signin')add('后续','本日不自动重发，请先核对机器人实际结果。');if(h.action==='scheduled_register')add('后续',d.test_only?'测试未改变正式计划，请核对机器人实际结果。':'一次性任务已停用，请核对机器人实际结果。');if(h.action==='link_register')add('后续','链接抢注已停止，不会自动重发，请核对机器人实际结果。')}
   const logId=logStableId(h),open=logOpenIds.has(logId)?' open':'';
-  return '<div class="logitem'+open+'" data-log-id="'+esc(logId)+'">'+
+  const day=logDayInfo(h.ts),dateHead=day.key!==logRenderDate?('<div class="log-date" data-date="'+esc(day.key)+'"><span>'+esc(day.label)+'</span></div>'):'';
+  logRenderDate=day.key;
+  const tags=logTags(h,title);
+  return dateHead+'<div class="logitem '+ok+open+'" data-log-id="'+esc(logId)+'">'+
     '<div class="logrow"><span class="st '+ok+'">'+(pending?'待确认':ok==='ok'?'成功':(ok==='no'?'失败':'记录'))+'</span>'+
     '<span class="t">'+esc(title)+'</span><span class="tm">'+fmt(h.ts)+'</span></div>'+
+    (tags.length?'<div class="log-tags">'+tags.map(t=>'<span title="'+esc(t)+'">'+esc(t)+'</span>').join('')+'</div>':'')+
     '<div class="logdetail">'+logSummary(h,ok)+logSteps(steps,ok)+'</div></div>';
 }
 let logQ='', logQtimer=null;
@@ -13712,6 +14024,8 @@ async function loadMoreLogs(){
     const box=$('#logList');
     rememberFlockTraceScroll();
     // 追加而不是重写整个列表：已展开的详情、内部滚动位置和页面滚动都不会被重置。
+    const dateNodes=box.querySelectorAll('.log-date'),lastDate=dateNodes.length?dateNodes[dateNodes.length-1].dataset.date:'';
+    logRenderDate=lastDate||'';
     const moreHtml=hits.map(logRow).join('');
     if(typeof box.insertAdjacentHTML==='function')box.insertAdjacentHTML('beforeend',moreHtml);else box.innerHTML+=moreHtml;
     restoreFlockTraceScroll();
@@ -13724,6 +14038,10 @@ function exportLogs(){
   const link=document.createElement('a');link.href=url;link.download='tg-persona-logs.csv';
   document.body.appendChild(link);link.click();link.remove();
 }
+document.addEventListener('click',e=>{
+  if(e.target.closest('.log-menu-wrap'))return;
+  document.querySelectorAll('.log-menu-wrap[open]').forEach(d=>{d.open=false});
+});
 async function loadGameLogsPage(){
   const c=accountContext(),q=logQ;
   let d={items:[],stats:{}};
@@ -13773,6 +14091,7 @@ async function loadLogs(){
     for(const id of [...logOpenIds])if(!visible.has(id))logOpenIds.delete(id);
     for(const id of logTraceCache.keys())if(!visible.has(id))logTraceCache.delete(id);
     rememberFlockTraceScroll();
+    logRenderDate='';
     box.innerHTML=hits.length||retained.length?hits.map(logRow).join('')+retained.map(item=>item.outerHTML).join(''):('<div class="empty empty-wf"><canvas class="wf-empty" aria-hidden="true"></canvas><span>'+(logQ?'没有匹配「'+esc(logQ)+'」的记录':'这一类还没有记录')+'</span></div>');
     restoreFlockTraceScroll();
     box.onclick=e=>{
@@ -14485,37 +14804,42 @@ function kaHudSync(live){
   else if(mq.addListener)mq.addListener(sync);
 })();
 </script>
-<div class="ops-modal hidden" id="opsAiModal" role="dialog" aria-modal="true" aria-labelledby="opsAiTitle">
+<dialog class="ops-modal" id="opsAiModal" aria-labelledby="opsAiTitle" aria-describedby="opsHeadSub" onclose="window.opsCloseState&&window.opsCloseState()">
   <div class="ops-shell">
     <div class="ops-head">
-      <div>
+      <div class="ops-head-copy">
         <div class="ops-title" id="opsAiTitle">问问AI <span class="ops-badge" id="opsModeBadge">问答</span></div>
         <div class="ops-sub" id="opsHeadSub">只读诊断 · 不安装依赖</div>
       </div>
       <div class="ops-spacer"></div>
-      <button class="ops-iconbtn" type="button" title="新对话" onclick="opsNewChat()">＋</button>
-      <button class="ops-iconbtn" type="button" title="导出诊断日志" onclick="exportDiagnostics()">⇩</button>
-      <button class="ops-iconbtn" type="button" title="关闭" onclick="closeOpsAi()">×</button>
+      <button class="ops-iconbtn" type="button" title="新对话" aria-label="新对话" onclick="opsNewChat()">＋</button>
+      <button class="ops-iconbtn" type="button" title="导出诊断日志" aria-label="导出诊断日志" onclick="exportDiagnostics()">⇩</button>
+      <button class="ops-iconbtn ops-close" type="button" title="关闭" aria-label="关闭问问AI" onclick="closeOpsAi()">×</button>
     </div>
     <div class="ops-modes">
       <button class="ops-mode on" type="button" data-ops-mode="base" onclick="opsSetMode('base')">问答</button>
       <button class="ops-mode" type="button" data-ops-mode="plus" onclick="opsSetMode('plus')">巡检</button>
       <button class="ops-mode" type="button" data-ops-mode="pro" onclick="opsSetMode('pro')">代维</button>
-      <button class="ops-mode" type="button" onclick="opsToggleTools()">配置</button>
+      <button class="ops-mode" type="button" id="opsConfigBtn" aria-expanded="false" aria-controls="opsTools" onclick="opsToggleTools()">配置</button>
       <span class="ops-mode-note" id="opsModeNote">只读诊断</span>
     </div>
     <div class="ops-tools" id="opsTools">
       <div class="hint" id="opsPlusHint">巡检：按需安装 psutil（约 2–5MB 磁盘、额外内存 &lt;10MB），AI 可执行只读诊断命令（free / df / tail / journalctl / docker logs 等）。问答不装依赖，额外内存约 0。</div>
       <div class="ops-tool-row"><button class="ghost" type="button" onclick="opsInstallPlus()">安装/检查巡检依赖</button><span class="hint" id="opsPlusState"></span></div>
-      <div class="ops-tool-grid" style="margin-top:10px">
-        <div><label for="opsProUrl">opencode 地址</label><input id="opsProUrl" type="url" placeholder="http://127.0.0.1:4096"></div>
-        <div><label for="opsProUser">用户名</label><input id="opsProUser" type="text" placeholder="opencode"></div>
-        <div><label for="opsProPass">密码（留空沿用）</label><input id="opsProPass" type="password" autocomplete="new-password" placeholder="不填表示不修改"></div>
-        <div><label for="opsProModel">模型</label><input id="opsProModel" type="text" placeholder="opencode/deepseek-v4.1-flash-free"></div>
-        <div><label for="opsProAgent">agent（可选）</label><input id="opsProAgent" type="text" placeholder="build"></div>
-      </div>
-      <div class="ops-tool-row"><button class="btn" type="button" onclick="opsSavePro()">保存代维配置</button><button class="ghost" type="button" onclick="opsTestPro()">测试连接</button><span class="hint" id="opsProState"></span></div>
-      <div class="hint" style="margin-top:8px">代维只负责连接，不在面板里安装大文件。opencode 需要先在 VPS 上启动 HTTP 服务；实测常驻内存约 500MB、安装包约 205MB，数据目录会随对话增长，建议至少预留 2GB 内存和 2GB 磁盘。密码只保存在服务端，不回显。</div>
+      <details class="ops-pro" id="opsProBox">
+        <summary><span>代维 opencode 连接设置</span><span class="ops-pro-state" id="opsProBadge">未连接</span></summary>
+        <div class="ops-pro-body">
+          <div class="ops-tool-grid" style="margin-top:10px">
+            <div><label for="opsProUrl">opencode 地址</label><input id="opsProUrl" type="url" placeholder="http://127.0.0.1:4096"></div>
+            <div><label for="opsProUser">用户名</label><input id="opsProUser" type="text" placeholder="opencode"></div>
+            <div><label for="opsProPass">密码（留空沿用）</label><input id="opsProPass" type="password" autocomplete="new-password" placeholder="不填表示不修改"></div>
+            <div><label for="opsProModel">模型</label><input id="opsProModel" type="text" placeholder="opencode/deepseek-v4.1-flash-free"></div>
+            <div><label for="opsProAgent">agent（可选）</label><input id="opsProAgent" type="text" placeholder="build"></div>
+          </div>
+          <div class="ops-tool-row"><button class="btn" type="button" onclick="opsSavePro()">保存代维配置</button><button class="ghost" type="button" onclick="opsTestPro()">测试连接</button><span class="hint" id="opsProState"></span></div>
+          <div class="hint" style="margin-top:8px">代维只负责连接，不在面板里安装大文件。opencode 需要先在 VPS 上启动 HTTP 服务；实测常驻内存约 500MB、安装包约 205MB，数据目录会随对话增长，建议至少预留 2GB 内存和 2GB 磁盘。密码只保存在服务端，不回显。</div>
+        </div>
+      </details>
     </div>
     <div class="ops-msgs" id="opsMessages"></div>
     <div class="ops-compose">
@@ -14527,10 +14851,10 @@ function kaHudSync(live){
       </div>
     </div>
   </div>
-</div>
+</dialog>
 <script>
 (function(){
-  const S={open:false,chatId:'',mode:'base',messages:[],config:null,busy:false,started:false};
+  const S={open:false,chatId:'',mode:'base',messages:[],config:null,busy:false,started:false,lastFocus:null};
   const $=id=>document.getElementById(id);
   function esc(t){return String(t==null?'':t)}
   function badge(mode){return mode==='pro'?'代维':mode==='plus'?'巡检':'问答'}
@@ -14572,6 +14896,7 @@ function kaHudSync(live){
       const d=await api('/api/ai/ops');S.config=d.config||{};
       S.mode=S.config.mode||'base';
       const pro=S.config.pro||{};
+      if($('opsProBadge')){$('opsProBadge').textContent=pro.ready?'已连接':'未连接';$('opsProBadge').className='ops-pro-state '+(pro.ready?'ok':'')}
       if($('opsProUrl'))$('opsProUrl').value=pro.url||'';
       if($('opsProUser'))$('opsProUser').value=pro.user||'';
       if($('opsProModel'))$('opsProModel').value=pro.model||'';
@@ -14582,6 +14907,8 @@ function kaHudSync(live){
       if($('opsPlusState'))$('opsPlusState').textContent=ps.ready?'已就绪':'未安装（点左侧按钮）';
       if($('opsPlusState'))$('opsPlusState').className='hint '+(ps.ready?'ok':'');
       opsSetMode(S.mode,true);
+      if(S.mode==='plus'&&!ps.ready)setStatus('巡检依赖未安装，点「配置」安装 psutil');
+      if(S.mode==='pro'&&!pro.ready)setStatus('代维未连接 opencode，点「配置」填写地址并测试连接');
       const last=(d.chats||[])[0];
       if(!S.started&&last){S.started=true;await opsLoadChat(last.id)}
       else if(!S.messages.length)renderEmpty();
@@ -14595,16 +14922,49 @@ function kaHudSync(live){
       opsSetMode(S.mode,true);renderMessages();
     }catch(e){S.chatId='';S.messages=[];renderMessages()}
   }
+  function opsCloseState(){
+    const m=$('opsAiModal');if(m&&m.open)return;
+    S.open=false;document.documentElement.classList.remove('ops-lock');document.body.style.overflow='';
+    const t=$('opsTools');if(t)t.classList.remove('show');
+    const sh=document.querySelector('#opsAiModal .ops-shell');if(sh)sh.classList.remove('configuring');
+    const b=$('opsConfigBtn');if(b)b.setAttribute('aria-expanded','false');
+    const box=$('opsProBox');if(box)box.open=false;
+    const back=S.lastFocus;S.lastFocus=null;
+    if(back&&typeof back.focus==='function')try{back.focus({preventScroll:true})}catch(e){}
+  }
+  window.opsCloseState=opsCloseState;
   window.openOpsAi=function(){
     const m=$('opsAiModal');if(!m)return;
-    m.classList.remove('hidden');S.open=true;document.body.style.overflow='hidden';
+    S.lastFocus=document.activeElement;
+    if(typeof m.showModal==='function'&&!m.open){m.showModal()}
+    else{m.setAttribute('open','');m.classList.remove('hidden')}
+    S.open=true;document.documentElement.classList.add('ops-lock');
     loadConfig();setTimeout(()=>{const i=$('opsInput');if(i)i.focus()},80);
   };
   window.closeOpsAi=function(){
-    const m=$('opsAiModal');if(m)m.classList.add('hidden');S.open=false;document.body.style.overflow='';
+    const m=$('opsAiModal');if(!m)return;
+    if(typeof m.close==='function'&&m.open){m.close();opsCloseState()}
+    else{m.removeAttribute('open');m.classList.add('hidden');opsCloseState()}
   };
   window.opsSetMode=function(mode,quiet){
     if(!['base','plus','pro'].includes(mode))mode='base';
+    if(!quiet&&S.config){
+      if(mode==='plus'&&!(S.config.plus&&S.config.plus.ready)){
+        toast('巡检依赖未安装，请先在「配置」里安装 psutil',1);
+        setStatus('巡检依赖未安装，点「安装/检查巡检依赖」');
+        opsToggleTools(true);
+        const box=$('opsProBox');if(box)box.open=false;
+        return;
+      }
+      if(mode==='pro'&&!(S.config.pro&&S.config.pro.ready)){
+        toast('代维未连接 opencode，请先在「配置」里填写地址并测试连接',1);
+        setStatus('代维未连接 opencode，请先点「测试连接」');
+        opsToggleTools(true);
+        const box=$('opsProBox');if(box)box.open=true;
+        const u=$('opsProUrl');if(u)setTimeout(()=>u.focus(),80);
+        return;
+      }
+    }
     S.mode=mode;
     document.querySelectorAll('[data-ops-mode]').forEach(b=>b.classList.toggle('on',b.dataset.opsMode===mode));
     if($('opsModeBadge'))$('opsModeBadge').textContent=badge(mode);
@@ -14616,8 +14976,14 @@ function kaHudSync(live){
   async function saveMode(mode){
     try{await api('/api/ai/ops/config',{method:'POST',body:JSON.stringify({mode:mode})})}catch(e){setStatus('模式保存失败：'+e.message)}
   }
-  window.opsToggleTools=function(){
-    const t=$('opsTools');if(t)t.classList.toggle('show');
+  window.opsToggleTools=function(force){
+    const t=$('opsTools');if(!t)return;
+    const open=typeof force==='boolean'?force:!t.classList.contains('show');
+    if(open&&typeof force!=='boolean'){const box=$('opsProBox');if(box)box.open=false}
+    t.classList.toggle('show',open);
+    const sh=document.querySelector('#opsAiModal .ops-shell');if(sh)sh.classList.toggle('configuring',open);
+    const b=$('opsConfigBtn');if(b)b.setAttribute('aria-expanded',open?'true':'false');
+    if(open)t.scrollTop=0;
   };
   window.opsUseExample=function(btn){
     const i=$('opsInput');if(!i)return;i.value=btn.textContent;i.focus();
@@ -14652,13 +15018,13 @@ function kaHudSync(live){
     const pro={url:($('opsProUrl')||{}).value||'',user:($('opsProUser')||{}).value||'',
       password:($('opsProPass')||{}).value||'',model:($('opsProModel')||{}).value||'',
       agent:($('opsProAgent')||{}).value||'',directory:'/'};
-    try{await api('/api/ai/ops/config',{method:'POST',body:JSON.stringify({pro:pro})});if($('opsProPass'))$('opsProPass').value='';if($('opsProState'))$('opsProState').textContent='已保存';toast&&toast('代维配置已保存')}
+    try{await api('/api/ai/ops/config',{method:'POST',body:JSON.stringify({pro:pro})});if($('opsProPass'))$('opsProPass').value='';if(S.config)S.config.pro={...(S.config.pro||{}),ready:false};if($('opsProBadge')){$('opsProBadge').textContent='未连接';$('opsProBadge').className='ops-pro-state'};if($('opsProState'))$('opsProState').textContent='已保存，请测试连接';toast&&toast('代维配置已保存，请测试连接')}
     catch(e){if($('opsProState'))$('opsProState').textContent='保存失败：'+e.message}
   };
   window.opsTestPro=async function(){
     if($('opsProState'))$('opsProState').textContent='测试中…';
-    try{const d=await api('/api/ai/ops/pro/test',{method:'POST'});if($('opsProState'))$('opsProState').textContent=d.ok?('连接成功 · '+d.sessions+' 个会话'):('失败：'+d.error)}
-    catch(e){if($('opsProState'))$('opsProState').textContent='失败：'+e.message}
+    try{const d=await api('/api/ai/ops/pro/test',{method:'POST'});if(S.config)S.config.pro={...(S.config.pro||{}),ready:!!d.ok};if($('opsProBadge')){$('opsProBadge').textContent=d.ok?'已连接':'未连接';$('opsProBadge').className='ops-pro-state '+(d.ok?'ok':'')};if($('opsProState'))$('opsProState').textContent=d.ok?('连接成功 · '+d.sessions+' 个会话'):('失败：'+d.error);if(d.ok)toast&&toast('opencode 已连接')}
+    catch(e){if(S.config)S.config.pro={...(S.config.pro||{}),ready:false};if($('opsProBadge')){$('opsProBadge').textContent='未连接';$('opsProBadge').className='ops-pro-state'};if($('opsProState'))$('opsProState').textContent='失败：'+e.message}
   };
   window.opsInstallPlus=async function(){
     if($('opsPlusState'))$('opsPlusState').textContent='安装中…';
@@ -14672,6 +15038,11 @@ function kaHudSync(live){
     try{const d=await api('/api/diagnostics/tail?lines=160');pre.textContent=(d.runtime||'（暂无运行日志）')+'\n\n--- 结构化事件 ---\n'+(d.events||[]).slice(-40).map(x=>JSON.stringify(x)).join('\n')}
     catch(e){pre.textContent='读取失败：'+e.message}
   };
+  const opsModal=$('opsAiModal');
+  if(opsModal){
+    opsModal.addEventListener('close',opsCloseState);
+    opsModal.addEventListener('click',function(e){if(e.target===opsModal)closeOpsAi()});
+  }
   document.addEventListener('keydown',function(e){if(e.key==='Escape'&&S.open&&!e.isComposing)closeOpsAi()});
 })();
 </script>

@@ -193,6 +193,7 @@ class OpsService:
                 "url": str(self.root_get("ops_pro_url", "http://127.0.0.1:4096") or "http://127.0.0.1:4096"),
                 "user": str(self.root_get("ops_pro_user", "opencode") or "opencode"),
                 "password_present": bool(pro_pw),
+                "ready": str(self.root_get("ops_pro_ok", "") or "") == "1",
                 "model": str(self.root_get("ops_pro_model", "opencode/deepseek-v4.1-flash-free") or ""),
                 "agent": str(self.root_get("ops_pro_agent", "") or ""),
                 "directory": str(self.root_get("ops_pro_directory", "/") or "/"),
@@ -226,6 +227,7 @@ class OpsService:
                                       ("ops_pro_directory", "directory", 500)):
                 if field in pro:
                     self.root_set(key, str(pro.get(field) or "").strip()[:limit])
+            self.root_set("ops_pro_ok", "0")
         return self.config()
 
     def _json_state(self, path: Path):
@@ -512,8 +514,13 @@ class OpsService:
             raise RuntimeError("连不上 opencode：%s" % error.reason)
 
     def pro_test(self):
-        data = self._opencode("GET", "/session", timeout=15)
+        try:
+            data = self._opencode("GET", "/session", timeout=15)
+        except Exception:
+            self.root_set("ops_pro_ok", "0")
+            raise
         count = len(data) if isinstance(data, list) else 0
+        self.root_set("ops_pro_ok", "1")
         return {"ok": True, "sessions": count, "url": self._pro_cfg()["url"]}
 
     async def _pro(self, account_id, question, data, pro_session, chat_id):

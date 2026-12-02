@@ -325,9 +325,11 @@ AI 风格学习的记忆蒸馏默认 1600 Token，截断时用 3 倍预算重试
 
 面板内已写明大致资源占用，回答容量问题时以这里为准：问答复用面板进程，额外内存约 0；巡检 psutil 额外内存 <10MB、磁盘约 2–5MB；代维的面板侧约 0，但 opencode 是独立进程，实测常驻约 500MB 内存、安装包约 205MB，数据目录起步几十 MB，长期使用可达 GB 级（实测 2.3GB），建议至少预留 2GB 内存和 2GB 磁盘。日志轮转上限约 60MB（runtime 30MB + diagnostic 32MB），会话快照按账号数 × session 大小 × 最多 8 份另计。
 
+设置 →「账号与 AI」→「问问AI」的配置入口使用原生顶层 `dialog`，背景页面锁定且不可滚动；「配置」里 opencode 连接设置默认折叠，点标题才展开。未安装巡检依赖时点「巡检」会提示先安装 psutil；代维未通过连接测试时点「代维」会提示先测试连接，并自动展开 opencode 配置。`GET /api/ai/ops` 的 `pro.ready` 只反映最近一次成功测试，保存代维配置会重置为 false，需重新测试。
+
 接口：
 
-- `GET /api/ai/ops`：工作方式、巡检依赖状态、代维配置（密码只回 `password_present`）、最近对话。
+- `GET /api/ai/ops`：工作方式、巡检依赖状态、代维配置（密码只回 `password_present`，`pro.ready` 为最近一次连接测试结果）、最近对话。
 - `POST /api/ai/ops/chat`：`{chat_id?, message, mode}`，`mode` 为 `base/plus/pro`（分别对应问答/巡检/代维，兼容旧值），返回 `answer`、`chat_id`、`steps` 和本次快照摘要。
 - `POST /api/ai/ops/config`：保存默认工作方式和代维配置；空密码表示沿用。
 - `POST /api/ai/ops/deps/install`：后台安装巡检依赖，状态写入 `data/ops-deps.json`。
