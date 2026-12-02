@@ -318,7 +318,9 @@ async function test(name,fn){
     assert(html.includes('data-dock-card="classic"')&&html.includes('data-dock-card="hover"')&&html.includes('data-dock-card="compact"')&&html.includes('data-dock-card="float"'));
     assert(html.includes("dataset.dock=(_d==='compact'||_d==='float'||_d==='hover')?_d:'classic'"),'首屏要先恢复上次选择，避免闪烁');
     assert(html.includes('html[data-dock="compact"] .tabbar')&&html.includes('html[data-dock="float"] .tabbar')&&html.includes('html[data-dock="hover"] .tabbar'));
+    assert(html.includes('flex:0 0 clamp(96px,28vw,112px)'),'浮岛当前项胶囊要收窄，不能挤占其他图标');
     assert(html.includes('.tb-label')&&html.includes("function applyDock(")&&html.includes('ui_dock:d'));
+    assert(html.includes('LiquidNav.hide()')&&html.includes("bar.classList.remove('liquid-on','liquid-paint','liquid-drag')"),'切换底栏要清掉液态残留，避免背景变透明');
     assert(html.includes('ops-typing-bubble')&&html.includes('ops-caret')&&html.includes("wrap.id='opsTyping'"),'bot 思考时要有竖条动画占位');
     assert(html.includes("document.addEventListener('pointerdown'")&&html.includes('i.blur()'));
     assert(html.includes('opsInputEl.focus({preventScroll:true})'));

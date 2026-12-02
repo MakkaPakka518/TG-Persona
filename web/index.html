@@ -1158,16 +1158,16 @@ input[aria-invalid="true"]{border-color:var(--err)!important;box-shadow:0 0 0 3p
   html[data-dock="compact"] .tb-ic svg{width:19px;height:19px}
 
   html[data-dock="float"] .tabbar{left:50%;right:auto;bottom:calc(10px + env(safe-area-inset-bottom));width:calc(100% - 24px);max-width:560px;transform:translateX(-50%);padding:6px 7px;border:1px solid var(--acc-border-strong);border-top:1px solid var(--acc-border-strong);border-radius:26px;background:var(--tabbar-float);box-shadow:0 16px 38px -18px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.09);backdrop-filter:saturate(150%) blur(18px);-webkit-backdrop-filter:saturate(150%) blur(18px)}
-  html[data-dock="float"] .tabbar .tb{flex:0 0 auto;min-width:42px;flex-direction:row;gap:5px;padding:8px 9px;border-radius:19px;font-size:12px;font-weight:600;color:var(--dim);transition:flex .22s ease,padding .22s ease,background .2s ease,color .15s ease}
+  html[data-dock="float"] .tabbar .tb{flex:1 1 0;min-width:0;flex-direction:row;justify-content:center;gap:5px;padding:8px 4px;border-radius:19px;font-size:12px;font-weight:600;color:var(--dim);transition:flex .22s ease,padding .22s ease,background .2s ease,color .15s ease}
   html[data-dock="float"] .tabbar .tb .tb-label{display:none}
-  html[data-dock="float"] .tabbar .tb.act{flex:1;justify-content:center;padding:8px 12px;background:var(--acc-soft);color:var(--acc)}
+  html[data-dock="float"] .tabbar .tb.act{flex:0 0 clamp(96px,28vw,112px);justify-content:center;padding:8px 10px;background:var(--acc-soft);color:var(--acc)}
   html[data-dock="float"] .tabbar .tb.act .tb-label{display:inline;white-space:nowrap}
   html[data-dock="float"] .tabbar .tb.act .tb-ic{background:transparent;box-shadow:none}
   html[data-dock="float"] .tb-ic{width:27px;height:24px}
   html[data-dock="float"] .tb-ic svg{width:20px;height:20px}
   html[data-dock="float"] main{padding-bottom:calc(108px + env(safe-area-inset-bottom))}
   html[data-dock="compact"] main{padding-bottom:calc(88px + env(safe-area-inset-bottom))}
-  html[data-dock="float"] .tabbar-liquid,html[data-dock="compact"] .tabbar-liquid{display:none}
+  html[data-dock="hover"] .tabbar-liquid,html[data-dock="float"] .tabbar-liquid,html[data-dock="compact"] .tabbar-liquid{display:none}
 }
 
 /* ---------- 主题色：苍绿 / 墨纸 / 罐景 ---------- */
@@ -11129,8 +11129,12 @@ function applyDock(value,persist){
   try{localStorage.setItem('tgp_dock',d)}catch(e){}
   renderDockChoice();
   if(typeof LiquidNav!=='undefined'){
-    if(d==='classic')LiquidNav.init();
-    if(LiquidNav.state&&LiquidNav.state.bar)LiquidNav.refresh();
+    if(d==='classic'){
+      LiquidNav.init();
+      if(LiquidNav.state&&LiquidNav.state.bar)LiquidNav.refresh();
+    }else{
+      LiquidNav.hide();
+    }
   }
   if(persist){try{api('/api/settings',{method:'POST',body:JSON.stringify({ui_dock:d})}).catch(()=>{})}catch(e){}}
 }
@@ -11562,12 +11566,25 @@ const FS=[
     }
   }
   function liqGuard(e){if(S.suppress){e.stopPropagation();e.preventDefault();S.suppress=false}}
+  function liqShow(){
+    if(!S.bar||!S.gl)return;
+    if(S.cv)S.cv.style.display='';
+    S.bar.classList.add('liquid-on');
+    liqSize();liqSurface();S.bar.classList.add('liquid-paint');liqRender();
+  }
+  function liqHide(){
+    const bar=S.bar||document.querySelector('.tabbar');
+    if(bar)bar.classList.remove('liquid-on','liquid-paint','liquid-drag');
+    if(S.cv)S.cv.style.display='none';
+    if(S.raf){try{cancelAnimationFrame(S.raf)}catch(e){}}
+    S.raf=0;S.engaged=false;S.down=false;S.stretch=0;
+  }
   function liqInit(){
     try{
-      if(S.bar)return;
-      if(currentDockName()!=='classic')return;
+      if(currentDockName()!=='classic'){liqHide();return}
       if(!window.matchMedia||!matchMedia('(max-width:759px)').matches)return;
-      if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+      if(matchMedia('(prefers-reduced-motion: reduce)').matches){liqHide();return}
+      if(S.bar){liqShow();return}
       const bar=document.querySelector('.tabbar');if(!bar)return;
       const cv=document.createElement('canvas');cv.className='tabbar-liquid';
       bar.classList.add('liquid-on');bar.appendChild(cv);
@@ -11590,7 +11607,7 @@ const FS=[
     if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',liqInit,{once:true});else liqInit();
   }
   function liqRefresh(){liqSurface();liqRender()}
-  return{init:liqInit,state:S,refresh:liqRefresh};
+  return{init:liqInit,hide:liqHide,state:S,refresh:liqRefresh};
 })();
 
 function applyTheme(t){
