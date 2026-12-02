@@ -239,11 +239,11 @@ async function test(name,fn){
     assert(!html.includes('padding-bottom:max(24px,env(safe-area-inset-bottom))'));
     assert(html.includes('padding:20px 16px calc(92px + env(safe-area-inset-bottom))'));
     assert(html.includes("if(typeof navigator!=='undefined'&&/Android/i.test(navigator.userAgent))document.documentElement.classList.add('is-android')"));
-    assert(html.includes('html.is-android .tabbar{left:28px;right:28px;bottom:28px'));
-    assert(html.includes('html.is-android main{padding-bottom:calc(92px + 64px)}'));
+    assert(html.includes('html[data-dock="float"] .tabbar{left:50%'));
+    assert(html.includes('html[data-dock="float"] main{padding-bottom:calc(108px'));
     assert(html.includes('M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2')&&html.includes('M22 21v-2a4 4 0 0 0-3-3.87'));
     assert(html.includes('.logo .dot.on{background:var(--acc);box-shadow:0 0 0 3px var(--acc-soft);animation:pulse 2s infinite}'));
-    assert(html.includes('id="t-autos" onclick="goTab(\'autos\')"')&&html.includes('</svg></span>自动</div>'));
+    assert(html.includes('id="t-autos" onclick="goTab(\'autos\')"')&&html.includes('<span class="tb-label">自动</span>'));
   });
   await test('自动化分类筛选与AI试跑合并，导出入移到设置',async()=>{
     const autos=html.slice(html.indexOf('<section id="tab-autos">'),html.indexOf('<section id="tab-groups">'));
@@ -313,6 +313,15 @@ async function test(name,fn){
     assert(html.includes("applyComponent(localStorage.getItem('tgp_component')||'pixel',false)"));
     assert(html.includes("FocusSwitchSet.syncTheme(t)"));
     assert(html.includes('.fs-mount .sr{'));
+  });
+  await test('底部导航可选经典/悬浮/简约/浮岛，并修复键盘收起后输入框焦点',async()=>{
+    assert(html.includes('data-dock-card="classic"')&&html.includes('data-dock-card="hover"')&&html.includes('data-dock-card="compact"')&&html.includes('data-dock-card="float"'));
+    assert(html.includes("dataset.dock=(_d==='compact'||_d==='float'||_d==='hover')?_d:'classic'"),'首屏要先恢复上次选择，避免闪烁');
+    assert(html.includes('html[data-dock="compact"] .tabbar')&&html.includes('html[data-dock="float"] .tabbar')&&html.includes('html[data-dock="hover"] .tabbar'));
+    assert(html.includes('.tb-label')&&html.includes("function applyDock(")&&html.includes('ui_dock:d'));
+    assert(html.includes('ops-typing-bubble')&&html.includes('ops-caret')&&html.includes("wrap.id='opsTyping'"),'bot 思考时要有竖条动画占位');
+    assert(html.includes("document.addEventListener('pointerdown'")&&html.includes('i.blur()'));
+    assert(html.includes('opsInputEl.focus({preventScroll:true})'));
   });
   await test('专注去外框、三件套铁边收边，手绘组件用 sketchy 纸张描边',async()=>{
     assert(html.includes('f=a*.008'));

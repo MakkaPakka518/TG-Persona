@@ -8,6 +8,7 @@
 (function(){try{var L=localStorage;if(L.getItem('tgp_theme_v2')!=='1'){var old=L.getItem('tgp_theme_color');if(!old||old==='forest'){L.setItem('tgp_theme_color','daynight');L.setItem('tgp_theme','dark')}L.setItem('tgp_theme_v2','1')}var t=L.getItem('tgp_theme');if(t!=='light'&&t!=='dark')t='dark';var c=L.getItem('tgp_theme_color');var B={forest:['#f3f2e9','#0b211e'],paper:['#f6f4f0','#121210'],capsule:['#f2ecdc','#0a0d1c'],daynight:['#f1efea','#08080c']};if(!B[c])c='daynight';var bg=B[c][t==='light'?0:1];document.documentElement.dataset.theme=t;document.documentElement.dataset.palette=c;document.documentElement.style.colorScheme=t;document.documentElement.style.backgroundColor=bg;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',bg)}catch(e){}})();
 </script>
 <script>try{var _c=localStorage.getItem('tgp_component');document.documentElement.dataset.component=(_c==='focus'||_c==='sketch')?_c:'pixel'}catch(e){}</script>
+<script>try{var _d=localStorage.getItem('tgp_dock');document.documentElement.dataset.dock=(_d==='compact'||_d==='float'||_d==='hover')?_d:'classic'}catch(e){document.documentElement.dataset.dock='classic'}</script>
 <title>TG Persona · 人形分身面板</title>
 <style>
 :root{
@@ -1143,9 +1144,30 @@ html[data-theme="dark"] .seg button.on{background:var(--acc-soft);border-color:v
   .tabbar .tb.act .tb-ic{box-shadow:inset 0 0 0 1px var(--acc-soft2);border-radius:10px}
 }
 input[aria-invalid="true"]{border-color:var(--err)!important;box-shadow:0 0 0 3px var(--err-soft)!important}
+/* ---------- 底部导航：经典 / 简约 / 浮岛 ---------- */
 @media(max-width:759px){
-  html.is-android .tabbar{left:28px;right:28px;bottom:28px;max-width:none;border:1px solid var(--acc-border-strong);border-radius:20px;padding-bottom:0;background:var(--tabbar-float);box-shadow:0 14px 34px -16px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,255,255,.06)}
-  html.is-android main{padding-bottom:calc(92px + 64px)}
+  html[data-dock="hover"] .tabbar{left:28px;right:28px;bottom:28px;max-width:none;border:1px solid var(--acc-border-strong);border-radius:20px;padding-bottom:0;background:var(--tabbar-float);box-shadow:0 14px 34px -16px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,255,255,.06)}
+  html[data-dock="hover"] main{padding-bottom:calc(92px + 64px)}
+  html[data-dock="compact"] .tabbar{height:58px;padding:0 6px env(safe-area-inset-bottom);background:var(--tabbar-solid);border-top:1px solid var(--acc-border-soft);box-shadow:0 -10px 26px -22px rgba(0,0,0,.5)}
+  html[data-dock="compact"] .tabbar .tb{flex-direction:column;gap:2px;padding:5px 2px 6px;font-size:9.5px;font-weight:500;color:var(--dim)}
+  html[data-dock="compact"] .tabbar .tb.act{color:var(--acc);font-weight:700}
+  html[data-dock="compact"] .tabbar .tb.act .tb-ic{background:transparent;box-shadow:none}
+  html[data-dock="compact"] .tabbar .tb::before{content:"";position:absolute;top:0;left:50%;width:26px;height:2.5px;border-radius:0 0 4px 4px;background:var(--acc);transform:translateX(-50%) scaleX(0);transform-origin:center;transition:transform .18s ease}
+  html[data-dock="compact"] .tabbar .tb.act::before{transform:translateX(-50%) scaleX(1)}
+  html[data-dock="compact"] .tb-ic{width:27px;height:23px}
+  html[data-dock="compact"] .tb-ic svg{width:19px;height:19px}
+
+  html[data-dock="float"] .tabbar{left:50%;right:auto;bottom:calc(10px + env(safe-area-inset-bottom));width:calc(100% - 24px);max-width:560px;transform:translateX(-50%);padding:6px 7px;border:1px solid var(--acc-border-strong);border-top:1px solid var(--acc-border-strong);border-radius:26px;background:var(--tabbar-float);box-shadow:0 16px 38px -18px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.09);backdrop-filter:saturate(150%) blur(18px);-webkit-backdrop-filter:saturate(150%) blur(18px)}
+  html[data-dock="float"] .tabbar .tb{flex:0 0 auto;min-width:42px;flex-direction:row;gap:5px;padding:8px 9px;border-radius:19px;font-size:12px;font-weight:600;color:var(--dim);transition:flex .22s ease,padding .22s ease,background .2s ease,color .15s ease}
+  html[data-dock="float"] .tabbar .tb .tb-label{display:none}
+  html[data-dock="float"] .tabbar .tb.act{flex:1;justify-content:center;padding:8px 12px;background:var(--acc-soft);color:var(--acc)}
+  html[data-dock="float"] .tabbar .tb.act .tb-label{display:inline;white-space:nowrap}
+  html[data-dock="float"] .tabbar .tb.act .tb-ic{background:transparent;box-shadow:none}
+  html[data-dock="float"] .tb-ic{width:27px;height:24px}
+  html[data-dock="float"] .tb-ic svg{width:20px;height:20px}
+  html[data-dock="float"] main{padding-bottom:calc(108px + env(safe-area-inset-bottom))}
+  html[data-dock="compact"] main{padding-bottom:calc(88px + env(safe-area-inset-bottom))}
+  html[data-dock="float"] .tabbar-liquid,html[data-dock="compact"] .tabbar-liquid{display:none}
 }
 
 /* ---------- 主题色：苍绿 / 墨纸 / 罐景 ---------- */
@@ -1567,6 +1589,11 @@ html.ops-lock,html.ops-lock body{overflow:hidden!important;overscroll-behavior:n
 .ops-res-row span{color:var(--sub)}
 .ops-res-row em{font-style:normal;color:var(--dim)}
 .ops-badge{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:2px 7px;font-size:10px;background:var(--acc-soft);color:var(--acc)}
+.ops-typing-bubble{display:inline-flex;align-items:center;gap:8px;min-width:96px;min-height:20px}
+.ops-caret{display:inline-block;width:3px;height:16px;border-radius:2px;background:var(--acc);animation:opsCaret 1s steps(1,end) infinite}
+.ops-typing-text{font-size:12px;color:var(--dim)}
+@keyframes opsCaret{0%,45%{opacity:1}46%,100%{opacity:.16}}
+@media(prefers-reduced-motion:reduce){.ops-caret{animation:none;opacity:.75}}
 @media(max-width:700px){
   .ops-modal{padding:0;align-items:stretch}
   .ops-shell{width:100%;height:100%;max-height:none;border-radius:0;border:0}
@@ -1603,6 +1630,31 @@ html.ops-lock,html.ops-lock body{overflow:hidden!important;overscroll-behavior:n
 .comp-tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
 .comp-tags span{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:999px;background:var(--panel2);border:1px solid var(--hair);font-size:10px;color:var(--dim)}
 .comp-tags i{width:5px;height:5px;border-radius:50%;background:var(--acc)}
+.dock-wrap{margin-top:16px;padding-top:14px;border-top:1px solid var(--hair)}
+.dock-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px}
+.dock-head b{font-size:12.5px;font-weight:700}
+.dock-head span{font-size:11px;color:var(--dim)}
+.dock-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.dock-card{display:flex;flex-direction:column;gap:7px;min-width:0;padding:8px;border:1px solid var(--hair);border-radius:12px;background:var(--panel);color:var(--txt);text-align:left;cursor:pointer;transition:.15s}
+.dock-card:hover{border-color:var(--hair2)}
+.dock-card.sel{border-color:var(--acc);box-shadow:0 0 0 3px var(--acc-soft)}
+.dock-shot{height:38px;border-radius:9px;background:var(--panel2);display:flex;align-items:flex-end;justify-content:center;gap:3px;padding:6px;overflow:hidden;position:relative}
+.dock-shot i{display:block;width:14px;height:4px;border-radius:3px;background:var(--dim);opacity:.58}
+.dock-shot-classic i.act,.dock-shot-classic i:first-child{background:var(--acc);opacity:1}
+.dock-shot-hover{align-items:flex-end;padding:7px 10px}
+.dock-shot-hover i{height:12px;width:4px;border-radius:2px}
+.dock-shot-hover i:first-child{background:var(--acc);opacity:1}
+.dock-shot-compact{align-items:flex-start;padding-top:4px}
+.dock-shot-compact i{height:12px;width:5px;border-radius:2px}
+.dock-shot-compact i.on{background:var(--acc);opacity:1;box-shadow:0 -4px 0 -2px var(--acc)}
+.dock-shot-float{align-items:flex-end;padding-bottom:7px}
+.dock-shot-float span{display:flex;align-items:center;gap:2px;padding:4px 5px;border-radius:999px;background:var(--panel);box-shadow:0 2px 6px -3px rgba(0,0,0,.45)}
+.dock-shot-float span i{width:12px;height:3px;background:var(--acc);opacity:1}
+.dock-shot-float>i{width:8px;height:3px}
+.dock-copy{min-width:0}
+.dock-copy b{display:block;font-size:11.5px}
+.dock-copy small{display:block;margin-top:2px;font-size:9.5px;line-height:1.35;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:360px){.dock-copy small{display:none}}
 
 /* ---------- 组件：专注镜（顶栏三件套） ---------- */
 .hdr-set{display:flex;align-items:center;gap:8px;min-width:0}
@@ -3944,6 +3996,27 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
                 <span class="comp-card-copy"><b>手绘</b><small>油画笔触 + 纸张抖动描边，开关是手绘的日月、云层与夜空。</small><span class="comp-tags"><span><i></i>日夜</span><span><i></i>账号</span><span><i></i>退出</span></span></span>
               </button>
               <div class="hint" id="componentStatus" role="status" aria-live="polite">当前：像素</div>
+              <div class="dock-wrap">
+                <div class="dock-head"><b>底部导航</b><span id="dockStatus" role="status" aria-live="polite">当前：经典</span></div>
+                <div class="dock-grid" role="radiogroup" aria-label="底部导航样式">
+                  <button class="dock-card" type="button" data-dock-card="classic" role="radio" aria-checked="false" onclick="setDock('classic')">
+                    <span class="dock-shot dock-shot-classic"><i></i><i></i><i></i><i></i><i></i></span>
+                    <span class="dock-copy"><b>经典</b><small>通栏 · 图标+文字</small></span>
+                  </button>
+                  <button class="dock-card" type="button" data-dock-card="hover" role="radio" aria-checked="false" onclick="setDock('hover')">
+                    <span class="dock-shot dock-shot-hover"><i></i><i></i><i></i><i></i><i></i></span>
+                    <span class="dock-copy"><b>悬浮</b><small>通栏浮起 · 圆角留白</small></span>
+                  </button>
+                  <button class="dock-card" type="button" data-dock-card="compact" role="radio" aria-checked="false" onclick="setDock('compact')">
+                    <span class="dock-shot dock-shot-compact"><i class="on"></i><i></i><i></i><i></i><i></i></span>
+                    <span class="dock-copy"><b>简约</b><small>紧凑 · 顶部短线</small></span>
+                  </button>
+                  <button class="dock-card" type="button" data-dock-card="float" role="radio" aria-checked="false" onclick="setDock('float')">
+                    <span class="dock-shot dock-shot-float"><span><i></i></span><i></i><i></i><i></i></span>
+                    <span class="dock-copy"><b>浮岛</b><small>悬浮 · 当前页展开</small></span>
+                  </button>
+                </div>
+              </div>
           </div>
         </div>
       </div>
@@ -4583,12 +4656,12 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 </main>
 
 <div class="tabbar">
-  <div class="tb act" id="t-overview" onclick="goTab('overview')"><span class="tb-ic"><svg viewBox="0 0 24 24"><path d="M3 12h4l2-7 4 14 2-7h6"/></svg></span>总览</div>
-  <div class="tb" id="t-autos" onclick="goTab('autos')"><span class="tb-ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg></span>自动</div>
-  <div class="tb" id="t-groups" onclick="goTab('groups')"><span class="tb-ic"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>群组</div>
-  <div class="tb" id="t-rules" onclick="goTab('rules')"><span class="tb-ic"><svg viewBox="0 0 24 24"><path d="M9 11l3 3 8-8M21 12a9 9 0 1 1-9-9"/></svg></span>规则</div>
-  <div class="tb" id="t-logs" onclick="goTab('logs')"><span class="tb-ic"><svg viewBox="0 0 24 24"><path d="M1 8h22M4 16h10M8 4v16M16 4v16"/></svg></span>日志<i class="tb-badge hidden" id="tbLogBadge"></i></div>
-  <div class="tb" id="t-settings" onclick="goTab('settings')"><span class="tb-ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>设置</div>
+  <div class="tb act" id="t-overview" onclick="goTab('overview')"><span class="tb-ic"><svg viewBox="0 0 24 24"><path d="M3 12h4l2-7 4 14 2-7h6"/></svg></span><span class="tb-label">总览</span></div>
+  <div class="tb" id="t-autos" onclick="goTab('autos')"><span class="tb-ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg></span><span class="tb-label">自动</span></div>
+  <div class="tb" id="t-groups" onclick="goTab('groups')"><span class="tb-ic"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span><span class="tb-label">群组</span></div>
+  <div class="tb" id="t-rules" onclick="goTab('rules')"><span class="tb-ic"><svg viewBox="0 0 24 24"><path d="M9 11l3 3 8-8M21 12a9 9 0 1 1-9-9"/></svg></span><span class="tb-label">规则</span></div>
+  <div class="tb" id="t-logs" onclick="goTab('logs')"><span class="tb-ic"><svg viewBox="0 0 24 24"><path d="M1 8h22M4 16h10M8 4v16M16 4v16"/></svg></span><span class="tb-label">日志</span><i class="tb-badge hidden" id="tbLogBadge"></i></div>
+  <div class="tb" id="t-settings" onclick="goTab('settings')"><span class="tb-ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span><span class="tb-label">设置</span></div>
 </div>
 
 <div class="autof" id="iconPicker"><div class="autof-card"><div class="autof-head"><b>选择任务图标</b><button class="ghost" type="button" onclick="closeIconPicker()">关闭</button></div>
@@ -11042,6 +11115,39 @@ const UI_COMPONENTS=Object.freeze({
 });
 function normalizeComponentName(v){return UI_COMPONENTS[v]?v:'pixel'}
 function currentComponentName(){return normalizeComponentName(document.documentElement.dataset.component)}
+const UI_DOCKS=Object.freeze({
+  classic:{name:'经典'},
+  hover:{name:'悬浮'},
+  compact:{name:'简约'},
+  float:{name:'浮岛'}
+});
+function normalizeDockName(v){return UI_DOCKS[v]?v:'classic'}
+function currentDockName(){return normalizeDockName(document.documentElement.dataset.dock)}
+function applyDock(value,persist){
+  const d=normalizeDockName(value);
+  document.documentElement.dataset.dock=d;
+  try{localStorage.setItem('tgp_dock',d)}catch(e){}
+  renderDockChoice();
+  if(typeof LiquidNav!=='undefined'){
+    if(d==='classic')LiquidNav.init();
+    if(LiquidNav.state&&LiquidNav.state.bar)LiquidNav.refresh();
+  }
+  if(persist){try{api('/api/settings',{method:'POST',body:JSON.stringify({ui_dock:d})}).catch(()=>{})}catch(e){}}
+}
+function setDock(name){
+  const d=normalizeDockName(name);
+  applyDock(d,true);
+  toast('底部导航已切换为'+UI_DOCKS[d].name);
+}
+function renderDockChoice(){
+  const cur=currentDockName();
+  document.querySelectorAll('[data-dock-card]').forEach(function(b){
+    const on=b.dataset.dockCard===cur;
+    b.classList.toggle('sel',on);b.setAttribute('aria-checked',String(on));
+  });
+  const st=document.getElementById('dockStatus');
+  if(st)st.textContent='当前：'+UI_DOCKS[cur].name;
+}
 const FocusSwitchSet=(function(){
   const S={hero:null,preview:null,watchBound:false,bootTimer:0,commandedAt:0};
   const hostHero=()=>document.getElementById('fsMountTop');
@@ -11425,6 +11531,7 @@ const FS=[
   function liqStart(){if(!S.raf){S.last=0;S.raf=requestAnimationFrame(liqTick)}}
   function liqPoint(e){const r=S.bar.getBoundingClientRect();S.bx=e.clientX-r.left;S.by=e.clientY-r.top+S.edge}
   function liqDown(e){
+    if(currentDockName()!=='classic')return;
     S.down=true;S.pid=e.pointerId;S.sx=e.clientX;S.sy=e.clientY;S.engaged=false;
     liqSurface();liqPoint(e);
   }
@@ -11457,6 +11564,8 @@ const FS=[
   function liqGuard(e){if(S.suppress){e.stopPropagation();e.preventDefault();S.suppress=false}}
   function liqInit(){
     try{
+      if(S.bar)return;
+      if(currentDockName()!=='classic')return;
       if(!window.matchMedia||!matchMedia('(max-width:759px)').matches)return;
       if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
       const bar=document.querySelector('.tabbar');if(!bar)return;
@@ -12541,6 +12650,7 @@ async function loadSettings(){
     if(s.theme && !localStorage.getItem('tgp_theme'))applyTheme(s.theme);  // 本机优先,其它设备首次访问才用后端主题
     if(s.theme_color)applyThemeColor(s.theme_color,false);
     if(s.ui_component&&!localStorage.getItem('tgp_component'))applyComponent(s.ui_component,false);
+    if(s.ui_dock&&!localStorage.getItem('tgp_dock'))applyDock(s.ui_dock,false);
     renderThemeColor();
     loadTz();loadSessions();loadDevices();loadProxy();loadProxyPro();loadProxySubs();loadCfEnv();loadAIProviders();loadWaterAIJobs();loadFlockActive();loadFlockSkill();loadKnowledge();loadAIUsage();loadAutoBackup();loadOwnerAISettings();
   }catch(e){}
@@ -14311,6 +14421,7 @@ async function bootstrap(){
   applyTheme((localStorage.getItem('tgp_theme'))||'dark');
   applyThemeColor((localStorage.getItem('tgp_theme_color'))||'daynight',false);
   applyComponent(localStorage.getItem('tgp_component')||'pixel',false);
+  applyDock(localStorage.getItem('tgp_dock')||'classic',false);
   mountAiBotAvatars();refreshAiBotState();
   if(aiBotTimer)clearInterval(aiBotTimer);
   aiBotTimer=setInterval(refreshAiBotState,15000);
@@ -14885,6 +14996,14 @@ function kaHudSync(live){
     const m=document.createElement('div');m.className='ops-meta';m.textContent=meta||'';
     wrap.appendChild(m);$('opsMessages').appendChild(wrap);scroll();
   }
+  function showTyping(label){
+    const box=$('opsMessages');if(!box)return;
+    hideTyping();
+    const wrap=document.createElement('div');wrap.className='ops-msg assistant ops-typing';wrap.id='opsTyping';
+    wrap.innerHTML='<div class="ops-bubble ops-typing-bubble"><span class="ops-caret" aria-hidden="true"></span><span class="ops-typing-text">'+esc(label||'正在思考…')+'</span></div>';
+    box.appendChild(wrap);scroll();
+  }
+  function hideTyping(){const el=$('opsTyping');if(el)el.remove()}
   function renderMessages(){
     if(!$('opsMessages'))return;
     if(!S.messages.length){renderEmpty();return}
@@ -14989,7 +15108,7 @@ function kaHudSync(live){
     const i=$('opsInput');if(!i)return;i.value=btn.textContent;i.focus();
   };
   window.opsNewChat=function(){
-    S.chatId='';S.messages=[];renderEmpty();setStatus('新对话');const i=$('opsInput');if(i)i.focus();
+    S.chatId='';S.messages=[];hideTyping();renderEmpty();setStatus('新对话');const i=$('opsInput');if(i)i.focus();
   };
   window.opsKey=function(e){
     if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();opsSend()}
@@ -15000,18 +15119,19 @@ function kaHudSync(live){
     if(!text)return;
     S.busy=true;if(input)input.value='';if($('opsSendBtn'))$('opsSendBtn').disabled=true;
     addMsg('user',text,'');S.messages.push({role:'user',content:text});
+    showTyping('正在读取本机状态…');
     setStatus('正在读取本机状态并思考…');
     try{
       const d=await api('/api/ai/ops/chat',{method:'POST',body:JSON.stringify({chat_id:S.chatId,message:text,mode:S.mode})});
-      S.chatId=d.chat_id||S.chatId;
+      S.chatId=d.chat_id||S.chatId;hideTyping();
       addMsg('assistant',d.answer||'（空回答）',badge(d.mode)+' · 已读取本机快照',d.steps||[]);
       S.messages.push({role:'assistant',content:d.answer||'',mode:d.mode});
       setStatus('完成 · 可以继续追问');
     }catch(e){
-      addMsg('assistant','请求失败：'+(e.message||e),'');
+      hideTyping();addMsg('assistant','请求失败：'+(e.message||e),'');
       setStatus('失败：'+(e.message||e));
     }finally{
-      S.busy=false;if($('opsSendBtn'))$('opsSendBtn').disabled=false;scroll();
+      hideTyping();S.busy=false;if($('opsSendBtn'))$('opsSendBtn').disabled=false;scroll();
     }
   };
   window.opsSavePro=async function(){
@@ -15039,6 +15159,17 @@ function kaHudSync(live){
     catch(e){pre.textContent='读取失败：'+e.message}
   };
   const opsModal=$('opsAiModal');
+  document.addEventListener('pointerdown',function(e){
+    if(!S.open)return;
+    const i=$('opsInput');if(!i||document.activeElement!==i||e.target===i)return;
+    i.blur();
+  },true);
+  const opsInputEl=$('opsInput');
+  if(opsInputEl){
+    opsInputEl.addEventListener('pointerdown',function(){
+      if(document.activeElement!==opsInputEl)setTimeout(function(){opsInputEl.focus({preventScroll:true})},0);
+    });
+  }
   if(opsModal){
     opsModal.addEventListener('close',opsCloseState);
     opsModal.addEventListener('click',function(e){if(e.target===opsModal)closeOpsAi()});

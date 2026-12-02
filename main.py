@@ -626,7 +626,7 @@ def purge_hits(days=None):
     return n
 
 
-GLOBAL_SETTING_KEYS = {"tz", "theme", "theme_color", "ui_component", "theme_default_v", "log_keep_days", "uptime_since", "ocr_enabled", "icon_libraries",
+GLOBAL_SETTING_KEYS = {"tz", "theme", "theme_color", "ui_component", "ui_dock", "theme_default_v", "log_keep_days", "uptime_since", "ocr_enabled", "icon_libraries",
                        "default_account_hidden", "ui_order_autos", "ui_order_settings",
                        "api_id", "api_hash",
                        "signin_global_enabled", "signin_global_start", "signin_global_end",
@@ -16562,7 +16562,7 @@ async def delete_rule(rid: int):
 
 
 # ---------- 设置 ----------
-SETTING_KEYS = ["tz", "log_keep_days", "cooldown", "delay", "ignore_bots", "api_id", "api_hash", "theme", "theme_color", "ui_component", "avatar",
+SETTING_KEYS = ["tz", "log_keep_days", "cooldown", "delay", "ignore_bots", "api_id", "api_hash", "theme", "theme_color", "ui_component", "ui_dock", "avatar",
                 "tg_api_mode", "tg_api_id", "tg_api_hash",
                 "notify_bark", "notify_bt", "notify_bc", "notify_on_success", "notify_on_fail",
                 "notify_digest", "notify_digest_time", "notify_quiet", "notify_quiet_start", "notify_quiet_end",
@@ -16575,7 +16575,7 @@ SETTING_KEYS = ["tz", "log_keep_days", "cooldown", "delay", "ignore_bots", "api_
                 "auto_backup_enabled", "auto_backup_time", "auto_backup_account",
                 "auto_backup_caption_password", "auto_backup_last_run", "auto_backup_last_error",
                 "auto_backup_last_file"]
-DEFAULTS = {"cooldown": "20", "delay": "1.0 3.0", "ignore_bots": "1", "theme": "dark", "theme_color": "daynight", "ui_component": "pixel",
+DEFAULTS = {"cooldown": "20", "delay": "1.0 3.0", "ignore_bots": "1", "theme": "dark", "theme_color": "daynight", "ui_component": "pixel", "ui_dock": "classic",
             "flock_count": "5", "flock_minutes": "5", "task_concurrency": "2", "ocr_enabled": "1", "log_keep_days": "30",
             "water_ai_enabled": "0", "water_ai_groups": "", "water_ai_start": "09:00", "water_ai_end": "22:00",
             "water_ai_prompt": DEFAULT_AI_FLOCK_PROMPT,
@@ -17087,6 +17087,12 @@ async def update_settings(body: dict):
             raise HTTPException(400, "组件只能为 pixel / focus / sketch")
         body = dict(body)
         body["ui_component"] = value
+    if "ui_dock" in body:
+        value = str(body.get("ui_dock") or "").strip()
+        if value not in ("classic", "hover", "compact", "float"):
+            raise HTTPException(400, "底部导航只能为 classic / hover / compact / float")
+        body = dict(body)
+        body["ui_dock"] = value
     if "task_concurrency" in body:
         value = body["task_concurrency"]
         if isinstance(value, bool) or not (isinstance(value, int) or
