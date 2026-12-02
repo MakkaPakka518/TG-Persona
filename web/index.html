@@ -1887,6 +1887,18 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 .cf-ai-row .ghost{flex:none;font-size:11px;padding:4px 10px}
 .cf-dhead{font-size:11px;color:var(--dim);margin-bottom:6px}
 .cf-dtext{font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-word;margin-bottom:8px}
+.ai-chat{margin-top:12px;padding-top:10px;border-top:1px solid var(--hair)}
+.ai-chat-title{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;font-size:12px;font-weight:600;margin-bottom:8px}
+.ai-chat-title .s{font-weight:400;font-size:11px;color:var(--dim)}
+.ai-chat-log{display:flex;flex-direction:column;gap:7px;max-height:42vh;overflow:auto;padding-right:2px}
+.ai-chat-msg{font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-word;padding:8px 10px;border-radius:9px;max-width:92%}
+.ai-chat-msg.user{align-self:flex-end;background:var(--accent);color:#fff;border-bottom-right-radius:3px}
+.ai-chat-msg.assistant{align-self:flex-start;background:var(--soft);border:1px solid var(--hair);border-bottom-left-radius:3px}
+.ai-chat-msg.pending{color:var(--dim);font-style:italic}
+.ai-chat-compose{display:flex;gap:7px;align-items:flex-end;margin-top:8px}
+.ai-chat-compose textarea{flex:1;min-height:38px;max-height:160px;resize:vertical;font:inherit;font-size:12px;line-height:1.5;padding:8px 9px;border:1px solid var(--hair);border-radius:9px;background:var(--panel);color:var(--fg)}
+.ai-chat-compose button{flex:none;font-size:12px;padding:8px 14px}
+.ai-chat-compose button:disabled{opacity:.55}
 .cf-dshots{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
 .cf-dlog summary{font-size:11px;color:var(--dim);cursor:pointer}
 .cf-dstep{font-size:11px;line-height:1.6;color:var(--dim);white-space:pre-wrap;word-break:break-word}
@@ -6996,7 +7008,7 @@ async function delWebSignin(id){
   catch(e){toast(e.message||'删除失败',1)}
 }
 // ---------- MiniApp 签到（小程序 + 可选 Turnstile） ----------
-var cfData={targets:[],last:{},env:{},presets:[]},cfBusy=false,cfEditingId=null,cfAiCache={},cfAiSuggestions={};
+var cfData={targets:[],last:{},env:{},presets:[]},cfBusy=false,cfEditingId=null,cfAiCache={},cfAiSuggestions={};var aiChats=new Map();
 async function loadCf(){
   try{cfData=await api('/api/cf')}catch(e){renderCf();return}
   renderCf();
@@ -7071,6 +7083,7 @@ function renderCf(){
     else if(action==='edit')openCfForm(id);
     else if(action==='delete')delCfTarget(id);
   };
+  box.querySelectorAll('[data-ai-chat]').forEach(aiChatRefresh);
 }
 function cfDetailHtml(l){
   l=l||{};
@@ -7086,13 +7099,13 @@ function cfDetailHtml(l){
   return '<div class="cf-dhead">'+head+'</div>'+text+shots+(steps?('<details class="cf-dlog"><summary>执行步骤（'+l.steps.length+' 条）</summary>'+steps+'</details>'):'');
 }
 function cfAiHtml(id){
-  const data=cfAiSuggestions[String(id)]||{analysis:'',suggestions:[]};
+  const data=cfAiSuggestions[String(id)]||{analysis:'',suggestions:[],chat_id:''};
   const labels={btn_kw:'按钮文字',btn_chain:'按钮路径',confirm:'确认按钮',success_kw:'成功关键词',
     panel_kw:'面板关键词',start_cmd:'启动指令',run_at:'自动开始',run_end:'自动结束',auto_sign:'页面自动签到'};
   let html='<div class="cf-dhead"><span class="tag ok">AI 排障</span><span class="s">只分析最近一次执行，不会自动修改配置</span></div>'+
     '<div class="cf-dtext">'+esc(data.analysis||'')+'</div>';
   const items=Array.isArray(data.suggestions)?data.suggestions:[];
-  if(!items.length)return html+'<div class="hint">没有可直接回写的配置建议，先按上面的分析处理。</div>';
+  if(!items.length)return html+'<div class="hint">没有可直接回写的配置建议，先按上面的分析处理。</div>'+aiChatMarkup('cf',id,data.chat_id);
   html+='<div class="s" style="margin-top:8px">可回写建议</div>';
   items.forEach(item=>{
     const value=typeof item.value==='boolean'?(item.value?'是':'否'):String(item.value==null?'':item.value);
@@ -7100,7 +7113,7 @@ function cfAiHtml(id){
       '<div class="hint">'+esc(item.reason||'')+'</div></div>'+
       '<button type="button" class="ghost" data-cf-action="apply" data-cf-id="'+esc(String(id))+'" data-cf-field="'+esc(item.field)+'">采用</button></div>';
   });
-  return html;
+  return html+aiChatMarkup('cf',id,data.chat_id);
 }
 async function diagnoseCf(id,btn){
   const key=String(id),box=document.getElementById('cfAi'+key);
@@ -7110,8 +7123,8 @@ async function diagnoseCf(id,btn){
   try{
     const d=await api('/api/cf/'+encodeURIComponent(key)+'/diagnose',{method:'POST'});
     if(!d.ok){const msg=d.error||'未知错误';box.innerHTML='<div class="hint">排障失败：'+esc(msg)+'</div>';box.scrollIntoView({block:'nearest'});toast('AI 排障失败：'+msg,1);return}
-    cfAiSuggestions[key]={analysis:d.analysis||'',suggestions:Array.isArray(d.suggestions)?d.suggestions:[]};
-    cfAiCache[key]=cfAiHtml(key);box.innerHTML=cfAiCache[key];box.scrollIntoView({block:'nearest'});
+    aiChatMap().delete('cf:'+key);cfAiSuggestions[key]={analysis:d.analysis||'',suggestions:Array.isArray(d.suggestions)?d.suggestions:[],chat_id:d.chat_id||''};
+    cfAiCache[key]=cfAiHtml(key);box.innerHTML=cfAiCache[key];aiChatRefresh(box.querySelector('[data-ai-chat]'));box.scrollIntoView({block:'nearest'});
   }catch(e){const msg=e&&e.message?e.message:e;box.innerHTML='<div class="hint">排障失败：'+esc(msg)+'</div>';box.scrollIntoView({block:'nearest'});toast('AI 排障失败：'+msg,1)}
   finally{if(btn){btn.disabled=false;btn.textContent='AI 排障'}}
 }
@@ -7704,16 +7717,17 @@ function renderEmbyAccounts(){
     else if(action==='edit')openEmbyForm(id);
     else if(action==='delete')delEmbyAccount(id);
   };
+  box.querySelectorAll('[data-ai-chat]').forEach(aiChatRefresh);
 }
 function embyAiHtml(id){
-  const data=embyAiSuggestions[String(id)]||{analysis:'',suggestions:[]};
+  const data=embyAiSuggestions[String(id)]||{analysis:'',suggestions:[],chat_id:''};
   const labels={interval_days:'间隔上限（天）',stream_cap_mb:'拉流上限（MB）',clean_userdata:'清除播放记录',
     notify_mode:'通知方式',duration_mode:'观看时长模式',dur_min_sec:'最短观看（秒）',
     dur_max_sec:'最长观看（秒）',quota_days:'周期（天）',quota_minutes:'周期目标（分钟）'};
   let html='<div class="cf-dhead"><span class="tag ok">AI 排障</span><span class="s">只分析最近执行，不会自动修改配置</span></div>'+
     '<div class="cf-dtext">'+esc(data.analysis||'')+'</div>';
   const items=Array.isArray(data.suggestions)?data.suggestions:[];
-  if(!items.length)return html+'<div class="hint">没有可直接回写的配置建议，先按上面的分析处理。</div>';
+  if(!items.length)return html+'<div class="hint">没有可直接回写的配置建议，先按上面的分析处理。</div>'+aiChatMarkup('emby',id,data.chat_id);
   html+='<div class="s" style="margin-top:8px">可回写建议</div>';
   items.forEach(item=>{
     let value=item.value;
@@ -7724,7 +7738,7 @@ function embyAiHtml(id){
       '<div class="hint">'+esc(item.reason||'')+'</div></div>'+
       '<button type="button" class="ghost" data-emby-action="apply" data-emby-id="'+esc(String(id))+'" data-emby-field="'+esc(item.field)+'">采用</button></div>';
   });
-  return html;
+  return html+aiChatMarkup('emby',id,data.chat_id);
 }
 async function diagnoseEmby(id,btn){
   const key=String(id),box=document.getElementById('embyAi'+key);
@@ -7734,8 +7748,8 @@ async function diagnoseEmby(id,btn){
   try{
     const d=await api('/api/emby/accounts/'+encodeURIComponent(key)+'/diagnose',{method:'POST'});
     if(!d.ok){const msg=d.error||'未知错误';box.innerHTML='<div class="hint">排障失败：'+esc(msg)+'</div>';box.scrollIntoView({block:'nearest'});toast('AI 排障失败：'+msg,1);return}
-    embyAiSuggestions[key]={analysis:d.analysis||'',suggestions:Array.isArray(d.suggestions)?d.suggestions:[]};
-    embyAiCache[key]=embyAiHtml(key);box.innerHTML=embyAiCache[key];box.scrollIntoView({block:'nearest'});
+    aiChatMap().delete('emby:'+key);embyAiSuggestions[key]={analysis:d.analysis||'',suggestions:Array.isArray(d.suggestions)?d.suggestions:[],chat_id:d.chat_id||''};
+    embyAiCache[key]=embyAiHtml(key);box.innerHTML=embyAiCache[key];aiChatRefresh(box.querySelector('[data-ai-chat]'));box.scrollIntoView({block:'nearest'});
   }catch(e){const msg=e&&e.message?e.message:e;box.innerHTML='<div class="hint">排障失败：'+esc(msg)+'</div>';box.scrollIntoView({block:'nearest'});toast('AI 排障失败：'+msg,1)}
   finally{if(btn){btn.disabled=false;btn.textContent='AI 排障'}}
 }
@@ -9432,6 +9446,64 @@ async function saveAIDraft(){
   }catch(e){if(isCurrentAccount(c))toast(e.message,1)}finally{if(isCurrentAccount(c))aiDraftBusy=false;syncAIDraftButtons()}
 }
 const AI_DIAG_LABELS={command_delay:'命令后等待（秒）',button_delay:'按钮后等待（秒）',result_delay:'结果判断前延迟（秒）',result_timeout:'等待最终回复上限（秒）',refresh_buttons:'连点模式（0=复用按钮，1=刷新）',click_times:'连点次数',click_interval:'连点间隔（毫秒）',retries:'额外重试次数',poll_interval:'执行间隔（秒）',win_start:'开始时间',win_end:'结束时间',success_kw:'成功关键词',fail_kw:'失败关键词',btn_text:'按钮文字',btn_emoji:'按钮表情',command:'发送指令',button_mode:'按钮处理模式',click_btn:'点击按钮',scheduled_at:'计划时间',history_first:'历史卡片优先',keywords:'触发关键词',action:'触发动作',reply_text:'回复内容',cooldown:'冷却时间（秒）',cooldown_unlimited:'不受冷却限制',success_window_seconds:'成功窗口（秒）',success_reply_enabled:'成功后回群',success_reply_text:'成功回群内容',success_reply_delay:'成功回群延迟（秒）',link_mode:'链接模式（0=随机，1=串行）',link_limit:'最多链接数',link_wait:'失效等待（秒）',existing_kw:'已有号关键词',announcement_kw:'公告关键词',announcement_button:'公告按钮',keep_window:'随机时间段',poem_box_wait:'盲盒额外等待（秒）',poem_guard_wait:'群验证额外等待（秒）',poem_delete_on_success:'成功后删诗词',chain_retry:'步骤重试次数'};
+function aiChatMap(){if(typeof aiChats==='undefined'||!(aiChats instanceof Map))aiChats=new Map();return aiChats}
+function aiChatKey(kind,id){return String(kind)+':'+String(id)}
+function aiChatMarkup(kind,id,token){
+  const key=aiChatKey(kind,id),ready=Boolean(token);
+  return '<div class="ai-chat" data-ai-chat-key="'+esc(key)+'" data-ai-chat-token="'+esc(token||'')+'">'+
+    '<div class="ai-chat-title">继续追问 <span class="s">看不懂就继续问，AI 会结合这次排障的完整证据回答</span></div>'+
+    '<div class="ai-chat-log" data-ai-chat-log></div>'+
+    '<div class="ai-chat-compose"><textarea data-ai-chat-input rows="2" placeholder="'+(ready?'例如：这一步到底卡在哪？我接下来该点哪里？':'请先重新点一次 AI 排障')+'"'+(ready?'':' disabled')+'></textarea>'+
+    '<button type="button" class="ghost" data-ai-chat-send'+(ready?'':' disabled')+'>'+(ready?'追问':'不可用')+'</button></div></div>';
+}
+function aiChatMount(container,kind,id,token){
+  const wrap=document.createElement('div');wrap.className='ai-chat';wrap.dataset.aiChatKey=aiChatKey(kind,id);wrap.dataset.aiChatToken=String(token||'');
+  const title=document.createElement('div');title.className='ai-chat-title';title.textContent='继续追问';
+  const note=document.createElement('span');note.className='s';note.textContent='看不懂就继续问，AI 会结合这次排障的完整证据回答';title.appendChild(note);
+  const log=document.createElement('div');log.className='ai-chat-log';log.setAttribute('data-ai-chat-log','');
+  const compose=document.createElement('div');compose.className='ai-chat-compose';
+  const input=document.createElement('textarea');input.rows=2;input.setAttribute('data-ai-chat-input','');input.placeholder=token?'例如：这一步到底卡在哪？我接下来该点哪里？':'请先重新点一次 AI 排障';input.disabled=!token;
+  const button=document.createElement('button');button.type='button';button.className='ghost';button.setAttribute('data-ai-chat-send','');button.textContent=token?'追问':'不可用';button.disabled=!token;
+  compose.appendChild(input);compose.appendChild(button);wrap.appendChild(title);wrap.appendChild(log);wrap.appendChild(compose);container.appendChild(wrap);
+  aiChatRefresh(wrap);return wrap;
+}
+function aiChatState(key,token){
+  const old=aiChatMap().get(key);
+  if(old&&(!token||old.token===token))return old;
+  const state={messages:[],busy:false,token:token||''};aiChatMap().set(key,state);return state;
+}
+function aiChatRefresh(wrap){
+  if(!wrap)return;
+  const key=wrap.dataset.aiChatKey,state=aiChatState(key,wrap.dataset.aiChatToken),log=wrap.querySelector('[data-ai-chat-log]');
+  if(!log)return;log.replaceChildren();
+  for(const message of state.messages){
+    const item=document.createElement('div');item.className='ai-chat-msg '+(message.role==='user'?'user':'assistant');
+    item.textContent=message.content;log.appendChild(item);
+  }
+  if(state.busy){const item=document.createElement('div');item.className='ai-chat-msg assistant pending';item.textContent='正在结合这次排障证据回答…';log.appendChild(item)}
+  const button=wrap.querySelector('[data-ai-chat-send]'),input=wrap.querySelector('[data-ai-chat-input]');
+  if(button){button.disabled=state.busy||!state.token;button.textContent=state.busy?'回答中…':'追问'}
+  if(input&&state.busy)input.disabled=true;else if(input&&state.token)input.disabled=false;
+  log.scrollTop=log.scrollHeight;
+}
+async function sendAiChat(wrap){
+  if(!wrap)return;
+  const key=wrap.dataset.aiChatKey,token=wrap.dataset.aiChatToken,state=aiChatState(key,token),input=wrap.querySelector('[data-ai-chat-input]');
+  if(!token||state.busy||!input)return;
+  const text=String(input.value||'').trim();if(!text)return;
+  const history=state.messages.slice();
+  state.messages.push({role:'user',content:text});state.busy=true;input.value='';aiChatRefresh(wrap);
+  try{
+    const d=await api('/api/ai/diagnose/chat',{method:'POST',body:JSON.stringify({chat_id:token,question:text,history})});
+    state.messages.push({role:'assistant',content:(d&&d.ok&&d.answer)?String(d.answer):('追问失败：'+((d&&d.error)||'未获得回答'))});
+  }catch(e){state.messages.push({role:'assistant',content:'追问失败：'+(e&&e.message?e.message:e)})}
+  state.busy=false;aiChatRefresh(wrap);
+}
+document.addEventListener('click',e=>{const btn=e.target.closest('[data-ai-chat-send]');if(btn)sendAiChat(btn.closest('[data-ai-chat]'))});
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Enter'||e.shiftKey||!e.target.matches('[data-ai-chat-input]'))return;
+  e.preventDefault();sendAiChat(e.target.closest('[data-ai-chat]'));
+});
 function renderDiagnosisText(d){
  const rows=['AI 分析：\n'+String(d.analysis||'（无分析）')];
  if(Array.isArray(d.suggestions)&&d.suggestions.length){
@@ -9453,6 +9525,7 @@ function renderDiagnosisUI(id){
     button.addEventListener('click',()=>{if(isCurrentAccount(entry.account)&&aiDiagnoses.get(id)===entry)applyAISuggestion(id,i)});
     row.appendChild(desc);row.appendChild(button);actions.appendChild(row);
   });
+  const chat=document.createElement('div');actions.appendChild(chat);aiChatMount(chat,'auto',id,entry.chatId||'');
 }
 async function diagnoseAuto(id){
   const a=autos.find(x=>x.id===id);if(!a||aiDraftBusy)return;
@@ -9467,7 +9540,7 @@ async function diagnoseAuto(id){
     if(d&&d.ok===true){
       const suggestions=(Array.isArray(d.suggestions)?d.suggestions:[]).filter(s=>aiSuggestionValid(s,a.type));
       const result=renderDiagnosisText({...d,suggestions})+(suggestions.length!==(d.suggestions?.length||0)?'\n已忽略不适用或无效的参数建议':'');
-      aiDiagnoses.set(id,{account:c,suggestions,applied:new Set(),result,fingerprint:taskFingerprint(a)});
+      aiChatMap().delete('auto:'+id);aiDiagnoses.set(id,{account:c,suggestions,applied:new Set(),result,fingerprint:taskFingerprint(a),chatId:d.chat_id||''});
       renderDiagnosisUI(id);
     }else{aiDiagnoses.delete(id);const msg=(d&&d.error?d.error:'未获得结果');if(holder){holder.style.display='block';holder.textContent='分析失败：'+msg;holder.scrollIntoView({block:'nearest'})}toast('AI 排障失败：'+msg,1)}
   }catch(e){if(seq===aiDraftSeq&&isCurrentAccount(c)){aiDiagnoses.delete(id);if(holder){holder.style.display='block';holder.textContent='分析失败：'+e.message;holder.scrollIntoView({block:'nearest'})}toast('AI 排障失败：'+e.message,1)}}

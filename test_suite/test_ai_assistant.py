@@ -35,7 +35,10 @@ class AssistantTests(unittest.TestCase):
             token=CURRENT.set(req.headers.get('x-test-account','a'))
             try:return await next_app(req)
             finally:CURRENT.reset(token)
-        app.include_router(build_ai_assistant_router(lambda:self.bs[CURRENT.get()]['conn'],FIXTURE['AutoIn'],FIXTURE['_valid_auto'],FIXTURE['_auto_vals'],FIXTURE['_AUTO_COLS'],settings,fake_ai,lambda e,k:str(e).replace(k,'[已脱敏]'),self.shared.get))
+        self.chat_contexts={}
+        def store_chat(prompt,analysis,kind,label=''):
+            token='chat-%s'%len(self.chat_contexts);self.chat_contexts[token]={'prompt':prompt,'analysis':analysis,'kind':kind,'label':label};return token
+        app.include_router(build_ai_assistant_router(lambda:self.bs[CURRENT.get()]['conn'],FIXTURE['AutoIn'],FIXTURE['_valid_auto'],FIXTURE['_auto_vals'],FIXTURE['_AUTO_COLS'],settings,fake_ai,lambda e,k:str(e).replace(k,'[已脱敏]'),self.shared.get,store_chat))
         self.client=TestClient(app)
         self.block=patch('socket.socket.connect',side_effect=AssertionError('real network forbidden'));self.block.start()
     def tearDown(self):
@@ -121,6 +124,7 @@ class AssistantTests(unittest.TestCase):
         self.assertIn('# TG Persona 项目知识库（AI 版）', project_knowledge())
         response=self.draft();self.assertEqual(response.status_code,200,response.text)
         prompt=self.requests[0][1]
+        self.assertIsNone(self.requests[0][2].get('max_tokens'))
         self.assertIn('[内置项目知识库 · 事实参考]',prompt)
         self.assertIn('MiniApp / Cloudflare 网页签到原理',prompt)
         aid=self.task(type='link_register',groups='')
@@ -131,6 +135,8 @@ class AssistantTests(unittest.TestCase):
         d=self.client.post('/api/ai/diagnose',json={'id':aid}).json()
         self.assertTrue(d['ok'],d)
         self.assertEqual([item['field'] for item in d['suggestions']],['link_limit'])
+        self.assertTrue(d['chat_id'].startswith('chat-'))
+        self.assertIsNone(self.requests[-1][2].get('max_tokens'))
         self.assertIn('[内置项目知识库 · 事实参考]',self.requests[-1][1])
         self.assertTrue(valid_suggestion('link_limit',3,'link_register'))
         self.assertFalse(valid_suggestion('link_limit',9,'link_register'))
@@ -165,11 +171,13 @@ class AssistantTests(unittest.TestCase):
     def test_suggestion_allowlist_and_log_limit(self):
         aid=self.task()
         for n in range(25):self.bs['a']['add_hit']('signin',False,rule_id=-aid,content='x'*200,reply='y'*400)
+        self.bs['a']['conn'].execute("INSERT INTO hits(rule_id,ts,ok,content,reply,detail) VALUES(?,?,?,?,?,?)",
+                                     (-aid,1,0,'c'*200,'r'*400,'{}'));self.bs['a']['conn'].commit()
         self.reply=json.dumps({'analysis':'测试分析','suggestions':[{'field':'enabled','value':1},{'field':'button_delay','value':999},{'field':['bad'],'value':1},{'field':'win_start','value':'25:00'},{'field':'command_delay','value':3,'reason':'建议'}]})
-        response=self.client.post('/api/ai/diagnose',json={'id':aid,'lines':3});d=response.json()
-        self.assertTrue(d['ok'],d);self.assertEqual(len(d['suggestions']),1);self.assertEqual(len(d['timeline']),3)
-        self.assertLessEqual(len(d['timeline'][0]['content']),120);self.assertLessEqual(len(d['timeline'][0]['reply']),200)
-        self.assertEqual(self.client.post('/api/ai/diagnose',json={'id':aid,'lines':41}).status_code,422)
+        response=self.client.post('/api/ai/diagnose',json={'id':aid,'lines':1});d=response.json()
+        self.assertTrue(d['ok'],d);self.assertEqual(len(d['suggestions']),1);self.assertEqual(len(d['timeline']),1)
+        response=self.client.post('/api/ai/diagnose',json={'id':aid,'lines':3});d=response.json();self.assertEqual(len(d['timeline']),3)
+        self.assertEqual(self.client.post('/api/ai/diagnose',json={'id':aid,'lines':201}).status_code,422)
     def test_no_history_is_explicit_in_evidence(self):
         aid=self.task();self.reply=json.dumps({'analysis':'缺少执行记录，请先手动执行一次','suggestions':[]})
         d=self.client.post('/api/ai/diagnose',json={'id':aid}).json();self.assertTrue(d['ok']);self.assertEqual(d['timeline'],[])

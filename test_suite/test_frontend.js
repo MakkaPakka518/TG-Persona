@@ -2092,7 +2092,7 @@ async function test(name,fn){
     ex("resetAIAssistant();autos=[{...generated,id:91,name:'AI排障任务',enabled:1}]");
     app.api=async(p,o)=>{assert.strictEqual(p,'/api/ai/diagnose');assert.strictEqual(JSON.parse(o.body).id,91);return {ok:true,analysis:'<img src=x>',suggestions:[{field:'button_delay',value:4,reason:'等待回复'},{field:'enabled',value:1,reason:'越权字段'}],elapsed_ms:30}};
     await ex('diagnoseAuto(91)');assert.strictEqual(ex('aiDiagnoses.get(91).suggestions.length'),1);
-    assert(q('#aiDiagResult91').textContent.includes('<img'));assert.strictEqual(q('#aiDiagActions91').children.length,1);
+    assert(q('#aiDiagResult91').textContent.includes('<img'));assert.strictEqual(q('#aiDiagActions91').children.length,2);
     assert.strictEqual(q('#aiDiagActions91').children[0].children[1].textContent,'应用此建议');
   });
   await test('每种任务都有 AI 排障入口且建议按类型收窄',async()=>{

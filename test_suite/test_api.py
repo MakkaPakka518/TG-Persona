@@ -213,6 +213,14 @@ def probe():
             cf_diag=https_client.post('/api/cf/%s/diagnose' % cf_id)
             check(cf_diag.status_code==200 and cf_diag.json()['ok'], 'CF 签到有独立 AI 排障')
             check([x['field'] for x in cf_diag.json()['suggestions']]==['btn_kw'], 'CF 排障只回写安全字段')
+            chat_id=cf_diag.json()['chat_id']
+        with patch.object(main,'assistant_call_ai',new=AsyncMock(return_value='先确认按钮文字是否完全一致。')) as follow:
+            chat= https_client.post('/api/ai/diagnose/chat',json={'chat_id':chat_id,'question':'按钮到底卡在哪？','history':[{'role':'user','content':'再看一下'}]})
+            check(chat.status_code==200 and chat.json()['ok'], '排障结果可以继续追问')
+            check('按钮' in chat.json()['answer'], '追问回答正常返回')
+            check(follow.await_args.kwargs.get('max_tokens') is None, '追问不设置 Token 上限')
+        check(guest.post('/api/ai/diagnose/chat',json={'chat_id':chat_id,'question':'test'}).status_code==401, '追问同样要求鉴权')
+        check(https_client.post('/api/ai/diagnose/chat',json={'chat_id':'x'*20,'question':'test'}).status_code==410, '过期追问会提示重新排障')
         check(guest.post('/api/cf/%s/diagnose' % cf_id).status_code==401, 'CF 排障同样要求鉴权')
         emby_acc=https_client.post('/api/emby/accounts',json={'name':'观看排障测试','base_url':'https://example.invalid','username':'demo','password':'fixture','interval_days':3,'stream_cap_mb':400})
         check(emby_acc.status_code==200, '可创建观看保活账号')
