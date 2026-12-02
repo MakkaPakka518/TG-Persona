@@ -2,7 +2,7 @@
 
 登录个人 Telegram 账号的自动化分身：AI 水群、关键词自动回复与表情互动，BOT 签到（网页 / Cloudflare 验证 / 小程序 / 诗词）与抢注、抢红包，观看保号与群保号、出口 IP 代理，全部在 Web 面板里配置。
 
-![version](https://img.shields.io/badge/version-v2.4.4-blue) ![python](https://img.shields.io/badge/python-3.11-blue) ![docker](https://img.shields.io/badge/docker-supported-blue)
+![version](https://img.shields.io/badge/version-v2.4.5-blue) ![python](https://img.shields.io/badge/python-3.11-blue) ![docker](https://img.shields.io/badge/docker-supported-blue)
 
 [一键部署](#deploy) · [使用流程](#usage) · [常见问题](#faq) · [更新日志](CHANGELOG.md)
 
@@ -118,7 +118,7 @@ curl -fsSL \
   | sudo bash
 ```
 
-脚本会创建 `tg-persona-data` 持久卷并启动容器，首次启动生成的面板密码只打印一次。也可以先传密码和端口：
+脚本会下载最新 `main` 源码并在目标机本地 `docker build`，创建 `tg-persona-data` 持久卷后启动容器，不需要预打包镜像，也不消耗 GitHub Actions；首次构建需要几分钟。首次启动生成的面板密码只打印一次。也可以先传密码和端口：
 
 ```bash
 curl -fsSL \

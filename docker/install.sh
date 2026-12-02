@@ -5,7 +5,7 @@
 #   PANEL_PASSWORD='你的密码' PORT=8090 bash docker/install.sh
 set -euo pipefail
 
-IMAGE="${TG_PERSONA_IMAGE:-ghcr.io/makkapakka518/tg-persona:latest}"
+IMAGE="${TG_PERSONA_IMAGE:-tg-persona:local}"
 NAME="${TG_PERSONA_NAME:-tg-persona}"
 VOLUME="${TG_PERSONA_VOLUME:-tg-persona-data}"
 PORT="${PORT:-8090}"
@@ -30,15 +30,24 @@ if [ "$ARCH" = "aarch64" ] || [ "$ARCH" = "arm64" ]; then
 fi
 
 if docker inspect "$NAME" >/dev/null 2>&1; then
-  say "容器 $NAME 已存在，直接启动。"
-  docker start "$NAME" >/dev/null
-  IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
-  [ -n "$IP" ] || IP="服务器IP"
+  if [ "${TG_PERSONA_RECREATE:-0}" != "1" ]; then
+    say "容器 $NAME 已存在，直接启动。"
+    docker start "$NAME" >/dev/null
+    IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+    [ -n "$IP" ] || IP="服务器IP"
+    EXIST_PORT="$(docker port "$NAME" 8090/tcp 2>/dev/null | head -1 | sed 's/.*://')"
+    [ -n "$EXIST_PORT" ] || EXIST_PORT="$PORT"
+    say "访问：http://${IP}:${EXIST_PORT}"
+    say "密码用之前设置的那个；忘记可在宿主机执行：docker logs $NAME | grep 面板密码，或按 README 重置。"
+    say "如需用最新代码重建容器（保留数据卷）：先备份，再运行 TG_PERSONA_RECREATE=1 的同一条安装命令。"
+    exit 0
+  fi
+  say "TG_PERSONA_RECREATE=1：保留数据卷重建容器..."
   EXIST_PORT="$(docker port "$NAME" 8090/tcp 2>/dev/null | head -1 | sed 's/.*://')"
-  [ -n "$EXIST_PORT" ] || EXIST_PORT="$PORT"
-  say "访问：http://${IP}:${EXIST_PORT}"
-  say "密码用之前设置的那个；忘记可在宿主机执行：docker logs $NAME | grep 面板密码，或按 README 重置。"
-  exit 0
+  [ -n "$EXIST_PORT" ] && PORT="$EXIST_PORT"
+  EXIST_VOLUME="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/app/data"}}{{.Name}}{{end}}{{end}}' "$NAME" 2>/dev/null || true)"
+  [ -n "$EXIST_VOLUME" ] && VOLUME="$EXIST_VOLUME"
+  docker rm -f "$NAME" >/dev/null
 fi
 
 if ! docker volume inspect "$VOLUME" >/dev/null 2>&1; then
@@ -61,6 +70,24 @@ if [ -z "${PANEL_PASSWORD:-}" ] && [ "$FRESH" = "1" ]; then
   GENERATED=1
 else
   GENERATED=0
+fi
+
+if [ -z "${TG_PERSONA_IMAGE:-}" ]; then
+  command -v curl >/dev/null 2>&1 || die "本地构建需要 curl"
+  command -v tar >/dev/null 2>&1 || die "本地构建需要 tar"
+  REPO="${TG_PERSONA_REPO:-MakkaPakka518/TG-Persona}"
+  REF="${TG_PERSONA_REF:-main}"
+  TMP="$(mktemp -d)"
+  trap 'rm -rf "$TMP"' EXIT
+  say "正在下载 ${REPO} 的 ${REF} 源码..."
+  curl -fsSL "https://github.com/${REPO}/archive/refs/heads/${REF}.tar.gz" -o "$TMP/src.tar.gz"
+  tar -xzf "$TMP/src.tar.gz" -C "$TMP"
+  SRC="$(find "$TMP" -maxdepth 1 -type d -name 'TG-Persona-*' | head -1)"
+  [ -n "$SRC" ] || die "源码解压失败"
+  say "正在本地构建 Docker 镜像（不依赖 GHCR）..."
+  docker build -t "$IMAGE" -f "$SRC/docker/Dockerfile" "$SRC"
+  SRC_VER="$(cat "$SRC/VERSION" 2>/dev/null || echo unknown)"
+  say "镜像构建完成：${IMAGE}（版本 ${SRC_VER}）"
 fi
 
 ARGS=(docker run -d --name "$NAME" --restart unless-stopped
@@ -96,5 +123,5 @@ say ""
 say " 常用命令："
 say "   docker logs -f ${NAME}"
 say "   docker restart ${NAME}"
-say "   升级：面板内「检查更新」或按 README 重建容器（先备份 /app/data）"
+say "   升级：面板内「检查更新」，或先备份 /app/data，再用 TG_PERSONA_RECREATE=1 运行同一条安装命令"
 say "=============================================="

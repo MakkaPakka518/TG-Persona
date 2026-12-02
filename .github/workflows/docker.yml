@@ -1,10 +1,9 @@
-name: 构建 Docker 镜像
+name: 手动构建 Docker 镜像（可选）
 
+# 日常安装由 docker/install.sh 在目标机本地构建，不再随 push 自动打包，
+# 避免消耗 GitHub Actions 时间；只有明确需要 GHCR 镜像时才手动运行。
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - main
 
 permissions:
   contents: read

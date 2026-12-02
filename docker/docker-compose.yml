@@ -2,7 +2,10 @@ name: tg-persona
 
 services:
   tg-persona:
-    image: ${TG_PERSONA_IMAGE:-ghcr.io/makkapakka518/tg-persona:latest}
+    image: ${TG_PERSONA_IMAGE:-tg-persona:local}
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
     container_name: tg-persona
     restart: unless-stopped
     stop_grace_period: 120s

@@ -19,7 +19,7 @@ curl -fsSL https://raw.githubusercontent.com/MakkaPakka518/TG-Persona/main/docke
 
 > root 用户去掉 `sudo`。已经用 systemd 部署过的，不要执行本节。
 
-脚本会创建 `tg-persona-data` 持久卷并启动容器。首次启动生成的面板密码只打印一次。
+脚本会下载最新 `main` 源码并在目标机本地 `docker build`，创建 `tg-persona-data` 持久卷后启动容器。首次构建需要几分钟，不依赖 GHCR 镜像，也不消耗 GitHub Actions。首次启动生成的面板密码只打印一次。
 
 ## docker compose
 
@@ -28,19 +28,21 @@ cd docker
 PANEL_PASSWORD='至少六位' docker compose up -d
 ```
 
-默认镜像：`ghcr.io/makkapakka518/tg-persona:latest`。也可以指定版本：
+默认在本地构建 `tg-persona:local`，不依赖预打包镜像：
 
 ```bash
-TG_PERSONA_IMAGE=ghcr.io/makkapakka518/tg-persona:1.53.0 docker compose up -d
+cd docker
+PANEL_PASSWORD='至少六位' docker compose up -d --build
 ```
 
-每次 `main` 有推送，GitHub Actions 会自动构建并推送 `amd64` / `arm64` 镜像，标签取当时的 `VERSION`，同时更新 `latest`；不需要手动打 tag。连续推送时，旧的构建会被新构建取消。
+如果已经有自建镜像，可以设置 `TG_PERSONA_IMAGE` 覆盖；Compose 仍会优先使用本地 build，需要拉取远程镜像时用 `docker compose up -d --no-build`。
 
 ## 数据与升级
 
 - 所有账号会话、`config.db`、备份、代理内核、面板安装的 Python 依赖都在 `tg-persona-data:/app/data`，重建容器不丢。
 - 容器启动时会检查 `/app/data` 是否挂载；漏了 `-v` 会直接拒绝启动并提示修复。不要用 `--rm` 运行正式实例。
 - 2.1.5 起镜像不再声明匿名 `VOLUME`，所以漏写 `-v` 的 `docker run` 不会再“看起来正常启动、下次重建换新卷”。如果旧版曾用匿名卷，先 `docker inspect 旧容器` 找到 `/app/data` 对应的卷名，再用 `-v 旧卷名:/app/data` 启动新容器迁移。
+- 用安装脚本重建容器时，先备份数据卷，再运行 `TG_PERSONA_RECREATE=1` 的同一条 `install.sh` 命令；脚本会保留原端口和数据卷，重新拉取 main 并构建镜像。
 - 面板「设置 → 检查更新」在 Docker 里会通过 supervisord 重启应用，不会退出容器。低配机器默认最多等 180 秒（`TG_PERSONA_HEALTH_TIMEOUT` 可调 30–900 秒）。停机阶段最多等 90 秒让所有 Telethon 会话断开，避免新旧进程同时占用同一份 session。
 - 90 秒停机写在镜像的 `/etc/supervisor/supervisord.conf` 里。已有容器只做面板内更新时，supervisord 仍使用启动时加载的旧配置；升级到 2.4.0 后重建一次容器（数据卷不变）即可让新停机时间生效。面板更新不再只依赖 `supervisorctl restart`，会直接给旧应用 SIGTERM 并等它完成会话断开，避免旧配置下被提前 SIGKILL。
 - 2.1.6 起「设置 → 系统更新」有 Docker 环境自检：可以一键把 supervisord 配置写入 `/etc`（后台执行，离开面板也会继续）；当前 supervisord 的内存参数不能热改，重建一次容器后才会使用新的 90 秒停机。如果检测到匿名卷，会给出宿主机迁移命令。容器内不会读取 Docker socket，匿名卷仍需在宿主机执行迁移。
