@@ -367,7 +367,7 @@ def build_ai_assistant_router(get_db, model_type, validate, values, columns, ai_
         started = time.perf_counter()
         async with guard():
             try:
-                raw = await call_ai(shared_cfg,instruction+'\n脱敏证据：'+json.dumps({'task':config,'timeline':timeline},ensure_ascii=False),max_tokens=1800)
+                raw = await call_ai(shared_cfg,instruction+'\n脱敏证据：'+json.dumps({'task':config,'timeline':timeline},ensure_ascii=False),max_tokens=4000)
                 obj = parse_object(raw)
                 analysis = obj.get('analysis')
                 if not isinstance(analysis,str) or not analysis.strip():

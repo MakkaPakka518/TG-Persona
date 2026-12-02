@@ -7108,10 +7108,10 @@ async function diagnoseCf(id,btn){
   box.hidden=false;box.innerHTML='<div class="hint">AI 正在读取最近一次执行记录并对照项目知识库…</div>';
   try{
     const d=await api('/api/cf/'+encodeURIComponent(key)+'/diagnose',{method:'POST'});
-    if(!d.ok){box.innerHTML='<div class="hint">排障失败：'+esc(d.error||'未知错误')+'</div>';return}
+    if(!d.ok){const msg=d.error||'未知错误';box.innerHTML='<div class="hint">排障失败：'+esc(msg)+'</div>';box.scrollIntoView({block:'nearest'});toast('AI 排障失败：'+msg,1);return}
     cfAiSuggestions[key]={analysis:d.analysis||'',suggestions:Array.isArray(d.suggestions)?d.suggestions:[]};
-    cfAiCache[key]=cfAiHtml(key);box.innerHTML=cfAiCache[key];
-  }catch(e){box.innerHTML='<div class="hint">排障失败：'+esc(e&&e.message?e.message:e)+'</div>'}
+    cfAiCache[key]=cfAiHtml(key);box.innerHTML=cfAiCache[key];box.scrollIntoView({block:'nearest'});
+  }catch(e){const msg=e&&e.message?e.message:e;box.innerHTML='<div class="hint">排障失败：'+esc(msg)+'</div>';box.scrollIntoView({block:'nearest'});toast('AI 排障失败：'+msg,1)}
   finally{if(btn){btn.disabled=false;btn.textContent='AI 排障'}}
 }
 async function applyCfSuggestion(id,field){
@@ -7732,10 +7732,10 @@ async function diagnoseEmby(id,btn){
   box.hidden=false;box.innerHTML='<div class="hint">AI 正在读取最近执行并对照项目知识库…</div>';
   try{
     const d=await api('/api/emby/accounts/'+encodeURIComponent(key)+'/diagnose',{method:'POST'});
-    if(!d.ok){box.innerHTML='<div class="hint">排障失败：'+esc(d.error||'未知错误')+'</div>';return}
+    if(!d.ok){const msg=d.error||'未知错误';box.innerHTML='<div class="hint">排障失败：'+esc(msg)+'</div>';box.scrollIntoView({block:'nearest'});toast('AI 排障失败：'+msg,1);return}
     embyAiSuggestions[key]={analysis:d.analysis||'',suggestions:Array.isArray(d.suggestions)?d.suggestions:[]};
-    embyAiCache[key]=embyAiHtml(key);box.innerHTML=embyAiCache[key];
-  }catch(e){box.innerHTML='<div class="hint">排障失败：'+esc(e&&e.message?e.message:e)+'</div>'}
+    embyAiCache[key]=embyAiHtml(key);box.innerHTML=embyAiCache[key];box.scrollIntoView({block:'nearest'});
+  }catch(e){const msg=e&&e.message?e.message:e;box.innerHTML='<div class="hint">排障失败：'+esc(msg)+'</div>';box.scrollIntoView({block:'nearest'});toast('AI 排障失败：'+msg,1)}
   finally{if(btn){btn.disabled=false;btn.textContent='AI 排障'}}
 }
 async function applyEmbySuggestion(id,field){
@@ -9468,8 +9468,8 @@ async function diagnoseAuto(id){
       const result=renderDiagnosisText({...d,suggestions})+(suggestions.length!==(d.suggestions?.length||0)?'\n已忽略不适用或无效的参数建议':'');
       aiDiagnoses.set(id,{account:c,suggestions,applied:new Set(),result,fingerprint:taskFingerprint(a)});
       renderDiagnosisUI(id);
-    }else{aiDiagnoses.delete(id);if(holder){holder.style.display='block';holder.textContent='分析失败：'+(d&&d.error?d.error:'未获得结果')}}
-  }catch(e){if(seq===aiDraftSeq&&isCurrentAccount(c)){aiDiagnoses.delete(id);if(holder){holder.style.display='block';holder.textContent='分析失败：'+e.message}}}
+    }else{aiDiagnoses.delete(id);const msg=(d&&d.error?d.error:'未获得结果');if(holder){holder.style.display='block';holder.textContent='分析失败：'+msg;holder.scrollIntoView({block:'nearest'})}toast('AI 排障失败：'+msg,1)}
+  }catch(e){if(seq===aiDraftSeq&&isCurrentAccount(c)){aiDiagnoses.delete(id);if(holder){holder.style.display='block';holder.textContent='分析失败：'+e.message;holder.scrollIntoView({block:'nearest'})}toast('AI 排障失败：'+e.message,1)}}
   finally{if(isCurrentAccount(c)){aiDraftBusy=false;syncAIDraftButtons()}
     const b=btn;if(b){b.disabled=false;b.textContent='AI 排障'}}
 }

@@ -1554,7 +1554,7 @@ TOPIC_STOP_TERMS = frozenset("""
 哈哈哈 呵呵 嘿嘿 嗯嗯 谢谢 好的 收到 了解 明白 懂了
 the and for with that this you are was were have has not but from
 """.split())
-AI_FLOCK_DISTILL_MAX_TOKENS = 800
+AI_FLOCK_DISTILL_MAX_TOKENS = 1600
 AI_FLOCK_LEARNING_RANGES = {
     "flock_learning_batch_size": (10, 200), "flock_learning_message_chars": (40, 4096),
     "flock_learning_skill_chars": (500, SKILL_MAX_BYTES), "flock_learning_max_tokens": (100, 32768),
@@ -3737,7 +3737,16 @@ async def _distill_memory_group(blocks, target_stage, fade_count=0, created_at=N
         + json.dumps(source, ensure_ascii=False)
     )
     provider_ids = _valid_provider_ids(get_setting("flock_learning_provider_ids", ""), True)
-    reply = await _call_ai_any(prompt, max_tokens=AI_FLOCK_DISTILL_MAX_TOKENS, provider_ids=provider_ids, feature="learning")
+    reply = ""
+    # 思考型模型会先消耗输出 Token 再给正文；截断时用 3 倍预算重试一次。
+    for index, budget in enumerate((AI_FLOCK_DISTILL_MAX_TOKENS, AI_FLOCK_DISTILL_MAX_TOKENS * 3)):
+        try:
+            reply = await _call_ai_any(prompt, max_tokens=budget, provider_ids=provider_ids, feature="learning")
+            break
+        except Exception as error:
+            retryable = ("仅返回思考过程" in str(error)) or ("蒸馏结果不完整" in str(error))
+            if index == 1 or not retryable:
+                raise
     safe = ("" if str(reply or "").strip().upper() == "NO_MEMORY" else
             _safe_skill_markdown(reply, max_bytes=32 * 1024, allow_empty=target_stage == "fading"))
     if safe and len(safe) >= len(source):
@@ -15254,12 +15263,12 @@ async def emby_account_diagnose(account_id: int):
         "device": account.get("device", ""), "client": account.get("client", ""),
     }
     runs = []
-    for run in emby_keepalive.history(db, account_id, 8):
+    for run in emby_keepalive.history(db, account_id, 5):
         runs.append({"ok": bool(run.get("ok")), "msg": ai_redact(run.get("msg", ""), secrets, 300),
                      "item": ai_redact(run.get("item", ""), secrets, 120),
                      "play_sec": run.get("play_sec", 0), "bytes": run.get("bytes", 0),
-                     "steps": [ai_redact(str(step), secrets, 200)
-                               for step in (run.get("steps") or [])[-10:]]})
+                     "steps": [ai_redact(str(step), secrets, 160)
+                               for step in (run.get("steps") or [])[-6:]]})
     instruction = (
         "你是 Emby 观看保活任务的排障助手。根据脱敏后的账号配置和最近执行记录，结合内置项目知识库分析失败原因。"
         "任务目标只是模拟一次真实观看并保持固定设备身份，不允许建议换 DeviceId、改 UA/Client、改账号密码或站点地址。"
@@ -15271,14 +15280,15 @@ async def emby_account_diagnose(account_id: int):
         "只建议这些可安全回写的字段：" + ",".join(sorted(emby_keepalive.AI_FIELDS)) +
         "。interval_days 0.1–60，stream_cap_mb 20–1024，dur_min_sec/dur_max_sec 1–7200 秒，"
         "quota_days 1–90，quota_minutes 1–600；duration_mode 为 bytes/range/quota，"
-        "notify_mode 为 all/fail/off；最多 6 条建议，每条理由不超过 80 字。"
+        "notify_mode 为 all/fail/off；分析最多 300 字，最多 4 条建议，每条理由不超过 80 字；"
+        "只输出 JSON，不要复述知识库或执行步骤。"
         + knowledge_prompt()
     )
     started = time.perf_counter()
     try:
         raw = await assistant_call_ai(shared_cfg, instruction + "\n脱敏证据：" +
                                       json.dumps({"account": config, "runs": runs}, ensure_ascii=False),
-                                      max_tokens=1600)
+                                      max_tokens=4000)
         obj = parse_object(raw)
         analysis = obj.get("analysis")
         if not isinstance(analysis, str) or not analysis.strip():
@@ -15773,7 +15783,7 @@ async def cf_diagnose(target_id: str):
         async with _cf_guard():
             raw = await assistant_call_ai(shared_cfg, instruction + "\n脱敏证据：" +
                                           json.dumps(evidence, ensure_ascii=False),
-                                          max_tokens=1800)
+                                          max_tokens=4000)
         obj = parse_object(raw)
         analysis = obj.get("analysis")
         if not isinstance(analysis, str) or not analysis.strip():
