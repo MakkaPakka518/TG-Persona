@@ -1,32 +1,37 @@
 'use strict';
-// 只校验文档一致性：VERSION、CHANGELOG.md（完整日志）、README.md（最近 10 条摘要）必须对得上。
-// 之前出现过 1.30.5 被整段回写带到 1.30.10 前面的事故，这里做静态兜底。
+// 文档校验：VERSION 是唯一版本来源；CHANGELOG 顶部必须是同版本、带日期、按组分类；
+// README 不再复制更新历史，只保留版本徽章和 CHANGELOG 链接。
 const fs=require('fs'),path=require('path'),assert=require('assert');
 const root=path.join(__dirname,'..');
 const version=fs.readFileSync(path.join(root,'VERSION'),'utf8').trim();
 const readme=fs.readFileSync(path.join(root,'README.md'),'utf8');
 const changelog=fs.readFileSync(path.join(root,'CHANGELOG.md'),'utf8');
-const all=[...changelog.matchAll(/^## (\d+\.\d+\.\d+)/gm)].map(m=>m[1]);
 const cmp=(a,b)=>{const x=a.split('.').map(Number),y=b.split('.').map(Number);for(let i=0;i<3;i++){if(x[i]!==y[i])return x[i]-y[i]}return 0};
-assert(all.length>0,'CHANGELOG.md 缺少版本记录');
-// 1.29 早期编号不严格（1.29.11 早于 1.29.2），只对当前次版本系列（VERSION 的前两段）强制降序且必须连续排在文件最前。
-const seriesKey=version.split('.').slice(0,2).join('.')+'.';
-const series=all.filter(v=>v.startsWith(seriesKey));
-assert(series.length>0,'CHANGELOG 缺少 '+seriesKey+' 系列记录');
-assert(all.slice(0,series.length).every(v=>v.startsWith(seriesKey)),seriesKey+' 系列记录必须连续排在最前面');
-for(let i=1;i<series.length;i++)assert(cmp(series[i-1],series[i])>0,`${seriesKey} 版本记录顺序错误：${series[i-1]} 排在 ${series[i]} 前面`);
-const dup=[...new Set(series.filter((v,i)=>series.indexOf(v)!==i))];
-assert.deepStrictEqual(dup,[],seriesKey+' 版本记录重复：'+dup.join('、'));
+
+const headings=[...changelog.matchAll(/^## (.+)$/gm)].map(m=>m[1]);
+assert(headings.length>0,'CHANGELOG.md 缺少版本记录');
+for(const heading of headings)assert(/^\d+\.\d+\.\d+ · \d{4}-\d{2}-\d{2}$/.test(heading),`CHANGELOG 标题应写成「## x.y.z · YYYY-MM-DD」：${heading}`);
+const all=headings.map(h=>h.split(' · ')[0]);
 assert.strictEqual(all[0],version,`VERSION(${version}) 与 CHANGELOG 首条版本(${all[0]}) 不一致`);
-const start=changelog.indexOf('## '+version),next=changelog.indexOf('\n## ',start+3);
+for(let i=1;i<all.length;i++)assert(cmp(all[i-1],all[i])>0,`CHANGELOG 版本顺序错误：${all[i-1]} 排在 ${all[i]} 前面`);
+const dup=[...new Set(all.filter((v,i)=>all.indexOf(v)!==i))];
+assert.deepStrictEqual(dup,[],'CHANGELOG 版本记录重复：'+dup.join('、'));
+
+const start=changelog.indexOf('## '+all[0]),next=changelog.indexOf('\n## ',start+3);
 const section=changelog.slice(start,next<0?changelog.length:next);
 const bullets=(section.match(/^- /gm)||[]).length;
 assert(bullets>=2,`${version} 的更新说明只有 ${bullets} 条，至少写 2 条`);
+assert(/^### (新增|优化|修复)$/m.test(section),`${version} 的更新说明缺少「新增 / 优化 / 修复」分组`);
 
-// README 只保留最近 10 条，必须与 CHANGELOG 开头一致，并给出指向链接。
-const kept=[...readme.matchAll(/^## (\d+\.\d+\.\d+)/gm)].map(m=>m[1]);
-assert(kept.length>0,'README 缺少版本记录摘要');
-assert(kept.length<=10,`README 版本记录有 ${kept.length} 条，超过 10 条上限，旧条目请移到 CHANGELOG.md`);
-assert.deepStrictEqual(kept,all.slice(0,kept.length),'README 的版本记录必须与 CHANGELOG 顶部完全一致');
+const archive=[...changelog.matchAll(/^- \*\*(\d+\.\d+\.\d+)\*\* — /gm)].map(m=>m[1]);
+assert(archive.length>0,'CHANGELOG 缺少早期版本折叠摘要');
+const oldestVisible=all[all.length-1];
+assert(archive.every(v=>cmp(v,oldestVisible)<0),'折叠区只能放比可见版本更早的版本');
+assert.deepStrictEqual([...new Set(archive.filter((v,i)=>archive.indexOf(v)!==i))],[],'折叠区版本记录重复');
+
+assert(!/^## \d+\.\d+\.\d+/m.test(readme),'README 不应再复制版本记录');
+assert(!readme.includes('最近 10 条'),'README 不应再提「最近 10 条」');
+assert(!/VERSION=\d+\.\d+\.\d+/.test(readme),'README 不应硬编码 VERSION 数值');
 assert(readme.includes('CHANGELOG.md'),'README 需要指向 CHANGELOG.md 的链接');
-console.log(`文档检查通过：VERSION ${version}，CHANGELOG ${all.length} 条（${seriesKey}系列 ${series.length} 条严格降序），README 保留最近 ${kept.length} 条且与 CHANGELOG 对齐`);
+assert(/img\.shields\.io\/github\/v\/tag/.test(readme),'README 顶部需要版本徽章');
+console.log(`文档检查通过：VERSION ${version}，CHANGELOG 可见 ${all.length} 条 + 折叠 ${archive.length} 条，README 不复制版本记录`);

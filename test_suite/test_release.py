@@ -56,6 +56,18 @@ class ReleaseVersionTests(unittest.TestCase):
             self.assertEqual((root / 'VERSION').read_text(), '1.2.0\n')
             self.assertEqual((root / 'out').read_text(), 'version=1.2.0\ntag=v1.2.0\n')
 
+    def test_release_tool_does_not_touch_readme(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(['git', 'init', '-q', tmp], check=True)
+            (root / 'VERSION').write_text('1.0.4\n')
+            readme = root / 'README.md'
+            readme.write_text('# 项目\n\n更新历史见 [CHANGELOG.md](CHANGELOG.md)。\n')
+            before = readme.read_bytes()
+            env = dict(os.environ, RELEASE_VERSION='1.0.4')
+            subprocess.run(['python3', str(ROOT / 'release_tools/release_version.py')], cwd=root, env=env, check=True, capture_output=True)
+            self.assertEqual(readme.read_bytes(), before)
+
     def test_archive_and_tag_include_synced_version(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

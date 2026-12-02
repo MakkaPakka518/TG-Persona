@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""发布版本计算：VERSION 优先；已发布则递增，不允许版本倒退。"""
+"""发布版本计算：VERSION 优先；已发布则递增，不允许版本倒退。README 不参与版本同步。"""
 import os
 import re
 import subprocess
