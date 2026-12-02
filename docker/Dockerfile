@@ -28,7 +28,9 @@ COPY docker/supervisord.conf /etc/supervisor/supervisord.conf
 RUN chmod +x /app/docker/entrypoint.sh \
     && mkdir -p /app/data
 
-VOLUME ["/app/data"]
+# 不声明 VOLUME：Dockerfile 的 VOLUME 会让漏写 -v 的 docker run 自动创建一个
+# 匿名卷，看起来能启动，但下次重建就换新卷，账号 session 全丢。入口脚本会
+# 强制校验 /app/data 是显式挂载的持久卷。
 EXPOSE 8090
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \

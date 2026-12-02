@@ -16,6 +16,11 @@ import emby_keepalive as ka
 ka.set_proxy_resolver(None)
 
 
+def setUpModule():
+    """unittest 会先 import 全量模块，main 可能在导入期覆盖解析器；模块测试启动时再清一次。"""
+    ka.set_proxy_resolver(None)
+
+
 def make_db():
     db = sqlite3.connect(":memory:")
     db.row_factory = sqlite3.Row

@@ -1326,6 +1326,8 @@ async function test(name,fn){
   });
   await test('账号标签纯文本，未登录默认隐藏，默认账号可清空移除，其他账号长按确认',async()=>{
     ex("accounts=[{id:'default',label:'<img src=x>',logged_in:false},{id:'work',label:'工作',logged_in:true}];selectedAccount='default';renderAccounts()");assert.strictEqual(q('#accountTop').children[0].textContent,'工作 · 在线');assert(!q('#accountDelete').disabled);
+    ex("accounts=[{id:'default',label:'历史默认',logged_in:false},{id:'a',label:'A',logged_in:true},{id:'b',label:'B',logged_in:true},{id:'c',label:'C',logged_in:true}];selectedAccount='a';renderAccounts();updateSettingsHub()");assert.strictEqual(q('#msetAccountVal').textContent,'3 个账号');
+    ex("accounts=[{id:'default',label:'历史默认',logged_in:false,phase:'error',error:'未找到登录会话，请重新登录'},{id:'a',label:'A',logged_in:true}];selectedAccount='default';renderAccounts()");assert(q('#accountStatus').textContent.includes('未找到登录会话，请重新登录'));
     let sent=0,holds=[];app.api=async()=>{sent++;return {}};app.holdConfirm=opts=>{holds.push(opts);return true};await ex("manageAccount('delete')");assert.strictEqual(sent,0);
     ex("selectedAccount='work';renderAccounts()");holds=[];await ex("manageAccount('delete')");assert.strictEqual(holds.length,1);assert(holds[0].label.includes('长按'));assert(holds[0].sub.includes('不可恢复'));assert.strictEqual(sent,0);
     ex("accounts=[{id:'default',label:'大号',logged_in:true},{id:'work',label:'工作',logged_in:true}];selectedAccount='default';renderAccounts()");assert.strictEqual(q('#accountTop').children[0].textContent,'大号 · 在线');assert(!q('#accountDelete').disabled);

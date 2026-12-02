@@ -232,7 +232,7 @@ def _restore_paths(base, rid, data):
 
 # Docker 的 data 卷里还放着运行时资源；迁移包不包含它们，恢复时必须保留。
 DOCKER_RUNTIME_NAMES = {"venv", "deps", "tools", "relay", "cf_shots", "friends.md",
-                        "update.lock", "update-state.json", "restart.log",
+                        ".instance.lock", "update.lock", "update-state.json", "restart.log",
                         "panel_password.txt", "logs", "backups"}
 
 

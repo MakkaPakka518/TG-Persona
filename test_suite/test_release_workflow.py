@@ -88,6 +88,7 @@ class WorkflowSandbox:
         self.git("init", "-q", "-b", "main", str(self.seed))
         files = {
             "VERSION": version + "\n",
+            "README.md": "# Fixture\n\n![version](https://img.shields.io/badge/version-v" + version + "-blue)\n",
             "main.py": "FIXTURE = 'main fixture, no application imports'\n",
             "updater.py": "FIXTURE = 'updater fixture, no network'\n",
             "test_suite/test_fixture.py": (
@@ -106,6 +107,10 @@ class WorkflowSandbox:
         target = self.seed / "release_tools/release_version.py"
         target.parent.mkdir()
         target.write_bytes(helper)
+        # 2.1.2 起发布流程还会调用 README 徽章同步脚本；fixture 必须一起提供，
+        # 否则测试仓库会在真实 workflow 的同一步失败。
+        (self.seed / "release_tools/sync_readme_version.py").write_bytes(
+            (ROOT / "release_tools/sync_readme_version.py").read_bytes())
         self.git("add", ".", cwd=self.seed)
         self.git("commit", "-qm", "fixture: initial source", cwd=self.seed)
         for tag in tags:
@@ -292,7 +297,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
             self.assertNotEqual(sha, box.initial_sha)
             self.assertEqual(
                 box.git("diff", "--name-only", box.initial_sha, sha, cwd=box.repo).stdout.splitlines(),
-                ["VERSION"],
+                ["README.md", "VERSION"],
             )
         else:
             self.assertEqual(sha, box.initial_sha)

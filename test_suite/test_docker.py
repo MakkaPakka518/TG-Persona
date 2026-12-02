@@ -35,6 +35,19 @@ class DockerModeTests(unittest.TestCase):
     def test_migration_keeps_docker_runtime_dirs(self):
         self.assertTrue({"venv", "deps", "tools", "relay", "friends.md"} <= data_migration.DOCKER_RUNTIME_NAMES)
 
+    def test_docker_restart_waits_for_session_disconnect(self):
+        root = Path(__file__).resolve().parents[1]
+        supervisor = (root / "docker/supervisord.conf").read_text(encoding="utf-8")
+        compose = (root / "docker/docker-compose.yml").read_text(encoding="utf-8")
+        entrypoint = (root / "docker/entrypoint.sh").read_text(encoding="utf-8")
+        updater_source = (root / "updater.py").read_text(encoding="utf-8")
+        self.assertIn("stopwaitsecs=60", supervisor)
+        self.assertIn("stop_grace_period: 90s", compose)
+        self.assertIn("TG_ALLOW_EPHEMERAL_DATA", entrypoint)
+        self.assertIn('"/app/data"', entrypoint)
+        self.assertNotIn("VOLUME [", (root / "docker/Dockerfile").read_text(encoding="utf-8"))
+        self.assertIn('timeout=120', updater_source)
+
 
 if __name__ == "__main__":
     unittest.main()

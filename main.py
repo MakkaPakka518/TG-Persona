@@ -12203,6 +12203,10 @@ async def _health_check_once():
     if checked_client is None:
         # 启动首连失败过的账号在这里补连一次，成功就正常往下走（finish_login 会重启各循环）。
         if runtime.tg_state["phase"] == "error":
+            # 没有会话文件时重连只会新建一个未授权 session，永远恢复不了登录；
+            # 保留明确错误，等用户重新登录或把数据卷挂回来。
+            if not (runtime.directory / "tg.session").exists():
+                return
             try:
                 await ensure_client()
             except Exception as error:  # noqa: BLE001
@@ -12471,8 +12475,52 @@ async def notify_digest_loop():
         await asyncio.sleep(60)
 
 
+def _acquire_instance_lock(timeout=20.0):
+    """Prevent two app instances from sharing one data volume/account sessions.
+
+    Docker normally stops the old process before starting the new one, but a
+    second container (or a manually launched copy) can overlap during upgrades.
+    Two Telethon clients using the same session make Telegram revoke the auth
+    key, which looks like "all accounts logged out after update". A data-dir
+    flock makes the second instance fail closed instead of touching sessions.
+    """
+    try:
+        import fcntl
+    except ImportError:  # non-Linux: keep the existing single-process behavior
+        return None
+    path = DATA / ".instance.lock"
+    try:
+        fd = os.open(str(path), os.O_CREAT | os.O_RDWR, 0o600)
+    except OSError as error:
+        log.warning("无法创建实例锁 %s: %s", path, error)
+        return None
+    deadline = time.monotonic() + max(0.0, float(timeout))
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            os.ftruncate(fd, 0)
+            os.write(fd, str(os.getpid()).encode("ascii", "ignore"))
+            return fd
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                os.close(fd)
+                raise RuntimeError("数据目录已被另一个 TG Persona 实例占用，拒绝连接同一批 TG 会话")
+            time.sleep(0.5)
+        except OSError as error:
+            # 部分 NAS/SMB/NFS 卷不支持 flock；此时退回单实例启动，不因为
+            # 锁能力缺失把整个面板挡在门外。Docker 文档仍建议用命名卷。
+            import errno
+            if error.errno in (errno.EACCES, errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOLCK):
+                log.warning("数据目录不支持实例锁，跳过：%s", error)
+                os.close(fd)
+                return None
+            os.close(fd)
+            raise
+
+
 @asynccontextmanager
 async def lifespan(app):
+    instance_lock_fd = _acquire_instance_lock()
     set_setting("uptime_since", get_setting("uptime_since", str(int(time.time()))))
     try:
         migrate_theme_default()
@@ -12491,7 +12539,20 @@ async def lifespan(app):
                 purge_hits()
                 mode, api_id, api_hash = account_api_config()
                 api_ready = mode == "builtin" or valid_custom_api(api_id, api_hash)[0]
-                if (runtime.directory / "tg.session").exists() and api_ready:
+                session_file = runtime.directory / "tg.session"
+                if not session_file.exists():
+                    # Do not leave this as idle: idle is indistinguishable from a
+                    # healthy-but-not-yet-logged-in account and the old health
+                    # loop never retried it. Tell the user exactly what is missing.
+                    reason = "未找到登录会话，请重新登录"
+                    if os.environ.get("TG_DEPLOY_MODE", "").strip().lower() == "docker":
+                        reason += "；Docker 请确认 /app/data 已挂载持久卷"
+                    runtime.tg_state.update(phase="error", err=reason)
+                    log.warning("账号 %s 没有 tg.session，跳过自动连接：%s", runtime.id, reason)
+                elif not api_ready:
+                    runtime.tg_state.update(phase="error", err="API 配置无效，请重新设置内置或自定义 API")
+                    log.warning("账号 %s 的 API 配置无效，跳过自动连接", runtime.id)
+                else:
                     async with runtime.lifecycle():
                         await ensure_client()
                         if runtime.tg_state["phase"] != "ready":
@@ -12546,6 +12607,16 @@ async def lifespan(app):
                 pass
         proxy_kernel.stop_kernel()
         await account_registry.shutdown()
+        if instance_lock_fd is not None:
+            try:
+                import fcntl
+                fcntl.flock(instance_lock_fd, fcntl.LOCK_UN)
+            except Exception:
+                pass
+            try:
+                os.close(instance_lock_fd)
+            except OSError:
+                pass
 
 
 # ---------------- FastAPI ----------------
@@ -12628,6 +12699,7 @@ async def list_accounts():
                           "logged_in": runtime.tg_state["phase"] == "ready",
                           "me": runtime.tg_state.get("me"), "paused": runtime.running["paused"],
                           "error": runtime.storage_error or runtime.tg_state.get("err"),
+                          "session_exists": (runtime.directory / "tg.session").exists(),
                           "created_at": runtime.created_at}
                          for runtime in visible],
             "default_id": default_id}

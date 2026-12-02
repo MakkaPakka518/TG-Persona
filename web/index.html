@@ -5366,8 +5366,9 @@ function renderAccounts(){
     el.value=shown.some(a=>a.id===selectedAccount)?selectedAccount:'';
   }
   const a=accounts.find(x=>x.id===selectedAccount)||{label:selectedAccount};
-  const phase=({ready:'就绪',idle:'',code_sent:'等待登录验证码',need_password:'等待两步密码'})[a.phase]??String(a.phase||'');
-  $('#accountStatus').textContent=String(a.label||a.id)+' · '+(a.logged_in?(a.paused?'已登录 · 已暂停':'已登录 · 运行中'):'未登录')+(phase?' · '+phase:'');
+  const phase=({ready:'就绪',idle:'',code_sent:'等待登录验证码',need_password:'等待两步密码',error:'需重新登录'})[a.phase]??String(a.phase||'');
+  const stateText=a.logged_in?(a.paused?'已登录 · 已暂停':'已登录 · 运行中'):(a.error?String(a.error):'未登录');
+  $('#accountStatus').textContent=String(a.label||a.id)+' · '+stateText+(a.logged_in&&phase?' · '+phase:'');
   $('#accountDelete').disabled=accountsBusy||(selectedAccount==='default'&&!accounts.some(a=>a.id!=='default'&&!a.closing));
   if(typeof updateSettingsHub==='function')updateSettingsHub();
 }
@@ -5842,7 +5843,7 @@ function updateSettingsHub(){
   const theme=(THEME_COLORS[currentThemeColor()]||{name:'昼夜'}).name;
   const comp=(UI_COMPONENTS[currentComponentName()]||{name:'像素'}).name;
   msetSetText('msetThemeVal',theme+'·'+comp);
-  msetSetText('msetAccountVal',accounts.length+' 个账号');
+  msetSetText('msetAccountVal',visibleAccounts().length+' 个账号');
   msetSetText('msetApiVal',aiProvidersLoaded?aiProviders.length+' 条线路':'—');
   msetSetText('msetProxyVal',settingsExitLabel());
   const cfLabel=settingsCfLabel();msetSetText('msetCfVal',cfLabel);const cfVal=document.getElementById('msetCfVal');if(cfVal)cfVal.classList.toggle('ok',cfLabel==='就绪');

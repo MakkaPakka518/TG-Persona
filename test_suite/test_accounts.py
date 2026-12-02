@@ -615,6 +615,8 @@ class AccountsTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.rt().tg_state['phase'], 'ready')
             self.assertEqual(self.rt(aid).tg_state['phase'], 'ready')
             self.assertIsNone(self.rt(no_session).client)
+            self.assertEqual(self.rt(no_session).tg_state['phase'], 'error')
+            self.assertIn('未找到登录会话', self.rt(no_session).tg_state['err'])
             self.assertNotEqual(self.rt().client.session, self.rt(aid).client.session)
         self.assertTrue(all(runtime.closed for runtime in self.main.account_registry.accounts.values()))
 

@@ -5,7 +5,7 @@ services:
     image: ${TG_PERSONA_IMAGE:-ghcr.io/makkapakka518/tg-persona:latest}
     container_name: tg-persona
     restart: unless-stopped
-    stop_grace_period: 30s
+    stop_grace_period: 90s
     ports:
       - "${PORT:-8090}:8090"
     environment:

@@ -39,7 +39,10 @@ TG_PERSONA_IMAGE=ghcr.io/makkapakka518/tg-persona:1.53.0 docker compose up -d
 ## 数据与升级
 
 - 所有账号会话、`config.db`、备份、代理内核、面板安装的 Python 依赖都在 `tg-persona-data:/app/data`，重建容器不丢。
-- 面板「设置 → 检查更新」在 Docker 里会通过 supervisord 重启应用，不会退出容器。低配机器默认最多等 180 秒（`TG_PERSONA_HEALTH_TIMEOUT` 可调 30–900 秒）。
+- 容器启动时会检查 `/app/data` 是否挂载；漏了 `-v` 会直接拒绝启动并提示修复。不要用 `--rm` 运行正式实例。
+- 2.1.5 起镜像不再声明匿名 `VOLUME`，所以漏写 `-v` 的 `docker run` 不会再“看起来正常启动、下次重建换新卷”。如果旧版曾用匿名卷，先 `docker inspect 旧容器` 找到 `/app/data` 对应的卷名，再用 `-v 旧卷名:/app/data` 启动新容器迁移。
+- 面板「设置 → 检查更新」在 Docker 里会通过 supervisord 重启应用，不会退出容器。低配机器默认最多等 180 秒（`TG_PERSONA_HEALTH_TIMEOUT` 可调 30–900 秒）。停机阶段最多等 60 秒让所有 Telethon 会话断开，避免新旧进程同时占用同一份 session。
+- 60 秒停机写在镜像的 `/etc/supervisor/supervisord.conf` 里。已有容器只做面板内更新时，supervisord 仍使用启动时加载的旧配置；升级 2.1.5 后重建一次容器（数据卷不变）即可让新停机时间生效。
 - 如果一定要 `docker compose pull` 重建容器，先备份数据卷；重建后需要重新点面板里的依赖安装（Chrome 解压在 `/app/data/tools/chrome`，会保留；apt 安装的 Xvfb/字体/Chrome 系统库会回到镜像初始状态）。
 - 不要把 SQLite 数据卷放到 SMB/NFS，使用 Docker named volume。
 

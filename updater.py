@@ -803,8 +803,10 @@ def _restart(plan, txdir):
         if pid <= 0 or pid == plan["active_pid"]:
             raise RuntimeError("systemd 未启动新的服务进程")
     elif plan["mode"] == "supervisor":
+        # supervisor 的 stopwaitsecs 已提高到 60 秒，命令本身也要留出余量，
+        # 不能在旧 Telethon 连接还没断开时就开始新进程。
         subprocess.run(["supervisorctl", "restart", SUPERVISOR_PROGRAM],
-                       check=True, timeout=60)
+                       check=True, timeout=120)
         pid = _supervisor_pid()
         if pid <= 0 or pid == plan["active_pid"]:
             raise RuntimeError("supervisord 未启动新的服务进程")
