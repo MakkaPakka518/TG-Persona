@@ -7,6 +7,9 @@
 - 发布流程不再由 bot 修改 main：要求提交内 `VERSION` 已升好、README 徽章已同步，只创建标签和 Release，避免受 main 的 PR 保护影响。
 - Docker 自动打包继续保持关闭；Release 只生成 `tar.gz` / `zip` 和 `SHA256SUMS.txt`，不构建镜像。
 
+### 修复
+- 自动发布首次运行时，附注标签因缺少 git 身份失败；工作流内补上 `github-actions[bot]` 身份后再打标签。
+
 ## 2.4.5 · 2026-12-03
 
 ### 优化
