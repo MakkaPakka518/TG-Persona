@@ -125,7 +125,8 @@ def load_backend():
                         'EMOJI_SEQ_WORDS', '_EMOJI_CHAR_RE', '_EMOJI_SPLIT_RE', 'SESSION_PROBE_GRACE',
                         'FLOOD_GATE_MAX_WAIT', '_flood_gate', '_flood_gate_lock',
                         'NOTIFY_DIGEST_ITEMS', '_notify_digest_lock',
-                        'PROXY_TYPES', 'PROXY_MAX_NODES', 'DEPS_TABLE', '_SESSION_DEAD_ERRORS', '_SESSION_DUP_ERRORS'}
+                        'PROXY_TYPES', 'PROXY_MAX_NODES', 'DEPS_TABLE', '_SESSION_DEAD_ERRORS', '_SESSION_DUP_ERRORS',
+                        'GUARD_DEFAULT_BOT', 'GUARD_DEFAULT_BTN', 'GUARD_BUTTON_HINTS', 'GUARD_BUTTON_SKIP'}
     selected = []
     for node in tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):

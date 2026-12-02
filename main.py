@@ -292,6 +292,12 @@ def db_init(database=None):
             ts INTEGER, chat_id TEXT, rule_id INTEGER, msg_id INTEGER, action TEXT,
             content TEXT DEFAULT '', reply TEXT DEFAULT '', grp_name TEXT DEFAULT ''
         );
+        CREATE TABLE IF NOT EXISTS guard_clicks (
+            chat_id TEXT NOT NULL, message_id INTEGER NOT NULL,
+            task_id INTEGER DEFAULT 0, clicked_at INTEGER DEFAULT 0,
+            result TEXT DEFAULT '',
+            PRIMARY KEY(chat_id, message_id)
+        );
         CREATE TABLE IF NOT EXISTS automations (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             type TEXT NOT NULL,                 -- signin | scheduled_register | grabcodes | redpacket
@@ -447,6 +453,11 @@ def db_init(database=None):
         ("signin_poem_mode", "INTEGER DEFAULT 0"),
         ("poem_box_wait", "INTEGER DEFAULT 12"),
         ("poem_delete_on_success", "INTEGER DEFAULT 0"),
+        ("poem_guard_enabled", "INTEGER DEFAULT 0"),
+        ("poem_guard_bot", "TEXT DEFAULT '@luckyhammer_bot'"),
+        ("poem_guard_btn_text", "TEXT DEFAULT '验证'"),
+        ("poem_guard_btn_emoji", "TEXT DEFAULT ''"),
+        ("poem_guard_wait", "INTEGER DEFAULT 12"),
     ):
         try:
             conn.execute(f"ALTER TABLE automations ADD COLUMN {col} {ddl}")
@@ -8026,6 +8037,11 @@ async def _await_task_button(ent, min_id, keyword, timeout=30, mode="script", hi
 
 
 SIGNIN_TASK_TYPES = ("signin", "signin_poem")
+GUARD_DEFAULT_BOT = "@luckyhammer_bot"
+GUARD_DEFAULT_BTN = "验证"
+GUARD_BUTTON_HINTS = ("验证", "驗證", "verify", "点击验证", "開始驗證", "开始验证",
+                      "解除", "禁言", "点击这里", "点此")
+GUARD_BUTTON_SKIP = ("已验证", "驗證已", "验证通过", "已通过", "已解除", "已失效", "已过期")
 
 
 def _is_signin_type(value):
@@ -8082,6 +8098,177 @@ async def _message_buttons(message):
         return getattr(message, "buttons", None) or []
 
 
+def _guard_verify_button(buttons, keyword=GUARD_DEFAULT_BTN, emoji=""):
+    """群验证只认回调按钮，且只点文字像验证的；URL 按钮一律不碰。"""
+    raw = str(keyword or "").strip()
+    keywords = (list(GUARD_BUTTON_HINTS) if not raw or raw == GUARD_DEFAULT_BTN
+                else [x.strip() for x in re.split(r"[,，\s]", raw) if x.strip()])
+    if not keywords:
+        keywords = [GUARD_DEFAULT_BTN]
+    emojis = [_norm_emoji(x) for x in re.split(r"[,，\s]", str(emoji or "")) if _norm_emoji(x)]
+    for row in _callback_buttons(buttons):
+        for button in row or []:
+            text = str(getattr(button, "text", "") or "").strip()
+            if not text or any(word in text for word in GUARD_BUTTON_SKIP):
+                continue
+            normalized = _norm_emoji(text)
+            if emojis and any(icon in normalized for icon in emojis):
+                return button
+            if any(word.lower() in text.lower() for word in keywords):
+                return button
+    return None
+
+
+def _guard_bot_match(target, sender):
+    """只认配置的验证机器人，避免同群其他 bot 发假按钮钓鱼。"""
+    if sender is None:
+        return False
+    wanted = str(target or GUARD_DEFAULT_BOT).strip()
+    username = str(getattr(sender, "username", "") or "").strip().lstrip("@")
+    if username and username.lower() == wanted.lstrip("@").lower():
+        return True
+    return bool(wanted.lstrip("@").isdigit() and str(getattr(sender, "id", "")) == wanted.lstrip("@"))
+
+
+def _guard_claim(chat_id, message_id, task_id):
+    """同一群同一条验证消息只点一次；诗词任务和独立防群验证共用这份去重。"""
+    db = get_account_db()
+    cur = db.execute(
+        "INSERT OR IGNORE INTO guard_clicks(chat_id,message_id,task_id,clicked_at,result) "
+        "VALUES(?,?,?,?, 'pending')", (str(chat_id), int(message_id), int(task_id), int(time.time())))
+    db.commit()
+    return bool(cur.rowcount)
+
+
+def _guard_release(chat_id, message_id):
+    try:
+        db = get_account_db()
+        db.execute("DELETE FROM guard_clicks WHERE chat_id=? AND message_id=?",
+                   (str(chat_id), int(message_id)))
+        db.commit()
+    except Exception:
+        pass
+
+
+def _guard_result(popup):
+    text = re.sub(r"\s+", " ", str(popup or "")).strip()
+    if not text:
+        return "clicked"
+    if any(word in text for word in ("失败", "错误", "失效", "过期", "无效", "禁言")):
+        return "failed"
+    if any(word in text for word in ("成功", "通过", "已解除", "完成")):
+        return "success"
+    return "clicked"
+
+
+async def _click_guard_button(button):
+    answer = await gated("点击群验证按钮", lambda: button.click())
+    popup = str(getattr(answer, "message", answer if isinstance(answer, str) else "") or "").strip()
+    return popup, _guard_result(popup)
+
+
+async def _run_guard_click(aid, chat_id, message, button, sender_name=""):
+    """后台点验证按钮；失败会释放去重记录并写日志，避免一条消息永久占坑。"""
+    a = get_account_db().execute("SELECT * FROM automations WHERE id=?", (aid,)).fetchone()
+    if a is None or not a["enabled"]:
+        return
+    bot_text = str(getattr(message, "raw_text", "") or "").strip()
+    popup, state = "", "failed"
+    last_error = ""
+    for attempt in range(3):
+        try:
+            popup, state = await _click_guard_button(button)
+            last_error = ""
+            break
+        except errors.FloodWaitError as error:
+            _guard_release(chat_id, message.id)
+            log.warning("群验证点击触发 FloodWait，任务=%s 群=%s 等待=%s 秒", a["name"], chat_id, error.seconds)
+            return
+        except Exception as error:  # noqa: BLE001
+            last_error = str(error)[:160]
+            if attempt < 2:
+                await asyncio.sleep(1.5)
+    if last_error:
+        _guard_release(chat_id, message.id)
+        state = "failed"
+        popup = last_error
+    try:
+        get_account_db().execute(
+            "UPDATE guard_clicks SET result=?, clicked_at=? WHERE chat_id=? AND message_id=?",
+            (state, int(time.time()), str(chat_id), int(message.id)))
+        get_account_db().commit()
+    except Exception:
+        pass
+    ok = state != "failed"
+    detail = {"kind": "signin_guard", "task": a["name"], "bot": a["target"],
+              "group": str(chat_id), "guard_bot": a["target"],
+              "guard_button": str(getattr(button, "text", "") or ""),
+              "guard_reply": popup[:200], "guard_state": state,
+              "message": bot_text[:300], "attempt": attempt + 1}
+    add_hit("signin", ok, chat_id=chat_id, rule_id=-aid, msg_id=int(message.id),
+            content=bot_text or "群验证", reply=popup or ("已点击群验证按钮" if ok else "群验证点击失败"),
+            sender=sender_name, detail=detail)
+    if ok:
+        log.info("防群验证已点击 任务=%s 群=%s 按钮=%s 结果=%s", a["name"], chat_id,
+                 detail["guard_button"], state)
+    else:
+        log.warning("防群验证点击失败 任务=%s 群=%s 错误=%s", a["name"], chat_id, popup[:120])
+        _notify_task_failure(a, "防群验证点击失败：" + popup[:120])
+
+
+async def on_guard_event(event):
+    """防群验证：只处理指定群里验证机器人回复自己消息时带的回调按钮。"""
+    if get_runtime().running["paused"] or not event.is_group or event.out:
+        return
+    autos = get_account_db().execute(
+        "SELECT * FROM automations WHERE enabled=1 AND type='signin_guard'"
+    ).fetchall()
+    if not autos:
+        return
+    chat = str(event.chat_id)
+    message = getattr(event, "message", event)
+    if not getattr(message, "reply_to_msg_id", None):
+        return
+    try:
+        reply = await event.get_reply_message()
+    except Exception:
+        reply = None
+    if reply is None or not bool(getattr(reply, "out", False)):
+        return
+    sender = getattr(event, "sender", None)
+    if sender is None:
+        try:
+            sender = await event.get_sender()
+        except Exception:
+            sender = None
+    sender_name = ""
+    for a in autos:
+        if str(a["groups"] or "").strip() != chat:
+            continue
+        if not _guard_bot_match(a["target"], sender):
+            continue
+        try:
+            buttons = await event.get_buttons()
+        except Exception:
+            buttons = []
+        button = _guard_verify_button(buttons, a["btn_text"], a["btn_emoji"])
+        if button is None:
+            continue
+        if not _guard_claim(chat, message.id, a["id"]):
+            continue
+        if not sender_name:
+            sender_name = await sender_name_of(event)
+        runtime = get_runtime()
+        try:
+            runtime.spawn(_run_guard_click(a["id"], chat, message, button, sender_name))
+        except Exception:
+            _guard_release(chat, message.id)
+            raise
+        log.info("防群验证命中 任务=%s 群=%s 消息=%s 按钮=%s", a["name"], chat,
+                 message.id, str(getattr(button, "text", "") or "")[:40])
+        break
+
+
 def _pick_library_poem_pair():
     """从古诗填空 OCR 的同一份诗库随机抽一联七言：每句 7 字，整句无标点、无缺字标记。
 
@@ -8134,10 +8321,16 @@ async def _run_poem_group_signin(a):
     box_kw = str(a["btn_text"] or "盲盒").strip() or "盲盒"
     box_emoji = str(a["btn_emoji"] or "🎁").strip()
     box_wait = max(0, min(120, int(a["poem_box_wait"] if "poem_box_wait" in a.keys() else 12)))
+    guard_on = bool(int(a["poem_guard_enabled"] or 0)) if "poem_guard_enabled" in a.keys() else False
+    guard_bot = str((a["poem_guard_bot"] if "poem_guard_bot" in a.keys() else "") or GUARD_DEFAULT_BOT).strip()
+    guard_btn = str((a["poem_guard_btn_text"] if "poem_guard_btn_text" in a.keys() else "") or GUARD_DEFAULT_BTN).strip()
+    guard_emoji = str((a["poem_guard_btn_emoji"] if "poem_guard_btn_emoji" in a.keys() else "") or "").strip()
+    guard_wait = max(0, min(120, int(a["poem_guard_wait"] if "poem_guard_wait" in a.keys() else 12)))
     timeout = max(1, min(300, int(a["result_timeout"] or 30)))
     deadline = time.monotonic() + timeout
     success_text, fail_text, last_text = "", "", ""
     box_message, box_button = None, None
+    guard_message, guard_button = None, None
 
     def own_reply(message):
         return (not getattr(message, "out", False)
@@ -8145,7 +8338,7 @@ async def _run_poem_group_signin(a):
                 and int(getattr(message, "reply_to_msg_id")) in sent_ids)
 
     async def scan_messages(need_success):
-        nonlocal success_text, fail_text, last_text, box_message, box_button
+        nonlocal success_text, fail_text, last_text, box_message, box_button, guard_message, guard_button
         try:
             messages = await get_runtime().client.get_messages(ent, limit=24)
         except errors.FloodWaitError:
@@ -8169,6 +8362,15 @@ async def _run_poem_group_signin(a):
                 button = _poem_box_button(await _message_buttons(message), box_kw, box_emoji)
                 if button is not None:
                     box_message, box_button = message, button
+            if guard_on and guard_message is None:
+                try:
+                    sender = await message.get_sender()
+                except Exception:
+                    sender = getattr(message, "sender", None)
+                if _guard_bot_match(guard_bot, sender):
+                    button = _guard_verify_button(await _message_buttons(message), guard_btn, guard_emoji)
+                    if button is not None:
+                        guard_message, guard_button = message, button
         return False
 
     while time.monotonic() < deadline:
@@ -8179,14 +8381,18 @@ async def _run_poem_group_signin(a):
             break
         await asyncio.sleep(min(0.8, remaining))
 
-    # 签到成功后盲盒可能晚几秒才由另一个 bot 回复我们的诗句；只在额外窗口里继续找。
-    if need_box and box_button is None and not fail_text:
-        box_deadline = time.monotonic() + box_wait
+    # 签到成功后盲盒/群验证可能晚几秒才由另一个 bot 回复我们的消息；在额外窗口里继续找。
+    post_wait = max(box_wait if need_box else 0, guard_wait if guard_on else 0)
+    if ((need_box and box_button is None and not fail_text) or (guard_on and guard_button is None)) and post_wait:
+        post_deadline = time.monotonic() + post_wait
         while True:
             await scan_messages(False)
-            if box_button is not None or time.monotonic() >= box_deadline:
+            if ((not need_box or box_button is not None or fail_text)
+                    and (not guard_on or guard_button is not None)):
                 break
-            await asyncio.sleep(min(0.5, max(0.0, box_deadline - time.monotonic())))
+            if time.monotonic() >= post_deadline:
+                break
+            await asyncio.sleep(min(0.5, max(0.0, post_deadline - time.monotonic())))
 
     box_state, box_popup, box_button_text = "", "", ""
     if need_box and box_button is not None:
@@ -8202,6 +8408,31 @@ async def _run_poem_group_signin(a):
             box_popup = str(error)[:120]
     elif need_box:
         box_state = "not_found"
+
+    guard_state, guard_popup, guard_button_text = "", "", ""
+    if guard_on and guard_button is not None:
+        guard_button_text = str(getattr(guard_button, "text", "") or "")
+        if not _guard_claim(target, guard_message.id, a["id"]):
+            guard_state = "already"
+        else:
+            try:
+                guard_popup, guard_state = await _click_guard_button(guard_button)
+            except errors.FloodWaitError:
+                _guard_release(target, guard_message.id)
+                raise
+            except Exception as error:  # noqa: BLE001
+                _guard_release(target, guard_message.id)
+                guard_state = "failed"
+                guard_popup = str(error)[:120]
+            try:
+                get_account_db().execute(
+                    "UPDATE guard_clicks SET result=?, clicked_at=? WHERE chat_id=? AND message_id=?",
+                    (guard_state, int(time.time()), str(target), int(guard_message.id)))
+                get_account_db().commit()
+            except Exception:
+                pass
+    elif guard_on:
+        guard_state = "not_found"
 
     deleted, delete_errors = [], []
     if success_text:
@@ -8236,6 +8467,8 @@ async def _run_poem_group_signin(a):
               "poem_source": "library",
               "reply": success_text or fail_text or last_text, "points": points,
               "box": box_state, "box_button": box_button_text, "box_reply": box_popup,
+              "guard": guard_state, "guard_bot": guard_bot, "guard_button": guard_button_text,
+              "guard_reply": guard_popup, "poem_guard_wait": guard_wait,
               "deleted_messages": deleted, "delete_errors": delete_errors,
               "command_delay": a["command_delay"], "result_timeout": timeout,
               "poem_box_wait": box_wait}
@@ -8258,11 +8491,18 @@ async def _run_poem_group_signin(a):
         desc += " · 盲盒已被领取/失效"
     elif box_state == "click_failed":
         desc += " · 盲盒点击失败"
+    if guard_state == "success":
+        desc += " · 群验证已点"
+    elif guard_state == "failed":
+        desc += " · 群验证点击失败"
+    elif guard_state == "already":
+        desc += " · 群验证已由别的任务点过"
     detail["note"] = desc
     add_hit("signin", True, chat_id=target, rule_id=-a["id"], grp_name=a["name"],
             content=final, reply=success_text, detail=detail)
     _notify_signin_success(a, desc + " · " + target)
-    log.info("诗词群签到成功 任务=%s 群=%s 积分=%s 盲盒=%s", a["name"], target, points, box_state or "未触发")
+    log.info("诗词群签到成功 任务=%s 群=%s 积分=%s 盲盒=%s 群验证=%s",
+             a["name"], target, points, box_state or "未触发", guard_state or "未触发")
     return True
 
 
@@ -13009,6 +13249,7 @@ async def finish_login(me=None):
     if not runtime.handler_registered:
         runtime.client.add_event_handler(runtime.bind_event(on_group_message, runtime.client), events.NewMessage(incoming=True))
         runtime.client.add_event_handler(runtime.bind_event(on_auto_event, runtime.client), events.NewMessage(incoming=True))
+        runtime.client.add_event_handler(runtime.bind_event(on_guard_event, runtime.client), events.NewMessage(incoming=True))
         runtime.client.add_event_handler(runtime.bind_event(on_cc_event, runtime.client), events.NewMessage(incoming=True))
         runtime.client.add_event_handler(runtime.bind_event(on_link_event, runtime.client), events.NewMessage(incoming=True))
         runtime.client.add_event_handler(runtime.bind_event(on_game_event, runtime.client), events.NewMessage(incoming=True))
@@ -13876,6 +14117,11 @@ class AutoIn(BaseModel):
     signin_poem_mode: int = Field(0, ge=0, le=1)  # 诗词群签到：第一句 command、第二句 reply_text、触发词 keywords
     poem_box_wait: int = Field(12, ge=0, le=120)  # 签到成功后额外等待盲盒消息的秒数
     poem_delete_on_success: int = Field(0, ge=0, le=1)  # 成功签到后删除任务发出的前两句诗词
+    poem_guard_enabled: int = Field(0, ge=0, le=1)  # 诗词签到后顺带处理群验证
+    poem_guard_bot: str = Field(GUARD_DEFAULT_BOT, max_length=40)
+    poem_guard_btn_text: str = Field(GUARD_DEFAULT_BTN, max_length=100)
+    poem_guard_btn_emoji: str = Field("", max_length=20)
+    poem_guard_wait: int = Field(12, ge=0, le=120)
     announcement_kw: str = "定时注册"
     announcement_button: str = "点击注册"
     ai_provider_ids: str = ""        # signin: 逗号分隔 provider id；空=全部启用
@@ -13887,7 +14133,7 @@ class AutoIn(BaseModel):
 
 
 def _valid_auto(body: AutoIn):
-    if body.type not in ("signin", "signin_poem", "scheduled_register", "grabcodes", "redpacket", "custom", "keepalive", "link_register", "button_register", "code_register", "cc_register"):
+    if body.type not in ("signin", "signin_poem", "signin_guard", "scheduled_register", "grabcodes", "redpacket", "custom", "keepalive", "link_register", "button_register", "code_register", "cc_register"):
         raise HTTPException(400, "未知任务类型")
     if not body.name.strip():
         raise HTTPException(400, "请填写任务名称")
@@ -13908,6 +14154,15 @@ def _valid_auto(body: AutoIn):
             raise HTTPException(400, "图标地址无效") from None
         if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password or parsed.fragment or port == 0 or any(c.isspace() for c in body.icon_url):
             raise HTTPException(400, "图标仅支持不含凭据的 HTTP(S) 图片地址")
+    if body.type == "signin_guard":
+        group = str(body.groups or "").strip()
+        if not re.fullmatch(r"-?[0-9]+", group):
+            raise HTTPException(400, "防群验证必须选择一个监听群")
+        bot = str(body.target or "").strip() or GUARD_DEFAULT_BOT
+        if not re.fullmatch(r"@[A-Za-z][A-Za-z0-9_]{3,31}", bot):
+            raise HTTPException(400, "防群验证机器人用户名不合法，如 @luckyhammer_bot")
+        if not str(body.btn_text or "").strip():
+            raise HTTPException(400, "请填写验证按钮关键词")
     if body.type in ("signin", "signin_poem"):
         if not body.target.strip() or (body.type == "signin" and not body.command.strip()):
             raise HTTPException(400, "签到需要填写目标(@机器人)和命令")
@@ -13917,6 +14172,16 @@ def _valid_auto(body: AutoIn):
             raise HTTPException(400, "签到成功后删除诗词开关只能为 0 或 1")
         if body.poem_box_wait < 0 or body.poem_box_wait > 120:
             raise HTTPException(400, "盲盒额外等待需在 0-120 秒之间")
+        if body.poem_guard_enabled not in (0, 1):
+            raise HTTPException(400, "群验证开关只能为 0 或 1")
+        if body.poem_guard_wait < 0 or body.poem_guard_wait > 120:
+            raise HTTPException(400, "群验证额外等待需在 0-120 秒之间")
+        if body.type == "signin_poem" and body.poem_guard_enabled:
+            guard_bot = str(body.poem_guard_bot or "").strip() or GUARD_DEFAULT_BOT
+            if not re.fullmatch(r"@[A-Za-z][A-Za-z0-9_]{3,31}", guard_bot):
+                raise HTTPException(400, "群验证机器人用户名不合法，如 @luckyhammer_bot")
+            if not str(body.poem_guard_btn_text or "").strip():
+                raise HTTPException(400, "请填写群验证按钮关键词")
         if body.type == "signin_poem":
             body.signin_poem_mode = 1
             body.is_chat = 1
@@ -14082,16 +14347,20 @@ def _valid_auto(body: AutoIn):
 _AUTO_COLS = ("type,name,target,command,win_start,win_end,click_btn,btn_text,btn_emoji,click_times,click_interval,"
               "success_kw,fail_kw,points_pat,is_chat,retries,signin_captcha,"
               "groups,keywords,action,reply_text,poll_interval,custom_steps,custom_trigger,chain_retry,cooldown,cooldown_unlimited,success_window_seconds,enabled,command_delay,button_delay,refresh_buttons,button_mode,popup_success_kw,popup_fail_kw,signin_independent,signin_second_enabled,signin_second_start,signin_second_end,icon_url,result_delay,result_timeout,scheduled_at,history_first,"
-              "link_mode,link_limit,link_wait,existing_kw,success_reply_enabled,success_reply_text,success_reply_delay,announcement_kw,announcement_button,ai_provider_ids,signin_recognition_mode,signin_image_prompt,signin_image_action,signin_captcha_source,keep_window,ai_flock_enabled,ai_flock_minutes,ai_flock_prompt,ai_flock_provider_ids,ai_flock_reaction,ai_flock_context_messages,ai_flock_message_chars,ai_flock_skill_chars,ai_flock_max_tokens,ai_flock_knowledge_chars,ai_flock_knowledge_on_demand,cc_username,cc_email,cc_last_code,signin_poem_mode,poem_box_wait,poem_delete_on_success")
+              "link_mode,link_limit,link_wait,existing_kw,success_reply_enabled,success_reply_text,success_reply_delay,announcement_kw,announcement_button,ai_provider_ids,signin_recognition_mode,signin_image_prompt,signin_image_action,signin_captcha_source,keep_window,ai_flock_enabled,ai_flock_minutes,ai_flock_prompt,ai_flock_provider_ids,ai_flock_reaction,ai_flock_context_messages,ai_flock_message_chars,ai_flock_skill_chars,ai_flock_max_tokens,ai_flock_knowledge_chars,ai_flock_knowledge_on_demand,cc_username,cc_email,cc_last_code,signin_poem_mode,poem_box_wait,poem_delete_on_success,poem_guard_enabled,poem_guard_bot,poem_guard_btn_text,poem_guard_btn_emoji,poem_guard_wait")
 
 
 def _auto_vals(body: AutoIn, extra=None):
     poem = body.type == "signin_poem"
+    guard = body.type == "signin_guard"
+    target = body.target.strip() or (GUARD_DEFAULT_BOT if guard else "")
     success_kw = body.success_kw.strip() or ("签到成功" if poem else "")
     points_pat = body.points_pat.strip() or (r"获得积分\s*(\d+)" if poem else "")
-    btn_text = body.btn_text.strip() or ("盲盒" if poem and body.click_btn else "")
+    btn_text = body.btn_text.strip() or ("验证" if guard else "盲盒" if poem and body.click_btn else "")
+    poem_guard_bot = (body.poem_guard_bot.strip() or GUARD_DEFAULT_BOT) if poem else ""
+    poem_guard_btn = (body.poem_guard_btn_text.strip() or GUARD_DEFAULT_BTN) if poem else ""
     return [
-        body.type, body.name.strip(), body.target.strip(),
+        body.type, body.name.strip(), target,
         (body.command.strip() or "/start") if body.type == "button_register" else body.command.strip(),
         body.win_start.strip(), body.win_end.strip(), body.click_btn,
         btn_text, body.btn_emoji.strip(), body.click_times, body.click_interval,
@@ -14119,6 +14388,9 @@ def _auto_vals(body: AutoIn, extra=None):
         body.ai_flock_knowledge_on_demand,
         body.cc_username.strip(), body.cc_email.strip(), body.cc_last_code.strip(),
         body.signin_poem_mode, body.poem_box_wait, body.poem_delete_on_success,
+        body.poem_guard_enabled if poem else 0, poem_guard_bot,
+        poem_guard_btn, body.poem_guard_btn_emoji.strip() if poem else "",
+        body.poem_guard_wait if poem else 0,
     ] + (extra or [])
 
 
@@ -14270,6 +14542,7 @@ async def delete_auto(aid: int):
     _forget_auto_schedule(aid)
     get_account_db().execute("DELETE FROM automations WHERE id=?", (aid,))
     get_account_db().execute("DELETE FROM registration_events WHERE task_id=?", (aid,))
+    get_account_db().execute("DELETE FROM guard_clicks WHERE task_id=?", (aid,))
     get_account_db().execute("DELETE FROM ai_flock_sessions WHERE source_task_id=?", (aid,))
     get_account_db().commit()
     _delete_link_credential(aid)
@@ -18022,7 +18295,8 @@ def _health_ack_key(row, status=None):
 
 
 def _dashboard_type_label(task_type):
-    labels = {"signin": "签到", "signin_poem": "古诗签到", "scheduled_register": "定时抢注",
+    labels = {"signin": "签到", "signin_poem": "古诗签到", "signin_guard": "防群验证",
+              "scheduled_register": "定时抢注",
               "link_register": "链接抢注", "button_register": "按钮开注", "code_register": "兑换码",
               "grabcodes": "抢注监控", "redpacket": "红包", "custom": "自定义",
               "keepalive": "群聊保号", "emby": "观看保活", "web_signin": "网页签到",

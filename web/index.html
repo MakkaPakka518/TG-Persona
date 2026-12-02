@@ -717,6 +717,8 @@ body.reorder-active .card.fold>.fold-h{cursor:grabbing}
   transition:opacity .25s,transform .25s;opacity:0;pointer-events:none;max-width:90vw}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 .toast.err{border-color:var(--err)}
+.toast.action{pointer-events:auto;border-radius:14px;align-items:flex-start;white-space:normal;width:min(560px,calc(100vw - 28px));line-height:1.45}
+.toast.action .toast-jump{flex:none;margin-left:2px;padding:4px 9px;font-size:11px;border-radius:8px}
 
 /* ---------- 时间滚轮 ---------- */
 .tp-overlay{position:fixed;inset:0;z-index:140;background:rgba(4,6,12,.5);backdrop-filter:blur(4px);
@@ -2853,6 +2855,15 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <label for="pBoxWait">签到成功后继续等盲盒（秒，0=立即检查一次）</label><input type="number" id="pBoxWait" value="12" min="0" max="120" step="1">
             <div class="hint">只点回复本任务三条消息的回调按钮；别人触发的盲盒、签到日历、URL 按钮都不会点。</div>
           </div>
+          <label class="check"><input type="checkbox" id="pGuard" onchange="togglePoemGuardFields()"> 同时处理群验证（机器人回复我们的消息时自动点验证）</label>
+          <div id="pGuardFields" class="hidden">
+            <div class="flex">
+              <div><label for="pGuardBot">验证机器人</label><input type="text" id="pGuardBot" maxlength="40" value="@luckyhammer_bot" placeholder="@luckyhammer_bot"></div>
+              <div><label for="pGuardBtn">验证按钮关键词</label><input type="text" id="pGuardBtn" maxlength="100" value="验证" placeholder="如: 验证,点击验证"></div>
+            </div>
+            <label for="pGuardWait">签到后继续等群验证（秒，0=立即检查一次）</label><input type="number" id="pGuardWait" value="12" min="0" max="120" step="1">
+            <div class="hint">只点「回复本任务消息」且发送者是上面这个机器人的回调按钮；URL/网页按钮一律不点，避免钓鱼。已经开了独立的「防群验证」任务时，这里可以关掉。</div>
+          </div>
           <label class="check"><input type="checkbox" id="pDelete"> 签到成功后自动删除刚发的两句诗词</label>
           <div class="hint">只删第一句和第二句，不删「就位」（通常由机器人自己删除）；失败或待确认不删。</div>
           <div class="flex">
@@ -2876,6 +2887,31 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <div class="flex" style="margin-top:14px">
             <button class="btn" type="submit">保存</button>
             <button class="ghost" type="button" onclick="cancelPoemEdit()" id="pCancel" style="display:none">取消编辑</button>
+          </div>
+        </form></div></div>
+      </div>
+    </div>
+    <div class="fold sub-fold" id="guardFold">
+      <h3 class="fold-h" onclick="foldToggle(this);loadGuardGroups()"><span class="lbl">防群验证</span><span class="cnt" id="aCntGuard">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+      <div class="fold-b">
+        <div class="hint">选一个群持续监听：当验证机器人回复「你自己发的消息」并带验证按钮时，自动点击，避免没点被永久禁言。发言触发的验证（包括古诗任务触发的）都会管；只认回调按钮，URL/网页按钮不点。</div>
+        <button class="btn addtask" type="button" onclick="openGuardForm()">＋ 添加防群验证</button>
+        <div id="aListGuard"></div>
+        <div class="empty" id="aEmptyGuard">暂无防群验证任务,点上面按钮添加</div>
+        <div class="autof" id="af-guard"><div class="autof-card"><div class="autof-head"><b id="gdFormTitle">新增 / 编辑防群验证</b><button class="ghost" type="button" onclick="closeGuardForm()">关闭</button></div><form onsubmit="saveAuto('guard');return false">
+          <label for="gdName">任务名称</label><input type="text" id="gdName" maxlength="100" placeholder="如: 杂货铺防禁言">
+          <label for="gdGroup">监听群（从当前账号的监听群中选择）</label><select id="gdGroup" required></select>
+          <div class="hint">一个任务只监听一个群；多个群请建多条任务。群消息里只有该机器人回复你自己的消息才会点。</div>
+          <div class="flex">
+            <div><label for="gdTarget">验证机器人</label><input type="text" id="gdTarget" maxlength="40" value="@luckyhammer_bot" placeholder="@luckyhammer_bot" required></div>
+            <div><label for="gdBtn">验证按钮关键词</label><input type="text" id="gdBtn" maxlength="100" value="验证" placeholder="如: 验证,点击验证" required></div>
+          </div>
+          <label for="gdEmoji">按钮表情（可选，填了会优先匹配带该表情的按钮）</label><input type="text" id="gdEmoji" maxlength="20" placeholder="如: ✅">
+          <label class="check"><input type="checkbox" id="gdEnabled" checked> 启用监听</label>
+          <div class="hint">只有「机器人回复你自己的消息」才会点，别人发的验证、别人回复你的消息都不会碰，避免被钓鱼或误点别人的验证。点过一次的消息会去重，诗词签到里同时开了群验证也不会重复点。</div>
+          <div class="flex" style="margin-top:14px">
+            <button class="btn" type="submit">保存</button>
+            <button class="ghost" type="button" onclick="cancelGuardEdit()" id="gdCancel" style="display:none">取消编辑</button>
           </div>
         </form></div></div>
       </div>
@@ -5106,13 +5142,14 @@ function toast(msg,err){
   try{if(msg==='未登录面板'){const g=document.querySelector('#loginGate');if(g&&!g.classList.contains('hidden'))return}}catch(e){}
   const t=$('#toast');if(!t)return;
   if(toastTimer){clearTimeout(toastTimer);toastTimer=null}
-  t.classList.remove('grid');t.innerHTML='';t.textContent=msg;t.classList.add('show');t.classList.toggle('err',!!err);toastTimer=setTimeout(()=>{t.classList.remove('show');toastTimer=null},2600)}
+  t.classList.remove('grid');t.classList.remove('action');t.style.pointerEvents='';t.innerHTML='';t.textContent=msg;t.classList.add('show');t.classList.toggle('err',!!err);toastTimer=setTimeout(()=>{t.classList.remove('show');toastTimer=null},2600)}
 // 结果格子：一格一项，ok/bad/skip/live，最多 48 格（6 行 × 8 列）
 function toastGrid(cfg){
   const t=$('#toast');if(!t||!cfg)return;
   const cells=(Array.isArray(cfg.cells)?cfg.cells:[]).filter(s=>s==='ok'||s==='bad'||s==='skip'||s==='live').slice(0,48);
   if(!cells.length)return toast(cfg.title||cfg.sub||'',cfg.err);
   if(toastTimer){clearTimeout(toastTimer);toastTimer=null}
+  t.classList.remove('action');t.style.pointerEvents='';
   const ok=cells.filter(s=>s==='ok').length,bad=cells.filter(s=>s==='bad').length,skip=cells.filter(s=>s==='skip').length;
   const cols=cells.length<=4?cells.length:Math.min(8,Math.ceil(Math.sqrt(cells.length)));
   const sub=cfg.sub!==undefined?String(cfg.sub):[bad&&bad+' 失败',skip&&skip+' 跳过'].filter(Boolean).join(' · ');
@@ -6111,7 +6148,7 @@ function autoWindow(a){
   return (shared?'跟随统一 ':a.signin_independent?'独立任务窗口 ':'单任务窗口 ')+windows.map(item=>String(item[0]??'--')+'–'+String(item[1]??'--')).join(' + ');
 }
 function autoUnconfirmed(a){return a.status==='unconfirmed'||a.last_result?.status==='unconfirmed'||a.last_result?.detail?.status==='unconfirmed'}
-const AUTO_KIND_CN={signin:'签到',signin_poem:'诗词签到',keepalive:'群发言保号',scheduled_register:'定时注册',link_register:'链接注册',code_register:'验证码注册',custom:'自定义任务'};
+const AUTO_KIND_CN={signin:'签到',signin_poem:'诗词签到',signin_guard:'防群验证',keepalive:'群发言保号',scheduled_register:'定时注册',link_register:'链接注册',code_register:'验证码注册',custom:'自定义任务'};
 const AUTO_DETAIL_FIELDS=[['group','群',''],['bot','机器人',''],['command','命令',''],['button','按钮',''],['button_source','按钮来源',''],['clicks','点击次数',' 次'],['captcha','验证题答案',''],['captcha_prompt','验证题面',''],['recognition_mode','识别方式',''],['image_action','答案提交',''],['image_button','选项按钮',''],['command_delay','命令后间隔',' 秒'],['button_delay','按钮后间隔',' 秒'],['result_delay','判结果前延迟',' 秒'],['result_timeout','等回复上限',' 秒'],['refresh_buttons','刷新按钮',''],['points','积分',''],['box','盲盒',''],['box_button','盲盒按钮',''],['box_reply','盲盒回复',''],['first','上句',''],['second','下句',''],['final','触发词',''],['poem_source','诗库来源',''],['poem_box_wait','盲盒等待',' 秒'],['sent_messages','已发消息',''],['deleted_messages','已删消息',''],['delete_errors','删除失败',''],['stream_path','命中路径',''],['error','错误',''],['reason','原因','']];
 function autoDetailHuman(d){
   if(d===undefined||d===null||d==='')return '';
@@ -6248,9 +6285,9 @@ async function applyBatch(){
   finally{if(isCurrentAccount(p.c)){batchBusy=false;$('#batchPreviewBtn').disabled=false;$('#batchApplyBtn').disabled=true}}
 }
 
-const AUTO_TYPE={signin:'签到',signin_poem:'诗词签到',scheduled_register:'定时抢注',grabcodes:'抢注',redpacket:'抢红包',custom:'自定义',keepalive:'群聊',link_register:'群链接抢注',button_register:'群按钮开注',code_register:'群兑换码抢注',cc_register:'CC抢注'};
+const AUTO_TYPE={signin:'签到',signin_poem:'诗词签到',signin_guard:'防群验证',scheduled_register:'定时抢注',grabcodes:'抢注',redpacket:'抢红包',custom:'自定义',keepalive:'群聊',link_register:'群链接抢注',button_register:'群按钮开注',code_register:'群兑换码抢注',cc_register:'CC抢注'};
 const ACTIONS={signin:'reply',grabcodes:'reply',redpacket:'reply'};
-const AUTO_MAP={signin:['Sign','签到'],signin_poem:['Poem','诗词'],scheduled_register:['Timed','定时抢注'],grabcodes:['Grab','抢注'],redpacket:['Pack','抢红包'],custom:['Custom','自定义'],keepalive:['Keep','保号'],link_register:['Link','链接'],button_register:['ButtonReg','按钮开注'],code_register:['CodeReg','兑换码'],cc_register:['CC','CC抢注']};
+const AUTO_MAP={signin:['Sign','签到'],signin_poem:['Poem','诗词'],signin_guard:['Guard','防群验证'],scheduled_register:['Timed','定时抢注'],grabcodes:['Grab','抢注'],redpacket:['Pack','抢红包'],custom:['Custom','自定义'],keepalive:['Keep','保号'],link_register:['Link','链接'],button_register:['ButtonReg','按钮开注'],code_register:['CodeReg','兑换码'],cc_register:['CC','CC抢注']};
 function readUiPref(key,fallback){try{const v=localStorage.getItem(key);return v||fallback}catch(e){return fallback}}
 function writeUiPref(key,value){try{localStorage.setItem(key,value)}catch(e){}}
 function applyAutoView(view=readUiPref('tgp_auto_view','all')){
@@ -6515,7 +6552,7 @@ function cfStepsOf(t){
     if(!s||typeof s!=='object')continue;
     const type=String(s.type||'');
     if(type==='click'){const text=String(s.text||'').trim();if(text)out.push({type:'click',text})}
-    else if(type==='wait_cf'||type==='wait_result')out.push({type:type,text:''});
+    else if(type==='wait_cf'||type==='wait_result'||type==='follow_return_url')out.push({type:type,text:''});
   }
   if(out.length)return out;
   const flow=String(t.flow||'').trim();
@@ -7193,7 +7230,7 @@ function renderAutoList(type){
       </div>
 
       ${open?`<div class="auto-details"><div class="s">${autoDesc(a)}</div><div class="s">归属当前账号：${esc(label)}（${esc(c.id)}）</div><div class="s">有效窗口：${esc(autoWindow(a))}</div><div class="auto-result">${esc(autoLastResult(a))}</div>${autoLastRaw(a)?`<details class="auto-raw"><summary>原始详情（排错用）</summary><pre>${esc(autoLastRaw(a))}</pre></details>`:''}${autoReplayResults.has(a.id)?`<pre class="auto-result">${esc(autoReplayResults.get(a.id))}</pre>`:''}${assistantBlock(a)}</div>`:''}
-      <div class="auto-actions">${action('replay',autoReplayBusy.has(a.id)?'回放中…':'只读试运行',autoReplayBusy.has(a.id)?'disabled':'')}${['scheduled_register','link_register','code_register'].includes(a.type)?action('test',autoTestBusy.has(a.id)?'测试中…':'测试流程',autoTestBusy.has(a.id)?'disabled':''):''}${action('toggle',a.enabled?'停用':'启用')}${action('edit','编辑')}${action('duplicate','复制')}${action('delete','删除')}</div>
+      <div class="auto-actions">${a.type==='signin_guard'?'':action('replay',autoReplayBusy.has(a.id)?'回放中…':'只读试运行',autoReplayBusy.has(a.id)?'disabled':'')}${['scheduled_register','link_register','code_register'].includes(a.type)?action('test',autoTestBusy.has(a.id)?'测试中…':'测试流程',autoTestBusy.has(a.id)?'disabled':''):''}${action('toggle',a.enabled?'停用':'启用')}${action('edit','编辑')}${action('duplicate','复制')}${action('delete','删除')}</div>
     </div>`;
   }).join('');
   for(const holder of box.querySelectorAll('[data-task-icon]')){const a=list.find(x=>x.id===Number(holder.dataset.taskIcon));if(a)holder.appendChild(makeTaskIcon(a.name,a.icon_url))}
@@ -7220,6 +7257,7 @@ function signinRecognitionMode(a){const mode=String(a?.signin_recognition_mode||
 function signinCaptchaSource(a){const raw=String(a?.signin_captcha_source||'').toLowerCase();const picked=raw.split(/[,，+\s]+/).filter(x=>x==='image'||x==='text');return picked.length?picked:['image']}
 function buttonModeLabel(mode){return ({script:'脚本按钮',ai:'AI 选按钮',fallback:'AI 兜底'}[mode]||'脚本按钮')}
 function autoDesc(a){
+  if(a.type==='signin_guard')return `监听群 ${esc(a.groups||'未选择')} · 验证机器人 ${esc(a.target||'@luckyhammer_bot')} · 按钮「${esc(a.btn_text||'验证')}」 · 只点回复你的回调按钮${a.last_at?' · 上次 '+esc(a.last_at):''}`;
   if(a.type==='cc_register')return `来源：${esc(a.groups||'全部监听群')} · 站点 ccemby.eu.org · 账号 ${esc(a.cc_username||'未填')} · ${a.link_credential_set?'密码已保存':'密码未保存'}${a.cc_last_code?' · 最近码 '+esc(a.cc_last_code):''}${a.last_at?' · 上次 '+esc(a.last_at):''}`;
   if(a.type==='code_register')return `群：${esc(a.groups)}；Bot：${esc(a.target)}；${buttonModeLabel(a.button_mode)}；${Number(a.link_mode)===0?'随机一条':'串行最多 '+esc(String(a.link_limit??4))+' 条'}；${a.link_credential_set?'账号信息已保存':'请填写账号信息'}${a.success_reply_enabled?'；成功后 '+esc(String(a.success_reply_delay??5))+' 秒回群发送 '+esc(a.success_reply_text):''}${a.ai_flock_enabled?'；AI 水群 '+esc(String(a.ai_flock_minutes??5))+' 分钟':''}`;
   if(a.type==='button_register')return `群：${esc(a.groups||'全部监听群')}；开注：${esc(a.announcement_kw)}；群按钮：${esc(a.announcement_button)}；${buttonModeLabel(a.button_mode)}；指令：${esc(a.command||'/start')}；${a.link_credential_set?'账号信息已保存':'请填写账号信息'}${a.success_reply_enabled?'；成功后 '+esc(String(a.success_reply_delay??5))+' 秒向原群发送 '+esc(a.success_reply_text):''}${a.ai_flock_enabled?'；AI 水群 '+esc(String(a.ai_flock_minutes??5))+' 分钟':''}`;
@@ -7262,6 +7300,7 @@ function editAutoItem(id){
   editAuto=a;editAutoAccount=accountContext();if(typeof assistantFormDraft!=='undefined')assistantFormDraft=null;
   const t=a.type;
   if(t==='signin_poem'){editPoemItem(id);return}
+  if(t==='signin_guard'){editGuardItem(id);return}
   if(t==='signin'){
     $('#sName').value=a.name;$('#sTarget').value=a.target;$('#sCmd').value=a.command;
     $('#sIconUrl').value=a.icon_url||'';renderSigninIconPreview();syncSigninWindow();
@@ -7874,6 +7913,9 @@ function renderPoemGroupOptions(selected=$('#pTarget').value){
 function togglePoemBoxFields(){
   $('#pBoxFields').classList.toggle('hidden',!$('#pBox').checked);
 }
+function togglePoemGuardFields(){
+  $('#pGuardFields').classList.toggle('hidden',!$('#pGuard').checked);
+}
 function syncPoemTaskWindows(){
   const independent=$('#pIndependent').checked;
   for(const id of ['pWinStart','pWinEnd'])$('#'+id).disabled=signinGlobal.enabled&&!independent;
@@ -7890,6 +7932,7 @@ function cancelPoemEdit(){
   $('#pName').value='';$('#pTarget').value='';renderPoemGroupOptions('');
   $('#pFinal').value='就位';$('#pBox').checked=true;$('#pBoxText').value='盲盒';$('#pBoxEmoji').value='🎁';
   $('#pBoxWait').value=12;$('#pDelete').checked=false;
+  $('#pGuard').checked=false;$('#pGuardBot').value='@luckyhammer_bot';$('#pGuardBtn').value='验证';$('#pGuardWait').value=12;togglePoemGuardFields();
   $('#pWinStart').value='08:00';$('#pWinEnd').value='12:00';$('#pIndependent').checked=false;
   
   $('#pCommandDelay').value=1.6;$('#pResultTimeout').value=30;
@@ -7898,6 +7941,7 @@ function cancelPoemEdit(){
 }
 function openPoemForm(){
   cancelPoemEdit();renderPoemGroupOptions();showPoemForm();$('#pName').value='群诗词签到';$('#pTarget').focus();
+  guardReminder('稳健群会随机发 @luckyhammer_bot 验证，不点会永久禁言。建议保存后到下方「防群验证」再建一个任务持续监听。');
 }
 function editPoemItem(id){
   const a=autos.find(x=>x.id===id);if(!a)return;
@@ -7905,6 +7949,7 @@ function editPoemItem(id){
   $('#pName').value=a.name||'';renderPoemGroupOptions(a.target||'');
   $('#pFinal').value=a.keywords||'就位';$('#pBox').checked=!!a.click_btn;$('#pBoxText').value=a.btn_text||'盲盒';$('#pBoxEmoji').value=a.btn_emoji||'🎁';
   $('#pBoxWait').value=a.poem_box_wait??12;$('#pDelete').checked=!!a.poem_delete_on_success;
+  $('#pGuard').checked=!!a.poem_guard_enabled;$('#pGuardBot').value=a.poem_guard_bot||'@luckyhammer_bot';$('#pGuardBtn').value=a.poem_guard_btn_text||'验证';$('#pGuardWait').value=a.poem_guard_wait??12;togglePoemGuardFields();
   $('#pWinStart').value=a.win_start||'08:00';$('#pWinEnd').value=a.win_end||'12:00';
   $('#pIndependent').checked=!!a.signin_independent;
   $('#pCommandDelay').value=a.command_delay??1.6;$('#pResultTimeout').value=a.result_timeout??30;
@@ -7915,6 +7960,58 @@ function editPoemItem(id){
 function closePoemForm(){
   const el=document.getElementById('af-poem');if(el)el.classList.remove('show');
   document.body.style.overflow='';cancelPoemEdit();if(typeof tpClose==='function')tpClose();
+}
+function guardReminder(message){
+  const t=$('#toast');if(!t)return;
+  try{if(window.__guardReminderTimer){clearTimeout(window.__guardReminderTimer);window.__guardReminderTimer=null}}catch(e){}
+  t.classList.remove('grid','err');t.classList.add('show','action');
+  t.innerHTML=`<span style="flex:1;min-width:0;overflow-wrap:anywhere">${esc(message)}</span><button type="button" class="ghost toast-jump" data-guard-jump>去添加防群验证</button>`;
+  const jump=t.querySelector('[data-guard-jump]');
+  if(jump)jump.onclick=()=>{
+    t.classList.remove('show');t.classList.remove('action');
+    try{if(window.__guardReminderTimer)clearTimeout(window.__guardReminderTimer)}catch(e){}
+    window.__guardReminderTimer=null;
+    openGuardForm();
+  };
+  window.__guardReminderTimer=setTimeout(()=>{t.classList.remove('show','action');window.__guardReminderTimer=null},8000);
+}
+function renderGuardGroupOptions(selected=$('#gdGroup').value){
+  const groups=(typeof watchedGroups!=='undefined'&&Array.isArray(watchedGroups))?watchedGroups:[],sel=String(selected||''),valid=!sel||groups.some(g=>String(g.chat_id)===sel);
+  const rows=groups.map(g=>`<option value="${esc(String(g.chat_id))}">${esc(g.name||String(g.chat_id))} · ${esc(String(g.chat_id))}</option>`).join('');
+  const stale=sel&&!valid?`<option value="${esc(sel)}">⚠ ${esc(sel)}（不在当前监听群）</option>`:'';
+  $('#gdGroup').innerHTML='<option value="">请选择监听群</option>'+rows+stale;
+  $('#gdGroup').value=(sel&&(valid||stale))?sel:'';
+}
+async function loadGuardGroups(){
+  if(!watchedGroupsLoaded)await loadRuleGroups();
+  renderGuardGroupOptions();
+}
+function showGuardForm(){
+  document.getElementById('af-guard').classList.add('show');
+  document.body.style.overflow='hidden';
+}
+function cancelGuardEdit(){
+  editAuto=null;editAutoAccount=null;
+  $('#gdName').value='';$('#gdGroup').value='';renderGuardGroupOptions('');
+  $('#gdTarget').value='@luckyhammer_bot';$('#gdBtn').value='验证';$('#gdEmoji').value='';$('#gdEnabled').checked=true;
+  $('#gdCancel').style.display='none';$('#gdFormTitle').textContent='新增 / 编辑防群验证';
+}
+async function openGuardForm(){
+  cancelGuardEdit();await loadGuardGroups();showGuardForm();$('#gdName').value='防群验证';$('#gdGroup').focus();
+  guardReminder('稳健群的验证由发言触发，诗词签到也可能触发；这个任务会持续监听所选群，只点回复你的验证。');
+}
+function editGuardItem(id){
+  const a=autos.find(x=>x.id===id);if(!a)return;
+  cancelGuardEdit();editAuto=a;editAutoAccount=accountContext();
+  $('#gdName').value=a.name||'';renderGuardGroupOptions(a.groups||'');
+  $('#gdTarget').value=a.target||'@luckyhammer_bot';$('#gdBtn').value=a.btn_text||'验证';$('#gdEmoji').value=a.btn_emoji||'';
+  $('#gdEnabled').checked=!!a.enabled;
+  $('#gdCancel').style.display='inline-block';$('#gdFormTitle').textContent='编辑防群验证';
+  loadGuardGroups();showGuardForm();
+}
+function closeGuardForm(){
+  const el=document.getElementById('af-guard');if(el)el.classList.remove('show');
+  document.body.style.overflow='';cancelGuardEdit();if(typeof tpClose==='function')tpClose();
 }
 async function saveAuto(type){
   const c=editAutoAccount||accountContext(),wasEditing=!!editAuto;
@@ -7954,10 +8051,13 @@ async function saveAuto(type){
       return toast('等待最终回复上限须为 1–300 秒，步进 1 秒',1);
   }else if(type==='poem'){
     const wait=$('#pBoxWait').value.trim()===''?12:Number($('#pBoxWait').value);
+    const guardWait=$('#pGuardWait').value.trim()===''?12:Number($('#pGuardWait').value);
     body={type:'signin_poem',name:$('#pName').value.trim(),target:$('#pTarget').value.trim(),
       command:'',reply_text:'',keywords:$('#pFinal').value.trim(),
       is_chat:1,click_btn:$('#pBox').checked?1:0,btn_text:$('#pBoxText').value.trim()||'盲盒',btn_emoji:$('#pBoxEmoji').value.trim(),
       signin_poem_mode:1,poem_box_wait:wait,poem_delete_on_success:$('#pDelete').checked?1:0,
+      poem_guard_enabled:$('#pGuard').checked?1:0,poem_guard_bot:$('#pGuardBot').value.trim()||'@luckyhammer_bot',
+      poem_guard_btn_text:$('#pGuardBtn').value.trim()||'验证',poem_guard_btn_emoji:'',poem_guard_wait:guardWait,
       win_start:$('#pWinStart').value.trim(),win_end:$('#pWinEnd').value.trim(),
       signin_independent:$('#pIndependent').checked?1:0,signin_second_enabled:0,
       signin_second_start:'12:00',signin_second_end:'12:30',
@@ -7968,8 +8068,18 @@ async function saveAuto(type){
       signin_recognition_mode:'none',signin_captcha:0,button_mode:'script',click_times:1,click_interval:300,refresh_buttons:1};
     if(!body.name||!body.target||!body.keywords)return toast('请选择目标群并填写名称和触发词',1);
     if(!Number.isInteger(wait)||wait<0||wait>120)return toast('盲盒等待须为 0–120 秒',1);
+    if(!Number.isInteger(guardWait)||guardWait<0||guardWait>120)return toast('群验证等待须为 0–120 秒',1);
+    if(body.poem_guard_enabled&&(!/^@[A-Za-z][A-Za-z0-9_]{3,31}$/.test(body.poem_guard_bot)||!body.poem_guard_btn_text))return toast('请填写有效的验证机器人和按钮关键词',1);
     if(!Number.isFinite(body.command_delay)||body.command_delay<0||body.command_delay>120||Math.abs(body.command_delay*10-Math.round(body.command_delay*10))>1e-7)return toast('两条消息间隔须为 0–120 秒，步进 0.1 秒',1);
     if(!Number.isInteger(body.result_timeout)||body.result_timeout<1||body.result_timeout>300)return toast('等待机器人回复上限须为 1–300 秒',1);
+  }else if(type==='guard'){
+    body={type:'signin_guard',name:$('#gdName').value.trim(),groups:$('#gdGroup').value.trim(),target:$('#gdTarget').value.trim()||'@luckyhammer_bot',
+      btn_text:$('#gdBtn').value.trim()||'验证',btn_emoji:$('#gdEmoji').value.trim(),enabled:$('#gdEnabled').checked?1:0,
+      button_mode:'script'};
+    if(!body.name)return toast('请填写任务名称',1);
+    if(!/^-?[0-9]+$/.test(body.groups))return toast('请选择一个监听群',1);
+    if(!/^@[A-Za-z][A-Za-z0-9_]{3,31}$/.test(body.target))return toast('验证机器人用户名不合法，如 @luckyhammer_bot',1);
+    if(!body.btn_text)return toast('请填写验证按钮关键词',1);
   }else if(type==='scheduled_register'){
     const rawDate=$('#trDate').value.trim(),digits=rawDate.replace(/\D/g,''),date=/^\d{8}$/.test(digits)?digits.slice(0,4)+'-'+digits.slice(4,6)+'-'+digits.slice(6,8):rawDate;
     const clock=$('#trTime').value.trim(),second=Number($('#trSecond').value),timeout=Number($('#trTimeout').value),closedRetry=$('#trClosedRetry').checked;
@@ -12278,6 +12388,7 @@ async function loadRuleGroups(){
     renderWaterAIGroups();
     renderCodeGroupOptions();
     renderPoemGroupOptions();
+    renderGuardGroupOptions();
     if(allRules.length)loadRules();   // 群名到位后刷新规则列表的「范围」文案
   }catch(e){}
 }
