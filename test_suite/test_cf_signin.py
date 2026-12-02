@@ -12,6 +12,35 @@ import cf_signin
 from test_backend import load_backend
 
 
+class CfReturnUrlTests(unittest.TestCase):
+    def test_userpic_in_photo_is_not_return_url(self):
+        body = json.dumps({
+            'success': True,
+            'user': {'photo_url': 'https://t.me/i/userpic/320/abc.svg'},
+        })
+        self.assertEqual(cf_signin._extract_return_url(body, '@Bocchi_the_Roc_bot'), '')
+
+    def test_return_url_must_be_bot_deep_link(self):
+        body = json.dumps({'return_url': 'https://t.me/i/userpic/320/abc.svg'})
+        self.assertEqual(cf_signin._extract_return_url(body, '@Bocchi_the_Roc_bot'), '')
+        body = json.dumps({'return_url': 'https://example.com/start'})
+        self.assertEqual(cf_signin._extract_return_url(body, '@Bocchi_the_Roc_bot'), '')
+
+    def test_return_url_bot_must_match_target(self):
+        body = json.dumps({'return_url': 'https://t.me/Other_bot?start=abc'})
+        self.assertEqual(cf_signin._extract_return_url(body, '@Bocchi_the_Roc_bot'), '')
+        body = json.dumps({'return_url': 'https://t.me/Bocchi_the_Roc_bot?start=abc'})
+        self.assertEqual(cf_signin._extract_return_url(body, '@Bocchi_the_Roc_bot'),
+                         'https://t.me/Bocchi_the_Roc_bot?start=abc')
+
+    def test_tg_resolve_is_supported(self):
+        body = json.dumps({
+            'return_url': 'tg://resolve?domain=Bocchi_the_Roc_bot&start=abc',
+        })
+        self.assertEqual(cf_signin._extract_return_url(body, '@Bocchi_the_Roc_bot'),
+                         'tg://resolve?domain=Bocchi_the_Roc_bot&start=abc')
+
+
 class CfConfigTests(unittest.TestCase):
     def test_defaults_fill_missing_fields(self):
         row = cf_signin.normalize_target({'bot': '@Levildebot'})

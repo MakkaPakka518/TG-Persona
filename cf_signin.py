@@ -1682,10 +1682,14 @@ async def _click_turnstile(page, log):
     return False
 
 
+BUTTON_SELECTORS = ("button", "[role=button]", "a[href]", "input[type=submit]",
+                    "input[type=button]", "[onclick]")
+
+
 async def _confirm_buttons(page, confirm_text, limit=10):
     """列出所有文字匹配的按钮，按页面顺序返回；不因第一个不可见就放弃后面的。"""
     found = []
-    for selector in ("button", "[role=button]"):
+    for selector in BUTTON_SELECTORS:
         locator = page.locator(selector).filter(has_text=confirm_text)
         try:
             count = min(await locator.count(), limit)
@@ -1694,6 +1698,45 @@ async def _confirm_buttons(page, confirm_text, limit=10):
         for index in range(count):
             found.append(locator.nth(index))
     return found
+
+
+async def _element_debug(button):
+    try:
+        return await button.evaluate(
+            """el => {
+                const r = el.getBoundingClientRect();
+                return {tag: el.tagName, text: (el.textContent || '').trim().slice(0, 80),
+                        x: Math.round(r.x), y: Math.round(r.y),
+                        w: Math.round(r.width), h: Math.round(r.height)};
+            }"""
+        )
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+async def _scroll_to_top(page):
+    """回到页面顶部；部分 MiniApp 打开后会自己滚到聊天底部。"""
+    try:
+        return await page.evaluate(
+            """() => {
+                const from = Math.round(window.scrollY || 0);
+                window.scrollTo(0, 0);
+                if (document.documentElement) document.documentElement.scrollTop = 0;
+                if (document.body) document.body.scrollTop = 0;
+                let containers = 0;
+                document.querySelectorAll('*').forEach(el => {
+                    const style = getComputedStyle(el);
+                    if ((style.overflowY === 'auto' || style.overflowY === 'scroll')
+                        && el.scrollHeight > el.clientHeight + 5) {
+                        el.scrollTop = 0;
+                        containers += 1;
+                    }
+                });
+                return {from, to: Math.round(window.scrollY || 0), containers};
+            }"""
+        )
+    except Exception:  # noqa: BLE001
+        return {}
 
 
 async def _confirm_button(page, confirm_text):
@@ -1753,6 +1796,26 @@ async def _page_text(page):
         return re.sub(r"\s+", " ", await page.inner_text("body"))
     except Exception:
         return ""
+
+
+async def _wait_for_sign_area(page, target, log, timeout=10):
+    """等签到按钮/结果真正渲染出来，别只固定等 2.5 秒就开扫。"""
+    if not callable(getattr(page, "locator", None)):
+        return await _page_text(page)
+    started = time.monotonic()
+    deadline = started + max(1, timeout)
+    text = ""
+    while time.monotonic() < deadline:
+        text = await _page_text(page)
+        if _hit_success(text, target):
+            return text
+        used, button = await _any_confirm_button(page, target)
+        if button is not None:
+            log("签到区已渲染（%.1f 秒，按钮「%s」）" % (time.monotonic() - started, used))
+            return text
+        await asyncio.sleep(0.7)
+    log("等签到区 %.1f 秒仍未发现按钮，继续按流程尝试" % (time.monotonic() - started))
+    return text or await _page_text(page)
 
 
 SUCCESS_FALLBACK = ("签到成功", "已经签到", "已签到", "今日已签到")
@@ -1910,11 +1973,16 @@ async def _click_confirm(page, target, log):
     for text in _confirm_texts(target):
         buttons = await _confirm_buttons(page, text)
         if not buttons:
+            log("页面没有匹配「%s」的可点元素" % text)
             continue
         usable = False
         for button in buttons:
             usable = False
             try:
+                info = await _element_debug(button)
+                log("候选「%s」：%s 位置 (%s,%s) %sx%s"
+                    % (text, info.get("tag", "?"), info.get("x", "?"), info.get("y", "?"),
+                       info.get("w", "?"), info.get("h", "?")))
                 for _ in range(4):
                     await _scroll_into_view(button)
                     if await button.is_enabled() and await button.is_visible():
@@ -1923,6 +1991,8 @@ async def _click_confirm(page, target, log):
                     await asyncio.sleep(1.2)
                 if not usable:
                     continue
+                info = await _element_debug(button)
+                log("滚动后「%s」位置 (%s,%s)" % (text, info.get("x", "?"), info.get("y", "?")))
                 await button.click(timeout=8000)
                 log("已点击「%s」" % text)
                 return True, text
@@ -2174,6 +2244,8 @@ async def _step_click(page, target, arg, log, deadline=None):
     """步骤二：点页面上写明的那个按钮。"""
     if deadline is not None and _budget_left(deadline) <= 1:
         raise TimeoutError("阶段预算用完（卡在点签到）")
+    scroll = await _scroll_to_top(page)
+    log("点击「%s」前滚到顶部：%s → %s" % (arg, scroll.get("from", "?"), scroll.get("to", "?")))
     clicked, used = await _click_confirm(page, {"confirm": arg}, log)
     if not clicked:
         raise RuntimeError("页面上没找到可点的「%s」" % arg)
@@ -2233,9 +2305,45 @@ _wait_auto_result = _step_wait_result  # 旧名字保留，别的地方还在引
 
 
 TG_RETURN_HOSTS = ("t.me", "telegram.me", "telegram.dog")
+TG_RETURN_RESERVED = {"i", "s", "share", "joinchat", "addstickers", "proxy", "socks", "login",
+                      "setlanguage", "c"}
 
 
-def _extract_return_url(body):
+def _return_url_allowed(url, expected_bot=""):
+    """return_url 只认真正的机器人深链，别把头像/静态资源当成回跳地址。"""
+    raw = html.unescape(str(url or "")).strip()
+    if not raw:
+        return False
+    try:
+        parsed = urlsplit(raw)
+    except ValueError:
+        return False
+    if raw.startswith("tg://"):
+        query = parse_qs(parsed.query)
+        username = str((query.get("domain") or [""])[0] or "").strip().lstrip("@")
+    else:
+        host = (parsed.hostname or "").lower()
+        if host not in TG_RETURN_HOSTS:
+            return False
+        path = (parsed.path or "").strip("/")
+        if not path:
+            return False
+        first = path.split("/")[0].strip().lstrip("@")
+        if first.lower() in TG_RETURN_RESERVED:
+            return False
+        if first.lower().endswith((".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".ico")):
+            return False
+        username = first
+    username = str(username or "").strip().lstrip("@")
+    if not re.fullmatch(r"[A-Za-z0-9_]{4,64}", username):
+        return False
+    expected = str(expected_bot or "").strip().lstrip("@")
+    if expected and username.lower() != expected.lower():
+        return False
+    return True
+
+
+def _extract_return_url(body, expected_bot=""):
     """从验证接口响应里取 return_url；兼容 JSON 和常见的转义写法。"""
     raw = html.unescape(str(body or ""))
     variants = [raw, raw.replace("\\/", "/").replace('\\"', '"')]
@@ -2245,30 +2353,36 @@ def _extract_return_url(body):
         except Exception:  # noqa: BLE001
             data = None
         if data is not None:
-            found = _find_return_url(data)
+            found = _find_return_url(data, expected_bot)
             if found:
                 return found
     text = variants[-1]
     match = re.search(r'return_url\s*["\']?\s*[:=]\s*["\']([^"\']+)', text, re.I)
     if match:
-        return html.unescape(match.group(1).replace("\\/", "/")).strip()
+        candidate = html.unescape(match.group(1).replace("\\/", "/")).strip()
+        if _return_url_allowed(candidate, expected_bot):
+            return candidate
     match = re.search(r'https?://(?:t\.me|telegram\.me|telegram\.dog)/[^\s"\'<>]+', text, re.I)
     if match:
-        return html.unescape(match.group(0).replace("\\/", "/")).strip()
+        candidate = html.unescape(match.group(0).replace("\\/", "/")).strip()
+        if _return_url_allowed(candidate, expected_bot):
+            return candidate
     return ""
 
 
-def _find_return_url(value):
+def _find_return_url(value, expected_bot=""):
     if isinstance(value, dict):
         for key, item in value.items():
             if str(key).lower() == "return_url" and isinstance(item, str) and item.strip():
-                return html.unescape(item.replace("\\/", "/")).strip()
-            found = _find_return_url(item)
+                candidate = html.unescape(item.replace("\\/", "/")).strip()
+                if _return_url_allowed(candidate, expected_bot):
+                    return candidate
+            found = _find_return_url(item, expected_bot)
             if found:
                 return found
     elif isinstance(value, list):
         for item in value:
-            found = _find_return_url(item)
+            found = _find_return_url(item, expected_bot)
             if found:
                 return found
     return ""
@@ -2279,6 +2393,8 @@ def _return_target(url, fallback_bot=""):
     raw = html.unescape(str(url or "")).strip()
     if not raw:
         raise RuntimeError("return_url 为空")
+    if not _return_url_allowed(raw, fallback_bot):
+        raise RuntimeError("return_url 不是有效的机器人链接：%s" % raw[:120])
     if raw.startswith("tg://"):
         parsed = urlsplit(raw)
         query = parse_qs(parsed.query)
@@ -2344,7 +2460,7 @@ async def _capture_return_response(response, state, log):
         body = await asyncio.wait_for(response.text(), timeout=5)
     except Exception:  # noqa: BLE001
         return
-    url = _extract_return_url(body)
+    url = _extract_return_url(body, str(((state or {}).get("target") or {}).get("bot") or ""))
     if not url:
         return
     old = str((state or {}).get("return_url") or "")
@@ -2376,6 +2492,10 @@ async def _step_follow_return_url(state, follow_return, target, log, deadline=No
         await asyncio.sleep(0.5)
     if not url:
         raise RuntimeError("没有等到 return_url")
+    if not _return_url_allowed(url, str(target.get("bot") or "")):
+        if state is not None:
+            state.pop("return_url", None)
+        raise RuntimeError("return_url 不是有效的机器人链接：%s" % url[:120])
     log("回机器人：使用验证接口返回的 %s" % url[:120])
     return await follow_return(url)
 
@@ -2450,7 +2570,7 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
             except Exception:  # noqa: BLE001
                 body = "<无法读取>"
             hits.append((_api_path(resp.url), resp.status, body[:200]))
-            url = _extract_return_url(body)
+            url = _extract_return_url(body, str(target.get("bot") or ""))
             if url:
                 old = str((state or {}).get("return_url") or "")
                 if state is not None:
@@ -2480,6 +2600,15 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
             await page.goto(url, wait_until="domcontentloaded", timeout=45000)
         log("小程序页面已加载（第 %d 次）" % attempt)
         await page.wait_for_timeout(2500)
+        scroll = await _scroll_to_top(page)
+        if attempt == 1:
+            log("页面滚动位置：%s → %s（滚动容器 %s 个）"
+                % (scroll.get("from", "?"), scroll.get("to", "?"), scroll.get("containers", 0)))
+        if state is not None and str(state.get("return_url") or "").strip():
+            pending_url = str(state.get("return_url") or "").strip()
+            if not _return_url_allowed(pending_url, str(target.get("bot") or "")):
+                log("页面加载时忽略无效 return_url：%s" % pending_url[:120])
+                state.pop("return_url", None)
         if shot_dir and attempt == 1:
             shots.append(await _shot(page, shot_dir, "1-open"))
         text = await _page_text(page)
@@ -2504,6 +2633,11 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
             raise LoginRequired(LOGIN_WALL_MESSAGE)
         if login_wall:
             log("登录墙：流程第一步就是点登录/注册，先让流程点一次")
+        elif any(name == "click" for name, _ in steps):
+            text = await _wait_for_sign_area(page, target, log, timeout=10)
+            if _hit_success(text, target):
+                log("页面已显示签到结果，不用往下走")
+                break
         login_click_pending = login_click_first
         skip_pending = bool(skip_first_wait_cf and attempt == 1)
         clicked = False
@@ -2521,8 +2655,14 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
                 if deadline is not None and _budget_left(deadline) <= 1:
                     raise TimeoutError("阶段预算用完（卡在%s）" % phase)
                 if name == "click" and str((state or {}).get("return_url") or "").strip():
-                    log("已经拿到 return_url，跳过重复点击「%s」" % arg)
-                    continue
+                    pending_url = str((state or {}).get("return_url") or "").strip()
+                    if not _return_url_allowed(pending_url, str(target.get("bot") or "")):
+                        log("忽略无效 return_url：%s，继续点击「%s」" % (pending_url[:120], arg))
+                        if state is not None:
+                            state.pop("return_url", None)
+                    else:
+                        log("已经拿到合法 return_url，跳过重复点击「%s」" % arg)
+                        continue
                 if (name == "click" and login_click_pending and _is_login_click_label(arg)
                         and not login_wall):
                     login_click_pending = False
