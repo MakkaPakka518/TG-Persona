@@ -1,12 +1,8 @@
 name: 发布公开版
 
-# 在线更新仍读取 main。push main 自动发布：
-# 提交里先把 VERSION 升好并同步 README 徽章；工作流只打标签、创建 Release，
-# 不改 main（main 有 PR 保护，bot 直推会被挡）。手动 Run workflow 仅用于补发/重跑。
+# 手动发布：push main 不再自动发版，避免频繁提交刷公开版。
+# 需要发版时在 Actions 里 Run workflow；发布前先升好 VERSION 并同步 README 徽章。
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:
