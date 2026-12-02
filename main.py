@@ -80,6 +80,8 @@ from pydantic import BaseModel, Field
 import updater
 import data_migration
 import docker_ops
+import diagnostics
+import ai_ops
 import persona_store
 import persona_features
 import emby_keepalive
@@ -118,6 +120,8 @@ logging.basicConfig(
 )
 logging.getLogger("telethon").setLevel(logging.WARNING)
 log = logging.getLogger("persona")
+diagnostics.init(DATA)
+diagnostics.install_logging()
 
 # ---------------- 配置存储 (SQLite) ----------------
 # Root connection is never switched: panel auth/global settings always use it.
@@ -12114,6 +12118,9 @@ async def emby_keepalive_loop():
 _SESSION_DEAD_ERRORS = ("AuthKeyUnregisteredError", "SessionRevokedError",
                         "UserDeactivatedError", "UserDeactivatedBanError")
 _SESSION_DUP_ERRORS = ("AuthKeyDuplicatedError",)
+# 刚启动/刚登录时连接和 session 文件都在初始化，给严格探测留 90 秒宽限。
+# 这个常量此前漏定义，导致心跳探测每 60 秒抛 NameError 后被静默吞掉。
+SESSION_PROBE_GRACE = 90
 
 
 async def _session_probe(client):
@@ -12168,6 +12175,11 @@ def _session_probe_note(runtime, status, detail, info):
         runtime.session_probe = record
     except Exception:
         pass
+    diagnostics.event("session_probe", account=getattr(runtime, "id", ""),
+                      label=getattr(runtime, "label", ""), status=status,
+                      detail=record["detail"], error=record["error"],
+                      message=record["message"], elapsed=record["elapsed"],
+                      connected=record["connected"])
     if status == "ok":
         return record
     label = str(getattr(runtime, "label", "") or runtime.id)
@@ -12539,6 +12551,16 @@ def _acquire_instance_lock(timeout=20.0):
 @asynccontextmanager
 async def lifespan(app):
     instance_lock_fd = _acquire_instance_lock()
+    diagnostics.event("app_boot", version=updater.current_version(),
+                      pid=os.getpid(), docker=os.environ.get("TG_DEPLOY_MODE", ""),
+                      data=str(DATA), instance_lock=bool(instance_lock_fd))
+    try:
+        restored = diagnostics.restore_missing_sessions(DATA)
+        if restored:
+            log.warning("启动时发现 session 缺失，已从快照恢复 %s 个账号", len(restored))
+        diagnostics.snapshot_sessions(DATA, "boot")
+    except Exception:
+        log.warning("启动 session 快照/恢复失败", exc_info=True)
     set_setting("uptime_since", get_setting("uptime_since", str(int(time.time()))))
     try:
         migrate_theme_default()
@@ -12624,7 +12646,23 @@ async def lifespan(app):
             except AttributeError:
                 pass
         proxy_kernel.stop_kernel()
-        await account_registry.shutdown()
+        shutdown_started = time.monotonic()
+        diagnostics.event("app_shutdown_begin", pid=os.getpid(),
+                          docker=os.environ.get("TG_DEPLOY_MODE", ""))
+        try:
+            await asyncio.wait_for(account_registry.shutdown(), timeout=12)
+            diagnostics.event("app_shutdown_end", ok=True,
+                              elapsed=round(time.monotonic() - shutdown_started, 2))
+            log.info("停机完成，耗时 %.2fs", time.monotonic() - shutdown_started)
+        except asyncio.TimeoutError:
+            diagnostics.event("app_shutdown_end", ok=False, reason="timeout",
+                              elapsed=round(time.monotonic() - shutdown_started, 2))
+            log.error("停机超过 12 秒，强制退出；会话可能未完整断开")
+        except Exception as error:
+            diagnostics.event("app_shutdown_end", ok=False, reason=type(error).__name__,
+                              error=str(error)[:300],
+                              elapsed=round(time.monotonic() - shutdown_started, 2))
+            log.warning("停机过程异常: %s", error, exc_info=True)
         if instance_lock_fd is not None:
             try:
                 import fcntl
@@ -12990,14 +13028,26 @@ async def ensure_client():
         else:
             api_id = int(api_id)
         runtime.check_live()
+        session_file = Path(runtime.session_path + ".session")
+        diagnostics.event("session_connect_begin", account=runtime.id,
+                          exists=session_file.is_file(),
+                          bytes=session_file.stat().st_size if session_file.is_file() else 0,
+                          mtime=int(session_file.stat().st_mtime) if session_file.is_file() else 0)
         runtime.client = TelegramClient(runtime.session_path, api_id, api_hash, proxy=tg_proxy(runtime.id))
         await runtime.client.connect()
         secure_files(runtime.directory)
         if await runtime.client.is_user_authorized():
             await finish_login()
+            diagnostics.event("session_connect_ok", account=runtime.id,
+                              mtime=int(session_file.stat().st_mtime) if session_file.is_file() else 0,
+                              bytes=session_file.stat().st_size if session_file.is_file() else 0)
+        else:
+            diagnostics.event("session_connect_unauthorized", account=runtime.id)
     except HTTPException:
         raise
     except Exception as e:
+        diagnostics.event("session_connect_error", account=runtime.id,
+                          error=type(e).__name__, message=str(e)[:300])
         runtime.tg_state.update(phase="error", err=str(e))
         raise HTTPException(500, f"连接失败: {e}")
 
@@ -20157,6 +20207,110 @@ def _ai_diag_shared_cfg():
         if secret:
             secrets_list.append(secret)
     return cfg, secrets_list
+
+
+async def _ops_call_ai(prompt):
+    shared_cfg, secrets_list = _ai_diag_shared_cfg()
+    raw = await assistant_call_ai(shared_cfg, prompt, max_tokens=None)
+    return ai_redact(str(raw or ""), secrets_list, None)
+
+
+ops_service = ai_ops.OpsService(
+    BASE, DATA, conn, _ops_call_ai, BASE / "docs" / "AI_PROJECT_KNOWLEDGE.md",
+    lambda: [r for r in account_registry.accounts.values() if not r.closing],
+    lambda: [dict(row) for row in get_account_db().execute(
+        "SELECT a.id,a.name,a.type,a.enabled,a.last_at,a.target,a.groups,a.keywords,"
+        "a.win_start,a.win_end,a.poll_interval,"
+        "(SELECT ok FROM hits h WHERE h.rule_id=-a.id ORDER BY h.id DESC LIMIT 1) AS last_ok,"
+        "(SELECT content FROM hits h WHERE h.rule_id=-a.id ORDER BY h.id DESC LIMIT 1) AS last_result "
+        "FROM automations a ORDER BY a.id DESC LIMIT 60").fetchall()],
+    root_get_setting, root_set_setting,
+)
+
+
+class OpsChatIn(BaseModel):
+    chat_id: str = Field(default="", max_length=128)
+    message: str = Field(..., min_length=1, max_length=12000)
+    mode: str = Field(default="base", max_length=16)
+
+
+class OpsConfigIn(BaseModel):
+    mode: str = Field(default="", max_length=16)
+    pro: dict = Field(default_factory=dict)
+
+
+@app.get("/api/ai/ops")
+async def get_ops_ai():
+    account_id = get_current_account_id()
+    return {"ok": True, "config": ops_service.config(),
+            "chats": ops_service.list_chats(account_id, 20),
+            "examples": ai_ops.build_prompt_examples()}
+
+
+@app.post("/api/ai/ops/config")
+async def save_ops_ai_config(body: OpsConfigIn):
+    try:
+        cfg = ops_service.save_config(body.model_dump())
+        diagnostics.event("ops_ai_config", mode=cfg.get("mode"), pro=cfg.get("pro", {}).get("url"))
+        return {"ok": True, "config": cfg}
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+
+
+@app.post("/api/ai/ops/chat")
+async def ops_ai_chat(body: OpsChatIn):
+    try:
+        result = await ops_service.chat(get_current_account_id(), body.chat_id.strip(),
+                                       body.message, body.mode)
+        return result
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+    except RuntimeError as error:
+        raise HTTPException(502, str(error)[:1200]) from None
+
+
+@app.post("/api/ai/ops/deps/install")
+async def install_ops_plus_deps():
+    return {"ok": True, "state": await _to_thread(ops_service.install_plus)}
+
+
+@app.post("/api/ai/ops/pro/test")
+async def test_ops_pro():
+    try:
+        return {"ok": True, **await _to_thread(ops_service.pro_test)}
+    except Exception as error:  # noqa: BLE001
+        return {"ok": False, "error": diagnostics.redact(str(error))[:1200]}
+
+
+@app.get("/api/ai/ops/chats/{chat_id}")
+async def get_ops_chat(chat_id: str):
+    data = ops_service.get_chat(chat_id, get_current_account_id())
+    if not data:
+        raise HTTPException(404, "对话不存在或不属于当前账号")
+    return {"ok": True, "chat": data}
+
+
+@app.delete("/api/ai/ops/chats/{chat_id}")
+async def delete_ops_chat(chat_id: str):
+    if not ops_service.delete_chat(chat_id, get_current_account_id()):
+        raise HTTPException(404, "对话不存在或不属于当前账号")
+    return {"ok": True}
+
+
+@app.get("/api/diagnostics/tail")
+async def diagnostics_tail(lines: int = 200):
+    return {"ok": True, "runtime": diagnostics.tail_runtime(lines),
+            "events": diagnostics.tail_events(min(max(lines, 20), 500)),
+            "sessions": ops_service.collect(include_logs=False).get("sessions", []),
+            "docker": diagnostics.docker_snapshot(DATA)}
+
+
+@app.get("/api/diagnostics/export")
+async def diagnostics_export():
+    blob = await _to_thread(diagnostics.export_zip, DATA, BASE)
+    name = "tg-persona-diagnostics-%s.zip" % time.strftime("%Y%m%d-%H%M%S")
+    return Response(content=blob, media_type="application/zip",
+                    headers={"Content-Disposition": 'attachment; filename="%s"' % name})
 
 
 class AiDiagChatIn(BaseModel):

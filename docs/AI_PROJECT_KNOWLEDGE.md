@@ -25,7 +25,7 @@
 - 自定义工作流：`custom_workflow.py` 负责触发条件、步骤规范化、变量校验、嵌套限制和浏览器步骤连续性校验。
 - 网页/小程序签到：`cf_signin.py` 负责取 MiniApp 地址、启动 Chrome/Playwright、等 CF、点按钮、判断结果、截图和日志。
 - 观看保号：`emby_keepalive.py` 负责 Emby 账号观看任务；与 Telegram 任务卡不同，但同属面板自动化能力。
-- AI：`ai_assistant.py` 只做两件事：生成任务草稿、根据脱敏日志做排障建议；不直接写库、不发 Telegram、不上传图片。
+- AI：`ai_assistant.py` 只做两件事：生成任务草稿、根据脱敏日志做排障建议；不直接写库、不发 Telegram、不上传图片。`ai_ops.py` 提供「问问AI」的问答/巡检/代维三种工作方式：问答只读快照，巡检只执行只读命令，代维代理本机 opencode；三者都不自动改任务或凭据。
 
 ## 3. 全局执行模型
 
@@ -315,6 +315,45 @@ AI 风格学习的记忆蒸馏默认 1600 Token，截断时用 3 倍预算重试
 - 值必须落在字段允许范围：延迟 0–120 秒，结果等待 1–300 秒，连点 1–20 次/50–3000 毫秒，重试 0–5，保号间隔 60–7776000 秒，时间 `HH:MM`。
 - 不声称“已修复”；不把建议说成事实；不建议无限重试、绕过验证码或修改账号。
 
+### 8.4 问问AI（问答 / 巡检 / 代维）
+
+设置 →「账号与 AI」→「问问AI」是面向当前账号的运维对话窗口，不是任务编辑器。三种工作方式按“AI 能接触到的证据/执行面”区分，不是付费套餐：
+
+- **问答**：只读取运行快照，不装依赖、不执行命令。服务端自动收集 `/proc` 内存、Swap、磁盘、Docker 挂载、supervisor 状态、更新状态、每个账号的 `tg.session` 元数据、最近任务和脱敏日志，交给当前 AI API 分析。低配 VPS 默认用这个。
+- **巡检**：按需安装 `psutil`（很小），AI 通过受限工具循环执行只读诊断命令，最多 4 步；只允许 `free/df/du/ls/cat/head/tail/grep/journalctl/systemctl status/docker ps/docker logs/docker inspect/ss/ps/vmstat/swapon/sysctl` 等，禁止重启、删除、写文件、安装包和修改配置。每一步命令和输出都会在聊天里展开成证据。
+- **代维**：连接用户 VPS 上已有的 opencode HTTP 服务（默认 `http://127.0.0.1:4096`，Basic Auth），由 opencode 自己读文件、跑命令、排查。面板只做代理，不在本地安装 opencode；地址、用户名、密码、模型和 agent 在「配置」里保存，密码只写不读。
+
+面板内已写明大致资源占用，回答容量问题时以这里为准：问答复用面板进程，额外内存约 0；巡检 psutil 额外内存 <10MB、磁盘约 2–5MB；代维的面板侧约 0，但 opencode 是独立进程，实测常驻约 500MB 内存、安装包约 205MB，数据目录起步几十 MB，长期使用可达 GB 级（实测 2.3GB），建议至少预留 2GB 内存和 2GB 磁盘。日志轮转上限约 60MB（runtime 30MB + diagnostic 32MB），会话快照按账号数 × session 大小 × 最多 8 份另计。
+
+接口：
+
+- `GET /api/ai/ops`：工作方式、巡检依赖状态、代维配置（密码只回 `password_present`）、最近对话。
+- `POST /api/ai/ops/chat`：`{chat_id?, message, mode}`，`mode` 为 `base/plus/pro`（分别对应问答/巡检/代维，兼容旧值），返回 `answer`、`chat_id`、`steps` 和本次快照摘要。
+- `POST /api/ai/ops/config`：保存默认工作方式和代维配置；空密码表示沿用。
+- `POST /api/ai/ops/deps/install`：后台安装巡检依赖，状态写入 `data/ops-deps.json`。
+- `POST /api/ai/ops/pro/test`：测试 opencode 连接（不创建会话）。
+- 对话落库在根 `config.db` 的 `ai_ops_chats`，按账号隔离，默认保留最近 40 条消息；不写入任务日志。
+- `GET /api/diagnostics/tail?lines=200`：最近运行日志 + 结构化事件 + session 元数据。
+- `GET /api/diagnostics/export`：下载诊断 zip，包含 `system.json`、`docker.json`、`runtime.log`、`diagnostic.jsonl`、`sessions.json`、`update-state.json`、`docker-repair.json`；不包含 session 文件本体、数据库、API Key、面板密码或手机号。
+
+日志位置：
+
+- `data/logs/runtime.log`：5MB × 5 轮转，包含 uvicorn/persona 日志。
+- `data/logs/diagnostic.jsonl`：结构化事件，关键事件名：`app_boot`、`app_shutdown_begin/end`、`session_connect_begin/ok/error`、`session_probe`、`session_snapshot`、`session_restore`、`shutdown_disconnect`、`update`、`ops_ai_chat`。
+- `data/session-backups/<时间>-<原因>/<账号>/tg.session`：启动和更新前用 SQLite backup API 做一致性快照，最多保留 8 份。
+
+**AI 被问“Docker 更新后 TG 掉登录”时必须按这个顺序解释，不要直接让用户重新扫码：**
+
+1. 看 `data_mount`：`/app/data` 是 bind/named volume 还是匿名卷；匿名卷在 `docker compose up` 重建容器后会换新卷，session 会“消失”。
+2. 看 `sessions[]`：`session_exists`、`session_bytes`、`session_mtime`；对比 `update-state.json` 的 `started_at`/`finished_at`，判断 session 是更新前丢失、更新中被改写，还是更新后重新生成。
+3. 看 `session_probe`：`AuthKeyDuplicatedError` 表示同一份 auth key 被两个进程/两个出口同时使用；`AuthKeyUnregisteredError`/`SessionRevokedError` 表示 Telegram 已吊销，备份也救不回，只能重新登录。
+4. 看 `app_shutdown_begin/end` 和 `shutdown_disconnect`：如果停机超过 12 秒或出现 `shutdown_disconnect ok=false`，旧 Telethon 连接可能没断，新进程会用同一 session 重连。
+5. 看 supervisor：`stopwaitsecs` 应为 90，`stopasgroup=true`；面板「修复 Docker 环境」只写配置并 `reread`，不直接 `update/restart`，需要宿主机 `docker restart` 后才生效。
+6. 看实例锁：同一 `/app/data` 被两个容器/两个进程同时挂载时，必然出现 duplicate；要求用户确认只跑一个实例。
+7. 如果 session 文件缺失但 `session-backups` 有快照，启动会只恢复“缺失”的文件；已有文件绝不覆盖，避免把旧快照盖到新登录上。
+
+更新器在重启前会调用 `snapshot_sessions(..., "pre-restart-<版本>")`；启动时调用 `restore_missing_sessions()`。这两个动作只保证“文件没丢”，不能修复 Telegram 服务端已吊销的 auth key。
+
 ## 9. 症状 → 原因 → 处理
 
 | 症状 | 优先怀疑 | 处理 |
@@ -329,6 +368,7 @@ AI 风格学习的记忆蒸馏默认 1600 Token，截断时用 3 倍预算重试
 | 定时抢注没到点执行 | 时区错、`scheduled_at` 格式错、任务已停用、按钮已过期 | 核对面板时区和格式；确认任务启用；检查 `history_first` |
 | 注册链接/兑换码无效 | 链接过期、已使用、串行上限、机器人要求登录 | 调整 `link_wait`/`link_limit`；检查 `existing_kw`；先完成绑定 |
 | 防群验证点错人 | 按钮不是回复本人、群选错、机器人不是目标 | 只处理回复当前账号的按钮；核对群 ID 和机器人 |
+| Docker 更新后所有 TG 账号掉登录 | 匿名卷被重建、停机时旧连接未断导致 AuthKeyDuplicated、两个实例共用 session、Telegram 已吊销 | 先看 `sessions[]` 和 `session_probe`；匿名卷改用命名卷；确认只跑一个实例；看 `app_shutdown_*`；服务端已吊销只能重新登录，备份不能绕过 |
 
 ## 10. 版本、测试与交付
 

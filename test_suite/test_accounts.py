@@ -140,7 +140,7 @@ class AccountsTest(unittest.IsolatedAsyncioTestCase):
                        patch.object(socket, 'create_connection', side_effect=AssertionError('NO NETWORK')),
                        patch.object(urllib.request, 'urlopen', side_effect=AssertionError('NO NETWORK')),
                        patch.dict(os.environ, {'PANEL_PASSWORD': 'offline-panel-test', 'TRUSTED_PROXIES': ''}),
-                       patch.dict(sys.modules, {'updater': SimpleNamespace(snapshot=Mock(return_value={'ok': True}),
+                       patch.dict(sys.modules, {'updater': SimpleNamespace(current_version=lambda: 'test', snapshot=Mock(return_value={'ok': True}),
                             fetch_latest=Mock(), start_update=Mock(return_value={'ok': True}),
                             list_backups=Mock(return_value={'backups': []}), cleanup_backups=Mock(return_value={'ok': True}))})]
         for guard in self.guards:

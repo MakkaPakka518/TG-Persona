@@ -2,7 +2,7 @@
 
 登录个人 Telegram 账号的自动化分身：AI 水群、关键词自动回复与表情互动，BOT 签到（网页 / Cloudflare 验证 / 小程序 / 诗词）与抢注、抢红包，观看保号与群保号、出口 IP 代理，全部在 Web 面板里配置。
 
-![version](https://img.shields.io/badge/version-v2.3.1-blue) ![python](https://img.shields.io/badge/python-3.11-blue) ![docker](https://img.shields.io/badge/docker-supported-blue)
+![version](https://img.shields.io/badge/version-v2.4.0-blue) ![python](https://img.shields.io/badge/python-3.11-blue) ![docker](https://img.shields.io/badge/docker-supported-blue)
 
 [一键部署](#deploy) · [使用流程](#usage) · [常见问题](#faq) · [更新日志](CHANGELOG.md)
 
@@ -60,6 +60,7 @@
 - **按钮处理三模式**：签到、定时抢注、群链接/群按钮/兑换码注册、抢红包和自定义点击步骤可选“脚本模式 / AI 模式 / AI 兜底”。脚本模式只按文字和表情匹配；AI 模式直接让 AI 从当前按钮列表选择；AI 兜底先跑脚本，找不到才调用 AI。默认仍为脚本模式。
 - **通用只读试运行**：所有自动化任务卡提供“只读试运行”，读取当前任务配置、最近消息、按钮和媒体元数据，展示触发条件、脚本匹配结果、是否需要 AI 以及后续步骤；不会发送消息、点击按钮或调用 AI。
 - **AI 项目知识库与全任务排障**:内置 `docs/AI_PROJECT_KNOWLEDGE.md`，集中维护任务字段、调度/重试、自定义步骤、MiniApp/Cloudflare 链路和常见误判；AI 生成任务草稿与 AI 排障都会读取同一份事实库。所有自动化任务卡、MiniApp/CF 签到卡和观看保活卡都提供「AI 排障」；按任务类型只建议可安全回写的配置项，日志先脱敏，不会建议改目标、账号、凭据、设备身份或启用状态。排障结果下方可直接继续追问，AI 会带着这次排障的完整证据回答；排障与建任务不设输出 Token、分析字数或建议条数上限，实际长度由上游 API/模型决定。
+- **问问AI（问答 / 巡检 / 代维）**:设置 →「账号与 AI」→「问问AI」是一个 Agent 式对话窗口。**问答**只读本机快照，不装依赖；**巡检**按需安装 psutil，AI 可在只读白名单内执行 `free/df/tail/journalctl/docker logs` 等命令补证据；**代维**连接 VPS 上已有的 opencode，由它直接排查。三种方式都能问“更新后为什么掉 TG 登录”“某任务为什么失败”“4G 内存 Swap 设多少”，并自动带上 Docker 挂载、更新记录、session 元数据和脱敏日志。新增 `data/logs/runtime.log`、`data/logs/diagnostic.jsonl` 和诊断包导出；更新前后会自动快照 `tg.session`，启动时只恢复缺失的会话。
 - **多 AI API**:在「设置」维护最多 20 条 OpenAI 兼容 API，可填写备注、启停、思考强度、客户端伪装和单条测试；调用按启用列表轮询，当前线路失败自动尝试下一条。删除线路时会先从所有账号的任务、学习、总结和签到识别中移除引用；仅依赖该线路的相关 AI 功能自动停用，任务本身保留。密钥只写不读，每条线路分别累计服务商实际返回的输入/输出 Token。
 - **签到多时间段**：每个签到任务可开启第二时间段；未独立时第一时间段跟随全局统一窗口、第二时间段按任务配置执行。勾选“独立于统一签到时间”后，任务所有时间段都使用自身配置，并永久排除在统一窗口和统一汇总之外。每个时间段分别记录成功和重试状态。
 - **签到图片处理**:每个签到任务可互斥选择“不识别 / 验证码识别 / 图片识别”。图片识别可直接回复物体名称，也可读取机器人按钮作为候选项并点击 AI 选中的匹配按钮；提示词和 AI API 均可配置。

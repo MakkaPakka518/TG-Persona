@@ -1,5 +1,24 @@
 # 更新日志
 
+## 2.4.0 · 2026-12-03
+
+### 新增
+- 设置 →「账号与 AI」新增「问问AI」Agent 式对话窗，按工作方式分为 **问答 / 巡检 / 代维**：问答只读本机快照；巡检按需安装 psutil，在只读白名单内执行命令补证据；代维连接 VPS 上已有的 opencode，由它直接排查。
+- 对话自动带上 Docker 挂载、更新状态、每个账号的 `tg.session` 元数据、最近任务和脱敏日志，可问更新后为什么掉 TG 登录、任务失败原因、VPS Swap/内存建议，也可继续追问；对话按账号落库，最近 40 条。
+- 新增 `data/logs/runtime.log`（5MB 轮转、保留 5 份备份）和 `data/logs/diagnostic.jsonl`，记录启动/停机、Telethon 连接、会话探测、更新、Docker 修复和 AI 对话事件；设置页可直接看最近日志并导出诊断 zip。
+- 启动和更新重启前自动用 SQLite backup API 快照 `tg.session`，启动时只恢复“缺失”的会话文件，不覆盖已存在的新会话。
+
+### 修复
+- Docker 面板更新后掉 TG 登录：旧逻辑先等 HTTP 请求结束再断 Telethon，长任务会超过 supervisord 停机时间被 SIGKILL，新进程用同一 session 重连后触发 `AuthKeyDuplicated`；现在先取消任务并断开客户端，再等请求收尾，整段停机限制在 12 秒内。
+- Docker supervisor 的 `stopwaitsecs` 从 60 提到 90，`stop_grace_period` 提到 120 秒；面板更新改为直接给应用发 SIGTERM 并等它完成会话断开，不再依赖当前 supervisord 内存里的旧 10 秒配置。
+- 「修复 Docker 环境」只写配置并执行 `supervisorctl reread`，不再 `update` 触发立即重启；避免修复动作本身在旧停机配置下把应用杀掉。
+- 补上漏定义的 `SESSION_PROBE_GRACE`；此前会话心跳探测每 60 秒抛 `NameError` 后被静默吞掉，面板看不到真实探测结果。
+- Docker 更新前额外做一次 `pre-restart-<版本>` 会话快照，更新失败或卷被误重建时可从快照恢复文件。
+
+### 优化
+- 「问问AI」设置说明直接写清三种方式的资源占用：问答复用面板进程、额外内存约 0；巡检 psutil 额外内存 <10MB、磁盘 2–5MB；代维 opencode 独立进程实测约 500MB 内存、安装包 205MB，建议预留 2GB 内存和 2GB 磁盘。日志轮转上限约 60MB，会话快照另计。
+- AI 项目知识库补充「问问AI」三种工作方式、接口、日志位置、导出内容和 Docker 掉登录的完整证据链，AI 排障必须先核对挂载类型、session 时间线、probe 状态、停机耗时和实例锁，再决定是否让用户重新扫码。
+
 ## 2.3.1 · 2026-12-03
 
 ### 修复

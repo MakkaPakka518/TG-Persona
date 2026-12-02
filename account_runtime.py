@@ -16,6 +16,8 @@ import shutil
 import sqlite3
 import time
 
+import diagnostics
+
 MAX_ACCOUNTS = 20  # includes the undeletable legacy default
 ACCOUNT_ID = re.compile(r"[0-9a-f]{32}\Z")
 _current = ContextVar("persona_account", default=None)
@@ -578,23 +580,48 @@ class AccountRegistry:
         runtimes = list(self.accounts.values())
         for runtime in runtimes:
             runtime.closing = True
-        await asyncio.gather(*(runtime.requests_idle.wait() for runtime in runtimes))
         for runtime in runtimes:
             runtime.stopping = True
-        # Global staging matters: a cancelled task in B may still write/read root
-        # settings while A finishes. No client/DB is closed until all writers end.
-        await asyncio.gather(*(runtime.cancel_tasks() for runtime in runtimes))
+        # 先停后台任务并断开 Telethon，再等 HTTP 请求结束。旧顺序先等
+        # requests_idle，长任务会让 supervisord 在 SIGKILL 前来不及 disconnect，
+        # 新进程随后用同一份 session 重连，表现为更新后掉登录。
+        started = time.monotonic()
+        async def cancel(runtime):
+            try:
+                await asyncio.wait_for(runtime.cancel_tasks(), timeout=2)
+            except asyncio.TimeoutError:
+                diagnostics.event("shutdown_cancel_timeout", account=runtime.id)
+            except Exception as error:
+                diagnostics.event("shutdown_cancel_error", account=runtime.id,
+                                  error=str(error)[:200])
+        await asyncio.gather(*(cancel(runtime) for runtime in runtimes))
+
         async def disconnect(runtime):
-            async with runtime.lifecycle(allow_closing=True):
-                await runtime.stop(cancel_tasks=False)
+            try:
+                async with runtime.lifecycle(allow_closing=True):
+                    await asyncio.wait_for(runtime.stop(cancel_tasks=False), timeout=3)
+                diagnostics.event("shutdown_disconnect", account=runtime.id, ok=True)
+            except asyncio.TimeoutError:
+                diagnostics.event("shutdown_disconnect", account=runtime.id,
+                                  ok=False, reason="timeout")
+            except Exception as error:
+                diagnostics.event("shutdown_disconnect", account=runtime.id,
+                                  ok=False, error=str(error)[:200])
+        await asyncio.gather(*(disconnect(runtime) for runtime in runtimes))
+
+        async def wait_requests(runtime):
+            try:
+                await asyncio.wait_for(runtime.requests_idle.wait(), timeout=3)
+            except asyncio.TimeoutError:
+                diagnostics.event("shutdown_requests_timeout", account=runtime.id,
+                                  pending=runtime.request_count)
+        await asyncio.gather(*(wait_requests(runtime) for runtime in runtimes))
         try:
-            results = await asyncio.gather(*(disconnect(runtime) for runtime in runtimes), return_exceptions=True)
-        finally:
             for runtime in runtimes:
                 if runtime.db is not None and runtime.db is not self.root_db:
                     runtime.db.close()
                 runtime.closed = True
             self.root_db.close()
-        for result in results:
-            if isinstance(result, BaseException):
-                raise result
+        finally:
+            diagnostics.event("shutdown_accounts_done", accounts=len(runtimes),
+                              elapsed=round(time.monotonic() - started, 2))

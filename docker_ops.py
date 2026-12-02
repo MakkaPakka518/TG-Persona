@@ -275,18 +275,20 @@ def _helper_main(argv: List[str]) -> int:
         note(f"复制 {source} -> {target}")
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(source.read_bytes())
-        for action in ("reread", "update"):
-            note(f"执行 supervisorctl {action}")
-            proc = subprocess.run(["supervisorctl", action], capture_output=True,
-                                  text=True, timeout=180, check=False)
-            for stream in (proc.stdout, proc.stderr):
-                for line in str(stream or "").splitlines():
-                    if line.strip():
-                        note(line.strip())
-            if proc.returncode != 0:
-                raise RuntimeError(f"supervisorctl {action} 返回 {proc.returncode}")
+        # 只 reread，不在修复过程中 update/restart：update 可能用旧的
+        # stopwaitsecs 立刻停应用，反而制造“修复完又掉登录”。
+        # 新配置在宿主机 docker restart 后由 supervisord 重新读取。
+        note("执行 supervisorctl reread")
+        proc = subprocess.run(["supervisorctl", "reread"], capture_output=True,
+                              text=True, timeout=180, check=False)
+        for stream in (proc.stdout, proc.stderr):
+            for line in str(stream or "").splitlines():
+                if line.strip():
+                    note(line.strip())
+        if proc.returncode != 0:
+            raise RuntimeError(f"supervisorctl reread 返回 {proc.returncode}")
         state.update(running=False, ok=True, phase="done", error="")
-        note("配置已写入；当前 supervisord 内存参数要容器重启后才更新")
+        note("配置已写入；请在宿主机执行 docker restart 后再更新，当前 supervisord 才会使用新的 90 秒停机配置")
         return 0
     except Exception as error:  # noqa: BLE001
         state.update(running=False, ok=False, phase="error", error=str(error))

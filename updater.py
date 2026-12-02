@@ -30,6 +30,8 @@ import urllib.request
 import uuid
 from pathlib import Path, PurePosixPath
 
+import diagnostics
+
 REPO = "MakkaPakka518/TG-Persona"
 BRANCH = "main"
 SERVICE = "tg-persona"
@@ -85,6 +87,10 @@ def _log(msg):
     with _STATE_LOCK:
         STATE["log"] = (STATE["log"] + [time.strftime("%H:%M:%S") + "  " + str(msg)])[-200:]
         _state()
+    try:
+        diagnostics.event("update", phase=STATE.get("phase"), message=str(msg)[:500])
+    except Exception:
+        pass
 
 
 _TOKEN_CACHE = {"value": None}
@@ -783,7 +789,7 @@ def _stop_process(plan):
     if not identity or _process_identity(pid) != identity:
         return
     os.kill(pid, signal.SIGTERM)
-    deadline = time.monotonic() + 15
+    deadline = time.monotonic() + 90
     while _process_identity(pid) == identity and time.monotonic() < deadline:
         time.sleep(0.2)
     if _process_identity(pid) == identity:
@@ -803,12 +809,35 @@ def _restart(plan, txdir):
         if pid <= 0 or pid == plan["active_pid"]:
             raise RuntimeError("systemd 未启动新的服务进程")
     elif plan["mode"] == "supervisor":
-        # supervisor 的 stopwaitsecs 已提高到 60 秒，命令本身也要留出余量，
-        # 不能在旧 Telethon 连接还没断开时就开始新进程。
-        subprocess.run(["supervisorctl", "restart", SUPERVISOR_PROGRAM],
-                       check=True, timeout=120)
-        pid = _supervisor_pid()
-        if pid <= 0 or pid == plan["active_pid"]:
+        # 不能只依赖 supervisord 启动时读到的 stopwaitsecs：面板修复配置后
+        # 不 docker restart，旧 supervisord 仍是 10 秒，长任务会在 Telethon
+        # disconnect 之前被 SIGKILL。这里直接给应用 SIGTERM，等它自己完成
+        # 会话断开；supervisord 的 autorestart 会拉起新进程。
+        old_pid, old_identity = plan["active_pid"], plan["identity"]
+        try:
+            os.kill(old_pid, signal.SIGTERM)
+        except OSError:
+            pass
+        deadline = time.monotonic() + 90
+        while _process_identity(old_pid) == old_identity and time.monotonic() < deadline:
+            time.sleep(0.2)
+        if _process_identity(old_pid) == old_identity:
+            try:
+                os.kill(old_pid, signal.SIGKILL)
+            except OSError:
+                pass
+            _log("应用 90 秒内未退出，已 SIGKILL；session 可能未完整断开")
+        pid = 0
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            try:
+                pid = _supervisor_pid()
+            except Exception:
+                pid = 0
+            if pid > 0 and pid != old_pid:
+                break
+            time.sleep(0.2)
+        if pid <= 0 or pid == old_pid:
             raise RuntimeError("supervisord 未启动新的服务进程")
     else:
         _stop_process(plan)
@@ -918,6 +947,12 @@ def _run_transaction(txdir, tx):
         _state(phase="replace")
         _replace(src, entries)
         _state(phase="restart")
+        # 重启前抓取每个账号的 session 一致性快照；即使 Docker 卷/文件被
+        # 误删，启动时也能恢复，不会直接变成“全部账号未登录”。
+        try:
+            diagnostics.snapshot_sessions(DATA, "pre-restart-" + str(tx.get("version") or ""))
+        except Exception:
+            _log("session 快照失败，继续重启（启动时仍会尝试旧快照恢复）")
         restart_attempted = True
         _restart(plan, txdir)
         _state(phase="health")
@@ -1010,6 +1045,7 @@ def _helper_main(txdir):
     tx = json.loads((txdir / "transaction.json").read_text(encoding="utf-8"))
     BASE = Path(tx["base"]).resolve()
     DATA, VERSION_FILE = BASE / "data", BASE / "VERSION"
+    diagnostics.init(DATA)
     if txdir.parent != DATA or not txdir.name.startswith("update-"):
         raise RuntimeError("监督器事务目录无效")
     # Environment may contain secrets; saved with mode 0600 in a 0700 directory.

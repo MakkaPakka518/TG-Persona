@@ -7,6 +7,8 @@ import difflib
 import importlib
 import importlib.util
 from telethon.tl import functions as tl_functions, types as tl_types
+import diagnostics
+import ai_ops
 import gzip
 import asyncio
 import base64
@@ -212,7 +214,8 @@ def load_backend():
             self.status=status
             super().__init__(message)
     runtime = RuntimeFixture()
-    names.update(get_runtime=lambda:runtime, AccountError=FixtureAccountError, AIRequestScheduler=AIRequestScheduler)
+    names.update(get_runtime=lambda:runtime, AccountError=FixtureAccountError, AIRequestScheduler=AIRequestScheduler,
+                 diagnostics=diagnostics, ai_ops=ai_ops)
     code = compile(ast.fix_missing_locations(ast.Module(body=selected, type_ignores=[])), str(SOURCE), 'exec')
     # 禁止执行器读文件或创建真实数据库，即使未来代码引入意外初始化也立刻失败。
     with patch('builtins.open', side_effect=AssertionError('测试拒绝文件I/O')), \
