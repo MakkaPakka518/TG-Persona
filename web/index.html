@@ -7885,8 +7885,7 @@ function autoDesc(a){
   return `${trigger}；${count} 步${a.chain_retry>1?'；重试 '+esc(String(a.chain_retry))+' 次':''}`;
 }
 function assistantBlock(a){
-  if(!['signin','custom','keepalive'].includes(a.type))return '';
-  return `<div><button class="ghost" type="button" data-auto-action="aidiag" data-auto-id="${a.id}">AI 排障</button><div class="hint">将最近日志脱敏后发送给已配置的 AI，可能产生费用；不会发送图片。</div><pre class="hint" id="aiDiagResult${a.id}" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><div id="aiDiagActions${a.id}"></div></div>`;
+  return `<div><button class="ghost" type="button" data-auto-action="aidiag" data-auto-id="${a.id}">AI 排障</button><div class="hint">读取最近日志和内置项目知识库后给出排错建议；日志会先脱敏，不会发送图片。</div><pre class="hint" id="aiDiagResult${a.id}" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><div id="aiDiagActions${a.id}"></div></div>`;
 }
 function dupAuto(id){
   const a=autos.find(x=>x.id===id);if(!a)return;
@@ -9098,19 +9097,35 @@ async function exportConfig(selected){
 }
 
 // ---------- AI 助手：所有保存和应用均由用户确认 ----------
-const AI_TASK_FIELDS='type,name,icon_url,target,command,win_start,win_end,signin_independent,signin_second_enabled,signin_second_start,signin_second_end,scheduled_at,click_btn,btn_text,btn_emoji,button_mode,popup_success_kw,popup_fail_kw,click_times,click_interval,command_delay,button_delay,result_delay,result_timeout,refresh_buttons,success_kw,fail_kw,points_pat,is_chat,retries,signin_captcha,signin_recognition_mode,signin_captcha_source,signin_image_prompt,signin_image_action,ai_provider_ids,ai_flock_enabled,ai_flock_minutes,ai_flock_prompt,ai_flock_knowledge_chars,groups,keywords,action,reply_text,poll_interval,custom_trigger,custom_steps,chain_retry,cooldown,enabled'.split(',');
+const AI_TASK_FIELDS='type,name,icon_url,target,command,win_start,win_end,signin_independent,signin_second_enabled,signin_second_start,signin_second_end,scheduled_at,click_btn,btn_text,btn_emoji,button_mode,popup_success_kw,popup_fail_kw,click_times,click_interval,command_delay,button_delay,result_delay,result_timeout,refresh_buttons,success_kw,fail_kw,points_pat,is_chat,retries,signin_captcha,signin_recognition_mode,signin_captcha_source,signin_image_prompt,signin_image_action,ai_provider_ids,ai_flock_enabled,ai_flock_minutes,ai_flock_prompt,ai_flock_knowledge_chars,groups,keywords,action,reply_text,poll_interval,custom_trigger,custom_steps,chain_retry,cooldown,cooldown_unlimited,success_window_seconds,keep_window,poem_box_wait,poem_delete_on_success,poem_guard_enabled,poem_guard_bot,poem_guard_btn_text,poem_guard_btn_emoji,poem_guard_wait,link_mode,link_limit,link_wait,existing_kw,success_reply_enabled,success_reply_text,success_reply_delay,announcement_kw,announcement_button,history_first,enabled'.split(',');
 const AI_LABELS={type:'任务类型',name:'名称',target:'目标',command:'发送指令',win_start:'开始时间',win_end:'结束时间',signin_independent:'独立于统一时间',signin_second_enabled:'开启第二时间段',signin_second_start:'第二时间段开始',signin_second_end:'第二时间段结束',scheduled_at:'计划时间',click_btn:'点击按钮',btn_text:'按钮文字',btn_emoji:'按钮表情',button_mode:'按钮处理模式',popup_success_kw:'成功弹窗关键词',popup_fail_kw:'失败弹窗关键词',command_delay:'命令后等待（秒）',button_delay:'按钮后等待（秒）',result_delay:'结果判断前延迟（秒）',result_timeout:'等待最终回复上限（秒）',click_times:'连点次数',click_interval:'连点间隔（毫秒）',refresh_buttons:'刷新按钮状态',success_kw:'成功关键词',fail_kw:'失败关键词',retries:'额外重试次数',signin_recognition_mode:'验证处理',signin_captcha_source:'验证来源',signin_image_prompt:'图片识别提示词',signin_image_action:'图片识别动作',ai_provider_ids:'识别 API',custom_trigger:'触发条件',custom_steps:'步骤配置',reply_text:'发送内容',poll_interval:'执行间隔（秒）',chain_retry:'步骤重试次数',icon_url:'图标',enabled:'启用状态'};
-const AI_RANGES={command_delay:[0,120],button_delay:[0,120],result_delay:[0,120],result_timeout:[1,300],refresh_buttons:[0,1],click_times:[1,20],click_interval:[50,3000],retries:[0,5],poll_interval:[60,7776000]};
-const AI_TEXT_FIELDS=['win_start','win_end','success_kw','fail_kw','btn_text','btn_emoji','command','signin_captcha_source'];
+const AI_RANGES={command_delay:[0,120],button_delay:[0,120],result_delay:[0,120],result_timeout:[1,300],refresh_buttons:[0,1],click_times:[1,20],click_interval:[50,3000],retries:[0,5],poll_interval:[60,7776000],click_btn:[0,1],history_first:[0,1],keep_window:[0,1],link_mode:[0,1],link_limit:[2,4],link_wait:[2,15],success_reply_enabled:[0,1],success_reply_delay:[0,300],cooldown:[0,86400],cooldown_unlimited:[0,1],success_window_seconds:[10,600],poem_box_wait:[0,120],poem_guard_wait:[0,120],poem_delete_on_success:[0,1],chain_retry:[1,5]};
+const AI_TEXT_FIELDS=['win_start','win_end','success_kw','fail_kw','btn_text','btn_emoji','command','signin_captcha_source','button_mode','scheduled_at','existing_kw','success_reply_text','announcement_kw','announcement_button','keywords','reply_text','action'];
+const AI_DIAG_FIELDS={
+  signin:['command_delay','button_delay','result_delay','result_timeout','refresh_buttons','click_times','click_interval','retries','win_start','win_end','btn_text','btn_emoji','command','button_mode','click_btn','success_kw','fail_kw'],
+  signin_poem:['command_delay','button_delay','result_delay','result_timeout','refresh_buttons','click_times','click_interval','retries','win_start','win_end','btn_text','btn_emoji','command','button_mode','click_btn','success_kw','fail_kw','poem_box_wait','poem_guard_wait','poem_delete_on_success'],
+  signin_guard:['btn_text','btn_emoji','button_mode'],
+  scheduled_register:['scheduled_at','btn_text','btn_emoji','button_mode','history_first','result_timeout','poll_interval'],
+  grabcodes:['keywords','poll_interval','cooldown','cooldown_unlimited','action','reply_text'],
+  redpacket:['keywords','cooldown','cooldown_unlimited','success_window_seconds','success_reply_enabled','success_reply_text','success_reply_delay'],
+  custom:['chain_retry'],
+  keepalive:['poll_interval','win_start','win_end','keep_window','cooldown','cooldown_unlimited'],
+  link_register:['link_mode','link_limit','link_wait','existing_kw','success_reply_enabled','success_reply_text','success_reply_delay','btn_text','btn_emoji','button_mode'],
+  button_register:['announcement_kw','announcement_button','existing_kw','success_reply_enabled','success_reply_text','success_reply_delay','btn_text','btn_emoji','button_mode'],
+  code_register:['link_mode','link_limit','link_wait','existing_kw','success_reply_enabled','success_reply_text','success_reply_delay','btn_text','btn_emoji','button_mode','result_timeout'],
+  cc_register:[]
+};
 let aiDraft=null,aiDraftBusy=false,aiDraftSeq=0,assistantFormDraft=null,aiDiagnoses=new Map();
 function taskConfig(a){const out={};for(const k of AI_TASK_FIELDS)if(Object.prototype.hasOwnProperty.call(a,k))out[k]=a[k];return out}
 function taskFingerprint(a){return JSON.stringify(taskConfig(a))}
 function aiSuggestionValid(s,type){
-  if(!s||typeof s.field!=='string')return false;
-  if(type!=='signin'&&(type!=='keepalive'||s.field!=='poll_interval'))return false;
-  if(s.field==='poll_interval'&&type!=='keepalive')return false;
+  if(!s||typeof s.field!=='string'||!(AI_DIAG_FIELDS[type]||[]).includes(s.field))return false;
   if(AI_RANGES[s.field]){const [lo,hi]=AI_RANGES[s.field];return typeof s.value==='number'&&Number.isFinite(s.value)&&s.value>=lo&&s.value<=hi&&(['command_delay','button_delay'].includes(s.field)||(s.field==='result_delay'?Math.abs(s.value*10-Math.round(s.value*10))<=1e-7:Number.isInteger(s.value)))}
-  return AI_TEXT_FIELDS.includes(s.field)&&typeof s.value==='string'&&s.value.length<=500&&(!s.field.startsWith('win_')||/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(s.value));
+  if(typeof s.value!=='string'||s.value.length>500)return false;
+  if(s.field==='scheduled_at')return /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(s.value);
+  if(s.field==='button_mode')return ['script','ai','fallback'].includes(s.value);
+  if(s.field==='action')return ['reply','send'].includes(s.value);
+  return AI_TEXT_FIELDS.includes(s.field)&&(!s.field.startsWith('win_')||/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(s.value));
 }
 function syncAIDraftButtons(){const ready=!!aiDraft&&!aiDraftBusy&&isCurrentAccount(aiDraft.account);$('#aiDraftBtn').disabled=aiDraftBusy;$('#aiDraftFill').disabled=!ready;$('#aiDraftSave').disabled=!ready}
 function invalidateAIDraft(){aiDraftSeq++;aiDraft=null;syncAIDraftButtons();$('#aiDraftResult').textContent=''}
@@ -9317,7 +9332,7 @@ async function saveAIDraft(){
     $('#aiDraftText').value='';invalidateAIDraft();toast('已保存为停用任务，请复核后启用');loadAutos();
   }catch(e){if(isCurrentAccount(c))toast(e.message,1)}finally{if(isCurrentAccount(c))aiDraftBusy=false;syncAIDraftButtons()}
 }
-const AI_DIAG_LABELS={command_delay:'命令后等待（秒）',button_delay:'按钮后等待（秒）',result_delay:'结果判断前延迟（秒）',result_timeout:'等待最终回复上限（秒）',refresh_buttons:'连点模式（0=复用按钮，1=刷新）',click_times:'连点次数',click_interval:'连点间隔（毫秒）',retries:'额外重试次数',poll_interval:'保号间隔（秒）',win_start:'开始时间',win_end:'结束时间',success_kw:'成功关键词',fail_kw:'失败关键词',btn_text:'按钮文字',btn_emoji:'按钮表情',command:'发送指令'};
+const AI_DIAG_LABELS={command_delay:'命令后等待（秒）',button_delay:'按钮后等待（秒）',result_delay:'结果判断前延迟（秒）',result_timeout:'等待最终回复上限（秒）',refresh_buttons:'连点模式（0=复用按钮，1=刷新）',click_times:'连点次数',click_interval:'连点间隔（毫秒）',retries:'额外重试次数',poll_interval:'执行间隔（秒）',win_start:'开始时间',win_end:'结束时间',success_kw:'成功关键词',fail_kw:'失败关键词',btn_text:'按钮文字',btn_emoji:'按钮表情',command:'发送指令',button_mode:'按钮处理模式',click_btn:'点击按钮',scheduled_at:'计划时间',history_first:'历史卡片优先',keywords:'触发关键词',action:'触发动作',reply_text:'回复内容',cooldown:'冷却时间（秒）',cooldown_unlimited:'不受冷却限制',success_window_seconds:'成功窗口（秒）',success_reply_enabled:'成功后回群',success_reply_text:'成功回群内容',success_reply_delay:'成功回群延迟（秒）',link_mode:'链接模式（0=随机，1=串行）',link_limit:'最多链接数',link_wait:'失效等待（秒）',existing_kw:'已有号关键词',announcement_kw:'公告关键词',announcement_button:'公告按钮',keep_window:'随机时间段',poem_box_wait:'盲盒额外等待（秒）',poem_guard_wait:'群验证额外等待（秒）',poem_delete_on_success:'成功后删诗词',chain_retry:'步骤重试次数'};
 function renderDiagnosisText(d){
  const rows=['AI 分析：\n'+String(d.analysis||'（无分析）')];
  if(Array.isArray(d.suggestions)&&d.suggestions.length){

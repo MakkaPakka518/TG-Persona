@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from test_backend import load_backend
 from test_task_management import FIXTURE
-from ai_assistant import build_ai_assistant_router, parse_object, redact
+from ai_assistant import build_ai_assistant_router, parse_object, project_knowledge, redact, valid_suggestion
 
 CURRENT=ContextVar('assistant_test_account',default='a')
 class AssistantTests(unittest.TestCase):
@@ -117,6 +117,25 @@ class AssistantTests(unittest.TestCase):
         self.assertEqual(draft['signin_recognition_mode'],'captcha')
         self.assertEqual(draft['signin_captcha_source'],'text')
         self.assertEqual(draft['signin_captcha'],1)
+    def test_project_knowledge_is_injected_into_draft_and_diagnose(self):
+        self.assertIn('# TG Persona 项目知识库（AI 版）', project_knowledge())
+        response=self.draft();self.assertEqual(response.status_code,200,response.text)
+        prompt=self.requests[0][1]
+        self.assertIn('[内置项目知识库 · 事实参考]',prompt)
+        self.assertIn('MiniApp / Cloudflare 网页签到原理',prompt)
+        aid=self.task(type='link_register',groups='')
+        self.reply=json.dumps({'analysis':'链接模式可能需要调整','suggestions':[
+            {'field':'link_limit','value':3,'reason':'串行接力上限'},
+            {'field':'link_limit','value':9,'reason':'越界'},
+            {'field':'enabled','value':1,'reason':'越权字段'}]})
+        d=self.client.post('/api/ai/diagnose',json={'id':aid}).json()
+        self.assertTrue(d['ok'],d)
+        self.assertEqual([item['field'] for item in d['suggestions']],['link_limit'])
+        self.assertIn('[内置项目知识库 · 事实参考]',self.requests[-1][1])
+        self.assertTrue(valid_suggestion('link_limit',3,'link_register'))
+        self.assertFalse(valid_suggestion('link_limit',9,'link_register'))
+        self.assertFalse(valid_suggestion('link_limit',3,'signin'))
+
     def test_ai_draft_keepalive_window_requires_both_times(self):
         self.reply=json.dumps({'type':'keepalive','name':'群保号','target':'@grp','reply_text':'1','poll_interval':7*86400,'keep_window':1,'win_start':'09:00','win_end':'11:00'})
         draft=self.draft().json()['draft']

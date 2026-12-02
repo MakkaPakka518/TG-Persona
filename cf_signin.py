@@ -1714,6 +1714,29 @@ async def _element_debug(button):
         return {}
 
 
+async def _mouse_click_button(page, button):
+    """按元素当前坐标点一下，绕开 locator.click 的稳定性等待。"""
+    try:
+        box = await button.evaluate(
+            """el => {
+                el.scrollIntoView({block: 'center', inline: 'nearest'});
+                const r = el.getBoundingClientRect();
+                if (r.width < 1 || r.height < 1) return null;
+                return {x: r.x + r.width / 2, y: r.y + r.height / 2};
+            }"""
+        )
+    except Exception:  # noqa: BLE001
+        return False
+    if not box:
+        return False
+    try:
+        await page.mouse.move(box["x"] - 8, box["y"] + 6)
+        await page.mouse.click(box["x"], box["y"])
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
 async def _scroll_to_top(page):
     """回到页面顶部；部分 MiniApp 打开后会自己滚到聊天底部。"""
     try:
@@ -1798,24 +1821,39 @@ async def _page_text(page):
         return ""
 
 
-async def _wait_for_sign_area(page, target, log, timeout=10):
-    """等签到按钮/结果真正渲染出来，别只固定等 2.5 秒就开扫。"""
+PAGE_LOADING_HINTS = ("正在进入 Mini App", "正在同步您的账户与服务", "正在加载", "加载中")
+
+
+def _is_loading_page(text):
+    return any(hint in str(text or "") for hint in PAGE_LOADING_HINTS)
+
+
+async def _wait_for_sign_area(page, target, log, timeout=30):
+    """等签到按钮/结果真正渲染出来；加载页绝不能当成“没有按钮”。"""
     if not callable(getattr(page, "locator", None)):
         return await _page_text(page)
     started = time.monotonic()
     deadline = started + max(1, timeout)
     text = ""
+    loading_noted = False
     while time.monotonic() < deadline:
         text = await _page_text(page)
         if _hit_success(text, target):
             return text
+        loading = _is_loading_page(text)
+        if loading and not loading_noted:
+            loading_noted = True
+            log("页面仍在加载 Mini App，继续等待，不判定为找不到按钮")
         used, button = await _any_confirm_button(page, target)
         if button is not None:
             log("签到区已渲染（%.1f 秒，按钮「%s」）" % (time.monotonic() - started, used))
             return text
         await asyncio.sleep(0.7)
+    text = text or await _page_text(page)
+    if _is_loading_page(text):
+        raise RuntimeError("页面仍停在加载页（%.1f 秒），不判定为没找到签到按钮" % timeout)
     log("等签到区 %.1f 秒仍未发现按钮，继续按流程尝试" % (time.monotonic() - started))
-    return text or await _page_text(page)
+    return text
 
 
 SUCCESS_FALLBACK = ("签到成功", "已经签到", "已签到", "今日已签到")
@@ -1968,13 +2006,18 @@ async def _wait_confirm_ready(page, target, log, timeout=45, click_after=40, min
     return False
 
 
-async def _click_confirm(page, target, log):
-    """按候选文字和页面顺序找按钮；每个按钮先滚到自身位置，再判断可用/可见。"""
-    for text in _confirm_texts(target):
+async def _click_confirm(page, target, log, allow_fallback=True):
+    """按候选文字和页面顺序找按钮；每个按钮先滚到自身位置，再按坐标点击。"""
+    texts = _confirm_texts(target) if allow_fallback else [str(target.get("confirm") or "")]
+    found_text = ""
+    for text in texts:
+        if not text:
+            continue
         buttons = await _confirm_buttons(page, text)
         if not buttons:
             log("页面没有匹配「%s」的可点元素" % text)
             continue
+        found_text = text
         usable = False
         for button in buttons:
             usable = False
@@ -1993,14 +2036,18 @@ async def _click_confirm(page, target, log):
                     continue
                 info = await _element_debug(button)
                 log("滚动后「%s」位置 (%s,%s)" % (text, info.get("x", "?"), info.get("y", "?")))
-                await button.click(timeout=8000)
+                # locator.click 会等元素稳定，页面自动滚动时永远等不到；按当前坐标点。
+                clicked = await _mouse_click_button(page, button)
+                if not clicked:
+                    log("坐标点击「%s」没点到，改用 DOM click" % text)
+                    await button.dispatch_event("click")
                 log("已点击「%s」" % text)
                 return True, text
             except Exception as error:  # noqa: BLE001
-                log("点击「%s」失败：%s" % (text, type(error).__name__))
+                log("点击「%s」失败：%s %s" % (text, type(error).__name__, str(error)[:120]))
         if not usable:
             log("「%s」仍是禁用状态" % text)
-    return False, ""
+    return False, found_text
 
 
 STEP_LABELS = {"wait_cf": "等人机验证", "click": "点「%s」", "wait_result": "等签到结果",
@@ -2246,8 +2293,10 @@ async def _step_click(page, target, arg, log, deadline=None):
         raise TimeoutError("阶段预算用完（卡在点签到）")
     scroll = await _scroll_to_top(page)
     log("点击「%s」前滚到顶部：%s → %s" % (arg, scroll.get("from", "?"), scroll.get("to", "?")))
-    clicked, used = await _click_confirm(page, {"confirm": arg}, log)
+    clicked, used = await _click_confirm(page, {"confirm": arg}, log, allow_fallback=False)
     if not clicked:
+        if used:
+            raise RuntimeError("找到了「%s」，但点击失败" % arg)
         raise RuntimeError("页面上没找到可点的「%s」" % arg)
     await page.wait_for_timeout(3500)
     if deadline is not None and _budget_left(deadline) <= 1:
@@ -2609,10 +2658,10 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
             if not _return_url_allowed(pending_url, str(target.get("bot") or "")):
                 log("页面加载时忽略无效 return_url：%s" % pending_url[:120])
                 state.pop("return_url", None)
-        if shot_dir and attempt == 1:
-            shots.append(await _shot(page, shot_dir, "1-open"))
         text = await _page_text(page)
         if _hit_success(text, target):
+            if shot_dir and attempt == 1:
+                shots.append(await _shot(page, shot_dir, "1-open"))
             log("页面已显示签到结果，不用往下走")
             break
         # 没有 CF 的站没有「验证完」这个明确信号，页面可能晚几秒才渲染出
@@ -2634,10 +2683,15 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
         if login_wall:
             log("登录墙：流程第一步就是点登录/注册，先让流程点一次")
         elif any(name == "click" for name, _ in steps):
-            text = await _wait_for_sign_area(page, target, log, timeout=10)
+            text = await _wait_for_sign_area(page, target, log, timeout=30)
+            if shot_dir and attempt == 1:
+                await _scroll_to_top(page)
+                shots.append(await _shot(page, shot_dir, "1-open"))
             if _hit_success(text, target):
                 log("页面已显示签到结果，不用往下走")
                 break
+        elif shot_dir and attempt == 1:
+            shots.append(await _shot(page, shot_dir, "1-open"))
         login_click_pending = login_click_first
         skip_pending = bool(skip_first_wait_cf and attempt == 1)
         clicked = False

@@ -2095,6 +2095,14 @@ async function test(name,fn){
     assert(q('#aiDiagResult91').textContent.includes('<img'));assert.strictEqual(q('#aiDiagActions91').children.length,1);
     assert.strictEqual(q('#aiDiagActions91').children[0].children[1].textContent,'应用此建议');
   });
+  await test('每种任务都有 AI 排障入口且建议按类型收窄',async()=>{
+    for(const type of ['signin','signin_poem','signin_guard','scheduled_register','grabcodes','redpacket','custom','keepalive','link_register','button_register','code_register','cc_register']){
+      const block=ex(`assistantBlock({id:901,type:'${type}'})`);assert(block.includes('AI 排障'),type);
+    }
+    assert(ex("aiSuggestionValid({field:'link_limit',value:3,reason:''},'link_register')"));
+    assert(!ex("aiSuggestionValid({field:'link_limit',value:9,reason:''},'link_register')"));
+    assert(!ex("aiSuggestionValid({field:'link_limit',value:3,reason:''},'signin')"));
+  });
   await test('AI建议先核对最新配置，仅修改允许字段且取消不提交',async()=>{
     let puts=[],gets=0;app.api=async(p,o)=>{if(o?.method==='PUT'){puts.push(JSON.parse(o.body));return {ok:true}}gets++;return {autos:copy(ex('autos'))}};
     app.window.confirm=()=>false;await ex('applyAISuggestion(91,0)');assert.strictEqual(puts.length,0);assert.strictEqual(gets,0);

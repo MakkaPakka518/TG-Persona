@@ -32,6 +32,10 @@ GitHub → Actions →「发布公开版」→ Run workflow，选择 `main`：
 
 **在线更新仍拉 main，发布并不会把更新来源改成 Release。** 当前版本以根目录 `VERSION` 为准；首次留空发布将使用该文件的值。
 
+## AI 知识库同步（改代码前先看这条）
+
+`docs/AI_PROJECT_KNOWLEDGE.md` 是内置给 AI 生成任务和排障的唯一事实来源。凡是改动任务字段、默认值、任务类型、步骤 schema、调度/重试、错误文案、AI 提示词或排错结论，必须同步更新这份知识库，并和代码放在同一个提交里；只改代码不更新知识库视为未完成。
+
 ## 版号规则（改代码前先看这条）
 
 版本号唯一来源是根目录 `VERSION`；README 和 AGENTS.md 不写具体版本号。发布时只改 `VERSION`，并在 `CHANGELOG.md` 顶部加一条 `## x.y.z · YYYY-MM-DD`，按「新增 / 优化 / 修复」分组。
