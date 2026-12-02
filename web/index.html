@@ -108,7 +108,7 @@ button{font-family:inherit}
 @media (max-width:759px){
 .tabbar.liquid-on{overflow:visible}
 .tabbar.liquid-on.liquid-drag{border-top-color:transparent}
-.tabbar.liquid-on.liquid-paint{background:transparent!important;border-top-color:transparent!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.tabbar.liquid-on.liquid-paint{background:transparent!important;border-top-color:transparent!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important}
 .tabbar-liquid{position:absolute;left:0;right:0;bottom:0;height:calc(100% + 154px);width:100%;pointer-events:none;z-index:55;display:block}
 }
 #btnTheme:hover{border:0}
@@ -10612,7 +10612,7 @@ const FS=[
 '  if(a<0.004){',
 '    if(sh>0.012){',
 '      vec3 sc=mix(vec3(0.02,0.06,0.05),uColAcc,0.25*uDark);',
-'      float sa=sh*sh*(0.20*(1.0-uDark)+0.10*uDark);',
+'      float sa=sh*sh*0.10*uDark;',
 '      gl_FragColor=vec4(sc*sa,sa);return;',
 '    }',
 '    discard;',
