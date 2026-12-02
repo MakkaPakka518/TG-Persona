@@ -1,7 +1,7 @@
 'use strict';
 // 文档校验：VERSION 是唯一版本来源；CHANGELOG 顶部必须是同版本、带日期、按组分类；
 // README 不再复制更新历史，只保留版本徽章、快捷导航和文档链接。
-const fs=require('fs'),path=require('path'),assert=require('assert');
+const fs=require('fs'),path=require('path'),assert=require('assert'),{spawnSync}=require('child_process');
 const root=path.join(__dirname,'..');
 const version=fs.readFileSync(path.join(root,'VERSION'),'utf8').trim();
 const readme=fs.readFileSync(path.join(root,'README.md'),'utf8');
@@ -33,7 +33,10 @@ assert(!/^## \d+\.\d+\.\d+/m.test(readme),'README 不应再复制版本记录');
 assert(!readme.includes('最近 10 条'),'README 不应再提「最近 10 条」');
 assert(!/VERSION=\d+\.\d+\.\d+/.test(readme),'README 不应硬编码 VERSION 数值');
 assert(readme.includes('CHANGELOG.md'),'README 需要指向 CHANGELOG.md 的链接');
-assert(/img\.shields\.io\/github\/v\/tag/.test(readme),'README 顶部需要版本徽章');
+assert(readme.includes(`![version](https://img.shields.io/badge/version-v${version}-blue)`),`README 顶部版本徽章要同步为 v${version}`);
+const badgeCheck=spawnSync('python3',['release_tools/sync_readme_version.py','--check'],{cwd:root,encoding:'utf8'});
+assert.strictEqual(badgeCheck.status,0,badgeCheck.stderr||'README 版本徽章检查失败');
+
 assert(readme.includes('[一键部署](#deploy)') && readme.includes('[更新日志](CHANGELOG.md)'),'README 顶部需要一行快捷导航');
 const sections=[...readme.matchAll(/^## (.+)$/gm)].map(m=>m[1]);
 assert.deepStrictEqual(sections,['界面预览','功能详情','一键部署','使用流程','在线更新','安全','常见问题'],'README 只保留 7 个用户章节');

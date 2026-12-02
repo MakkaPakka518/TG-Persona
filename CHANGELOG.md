@@ -1,5 +1,13 @@
 # 更新日志
 
+## 2.1.2 · 2026-12-02
+
+### 修复
+- README 顶部版本徽章改为静态徽章，并由 `release_tools/sync_readme_version.py` 从 `VERSION` 自动同步，避免发版后仍显示旧版本号。
+
+### 优化
+- 发布工作流在打标签和打包前自动同步 README 版本徽章，并与 `VERSION` 一起提交，不再依赖 Shields 对 tag 的缓存刷新。
+
 本项目按 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 整理。版本号唯一来源是 `VERSION`；README 不再复制更新历史。
 
 ## 2.1.1 · 2026-12-02
