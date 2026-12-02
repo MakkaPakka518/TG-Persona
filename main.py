@@ -79,6 +79,7 @@ from pydantic import BaseModel, Field
 
 import updater
 import data_migration
+import docker_ops
 import persona_store
 import persona_features
 import emby_keepalive
@@ -19877,6 +19878,25 @@ async def run_update(body: dict = None):
     """后台执行更新;前端轮询 /api/version 看进度"""
     force = bool((body or {}).get("force", False))
     return updater.start_update(force=force)
+
+
+@app.get("/api/docker/repair")
+async def get_docker_repair():
+    """Docker 数据卷/停机配置自检；命令只读展示，不触碰宿主 Docker socket。"""
+    return await _to_thread(docker_ops.diagnose, BASE, DATA)
+
+
+@app.post("/api/docker/repair")
+async def run_docker_repair(body: dict = None):
+    """容器内后台同步 supervisord 配置；离开面板后 helper 仍会继续执行。"""
+    action = str((body or {}).get("action") or "supervisor").strip().lower()
+    if action != "supervisor":
+        raise HTTPException(400, "不支持的 Docker 修复动作")
+    try:
+        state = await _to_thread(docker_ops.start_supervisor_sync, BASE, DATA)
+    except RuntimeError as error:
+        raise HTTPException(409, str(error)) from None
+    return JSONResponse({"ok": True, "state": state}, status_code=202)
 
 
 @app.get("/avatar")

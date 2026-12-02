@@ -765,9 +765,26 @@ async function test(name,fn){
     context.api=async()=>({current:'1.0.4',running:false,ok:true});await run('pollUpd()');
     assert.strictEqual(intervals.size,0);assert(element('#updInfo').innerHTML.includes('健康检查已通过'));
   });
+  await test('更新完成自动刷新且更新期间 520–524 不报错',async()=>{
+    assert(js.includes("tgp_update_pending_until")&&js.includes('scheduleUpdateReload'),'更新中要记录待恢复窗口并在成功后刷新');
+    assert(js.includes('resumeUpdateWatch')&&js.includes('_tgp_refresh'),'刷新要带缓存穿透参数，并在页面重开后恢复观察');
+    assert(js.includes("status>=520&&status<=524"),'Cloudflare 520–524 要识别为暂时状态');
+    const pending=Date.now()+60000;
+    const ctx=vm.createContext({Date,Number,String,Error,JSON,localStorage:{getItem:k=>k==='tgp_service_pending_until'?String(pending):null}});
+    vm.runInContext("function updServicePending(){try{const until=Number(localStorage.getItem('tgp_service_pending_until')||0);return Number.isFinite(until)&&until>Date.now()}catch(e){return false}};"+slice('function apiErrorMessage(data,status){','async function api('),ctx);
+    assert.strictEqual(ctx.apiErrorMessage({},521),'服务正在重启，稍候会自动恢复');
+    assert.strictEqual(ctx.apiErrorMessage({},400),'请求失败 400，请稍后重试');
+  });
   await test('重启中临时请求失败仍保持轮询',async()=>{
     context.api=async()=>({current:'1.0.4',running:true});await run('loadUpd(false)');
     context.api=async()=>{throw new Error('暂时重启')};await run('pollUpd()');assert.strictEqual(intervals.size,1);
+  });
+  await test('Docker 修复卡展示自检结果且不会隐藏匿名卷命令',async()=>{
+    assert(html.includes('dockerRepairCard')&&html.includes('一键同步停机配置'),'设置页要有 Docker 修复入口');
+    assert(js.includes('loadDockerRepair')&&js.includes('repairDockerSupervisor'),'设置打开要加载自检，修复按钮要可用');
+    assert(js.includes("api('/api/docker/repair'")&&js.includes("action:'supervisor'"),'修复必须走后端接口');
+    assert(js.includes('匿名卷')&&js.includes('dockerRepairCmd'),'匿名卷要显示并复制后端给出的宿主机迁移命令');
+    assert(js.includes('dockerRepairCopy')&&js.includes('copyDockerRepairCommand'),'命令要能复制');
   });
   await test('检查更新失败不会被吞掉且恢复按钮',async()=>{
     context.api=async()=>{throw new Error('mock network error')};

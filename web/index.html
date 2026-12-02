@@ -3650,6 +3650,20 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <button class="btn" id="updBtn" style="flex:1" onclick="doUpdate()">立即更新</button>
           </div>
           <pre id="updLog" class="hint" style="white-space:pre-wrap;display:none;margin-top:12px;max-height:260px;overflow:auto"></pre>
+          <div id="dockerRepairCard" class="hidden" style="margin-top:16px;padding-top:14px;border-top:1px solid var(--hair)">
+            <h4 style="margin:0 0 8px">Docker 环境修复</h4>
+            <div class="hint" id="dockerRepairInfo">检测中…</div>
+            <div class="flex" style="margin-top:10px;flex-wrap:wrap">
+              <button class="btn" type="button" id="dockerRepairSync" onclick="repairDockerSupervisor()">一键同步停机配置</button>
+              <button class="ghost" type="button" id="dockerRepairReload" onclick="loadDockerRepair()">重新检测</button>
+            </div>
+            <div class="hint" id="dockerRepairState" role="status" aria-live="polite" style="margin-top:8px"></div>
+            <pre id="dockerRepairLog" class="hint" style="white-space:pre-wrap;display:none;margin-top:8px;max-height:180px;overflow:auto"></pre>
+            <div class="hint" id="dockerRepairVolume" style="margin-top:10px"></div>
+            <pre id="dockerRepairCmd" class="hint" style="white-space:pre-wrap;display:none;margin-top:8px;max-height:220px;overflow:auto"></pre>
+            <div class="flex" style="margin-top:8px"><button class="ghost" type="button" id="dockerRepairCopy" onclick="copyDockerRepairCommand()">复制迁移命令</button></div>
+            <div class="hint">修复会复制镜像里的 supervisord 配置并执行 reread/update；后台执行，离开面板也会继续。当前 supervisord 的内存参数要容器重启后才生效；匿名卷必须在宿主机迁移，面板不会读取 Docker socket。</div>
+          </div>
           <div class="hint">更新会自动备份当前文件到 data/backup-时间戳,再拉取仓库最新文件并重启服务;data 数据和 venv 不受影响。</div>
           <label for="ghToken">GitHub 访问令牌（私库更新用，只需对该仓库只读）</label>
           <input type="password" id="ghToken" autocomplete="off" placeholder="粘贴 token 后点保存；留空保存等于清除">
@@ -5281,8 +5295,13 @@ const DEFAULT_SIGNIN_IMAGE_PROMPT='你是一个高精度的验证码，图像识
 const DEFAULT_AI_FLOCK_PROMPT='你是群聊中的普通成员。结合最近聊天自然回复一句简短中文，不要解释身份，不要使用链接、命令、@提及或 Markdown，不要连续刷屏。';
 const DEFAULT_REGISTRATION_AI_FLOCK_PROMPT='你是刚抢到注册码的普通群友。说话像手机临时打字，随意、简短，每次6至18个字，不写完整说明文，不用客服腔，不复述对方的话。禁止回复速度过快，要模拟一个打字的过程。只处理三类消息，其余一律输出NO_REPLY：一、有人明确质疑你是脚本或手速不正常（如“是不是脚本”“怎么每次都是你”“机器吧”），轻松否认一句，如“哈哈真手点的”“正好一直盯着呢”；二、有人@你、回复你或点名你，但内容是打招呼、玩笑、调侃（如“大佬也在啊”“大佬手真快”“又来抢”），可以自然接一句，别自证别解释怎么抢的；别人直接回复你上一条消息，也算在跟你说话，要接；打招呼、玩笑、调侃是善意的，不是质疑脚本，别用自证或否认的口吻回；三、别人之间的对话、别人被质疑、普通闲聊、感叹、问别人、“人呢”“还得优化”等内容不要接话。第一次被质疑脚本时轻松否认一句；再次被质疑不要重复理由，可说“真不是，不信也没办法”；第三次仍追问就结束话题，不再争论。越解释越像脚本，不要长篇自证，不要连续重复“纯手速”。禁止使用“已收到”“正在优化”“感谢理解”“确实如此”“作为”“纯靠单身手速”等客服或AI措辞。“老板”“xxlb”“圆梦”各最多出现一次。允许偶尔省略标点、使用“哈哈”“啊”“吧”，但不要每句都有语气词。结束语只出现一次：北京时间工作日9点至18点说“先忙去了”；饭点说“吃饭去了”；凌晨0点至6点说“圆梦了睡觉”；其他休息时间说“追剧去了”。不要链接、命令、@、Markdown或引号，只输出聊天内容。';
 let toastTimer=null;
+// 更新/修复期间 Cloudflare 521 或短暂断网是预期现象；用 localStorage 跨刷新保留窗口。
+function updServicePending(){
+  try{const until=Number(localStorage.getItem('tgp_service_pending_until')||0);return Number.isFinite(until)&&until>Date.now()}catch(e){return false}
+}
 function toast(msg,err){
   if(!msg)return;
+  if(err&&updServicePending()&&/服务正在重启|请求失败 52[0-4]/.test(String(msg)))return;
   // 登录页已展示时不再弹「未登录面板」：反复弹窗会打断输入
   try{if(msg==='未登录面板'){const g=document.querySelector('#loginGate');if(g&&!g.classList.contains('hidden'))return}}catch(e){}
   const t=$('#toast');if(!t)return;
@@ -5315,6 +5334,8 @@ function isCurrentAccount(c){return c.id===selectedAccount&&c.epoch===accountEpo
 function accountScoped(path){return !/^\/api\/(?:panel(?:\/|$)|accounts(?:\/|$)|backups(?:\/|$)|migration(?:\/|$)|icon-libraries(?:\/|$|\?)|icons(?:\/|$|\?)|version(?:\?|$)|update(?:\/|$|\?)|ui-order(?:\/|$|\?))/.test(path)}
 function staleAccountError(){const e=new Error('');e.staleAccount=true;return e}
 function apiErrorMessage(data,status){
+  const pending=typeof updServicePending==='function'&&updServicePending();
+  if(pending&&status>=520&&status<=524)return '服务正在重启，稍候会自动恢复';
   for(const value of [data?.error,data?.detail,data?.message]){
     const messages=(Array.isArray(value)?value:[value]).map(item=>{
       const msg=typeof item==='string'?item:typeof item?.message==='string'?item.message:typeof item?.msg==='string'?item.msg:'';
@@ -5339,9 +5360,19 @@ async function api(path,opts={}){
     if(r.status===401){requireAuth();throw new Error('未登录面板')}
     const d=await r.json().catch(()=>({}));
     if(scoped&&!isCurrentAccount(c))throw staleAccountError();
-    if(!r.ok)throw new Error(apiErrorMessage(d,r.status));
+    if(!r.ok){
+      const error=new Error(apiErrorMessage(d,r.status));
+      error.transient=(typeof updServicePending==='function'&&updServicePending())&&r.status>=520&&r.status<=524;
+      throw error;
+    }
     return d;
-  }catch(e){if(scoped&&!isCurrentAccount(c))throw staleAccountError();throw e}
+  }catch(e){
+    if(scoped&&!isCurrentAccount(c))throw staleAccountError();
+    if((typeof updServicePending==='function'&&updServicePending())&&(e&&e.transient||e&&e.name==='TypeError')){
+      const error=new Error('服务正在重启，稍候会自动恢复');error.transient=true;throw error;
+    }
+    throw e;
+  }
 }
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function fmt(ts){const d=new Date(ts*1000);return (d.getMonth()+1)+'/'+d.getDate()+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
@@ -5796,7 +5827,7 @@ function goTab(t){
   if(t==='groups')loadDialogs();
   if(t==='logs'){clearAutofilledLogSearch();loadLogs();loadActivityCenter()}
   if(t==='overview')maybeLoadDashboard(true);
-  if(t==='settings'){renderTgCard();loadUpd(false);loadGithubToken();loadPeople();enhanceNumberFields();loadSettingsHub()}
+  if(t==='settings'){renderTgCard();loadUpd(false);loadDockerRepair();loadGithubToken();loadPeople();enhanceNumberFields();loadSettingsHub()}
 }
 function foldToggle(el){
   el.closest('.fold').classList.toggle('open');
@@ -5882,7 +5913,7 @@ function openSettingsDetail(btn){
   if(ids.includes('acctHubCard'))loadAccounts();
   if(ids.includes('apiHubCard'))loadAIProviders();
   if(ids.includes('appearanceCard')){renderThemeColor();renderComponentChoice()}
-  if(ids.includes('systemUpdateCard'))loadUpd(false);
+  if(ids.includes('systemUpdateCard')){loadUpd(false);loadDockerRepair()}
   if(ids.includes('iconLibraryCard'))loadIconLibraries();
   window.scrollTo(0,0);
 }
@@ -6066,7 +6097,22 @@ async function saveGithubToken(){
   }catch(e){toast(e.message,true)}
 }
 
-let updTimer=null, updPolling=false, settingsUpdState=null;
+let updTimer=null, updPolling=false, settingsUpdState=null, updReloading=false;
+const UPDATE_PENDING_KEY='tgp_update_pending_until';
+const SERVICE_PENDING_KEY='tgp_service_pending_until';
+function pendingUntil(key){try{return Number(localStorage.getItem(key)||0)}catch(e){return 0}}
+function markServicePending(ms=300000){try{localStorage.setItem(SERVICE_PENDING_KEY,String(Date.now()+ms))}catch(e){}}
+function markUpdatePending(ms=600000){markServicePending(ms);try{localStorage.setItem(UPDATE_PENDING_KEY,String(Date.now()+ms))}catch(e){}}
+function clearServicePending(){try{localStorage.removeItem(SERVICE_PENDING_KEY)}catch(e){}}
+function clearUpdatePending(){try{localStorage.removeItem(UPDATE_PENDING_KEY)}catch(e){}}
+function updatePending(){return pendingUntil(UPDATE_PENDING_KEY)>Date.now()}
+function servicePending(){return updServicePending()}
+function scheduleUpdateReload(){
+  if(updReloading||typeof location==='undefined')return;
+  updReloading=true;
+  const target=new URL(location.href);target.searchParams.set('_tgp_refresh',String(Date.now()));
+  setTimeout(function(){clearUpdatePending();clearServicePending();location.replace(target.toString())},900);
+}
 let backupsBusy=false, backupsCleanupAllowed=false, backupsCount=0, backupsUpdateBusy=false;
 function backupBytes(value){
   const n=Number(value);
@@ -6184,7 +6230,11 @@ async function pollUpd(){
   updPolling=true;
   try{
     const s=await api('/api/version');renderUpd(s);
-    if(!s.running){clearInterval(updTimer);updTimer=null;}
+    if(!s.running){
+      clearInterval(updTimer);updTimer=null;
+      if(updatePending()&&s.ok===true)scheduleUpdateReload();
+      else if(updatePending()&&s.ok===false){clearUpdatePending();clearServicePending();}
+    }
   }catch(e){/* 服务重启期间保持轮询，恢复后读取最终结果 */}
   finally{updPolling=false;}
 }
@@ -6193,9 +6243,18 @@ async function loadUpd(check){
     const s=await api('/api/version'+(check?'?check=1':''));
     renderUpd(s);
     if(s.running){if(!updTimer)updTimer=setInterval(pollUpd,1500);}
-    else{clearInterval(updTimer);updTimer=null;}
+    else{
+      clearInterval(updTimer);updTimer=null;
+      if(updatePending()&&s.ok===true)scheduleUpdateReload();
+      else if(updatePending()&&s.ok===false){clearUpdatePending();clearServicePending();}
+    }
     return s;
   }catch(e){
+    if(e&&e.transient&&servicePending()){
+      const info=$('#updInfo');if(info)info.textContent='服务正在重启，稍候会自动恢复…';
+      if(!updTimer)updTimer=setInterval(pollUpd,1500);
+      return null;
+    }
     const info=$('#updInfo');if(info)info.textContent='版本信息加载失败：'+e.message;
     $('#updCheck').disabled=false;
     if(check)throw e;
@@ -6203,6 +6262,11 @@ async function loadUpd(check){
 }
 async function autoCheckVersion(){
   try{await loadUpd(true)}catch(e){try{await loadUpd(false)}catch(_){}}
+}
+function resumeUpdateWatch(){
+  if(!updatePending())return;
+  if(!updTimer)updTimer=setInterval(pollUpd,1500);
+  loadUpd(false).catch(()=>{});
 }
 async function checkUpdate(){
   const btn=$('#updCheck'),label=btn?btn.innerHTML:'';
@@ -6217,11 +6281,116 @@ async function doUpdate(){
     sub:(s.available?'发现新版本 '+esc(String(s.latest||''))+'。':'当前没有检测到新版本。')+'<br>更新过程会拉取最新文件并重启服务，期间面板与账号会短暂断开（约 10–30 秒）。',
     label:'长按更新并重启',hint:'按住不放，走满 3 秒后松手才会开始更新',
     onConfirm:async()=>{
+      markUpdatePending();
       try{
-        await api('/api/update',{method:'POST',body:JSON.stringify({force:!s.available})});
-        toast('已开始更新'); loadUpd(false);
-      }catch(e){ toast(e.message,true); }
+        const started=await api('/api/update',{method:'POST',body:JSON.stringify({force:!s.available})});
+        if(started&&started.running===false){clearUpdatePending();clearServicePending();toast('没有可执行的更新');return}
+        toast('已开始更新，页面恢复后会自动刷新');loadUpd(false);
+      }catch(e){
+        if(e.transient){toast('更新请求已发出，等待服务恢复…');if(!updTimer)updTimer=setInterval(pollUpd,1500)}
+        else{clearUpdatePending();clearServicePending();toast(e.message,true)}
+      }
     }});
+}
+
+// ---------- Docker 环境修复 ----------
+let dockerRepairData=null,dockerRepairPolling=false,dockerRepairActive=false;
+function dockerRepairStatusText(d){
+  const bits=[];
+  if(!d||!d.data||!d.data.mounted)bits.push('数据目录未挂载');
+  else if(d.data.anonymous)bits.push('匿名卷（重建容器会丢数据）');
+  else if(d.data.volume_name)bits.push('命名卷 '+d.data.volume_name);
+  else bits.push('已挂载 '+(d.data.source||'/app/data'));
+  const sup=d&&d.supervisor||{};
+  if(sup.synced)bits.push('停机配置文件已同步');
+  else bits.push('停机配置待同步（当前 '+(sup.target_stopwaitsecs??'?')+' 秒，新配置 '+(sup.source_stopwaitsecs??'?')+' 秒）');
+  return bits.join(' · ');
+}
+function renderDockerRepair(d){
+  dockerRepairData=d;
+  const card=document.querySelector('#dockerRepairCard');if(!card)return;
+  card.classList.toggle('hidden',!d||!d.docker);
+  if(!d||!d.docker)return;
+  const info=document.querySelector('#dockerRepairInfo');if(info)info.textContent=dockerRepairStatusText(d);
+  const st=d.state||{};const stateEl=document.querySelector('#dockerRepairState');
+  if(st&&!st.running&&(st.ok===true||st.ok===false)&&!updatePending())clearServicePending();
+  if(stateEl){
+    if(st.running)stateEl.textContent='后台修复进行中：'+(st.phase||'处理中')+'…可以离开面板，任务会继续。';
+    else if(st.ok===true)stateEl.textContent='配置已写入 /etc/supervisor；在宿主机执行 docker restart '+(d.container||'容器名')+' 后，当前 supervisord 才会使用 60 秒停机。';
+    else if(st.ok===false)stateEl.textContent='上次修复失败：'+(st.error||st.phase||'未知错误');
+    else stateEl.textContent='尚未执行过修复。';
+  }
+  const logEl=document.querySelector('#dockerRepairLog');
+  if(logEl){const log=Array.isArray(st.log)?st.log:[];logEl.textContent=log.join('\n');logEl.style.display=log.length?'block':'none'}
+  const cmd=(d.commands&&d.commands.volume)||'';
+  const vol=document.querySelector('#dockerRepairVolume');
+  if(vol){
+    if(!d.data||!d.data.mounted)vol.textContent='警告：/app/data 没有持久挂载，当前账号数据可能随时丢失。请按下面命令备份并重建。';
+    else if(d.data.anonymous)vol.textContent='警告：当前 /app/data 是匿名卷。只做面板更新不会丢，但一旦重建容器就会换新卷；请复制宿主机命令迁移到命名卷。命令里的 IMAGE、端口和 -e 按原容器补全。';
+    else vol.textContent='数据目录检查通过。命令只读展示，不会操作宿主 Docker。';
+  }
+  const cmdEl=document.querySelector('#dockerRepairCmd');
+  if(cmdEl){cmdEl.textContent=cmd;cmdEl.style.display=cmd?'block':'none'}
+  const copy=document.querySelector('#dockerRepairCopy');if(copy)copy.disabled=!cmd;
+  const sync=document.querySelector('#dockerRepairSync');
+  if(sync){sync.disabled=!!st.running||!!d.supervisor.synced;sync.textContent=st.running?'修复执行中…':'一键同步停机配置'}
+  const reload=document.querySelector('#dockerRepairReload');if(reload)reload.disabled=!!st.running;
+}
+async function loadDockerRepair(){
+  try{
+    const d=await api('/api/docker/repair');renderDockerRepair(d);
+    if(d&&d.state&&d.state.running){dockerRepairActive=true;scheduleDockerRepairPoll()}
+  }catch(e){
+    if(e&&e.transient)return;
+    const info=document.querySelector('#dockerRepairInfo');if(info)info.textContent='Docker 自检失败：'+e.message;
+  }
+}
+function scheduleDockerRepairPoll(){
+  if(dockerRepairPolling)return;dockerRepairPolling=true;
+  setTimeout(async()=>{dockerRepairPolling=false;await pollDockerRepair()},2000);
+}
+async function pollDockerRepair(){
+  try{
+    const d=await api('/api/docker/repair');renderDockerRepair(d);
+    const st=d&&d.state||{};
+    if(st.running){scheduleDockerRepairPoll();return}
+    if(!updatePending())clearServicePending();
+    if(st.ok===true){
+      if(dockerRepairActive){dockerRepairActive=false;toast('Docker 配置已修复，正在刷新页面');const u=new URL(location.href);u.searchParams.set('_tgp_refresh',String(Date.now()));setTimeout(()=>location.replace(u.toString()),900)}
+    }else if(st.ok===false){dockerRepairActive=false;toast(st.error||'Docker 修复失败',true)}
+  }catch(e){
+    if(e&&e.transient){scheduleDockerRepairPoll();return}
+    dockerRepairActive=false;clearServicePending();toast(e.message,true);
+  }
+}
+function repairDockerSupervisor(){
+  if(!dockerRepairData||!dockerRepairData.docker)return;
+  holdConfirm({title:'同步 Docker 停机配置？',tone:'cool',
+    sub:'会复制新的 supervisord 配置并执行 reread/update。当前 supervisord 的内存参数不能热改，容器下次重启后才会使用 60 秒停机；任务在后台执行，离开面板也会继续。',
+    label:'长按同步配置',hint:'按住不放，走满 3 秒后松手才会执行',
+    onConfirm:runDockerRepair});
+}
+async function runDockerRepair(){
+  dockerRepairActive=true;markServicePending(180000);
+  try{
+    const d=await api('/api/docker/repair',{method:'POST',body:JSON.stringify({action:'supervisor'})});
+    if(d&&d.state)renderDockerRepair({...dockerRepairData,state:d.state});
+    toast('修复已在后台开始');scheduleDockerRepairPoll();
+  }catch(e){
+    if(e&&e.transient){toast('修复已在后台开始，等待服务恢复…');scheduleDockerRepairPoll()}
+    else{dockerRepairActive=false;clearServicePending();toast(e.message,true)}
+  }
+}
+function copyDockerRepairCommand(){
+  const text=document.querySelector('#dockerRepairCmd')?.textContent||'';if(!text)return;
+  const done=()=>toast('迁移命令已复制');
+  try{
+    if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(done).catch(()=>fallbackCopy(text));return}
+  }catch(e){}
+  fallbackCopy(text);
+}
+function fallbackCopy(text){
+  try{const ta=document.createElement('textarea');ta.value=text;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();toast('迁移命令已复制')}catch(e){toast('复制失败，请手动选择命令',1)}
 }
 
 // ---------- 时间滚轮选择器 ----------
@@ -13560,6 +13729,7 @@ async function bootstrap(){
   if(aiBotTimer)clearInterval(aiBotTimer);
   aiBotTimer=setInterval(refreshAiBotState,15000);
   autoCheckVersion();
+  resumeUpdateWatch();
   if(bootstrapTimer)clearInterval(bootstrapTimer);
   bootstrapTimer=setInterval(pollVisibleState,5000);
 }
