@@ -1182,8 +1182,9 @@ async function test(name,fn){
     assert(html.includes('function liqGuard(e)')&&html.includes('function liqUp()'));
     assert(html.includes('S.drop={x:tx,y:ty'));
     assert(html.includes("bar.classList.add('liquid-paint')")&&html.includes('uBlob2'));
-    assert(html.includes('box-shadow:none!important}')&&html.includes('backdrop-filter:none!important;-webkit-backdrop-filter:none!important'));
-    assert(html.includes('float sa=sh*sh*0.10*uDark;'));
+    assert(!html.includes('backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important'));
+    assert(html.includes('float sa=sh*sh*(0.20*(1.0-uDark)+0.10*uDark);'));
+    assert(!html.includes('float ang=sin(p.x*0.014+p.y*0.011+uTime*0.5);'));
     assert(!html.includes('.tabbar.liquid-on .tb{')&&!html.includes('.tb.liquid'));
   });
   await test('自定义表单只提供最新六类步骤、严格JSON和移动触控约束',async()=>{
