@@ -6,6 +6,7 @@ import sqlite3
 import tempfile
 import unittest
 import zipfile
+from unittest import mock
 from pathlib import Path
 
 import ai_ops
@@ -84,6 +85,11 @@ class OpsServiceTests(unittest.IsolatedAsyncioTestCase):
     def tearDown(self):
         self.db.close()
         self.temp.cleanup()
+
+    async def test_thread_fallback_without_python39_api(self):
+        with mock.patch.object(ai_ops, "_HAS_TO_THREAD", False):
+            value = await ai_ops._to_thread(lambda x: x + 1, 41)
+        self.assertEqual(value, 42)
 
     async def test_base_chat_persists_and_returns_snapshot(self):
         async def fake(prompt):

@@ -27,6 +27,17 @@ from typing import Callable, Optional
 
 import diagnostics
 
+_HAS_TO_THREAD = hasattr(asyncio, "to_thread")
+
+
+def _to_thread(func, *args, **kwargs):
+    """Python 3.8 兼容：没有 asyncio.to_thread 时退回线程池。"""
+    if _HAS_TO_THREAD:
+        return asyncio.to_thread(func, *args, **kwargs)
+    return asyncio.get_running_loop().run_in_executor(
+        None, lambda: func(*args, **kwargs))
+
+
 MODES = ("base", "plus", "pro")
 MODE_LABELS = {"base": "问答", "plus": "巡检", "pro": "代维"}
 PLUS_DEPS = ("psutil",)
@@ -412,7 +423,7 @@ class OpsService:
         if history:
             # 前端历史只作为补充；以服务端落库为准，避免重复。
             pass
-        data = await asyncio.to_thread(self.collect)
+        data = await _to_thread(self.collect)
         steps = []
         try:
             if mode == "base":
@@ -451,7 +462,7 @@ class OpsService:
             if not tool or tool.get("tool") == "answer":
                 return (tool.get("text") if tool else raw), steps
             command = str(tool.get("command") or "").strip()
-            result = await asyncio.to_thread(_safe_shell, command)
+            result = await _to_thread(_safe_shell, command)
             result["why"] = str(tool.get("why") or "")[:120]
             steps.append(result)
             transcript.append("命令：%s\n结果：%s" % (
@@ -527,7 +538,7 @@ class OpsService:
         cfg = self._pro_cfg()
         if not pro_session:
             payload = {"title": "TG Persona · " + str(chat_id)[:40]}
-            created = await asyncio.to_thread(self._opencode, "POST", "/session", payload, 30)
+            created = await _to_thread(self._opencode, "POST", "/session", payload, 30)
             pro_session = str((created or {}).get("id") or "")
             if not pro_session:
                 raise RuntimeError("opencode 没有返回 session id")
@@ -540,7 +551,7 @@ class OpsService:
             payload["model"] = {"providerID": provider, "modelID": model}
         if cfg["agent"]:
             payload["agent"] = cfg["agent"]
-        msg = await asyncio.to_thread(
+        msg = await _to_thread(
             self._opencode, "POST", "/session/%s/message" % pro_session, payload, 240)
         info = (msg or {}).get("info") or {}
         if info.get("error"):
