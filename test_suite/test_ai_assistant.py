@@ -64,20 +64,29 @@ class AssistantTests(unittest.TestCase):
         self.assertIn('[manual]',body['summary'])
         self.assertIn('专业的任务工作流与配置管理器',self.requests[0][1])
         self.assertNotIn('send(v',self.requests[0][1])
-    def test_miniapp_step_is_generated_and_validated(self):
+    def test_miniapp_steps_are_generated_and_validated(self):
         self.reply=json.dumps({'type':'custom','name':'假日飞行','target':'@holivator_bot',
-            'custom_trigger':{'mode':'manual'},'custom_steps':[{'t':'miniapp','bot':'target',
-            'btn_kw':'打开 Mini App','flow':'wait_cf|click:签到|wait_result'}]})
+            'custom_trigger':{'mode':'manual'},'custom_steps':[{'t':'miniapp_open','bot':'target',
+            'btn_kw':'打开 Mini App'},{'t':'wait_cf'},{'t':'browser_click','text':'签到'},
+            {'t':'browser_wait_result'}]})
         response=self.draft();self.assertEqual(response.status_code,200,response.text)
         draft=response.json()['draft']
         steps=json.loads(draft['custom_steps'])
-        self.assertEqual(steps[0]['t'],'miniapp')
+        self.assertEqual([step['t'] for step in steps],
+                         ['miniapp_open','wait_cf','browser_click','browser_wait_result'])
         self.assertEqual(steps[0]['bot'],'target')
         self.assertEqual(steps[0]['start_cmd'],'/start')
         self.assertEqual(steps[0]['timeout_ms'],450000)
-        self.assertIn('miniapp(t,bot',self.requests[0][1])
+        self.assertEqual(steps[2]['text'],'签到')
+        self.assertIn('miniapp_open(t,bot',self.requests[0][1])
+        self.assertIn('browser_click(t,text)',self.requests[0][1])
+        self.assertNotIn('miniapp(t,bot',self.requests[0][1])
         self.reply=json.dumps({'type':'custom','name':'坏流程','target':'@holivator_bot',
-            'custom_steps':[{'t':'miniapp','bot':'target','btn_kw':'签到','flow':'click:签到'}]})
+            'custom_steps':[{'t':'miniapp_open','bot':'target','btn_kw':'签到'},
+                            {'t':'browser_click','text':''}]})
+        self.assertEqual(self.draft().status_code,422)
+        self.reply=json.dumps({'type':'custom','name':'孤立验证','target':'@holivator_bot',
+            'custom_steps':[{'t':'wait_cf'}]})
         self.assertEqual(self.draft().status_code,422)
 
     def test_captcha_and_credential_placeholders_use_latest_schema(self):

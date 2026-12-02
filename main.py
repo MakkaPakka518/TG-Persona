@@ -9701,6 +9701,18 @@ def _extended_queue(steps):
     return json.loads(json.dumps(steps or [], ensure_ascii=False))
 
 
+_BROWSER_STEP_TYPES = {"wait_cf", "browser_click", "browser_wait_result", "follow_return_url"}
+
+
+def _browser_step_to_cf(step):
+    kind = step["t"]
+    if kind == "browser_click":
+        return {"type": "click", "text": step["text"]}
+    if kind == "browser_wait_result":
+        return {"type": "wait_result", "text": ""}
+    return {"type": kind, "text": ""}
+
+
 def _custom_condition(step, context):
     left = _custom_value(step.get("left", ""), context)
     right = _custom_value(step.get("right", ""), context)
@@ -9966,8 +9978,61 @@ async def _run_custom_extended(a, steps, trigger_context=None):
                         sent = await _send_generated_message(send_entity, captcha_text, parse_mode=None)
                         watermarks[send_dest], baselines[send_dest] = sent.id, None
                     log_desc.append("captcha: ok")
+                elif kind == "miniapp_open":
+                    # 打开小程序后，紧跟着的网页步骤属于同一组浏览器会话。
+                    checkpoint("pending", {"kind": "miniapp"}, queue)
+                    group = []
+                    for nxt in queue[1:]:
+                        if nxt.get("t") in {"wait_cf", "browser_click", "browser_wait_result", "follow_return_url"}:
+                            group.append(nxt)
+                        else:
+                            break
+                    runtime = get_runtime()
+                    if runtime.client is None or runtime.tg_state["phase"] != "ready":
+                        raise ValueError("Telegram 尚未就绪，无法打开小程序")
+                    bot = _custom_value(step["bot"], context).strip()
+                    if bot in ("target", "source"):
+                        bot = _custom_value(str(a["target"] or context["trigger"].get("bot") or ""), context).strip()
+                    target = cf_signin.normalize_target({
+                        "name": "%s / 小程序" % a["name"],
+                        "bot": bot,
+                        "start_cmd": _custom_value(step["start_cmd"], context),
+                        "panel_kw": _custom_value(step["panel_kw"], context),
+                        "btn_kw": _custom_value(step["btn_kw"], context),
+                        "btn_chain": _custom_value(step["btn_chain"], context),
+                        "success_kw": _custom_value(step["success_kw"], context),
+                        "steps": [_browser_step_to_cf(item) for item in group],
+                    })
+                    proxy, proxy_label = cf_proxy_for_run(runtime.id)
+                    lines = []
+
+                    def emit_miniapp(message):
+                        text = str(message)[:300]
+                        lines.append(text)
+                        log.info("自定义小程序 %s: %s", a["name"], text)
+
+                    emit_miniapp("开始：%s（出口 %s）" % (target["bot"], proxy_label))
+                    async with _cf_guard():
+                        result = await asyncio.wait_for(
+                            cf_signin.run_target(runtime.client, target, proxy=proxy,
+                                                 shot_dir=str(globals().get("CF_SHOTS") or (BASE / "data" / "cf_shots")),
+                                                 dry=False, log=emit_miniapp),
+                            timeout=step["timeout_ms"] / 1000)
+                    if not result.get("ok"):
+                        reason = str(result.get("text") or (lines[-1] if lines else "") or "未命中成功关键词")
+                        raise ValueError("小程序流程失败：%s" % reason[:180])
+                    context.setdefault("last", {})["text"] = str(result.get("text") or "")
+                    log_desc.append("miniapp_open: ok%s" % ("（%d 个网页步骤）" % len(group) if group else ""))
+                    consumed = 1 + len(group)
+                    queue = queue[consumed:]
+                    executed += consumed
+                    checkpoint("complete" if not queue else "ready", None, queue)
+                    persona_store.event(get_account_db(), "step_done",
+                                        {"step": executed, "kind": "miniapp_open",
+                                         "browser_steps": len(group)})
+                    continue
                 elif kind == "miniapp":
-                    # 小程序要发指令、点按钮、开浏览器；中途重启不能盲目重放。
+                    # 旧版合并步骤；新任务请用 miniapp_open + 独立网页步骤。
                     checkpoint("pending", {"kind": "miniapp"}, queue)
                     runtime = get_runtime()
                     if runtime.client is None or runtime.tg_state["phase"] != "ready":
@@ -10015,7 +10080,7 @@ async def _run_custom_extended(a, steps, trigger_context=None):
             checkpoint()
             raise _RetryLater(error.seconds) from error
         except Exception as error:
-            if kind == "miniapp":
+            if kind in ("miniapp", "miniapp_open"):
                 checkpoint("ready", None, queue)
             if _telegram_rejected(error):
                 checkpoint()

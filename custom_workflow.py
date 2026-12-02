@@ -133,7 +133,8 @@ def canonical_trigger(value):
     return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
 
 
-EXTENDED_STEP_TYPES = {"set", "if", "repeat", "while", "ai_generate", "miniapp"}
+BROWSER_STEP_TYPES = {"wait_cf", "browser_click", "browser_wait_result", "follow_return_url"}
+EXTENDED_STEP_TYPES = {"set", "if", "repeat", "while", "ai_generate", "miniapp", "miniapp_open"} | BROWSER_STEP_TYPES
 MAX_TOTAL_STEPS = 120
 MAX_DEPTH = 4
 _CONDITION_OPS = {"contains", "equals", "not_contains", "regex", "empty", "truthy"}
@@ -254,6 +255,35 @@ def _canonical_extended_list(steps, depth, counter):
             result.append({"t": "ai_generate", "prompt": _string(raw.get("prompt"), "ai prompt", MAX_TEXT, empty=False),
                            "save": _identifier(raw.get("save"), "ai save", empty=False),
                            "max_tokens": _integer(raw.get("max_tokens", 512), "ai max_tokens", 64, 4096)})
+        elif kind == "miniapp_open":
+            _object(raw, {"t", "bot", "start_cmd", "panel_kw", "btn_kw", "btn_chain",
+                          "success_kw", "timeout_ms"}, "miniapp_open step")
+            bot = _string(raw.get("bot"), "miniapp_open bot", 40, empty=False)
+            if bot not in ("target", "source") and "{" not in bot and not re.fullmatch(
+                    r"@?[A-Za-z][A-Za-z0-9_]{3,31}", bot):
+                raise ValueError("miniapp_open bot must be a Telegram username")
+            result.append({"t": "miniapp_open", "bot": bot,
+                           "start_cmd": _string(raw.get("start_cmd", "/start"), "miniapp_open start_cmd", 60, empty=False),
+                           "panel_kw": _string(raw.get("panel_kw", ""), "miniapp_open panel_kw", 120),
+                           "btn_kw": _string(raw.get("btn_kw", "打开 Mini App"), "miniapp_open btn_kw", 40, empty=False),
+                           "btn_chain": _string(raw.get("btn_chain", ""), "miniapp_open btn_chain", 200),
+                           "success_kw": _string(raw.get("success_kw", "签到成功,今日已签到,已签到"),
+                                                  "miniapp_open success_kw", 200, empty=False),
+                           "timeout_ms": _integer(raw.get("timeout_ms", 450000),
+                                                   "miniapp_open timeout_ms", 1000, 900000)})
+        elif kind == "wait_cf":
+            _object(raw, {"t"}, "wait_cf step")
+            result.append({"t": "wait_cf"})
+        elif kind == "browser_click":
+            _object(raw, {"t", "text"}, "browser_click step")
+            result.append({"t": "browser_click",
+                           "text": _string(raw.get("text"), "browser_click text", 40, empty=False)})
+        elif kind == "browser_wait_result":
+            _object(raw, {"t"}, "browser_wait_result step")
+            result.append({"t": "browser_wait_result"})
+        elif kind == "follow_return_url":
+            _object(raw, {"t"}, "follow_return_url step")
+            result.append({"t": "follow_return_url"})
         elif kind == "miniapp":
             _object(raw, {"t", "bot", "start_cmd", "panel_kw", "btn_kw", "btn_chain",
                           "success_kw", "flow", "timeout_ms"}, "miniapp step")
@@ -380,6 +410,23 @@ def _validate_miniapp_flow(flow):
         raise ValueError("miniapp flow requires wait_result or follow_return_url")
 
 
+def _validate_browser_blocks(steps):
+    """浏览器步骤必须紧跟同级的 miniapp_open；浏览器会话不能跨普通步骤。"""
+    active = False
+    for step in steps:
+        kind = step.get("t")
+        if kind == "miniapp_open":
+            active = True
+        elif kind in BROWSER_STEP_TYPES:
+            if not active:
+                raise ValueError("browser step must follow miniapp_open in the same block")
+        else:
+            active = False
+        for key in ("then", "else", "steps"):
+            if isinstance(step.get(key), list):
+                _validate_browser_blocks(step[key])
+
+
 def canonical_steps(value):
     steps = _json(value, "custom_steps")
     if not isinstance(steps, list) or not 1 <= len(steps) <= 50:
@@ -387,6 +434,7 @@ def canonical_steps(value):
     if _has_extended_step(steps):
         normalized = _canonical_extended_list(steps, 0, [0])
         _validate_extended_templates(normalized)
+        _validate_browser_blocks(normalized)
         return json.dumps(normalized, ensure_ascii=False, separators=(",", ":"))
     result = []
     schemas = {
@@ -547,7 +595,7 @@ def uses_default_target(steps):
         steps = parse_steps(steps)
     fields = {"send": ("to",), "click": ("to",), "wait_reply": ("from",),
               "extract": ("from",), "captcha": ("from", "send_to"),
-              "miniapp": ("bot",)}
+              "miniapp": ("bot",), "miniapp_open": ("bot",)}
     return any(step.get(field) == "target" for step in _walk_steps(steps) for field in fields.get(step["t"], ()))
 
 
@@ -556,7 +604,7 @@ def uses_trigger_context(steps):
         steps = parse_steps(steps)
     destination_fields = {"send": ("to",), "click": ("to",), "wait_reply": ("from",),
                           "extract": ("from",), "captcha": ("from", "send_to"),
-                          "miniapp": ("bot",)}
+                          "miniapp": ("bot",), "miniapp_open": ("bot",)}
     return any(("{trigger." in value or value.startswith("trigger.")
                 or (field in destination_fields.get(step["t"], ()) and value == "source"))
                for step in _walk_steps(steps) for field, value in step.items() if isinstance(value, str))

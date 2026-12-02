@@ -668,18 +668,24 @@ class BackendBase(unittest.IsolatedAsyncioTestCase):
         self.b['_call_ai_any'].assert_awaited_once()
         self.assertEqual(self.b['_call_ai_any'].await_args.kwargs['max_tokens'], 128)
 
-    async def test_custom_miniapp_step_runs_cf_flow(self):
+    async def test_custom_miniapp_open_runs_browser_steps_and_continues(self):
         aid = await self.create(type='custom', target='@holivator_bot', custom_steps=json.dumps([
-            {'t': 'miniapp', 'bot': 'target', 'start_cmd': '/start', 'panel_kw': '',
+            {'t': 'miniapp_open', 'bot': 'target', 'start_cmd': '/start', 'panel_kw': '',
              'btn_kw': '打开 Mini App', 'btn_chain': '', 'success_kw': '已签到',
-             'flow': 'wait_cf|click:签到|wait_result', 'timeout_ms': 450000},
+             'timeout_ms': 450000},
+            {'t': 'wait_cf'},
+            {'t': 'browser_click', 'text': '签到'},
+            {'t': 'browser_wait_result'},
+            {'t': 'send', 'to': 'target', 'text': 'done', 'reply': False},
         ]))
         calls = []
 
         async def fake_run(client, target, proxy=None, shot_dir=None, dry=False, log=None):
             calls.append(target)
             self.assertEqual(target['bot'], '@holivator_bot')
-            self.assertEqual(target['flow'], 'wait_cf|click:签到|wait_result')
+            self.assertEqual([row['type'] for row in target['steps']],
+                             ['wait_cf', 'click', 'wait_result'])
+            self.assertEqual(target['steps'][1]['text'], '签到')
             self.assertFalse(dry)
             return {'ok': True, 'text': '已签到', 'shots': [], 'url': '', 'signed': True}
 
@@ -689,12 +695,15 @@ class BackendBase(unittest.IsolatedAsyncioTestCase):
             ok = await self.b['run_custom'](self.row(aid))
         self.assertTrue(ok, dict(self.b['conn'].execute('SELECT reply,detail FROM hits ORDER BY id DESC').fetchone()))
         self.assertEqual(len(calls), 1)
+        self.b['client'].send_message.assert_awaited_once_with('entity', 'done', parse_mode=None)
         self.assertEqual(self.b['conn'].execute('SELECT ok FROM hits ORDER BY id DESC').fetchone()[0], 1)
 
-    async def test_custom_miniapp_failure_resets_checkpoint(self):
+    async def test_custom_miniapp_open_failure_resets_checkpoint(self):
         aid = await self.create(type='custom', target='@holivator_bot', custom_steps=json.dumps([
-            {'t': 'miniapp', 'bot': 'target', 'btn_kw': '打开 Mini App',
-             'flow': 'click:签到|wait_result'},
+            {'t': 'miniapp_open', 'bot': 'target', 'btn_kw': '打开 Mini App',
+             'success_kw': '已签到', 'timeout_ms': 450000},
+            {'t': 'browser_click', 'text': '签到'},
+            {'t': 'browser_wait_result'},
         ]))
         async def fake_run(*args, **kwargs):
             return {'ok': False, 'text': '页面停在登录/注册', 'shots': [], 'url': '', 'signed': False}
