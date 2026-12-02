@@ -975,12 +975,13 @@ class Python38CompatTests(unittest.TestCase):
 
 
 class GlArgsTests(unittest.TestCase):
-    """Xvfb 里 Chrome 默认拿不到 WebGL，Turnstile 会因此永远过不去。"""
+    """启动参数不再强制 SwiftShader，避免 renderer 暴露软件渲染特征。"""
 
-    def test_gl_args_enable_software_webgl(self):
-        self.assertIn('--use-gl=angle', cf_signin.GL_ARGS)
-        self.assertIn('--use-angle=swiftshader', cf_signin.GL_ARGS)
-        self.assertIn('--enable-unsafe-swiftshader', cf_signin.GL_ARGS)
+    def test_gl_args_do_not_force_software_webgl(self):
+        self.assertEqual(cf_signin.GL_ARGS, [])
+        self.assertNotIn('--use-gl=angle', cf_signin.GL_ARGS)
+        self.assertNotIn('--use-angle=swiftshader', cf_signin.GL_ARGS)
+        self.assertNotIn('--enable-unsafe-swiftshader', cf_signin.GL_ARGS)
 
     def test_both_launch_paths_use_gl_args(self):
         source = Path('cf_signin.py').read_text(encoding='utf-8')

@@ -385,6 +385,11 @@ location / {
 
 <a id="changelog"></a>
 
+## 1.49.1：CF 签到不再强制 SwiftShader
+
+- **移除 GL 启动参数**：原生 Chrome 和 Playwright 兜底都不再带 `--use-gl=angle`、`--use-angle=swiftshader`、`--enable-unsafe-swiftshader`，改由 Chrome 按当前机器选择默认图形后端。无 GPU 的 Xvfb 环境不再被识别成 `Google SwiftShader`，避免 Turnstile 卡在「Verifying...」或直接报验证失败。
+- **保留默认图形能力**：`GL_ARGS` 变量继续保留，两处启动路径仍统一引用；当前为空列表，后续如遇 WebGL 不可用，可按实际环境补非 SwiftShader 的参数。
+
 ## 1.49.0：CF 签到支持独立出口，补 CDP 穿透与验证页前置按钮
 
 - **CF 签到可选独立出口节点**：设置 → CF验证环境 顶部新增「CF 签到出口」，可选跟随当前出口、本机 IP，或任一已配置节点（含运行中的 Pro 节点）。只作用于这次签到启动的 Chrome；Telegram 取地址、其他签到和自动化仍按原出口，签到结束浏览器关闭，不会改动全局出口。节点失效会直接提示，不会偷偷回落本机 IP。
@@ -463,9 +468,4 @@ location / {
 - **Docker 迁移恢复**：数据卷是挂载点时不能整目录改名，恢复改为卷内内容换入，并保留 venv、deps、tools、friends.md 等运行时文件；备份里的数据库和账号照常覆盖。
 - **arm64 明确提示**：`linux/amd64` 支持完整 CF 验证签到；`linux/arm64` 其他功能正常，但 Google 没有 Linux arm64 版 Chrome，CF 环境卡会显示「不支持」并禁用相关安装按钮。
 - **基础依赖自检修正**：代理出口依赖按实际模块名 `python_socks` 检测，不再把已安装的 `python-socks` 误报成缺失；Playwright 安装时补 `libatomic1`，slim 镜像里也能启动浏览器驱动。
-
-## 1.45.1：桌面样式地址带版本号，升级后不吃旧缓存
-
-- 桌面工作台样式改为按版本号取地址（如 `/desktop.css?v=1.45.1`），浏览器和 CDN 不会在升级后继续拿上一版的旧样式。
-- 手机端仍然完全不加载这份样式；桌面窗口窄于 760px 时也照旧回退手机布局。
 

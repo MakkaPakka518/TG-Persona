@@ -43,15 +43,11 @@ DOCKER_CHROME_PATH = str(Path(TG_CHROME_DIR) / "opt/google/chrome/google-chrome"
 
 CHROME_DEB_URL = "https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb"
 
-# Xvfb 里没有 GPU，Chrome 默认连 WebGL 都拿不到（getContext('webgl') 返回 null）。
-# Turnstile 要靠 WebGL/canvas 指纹判断真人，拿不到就一直卡在「Verifying...」或者
-# 弹了勾选框也永远拿不到 token。这里强制走 ANGLE 的 SwiftShader 软件渲染，
-# 实测同一台机器、同一个出口 IP，开与不开是「必失败」和「自动通过」的差别。
-GL_ARGS = [
-    "--use-gl=angle",
-    "--use-angle=swiftshader",
-    "--enable-unsafe-swiftshader",
-]
+# 不再强制软件渲染。Xvfb 里强开 ANGLE + SwiftShader 会把 WebGL renderer
+# 暴露成 Google SwiftShader，和 Linux 平台一起成为明显的机器特征，Turnstile
+# 反而更容易卡在「Verifying...」。交给 Chrome 按当前机器选择默认图形后端；
+# 变量保留为空列表，方便以后按实际环境补非 SwiftShader 的参数。
+GL_ARGS = []
 
 # 只加 --lang 改不了 navigator.languages，真实中文环境报的是 zh-CN,zh。
 LANG_ARGS = ["--lang=zh-CN", "--accept-lang=zh-CN,zh;q=0.9"]
