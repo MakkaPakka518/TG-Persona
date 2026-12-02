@@ -1339,3 +1339,14 @@ class EmbyWatchProxyTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(Exception) as ctx:
             await self.b['set_proxy_emby']({"node": "nope"})
         self.assertIn("不存在", str(ctx.exception))
+
+
+class SkillMaintenanceGateTests(unittest.TestCase):
+    def test_scheduled_distill_and_upload_stop_when_learning_is_off(self):
+        b = load_backend()
+        values = {'flock_learning_enabled': '0', 'flock_learning_unlimited': '0',
+                  'flock_deep_learning_enabled': '0'}
+        b['get_setting'] = lambda key, default=None: values.get(key, default)
+        self.assertFalse(b['_skill_maintenance_allowed']())
+        values['flock_learning_enabled'] = '1'
+        self.assertTrue(b['_skill_maintenance_allowed']())

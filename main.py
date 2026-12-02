@@ -6274,6 +6274,13 @@ def _learning_mode_active():
             or _high_cost_active("flock_deep_learning_enabled", window_prefix="flock_deep_learning"))
 
 
+def _skill_maintenance_allowed():
+    """学习总开关关闭时，不再自动蒸馏/上传风格文件；手动触发不受影响。"""
+    return (get_setting("flock_learning_enabled", "0") == "1"
+            or _high_cost_active("flock_learning_unlimited")
+            or _high_cost_active("flock_deep_learning_enabled", window_prefix="flock_deep_learning"))
+
+
 def _learning_ready_count():
     db = get_account_db()
     watched = {str(row[0]) for row in db.execute("SELECT chat_id FROM watched_groups")}
@@ -6369,11 +6376,12 @@ async def ai_learning_loop():
             if now >= runtime.ai_learning_next_at:
                 runtime.ai_learning_next_at = now + 60
                 _schedule_ai_learning()
-            if (get_setting("flock_skill_upload_enabled", "0") == "1"
+            maintenance = _skill_maintenance_allowed()
+            if (maintenance and get_setting("flock_skill_upload_enabled", "0") == "1"
                     and get_setting("flock_skill_last_upload_date", "") != _beijing_now().strftime("%Y-%m-%d")
                     and _beijing_now().strftime("%H:%M") >= get_setting("flock_skill_upload_time", "03:00")):
                 await _upload_flock_skill("schedule")
-            if (get_setting("flock_skill_distill_enabled", "0") == "1"
+            if (maintenance and get_setting("flock_skill_distill_enabled", "0") == "1"
                     and get_setting("flock_skill_last_distill_date", "") != _beijing_now().strftime("%Y-%m-%d")
                     and _beijing_now().strftime("%H:%M") >= get_setting("flock_skill_distill_time", "04:00")):
                 await _distill_flock_skill()

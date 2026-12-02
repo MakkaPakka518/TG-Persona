@@ -4091,6 +4091,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <label for="waterAiSkillUploadTime">上传时间（北京时间）</label><input type="time" id="waterAiSkillUploadTime" value="03:00">
           <label class="check water-ai-distill"><input type="checkbox" id="waterAiSkillDistillEnabled"> 每日提炼生成记忆</label>
           <label for="waterAiSkillDistillTime">提炼时间（北京时间）</label><input type="time" id="waterAiSkillDistillTime" value="04:00">
+          <div class="hint">学习总开关关闭时，定时提炼和定时上传都不会自动执行；手动「立即提炼 / 立即上传」仍可使用。</div>
           <div class="hint">学习只写入提炼后的详细记忆，不再保存原始消息副本。近期超过 40 条合并为详细记忆，详细超过 200 条合并为摘要，摘要超过 300 条转为淡化；淡化 3 次或长期无人引用后删除。单条记忆最多 700 字。淘汰时优先保留常被引用和固定内容，手动导入或固定的 Markdown 永远不会被自动删除。</div>
           <div id="waterAiSkillActiveStatus" class="learning-status state-waiting" role="status" aria-live="polite"><span class="learning-status-dot" aria-hidden="true"></span><div class="learning-status-main"><div class="learning-status-title" id="waterAiSkillStateTitle">未启用</div><div class="learning-status-meta" id="waterAiSkillStateMeta"></div><div class="learning-status-error" id="waterAiSkillStateError"></div></div></div>
           <button class="btn" type="button" id="waterAiSkillSave" style="margin-top:12px" onclick="saveFlockSkill()">保存学习设置</button>
