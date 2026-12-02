@@ -2919,7 +2919,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 <div class="fold sub-fold" id="cfFold">
       <h3 class="fold-h" onclick="foldToggle(this);loadCf()"><span class="lbl">MiniApp 签到</span><span class="cnt" id="aCntCf">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
-        <div class="hint">适用于点「签到」会弹出 Telegram 小程序的站：页面可能需要 Turnstile，也可能像假日飞行中心这样打开就自动登录、直接点签到。流程：Telegram 取带签名的地址 → 本机 Chrome 打开 →（可选）处理人机验证 → 点页面按钮 → 回读结果。这一步只影响本账号这次签到，不动别的东西。</div>
+        <div class="hint">适用于点「签到」会弹出 Telegram 小程序的站：页面可能需要 Turnstile；站点支持 Telegram 自动登录且当前账号已绑定时（如假日飞行中心），打开后直接点签到。流程：Telegram 取带签名的地址 → 本机 Chrome 打开 →（可选）处理人机验证 → 点页面按钮 → 回读结果。这一步只影响本账号这次签到，不动别的东西。</div>
         <div class="hint" id="cfEnv">环境检测中…</div>
         <button class="btn addtask" type="button" onclick="openCfForm()">＋ 添加 MiniApp 签到</button>
         <div id="aListCf"></div>

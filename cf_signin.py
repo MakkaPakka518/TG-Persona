@@ -2006,6 +2006,15 @@ def parse_flow(target):
     return steps or default_flow(target)
 
 
+def needs_cf(target):
+    """流程里真的有「等人机验证」才启动原生 Chrome/Turnstile 阶段。
+
+    没有 wait_cf 的站（假日飞行中心这种 MiniApp）必须直接按步骤走，
+    不能被前置的 Turnstile 阶段劫持。
+    """
+    return any(name == "wait_cf" for name, _ in parse_flow(target))
+
+
 def flow_text(target):
     """日志 / 面板里展示的中文流程。"""
     out = []
@@ -2017,6 +2026,10 @@ def flow_text(target):
 
 _PHASE_LABELS = {"wait_cf": "等人机验证", "click": "点签到", "wait_result": "等签到结果",
                  "follow_return_url": "回机器人"}
+
+
+class LoginRequired(RuntimeError):
+    """页面停在登录/注册，继续重载也不会出现签到按钮。"""
 
 
 def _budget_left(deadline):
@@ -2347,6 +2360,16 @@ async def _step_follow_return_url(state, follow_return, target, log, deadline=No
     return await follow_return(url)
 
 
+async def _is_login_wall(page, target, text):
+    """页面只有登录/注册入口、没有签到按钮时，判为登录墙。"""
+    if not any(word in text for word in ("登录/注册", "登录 / 注册", "请先登录", "请登录")):
+        return False
+    confirm_text = str(target.get("confirm") or "立即签到")
+    if await _confirm_enabled(page, confirm_text):
+        return False
+    return not bool((await _any_confirm_button(page, target))[1])
+
+
 async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
                       deadline=None, skip_first_wait_cf=False, state=None, refresh_url=None,
                       follow_return=None):
@@ -2427,6 +2450,22 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
         if _hit_success(text, target):
             log("页面已显示签到结果，不用往下走")
             break
+        # 没有 CF 的站没有「验证完」这个明确信号，页面可能晚几秒才渲染出
+        # 登录墙或签到按钮；等最多 6 秒，别把登录页当成加载失败重载三次。
+        if not needs_cf(target):
+            for _ in range(6):
+                if await _is_login_wall(page, target, text):
+                    break
+                if _hit_success(text, target):
+                    break
+                if await _confirm_enabled(page, str(target.get("confirm") or "立即签到")):
+                    break
+                await page.wait_for_timeout(800)
+                text = await _page_text(page)
+        if await _is_login_wall(page, target, text):
+            raise LoginRequired(
+                "页面停在登录/注册，当前 Telegram 账号还没绑定这个站；"
+                "先在 MiniApp 登录/注册，或改用账号密码签到")
         skip_pending = bool(skip_first_wait_cf and attempt == 1)
         clicked = False
         try:
@@ -2458,6 +2497,8 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
             if deadline is not None and not _hit_success(text, target) and _budget_left(deadline) <= 1:
                 raise TimeoutError("阶段预算用完（卡在%s）" % phase)
             break
+        except LoginRequired:
+            raise
         except Exception as error:  # noqa: BLE001
             text = await _page_text(page)
             log("第 %d 次流程没走通：%s" % (attempt, str(error)[:100]))
@@ -2718,8 +2759,13 @@ async def run_browser(url, target, proxy, log, shot_dir=None, state=None, refres
 async def _run_browser_session(pw, chrome, display, headless, url, target, proxy_cfg,
                                signed_proxy, log, shot_dir, shots, state, refresh_url,
                                follow_return=None):
+    # 流程里没有 wait_cf 就别进原生 Turnstile 阶段：那一步是 CF 专用，
+    # 不是所有 MiniApp 的固定前置。否则「模块化步骤」会被这条硬编码流程架空。
+    has_cf = needs_cf(target)
+    if not has_cf:
+        log("流程没有「等人机验证」，跳过原生 Chrome/Turnstile 阶段")
     # --proxy-server 带不了账号密码，带认证的 HTTP 节点只能走 Playwright 的代理通道
-    if display and not signed_proxy:
+    if display and not signed_proxy and has_cf:
         native_deadline = time.monotonic() + CF_NATIVE_TIMEOUT
         _set_phase(state, "原生 Chrome 验证", log)
         log("阶段预算：原生 Chrome 最多 %d 秒" % CF_NATIVE_TIMEOUT)
@@ -2740,8 +2786,9 @@ async def _run_browser_session(pw, chrome, display, headless, url, target, proxy
         url = fresh
 
     fallback_deadline = time.monotonic() + CF_FALLBACK_TIMEOUT
-    _set_phase(state, "Playwright 兜底", log)
-    log("阶段预算：Playwright 兜底最多 %d 秒" % CF_FALLBACK_TIMEOUT)
+    fallback_label = "Playwright 兜底" if has_cf else "浏览器流程"
+    _set_phase(state, fallback_label, log)
+    log("阶段预算：%s最多 %d 秒" % (fallback_label, CF_FALLBACK_TIMEOUT))
 
     browser = await pw.chromium.launch(
         executable_path=chrome,

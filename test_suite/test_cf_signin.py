@@ -894,6 +894,54 @@ class CfBudgetTests(unittest.TestCase):
         self.assertEqual(state['shots'], ['cf-x11.png'])
         x11.assert_called_once()
 
+    def test_needs_cf_is_driven_by_the_flow(self):
+        self.assertTrue(cf_signin.needs_cf({'flow': 'wait_cf|click:立即签到|wait_result'}))
+        holivator = {item['key']: item['target'] for item in cf_signin.PRESETS}['holivator']
+        self.assertFalse(cf_signin.needs_cf(holivator))
+
+    def test_no_cf_flow_skips_native_turnstile_stage(self):
+        """没有 wait_cf 的流程不能被原生 Chrome/Turnstile 前置劫持。"""
+        context = SimpleNamespace(
+            set_default_timeout=Mock(),
+            add_init_script=AsyncMock(),
+            new_page=AsyncMock(return_value=object()),
+            close=AsyncMock(),
+        )
+        browser = SimpleNamespace(
+            new_context=AsyncMock(return_value=context),
+            close=AsyncMock(),
+        )
+        pw = SimpleNamespace(chromium=SimpleNamespace(launch=AsyncMock(return_value=browser)))
+        target = {'flow': 'click:签到|wait_result',
+                  'steps': [{'type': 'click', 'text': '签到'}, {'type': 'wait_result'}],
+                  'success_kw': '签到成功'}
+        native = AsyncMock(side_effect=AssertionError('不应启动原生 Turnstile 阶段'))
+        drive = AsyncMock(return_value={'ok': True})
+        with patch.object(cf_signin, '_run_native', native), \
+             patch.object(cf_signin, '_drive_page', drive), \
+             patch.object(cf_signin, '_refresh_address', AsyncMock(return_value='')):
+            result = asyncio.run(cf_signin._run_browser_session(
+                pw, '/usr/bin/google-chrome', ':99', False, 'https://example.test/app',
+                target, None, False, lambda message: None, None, [], None, None))
+        self.assertTrue(result['ok'])
+        native.assert_not_awaited()
+        drive.assert_awaited_once()
+
+    def test_login_wall_fails_fast_instead_of_reloading(self):
+        page = SimpleNamespace(goto=AsyncMock(), on=lambda *args: None,
+                               wait_for_timeout=AsyncMock())
+        target = {'flow': 'click:签到|wait_result',
+                  'steps': [{'type': 'click', 'text': '签到'}, {'type': 'wait_result'}],
+                  'confirm': '签到', 'success_kw': '签到成功'}
+        with patch.object(cf_signin, '_page_text', AsyncMock(return_value='登录/注册 用户中心')), \
+             patch.object(cf_signin, '_confirm_enabled', AsyncMock(return_value=False)), \
+             patch.object(cf_signin, '_any_confirm_button', AsyncMock(return_value=('', None))):
+            with self.assertRaises(cf_signin.LoginRequired):
+                asyncio.run(cf_signin._drive_page(
+                    page, 'https://example.test/app', target, lambda message: None,
+                    None, [], navigate=True, deadline=time.monotonic() + 5))
+        self.assertEqual(page.goto.await_count, 1)
+
     def test_auto_flow_does_not_scan_buttons_while_waiting_for_cf(self):
         """月饼是 wait_cf|wait_result 自动签到，没有按钮，不能在等待时反复扫按钮。"""
         page = object()
