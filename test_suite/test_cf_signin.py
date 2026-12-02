@@ -1128,8 +1128,8 @@ class NoFakePassTests(unittest.TestCase):
 
     def test_clearance_target_refuses_to_click(self):
         source = Path('cf_signin.py').read_text(encoding='utf-8')
-        self.assertIn('if target.get("_need_clearance"):', source)
-        self.assertIn('等了 120 秒没拿到', source)
+        self.assertIn('_needs_clearance_before_click', source)
+        self.assertIn('先别点签到', source)
 
 
 class AutoSignTests(unittest.TestCase):

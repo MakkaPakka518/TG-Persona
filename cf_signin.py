@@ -1521,8 +1521,12 @@ async def _mouse_click_selector(page, selector):
         return False
 
 
-async def _click_verify_portal(page, log):
-    """验证页如果只有一两个按钮，先点「开始验证/继续/确认」把 Turnstile 叫出来。"""
+async def _click_verify_portal(page, log, skip_text=""):
+    """验证页如果只有一两个按钮，先点「开始验证/继续/确认」把 Turnstile 叫出来。
+
+    不能把目标站的「立即签到/确认」当成开始验证提前点掉；skip_text 用来排除
+    目标自己的确认按钮。找不到明确的验证入口就什么都不点，交给后面等。
+    """
     try:
         info = await page.evaluate(
             """() => {
@@ -1538,17 +1542,15 @@ async def _click_verify_portal(page, log):
     if not labels or len(labels) > 3:
         return False
     pat = re.compile(r"(验证|驗證|开始|開始|继续|繼續|确认|確認|提交|verify|continue|start|proceed)", re.I)
-    index = next((i for i, label in enumerate(labels) if label and pat.search(label)), None)
-    if index is None:
-        # 只有一个按钮也不盲点：只有页面确实加载了 Turnstile 脚本，才把它当成
-        # 「开始验证」；否则会把自动签到页的「立即签到」提前点掉。
-        try:
-            has_script = await page.evaluate(
-                "() => !!document.querySelector(\"script[src*='challenges.cloudflare.com/turnstile']\")")
-        except Exception:  # noqa: BLE001
-            has_script = False
-        if len(labels) == 1 and has_script:
-            index = 0
+    index = None
+    for i, label in enumerate(labels):
+        if not label:
+            continue
+        if skip_text and (label == skip_text or skip_text in label or label in skip_text):
+            continue
+        if pat.search(label):
+            index = i
+            break
     if index is None:
         return False
     marker = "__cf_verify_portal__"
@@ -1819,7 +1821,7 @@ async def _wait_confirm_ready(page, target, log, timeout=45, click_after=40, min
         state, detail = await _turnstile_state(page)
         if not portal_clicked and state == "none" and (time.monotonic() - started) >= 1:
             portal_clicked = True
-            if await _click_verify_portal(page, log):
+            if await _click_verify_portal(page, log, skip_text=confirm_text):
                 await asyncio.sleep(1.5)
                 continue
         if need_button:
@@ -2031,6 +2033,40 @@ async def capture_timeout(state):
     return name
 
 
+def _needs_clearance_before_click(target):
+    """只有 wait_cf 在 click 之前时，才要求先拿到 cf_clearance。
+
+    结束バンド这类「先点签到、再等人机验证」的流程不适用；Levilde 是
+    wait_cf → click，必须在点「立即签到」前拿到 Cloudflare 通行证。
+    """
+    steps = parse_flow(target)
+    cf_index = next((i for i, (name, _) in enumerate(steps) if name == "wait_cf"), None)
+    click_index = next((i for i, (name, _) in enumerate(steps) if name == "click"), None)
+    return cf_index is not None and click_index is not None and cf_index < click_index
+
+
+async def _wait_turnstile_done(page, log, timeout=30):
+    """点签到前确认 Turnstile 真的结束：状态 ok，或者已经拿到 token。"""
+    deadline = time.monotonic() + timeout
+    state = "none"
+    last_note = ""
+    while time.monotonic() < deadline:
+        state, detail = await _turnstile_state(page)
+        if state == "ok":
+            log("Turnstile 已确认完成（ok）")
+            return True
+        token = await _turnstile_token(page)
+        if token:
+            log("Turnstile token 已就绪（%d 位）" % len(token))
+            return True
+        if state == "fail" and detail and detail != last_note:
+            last_note = detail
+            log("Turnstile 仍未完成：%s" % detail[:80])
+        await asyncio.sleep(1)
+    log("Turnstile 还没确认完成（状态 %s），先不点签到" % state)
+    return False
+
+
 async def _step_wait_cf(page, target, log, timeout=45, deadline=None):
     """步骤一：等人机验证过。Turnstile 通过 / 拿到 token / 压根没控件都算；
     有的站还要 cf_clearance 才认，缺了先等一会。"""
@@ -2042,19 +2078,26 @@ async def _step_wait_cf(page, target, log, timeout=45, deadline=None):
     detail = await _clearance_domain(page)
     log("验证这一步过了，Cookie：%s（cf_clearance 域：%s）"
         % (", ".join(names) if names else "无", detail or "无"))
-    needs_clearance = any(name == "click" for name, _ in parse_flow(target))
+    needs_clearance = _needs_clearance_before_click(target)
     if needs_clearance and not await _clearance_value(page):
-        if target.get("_need_clearance"):
-            ok = await _wait_clearance(page, log, timeout=120)
-            names = await _cookie_names(page)
-            log("等完 Cookie：%s" % (", ".join(names) if names else "无"))
-            if not ok:
-                raise RuntimeError("这个站要 cf_clearance 才能签到，等了 120 秒没拿到"
-                                   "（出口 IP 信誉问题，换住宅出口再试）")
-        else:
-            await _wait_clearance(page, log, timeout=30)
-            names = await _cookie_names(page)
-            log("等完 Cookie：%s" % (", ".join(names) if names else "无"))
+        wait = 90 if target.get("_need_clearance") else 60
+        left = _budget_left(deadline)
+        if left is not None:
+            wait = min(wait, max(5, int(left - 5)))
+        log("这个站要先拿到 cf_clearance 才许点签到，最多等 %d 秒" % wait)
+        ok = await _wait_clearance(page, log, timeout=wait)
+        names = await _cookie_names(page)
+        log("等完 Cookie：%s" % (", ".join(names) if names else "无"))
+        if not ok:
+            raise RuntimeError("这个站要 cf_clearance 才能签到，等了 %d 秒没拿到"
+                               "（先别点签到，避免原站判请求异常）" % wait)
+    if needs_clearance:
+        left = _budget_left(deadline)
+        gate_timeout = 30 if left is None else min(30, max(5, int(left - 5)))
+        if not await _wait_turnstile_done(page, log, timeout=gate_timeout):
+            raise RuntimeError("Turnstile 还没确认完成，先不点签到"
+                               "（避免验证没过就发请求）")
+        log("已拿到 cf_clearance 和 Turnstile 完成信号，可以点签到")
     return await _page_text(page)
 
 
@@ -2096,7 +2139,6 @@ async def _step_wait_result(page, target, log, timeout=90, deadline=None):
     timeout = _budget_timeout(deadline, timeout)
     deadline = started + timeout
     text = ""
-    clicks = 0
     noted_token = False
     noted_fail = ""
     while time.monotonic() < deadline:
@@ -2113,9 +2155,6 @@ async def _step_wait_result(page, target, log, timeout=90, deadline=None):
             if token:
                 noted_token = True
                 log("拿到 Turnstile token（%d 位）" % len(token))
-        if clicks < 2 and (time.monotonic() - started) >= 25 and state in ("wait", "fail"):
-            if await _click_turnstile(page, log):
-                clicks += 1
         await asyncio.sleep(2)
     log("等了 %d 秒没看到签到结果" % timeout)
     return text
@@ -2142,9 +2181,12 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
         except Exception:  # noqa: BLE001
             data = ""
         headers = req.headers or {}
-        log("签到请求 %s：%d 字节，UA=%s，来源=%s，类型=%s"
+        cookie = str(headers.get("cookie") or "")
+        log("签到请求 %s：%d 字节，UA=%s，来源=%s，类型=%s，Cookie=%s，XHR=%s"
             % (_api_path(req.url), len(data.encode("utf-8")), str(headers.get("user-agent") or "")[:40],
-               str(headers.get("origin") or "")[:40], str(headers.get("content-type") or "")[:30]))
+               str(headers.get("origin") or "")[:40], str(headers.get("content-type") or "")[:30],
+               "cf_clearance" if "cf_clearance=" in cookie else "无",
+               str(headers.get("x-requested-with") or "无")[:20]))
         try:
             import json as _json
             fields = sorted((_json.loads(data) or {}).keys())
