@@ -942,6 +942,46 @@ class CfBudgetTests(unittest.TestCase):
                     None, [], navigate=True, deadline=time.monotonic() + 5))
         self.assertEqual(page.goto.await_count, 1)
 
+    def test_login_wall_allows_first_step_login_click(self):
+        """登录/注册就是一键登录时，先让流程点它，不能提前判登录墙。"""
+        page = SimpleNamespace(goto=AsyncMock(), on=lambda *args: None,
+                               wait_for_timeout=AsyncMock())
+        target = {'flow': 'click:登录/注册|click:签到|wait_result',
+                  'steps': [{'type': 'click', 'text': '登录/注册'},
+                            {'type': 'click', 'text': '签到'},
+                            {'type': 'wait_result', 'text': ''}],
+                  'confirm': '签到', 'success_kw': '签到成功'}
+        click = AsyncMock(side_effect=['用户中心 签到', '签到成功'])
+        with patch.object(cf_signin, '_page_text', AsyncMock(return_value='登录/注册 用户中心')), \
+             patch.object(cf_signin, '_confirm_enabled', AsyncMock(return_value=False)), \
+             patch.object(cf_signin, '_any_confirm_button', AsyncMock(return_value=('', None))), \
+             patch.object(cf_signin, '_step_click', click):
+            result = asyncio.run(cf_signin._drive_page(
+                page, 'https://example.test/app', target, lambda message: None,
+                None, [], navigate=True, deadline=time.monotonic() + 5))
+        self.assertTrue(result['ok'])
+        self.assertEqual([call.args[2] for call in click.await_args_list], ['登录/注册', '签到'])
+
+    def test_login_wall_still_fails_after_login_click(self):
+        """点了登录/注册还停在登录墙，仍然报 LoginRequired，不能误判成功。"""
+        page = SimpleNamespace(goto=AsyncMock(), on=lambda *args: None,
+                               wait_for_timeout=AsyncMock())
+        target = {'flow': 'click:登录/注册|click:签到|wait_result',
+                  'steps': [{'type': 'click', 'text': '登录/注册'},
+                            {'type': 'click', 'text': '签到'},
+                            {'type': 'wait_result', 'text': ''}],
+                  'confirm': '签到', 'success_kw': '签到成功'}
+        click = AsyncMock(return_value='登录/注册 请先登录')
+        with patch.object(cf_signin, '_page_text', AsyncMock(return_value='登录/注册 用户中心')), \
+             patch.object(cf_signin, '_confirm_enabled', AsyncMock(return_value=False)), \
+             patch.object(cf_signin, '_any_confirm_button', AsyncMock(return_value=('', None))), \
+             patch.object(cf_signin, '_step_click', click):
+            with self.assertRaises(cf_signin.LoginRequired):
+                asyncio.run(cf_signin._drive_page(
+                    page, 'https://example.test/app', target, lambda message: None,
+                    None, [], navigate=True, deadline=time.monotonic() + 5))
+        self.assertEqual(click.await_count, 1)
+
     def test_auto_flow_does_not_scan_buttons_while_waiting_for_cf(self):
         """月饼是 wait_cf|wait_result 自动签到，没有按钮，不能在等待时反复扫按钮。"""
         page = object()

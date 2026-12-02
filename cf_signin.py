@@ -2370,6 +2370,22 @@ async def _is_login_wall(page, target, text):
     return not bool((await _any_confirm_button(page, target))[1])
 
 
+def _is_login_click_label(label):
+    """判断一个点击步骤是不是「登录/注册」这类一键登录入口。"""
+    cleaned = re.sub(r"\s+", "", str(label or ""))
+    return "登录" in cleaned or "注册" in cleaned
+
+
+def _starts_with_login_click(steps):
+    """流程第一步就是点登录/注册时，不能提前判登录墙。"""
+    return bool(steps and steps[0][0] == "click" and _is_login_click_label(steps[0][1]))
+
+
+LOGIN_WALL_MESSAGE = (
+    "页面停在登录/注册，当前 Telegram 账号还没绑定这个站；"
+    "先在 MiniApp 登录/注册，或改用账号密码签到")
+
+
 async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
                       deadline=None, skip_first_wait_cf=False, state=None, refresh_url=None,
                       follow_return=None):
@@ -2462,10 +2478,13 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
                     break
                 await page.wait_for_timeout(800)
                 text = await _page_text(page)
-        if await _is_login_wall(page, target, text):
-            raise LoginRequired(
-                "页面停在登录/注册，当前 Telegram 账号还没绑定这个站；"
-                "先在 MiniApp 登录/注册，或改用账号密码签到")
+        login_wall = await _is_login_wall(page, target, text)
+        login_click_first = _starts_with_login_click(steps)
+        if login_wall and not login_click_first:
+            raise LoginRequired(LOGIN_WALL_MESSAGE)
+        if login_wall:
+            log("登录墙：流程第一步就是点登录/注册，先让流程点一次")
+        login_click_pending = login_click_first
         skip_pending = bool(skip_first_wait_cf and attempt == 1)
         clicked = False
         try:
@@ -2487,6 +2506,10 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
                     text = await _step_wait_cf(page, target, log, deadline=deadline)
                 elif name == "click":
                     text = await _step_click(page, target, arg, log, deadline=deadline)
+                    if login_click_pending and _is_login_click_label(arg):
+                        login_click_pending = False
+                        if await _is_login_wall(page, target, text):
+                            raise LoginRequired(LOGIN_WALL_MESSAGE)
                 elif name == "follow_return_url":
                     text = await _step_follow_return_url(state, follow_return, target, log,
                                                          deadline=deadline)
