@@ -34,6 +34,8 @@ PANEL_PASSWORD='至少六位' docker compose up -d
 TG_PERSONA_IMAGE=ghcr.io/makkapakka518/tg-persona:1.49.2 docker compose up -d
 ```
 
+每次 `main` 有推送，GitHub Actions 会自动构建并推送 `amd64` / `arm64` 镜像，标签取当时的 `VERSION`，同时更新 `latest`；不需要手动打 tag。连续推送时，旧的构建会被新构建取消。
+
 ## 数据与升级
 
 - 所有账号会话、`config.db`、备份、代理内核、面板安装的 Python 依赖都在 `tg-persona-data:/app/data`，重建容器不丢。
