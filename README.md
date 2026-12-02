@@ -156,7 +156,7 @@ systemctl start tg-persona
 - **普通 VPS / 独立服务器，有 systemd，没装 Docker → 选 systemd（推荐）**：不额外装 Docker，直接跑在宿主机，资源占用最少，出了问题看 `journalctl` 最直接。
 - **NAS、Unraid、群晖、容器平台，或已经在用 Docker → 选 Docker**：一条命令起容器，数据、Python 依赖和代理内核收在命名卷里，删容器不删数据。
 - **不想动宿主机的 Python、systemd 和系统目录 → 选 Docker**：镜像自带 Python 3.11，卸载只需删容器和卷。
-- **服务器是 arm64 → 两种都能跑，但 CF 验证签到都不支持**：Google 没有 Linux arm64 版 Chrome，面板会明确提示，其他功能正常。
+- **服务器是 arm64 → 两种都能跑，但 MiniApp 签到都不支持**：Google 没有 Linux arm64 版 Chrome，面板会明确提示，其他功能正常。
 
 两版功能一致：面板、多账号、CF 验证、代理内核、Emby 保号、备份迁移、面板内更新都有。**区别只是谁守护进程、数据放哪、怎么升级**，不是功能多和功能少的区别。
 
@@ -182,7 +182,7 @@ curl -fsSL \
 
 > 已经是 root 用户时，把上面的 `sudo` 去掉即可。**已经用 systemd 装过的，不要再跑本节。**
 
-Docker 版账号会话、数据库、备份、代理内核和面板安装的 Python 依赖都放在持久卷里；面板内更新会通过 supervisord 重启应用。可选依赖仍在「设置 → CF 验证环境」里由用户自己安装。`arm64` 可运行其他功能，但 Google 没有 Linux arm64 版 Chrome，面板会明确提示 CF 验证签到不支持。重建容器后 apt 安装的 Xvfb、字体等系统库需要按 [docker/README.md](docker/README.md) 重新装；数据、Chrome、Playwright 和代理内核会保留。
+Docker 版账号会话、数据库、备份、代理内核和面板安装的 Python 依赖都放在持久卷里；面板内更新会通过 supervisord 重启应用。可选依赖仍在「设置 → CF 验证环境」里由用户自己安装。`arm64` 可运行其他功能，但 Google 没有 Linux arm64 版 Chrome，面板会明确提示 MiniApp 签到不支持。重建容器后 apt 安装的 Xvfb、字体等系统库需要按 [docker/README.md](docker/README.md) 重新装；数据、Chrome、Playwright 和代理内核会保留。
 
 ### systemd 一键安装
 
@@ -385,6 +385,11 @@ location / {
 
 <a id="changelog"></a>
 
+## 1.49.2：签到栏目改名 MiniApp 签到，新增假日飞行中心模板
+
+- **栏目改名**：签到任务里的「CF 验证签到」改名为「MiniApp 签到」，添加按钮、空状态、表单标题、日志和提示同步更新；同时支持需要 Turnstile 的站和不需要验证、打开 MiniApp 就自动登录的站。设置里的「CF验证环境」名称与安装入口不变。
+- **假日飞行中心模板**：新增 `@holivator_bot` 预设，流程为 `/start` → 点「打开 Mini App」→ 自动验证 Telegram 身份 → 点「签到」→ 等成功关键词；表单底部新增「假日飞行」按钮，可一键填入。
+
 ## 1.49.1：CF 签到不再强制 SwiftShader
 
 - **移除 GL 启动参数**：原生 Chrome 和 Playwright 兜底都不再带 `--use-gl=angle`、`--use-angle=swiftshader`、`--enable-unsafe-swiftshader`，改由 Chrome 按当前机器选择默认图形后端。无 GPU 的 Xvfb 环境不再被识别成 `Google SwiftShader`，避免 Turnstile 卡在「Verifying...」或直接报验证失败。
@@ -459,13 +464,4 @@ location / {
 - **诗词签到日志补盲盒**：群诗词签到的日志详情现在会显示「盲盒」状态（已领取 / 已被领取失效 / 点击失败 / 没等到）、盲盒按钮、盲盒回复、等待时长，以及上句、下句、触发词和消息删除情况，不再只在任务卡最近一次详情里能看到。
 - **部署方式选型说明**：README 明确 Docker 与 systemd 二选一、各自适用场景和 arm64 限制，避免重复安装。
 
-## 1.46.0：新增 Docker 部署，面板、多账号、代理、保号、迁移和面板内更新都能用
-
-- **Docker 一键安装**：新增 `docker/install.sh`，一条命令创建持久卷并启动容器；首次启动在终端打印面板密码，之后账号会话、数据库、备份、代理配置和面板安装的 Python 依赖都放在命名卷里，重建容器不丢。
-- **systemd 不受影响**：`install.sh`、`requirements.txt` 和现有 systemd 启动方式保持原样；Docker 只用独立的 `docker/`、`requirements-base.txt` 和 `.dockerignore`，两种部署可以并存。
-- **面板内更新可用**：容器由 supervisord 托管，面板更新会先替换代码、只安装基础依赖，再通过 supervisord 重启应用并做健康检查；迁移恢复后的自动重启也走同一套入口，不会把容器停死。
-- **可选依赖仍在面板装**：镜像只带基础运行依赖，Playwright、Chrome、Xvfb、中文字体和验证码识别由用户在「设置 → CF 验证环境」按需安装；Chrome 解压到持久卷，容器重启后不用重下。
-- **Docker 迁移恢复**：数据卷是挂载点时不能整目录改名，恢复改为卷内内容换入，并保留 venv、deps、tools、friends.md 等运行时文件；备份里的数据库和账号照常覆盖。
-- **arm64 明确提示**：`linux/amd64` 支持完整 CF 验证签到；`linux/arm64` 其他功能正常，但 Google 没有 Linux arm64 版 Chrome，CF 环境卡会显示「不支持」并禁用相关安装按钮。
-- **基础依赖自检修正**：代理出口依赖按实际模块名 `python_socks` 检测，不再把已安装的 `python-socks` 误报成缺失；Playwright 安装时补 `libatomic1`，slim 镜像里也能启动浏览器驱动。
 

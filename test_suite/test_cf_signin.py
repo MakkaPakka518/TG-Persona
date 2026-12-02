@@ -1,4 +1,4 @@
-"""CF 验证签到（小程序 + Turnstile）：配置与载荷的纯逻辑，不联网、不起浏览器。"""
+"""MiniApp 签到（小程序 + 可选 Turnstile）：配置与载荷的纯逻辑，不联网、不起浏览器。"""
 import asyncio
 import json
 import tempfile
@@ -292,7 +292,7 @@ class CfEnvProgressTests(unittest.TestCase):
             detail = cf_signin.env_detail()
             self.assertFalse(detail["chrome_supported"])
             self.assertFalse(detail["ready"])
-            self.assertTrue(any("CF 验证签到不支持" in item for item in detail["problems"]))
+            self.assertTrue(any("MiniApp 签到不支持" in item for item in detail["problems"]))
 
     def test_arm64_chromium_install_is_rejected_without_apt(self):
         runner = Mock(return_value=(True, 0))
@@ -1149,6 +1149,16 @@ class AutoSignTests(unittest.TestCase):
         self.assertIn('moonkk', presets)
         self.assertEqual(presets['moonkk']['bot'], '@Moonkkbot')
         self.assertTrue(presets['moonkk']['auto_sign'])
+
+    def test_holivator_preset(self):
+        presets = {item['key']: item['target'] for item in cf_signin.PRESETS}
+        self.assertIn('holivator', presets)
+        target = presets['holivator']
+        self.assertEqual(target['bot'], '@holivator_bot')
+        self.assertEqual(target['btn_kw'], '打开 Mini App')
+        self.assertEqual(target['flow'], 'click:签到|wait_result')
+        self.assertFalse(target['auto_sign'])
+        self.assertNotIn('wait_cf', target['flow'])
 
     def test_api_post_filter(self):
         def req(method, url, kind='xhr'):

@@ -1,4 +1,4 @@
-"""CF 验证签到：Telegram 小程序 + Cloudflare Turnstile。
+"""MiniApp 签到（原 CF 验证签到）：Telegram 小程序 + 可选 Cloudflare Turnstile。
 
 有些 Telegram bot 的「签到」不是回调按钮，而是打开一个 Mini App（小程序），
 页面里嵌了 Cloudflare Turnstile（自动通过或需手动勾选，没有图片题）。
@@ -150,6 +150,24 @@ PRESETS = [
             "auto_sign": True,
             "flow": "wait_cf|wait_result",
             "steps": [{"type": "wait_cf", "text": ""},
+                      {"type": "wait_result", "text": ""}],
+        },
+    },
+    {
+        "key": "holivator",
+        "label": "假日飞行中心（MiniApp 自动登录）",
+        "target": {
+            "name": "假日飞行中心",
+            "bot": "@holivator_bot",
+            "start_cmd": "/start",
+            "panel_kw": "",
+            "btn_kw": "打开 Mini App",
+            "btn_chain": "",
+            "confirm": "签到",
+            "success_kw": "已签到,今日已签到,签到成功",
+            "auto_sign": False,
+            "flow": "click:签到|wait_result",
+            "steps": [{"type": "click", "text": "签到"},
                       {"type": "wait_result", "text": ""}],
         },
     },
@@ -662,9 +680,9 @@ def env_detail(base_dir=""):
         problems = list(problems) + ["缺中文字体，页面中文会显示成方块（点「装中文字体」）"]
     if not supported:
         problems = list(problems) + [
-            "当前是 %s 架构，Google 没有发布 Linux 版 Chrome，CF 验证签到不支持；其他功能不受影响" % arch]
+            "当前是 %s 架构，Google 没有发布 Linux 版 Chrome，MiniApp 签到不支持；其他功能不受影响" % arch]
     elif not chrome:
-        problems = list(problems) + ["没有检测到官方 Chrome，CF 验证签到需要它（点「装 Chrome」）"]
+        problems = list(problems) + ["没有检测到官方 Chrome，MiniApp 签到需要它（点「装 Chrome」）"]
     if not pillow_ready():
         problems = list(problems) + [
             "缺 Pillow：超时截图只能走页面截图，CDP 卡死时抓不到 Xvfb 整屏；更新面板依赖会补装"]
@@ -782,7 +800,7 @@ def _install_chrome(log):
         log("官方 Chrome 已存在：%s" % chrome_path())
         return True
     if not chrome_supported():
-        log("当前是 %s 架构，Google 没有发布 Linux 版 Chrome，无法安装/使用 CF 验证签到" % arch_name())
+        log("当前是 %s 架构，Google 没有发布 Linux 版 Chrome，无法安装/使用 MiniApp 签到" % arch_name())
         return False
     if hasattr(os, "geteuid") and os.geteuid() != 0:
         log("当前不是 root，装 Chrome 需要 root 权限")
@@ -826,7 +844,7 @@ def _install_chrome(log):
 def install_env(target, log, base_dir=""):
     """按需安装：target = playwright / chromium / xvfb / all。
 
-    只装用户点的那几样；没装 CF 验证签到的用户不会被塞这些东西。
+    只装用户点的那几样；没装 MiniApp 签到的用户不会被塞这些东西。
     """
     target = str(target or "all").strip().lower()
     if target not in ("playwright", "chromium", "xvfb", "fonts", "all"):
@@ -2460,7 +2478,7 @@ async def run_browser(url, target, proxy, log, shot_dir=None, state=None, refres
 
     chrome = chrome_path()
     if not chrome:
-        raise RuntimeError("没有检测到官方 Chrome，CF 验证签到需要它：点「装 Chrome」，"
+        raise RuntimeError("没有检测到官方 Chrome，MiniApp 签到需要它：点「装 Chrome」，"
                            "或手动装 google-chrome-stable")
     display = ensure_display()
     headless = not bool(display)

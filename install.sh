@@ -82,7 +82,7 @@ fi
 
 OPTIONAL_MISSING=$("$INSTALL_DIR/venv/bin/python" -c '
 import importlib.util
-mods=[("qrcode","扫码登录"),("PIL","截图与二维码"),("ddddocr","验证码识别"),("playwright","CF 验证签到"),("httpx","通知与 AI")]
+mods=[("qrcode","扫码登录"),("PIL","截图与二维码"),("ddddocr","验证码识别"),("playwright","MiniApp 签到"),("httpx","通知与 AI")]
 print("、".join(label for mod,label in mods if importlib.util.find_spec(mod) is None))
 ' 2>/dev/null || true)
 if [ -n "$OPTIONAL_MISSING" ]; then

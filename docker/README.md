@@ -31,7 +31,7 @@ PANEL_PASSWORD='至少六位' docker compose up -d
 默认镜像：`ghcr.io/makkapakka518/tg-persona:latest`。也可以指定版本：
 
 ```bash
-TG_PERSONA_IMAGE=ghcr.io/makkapakka518/tg-persona:1.49.1 docker compose up -d
+TG_PERSONA_IMAGE=ghcr.io/makkapakka518/tg-persona:1.49.2 docker compose up -d
 ```
 
 ## 数据与升级
@@ -48,7 +48,7 @@ TG_PERSONA_IMAGE=ghcr.io/makkapakka518/tg-persona:1.49.1 docker compose up -d
 - 设置 → CF 验证环境：Playwright、Chrome、Xvfb、中文字体。
 - 设置 → 依赖/账号页：ddddocr 等可选 Python 包。
 
-`arm64` 能跑其他所有功能，但 Google 没有 Linux arm64 版 Chrome，面板会明确显示 CF 验证签到「不支持」；`amd64` 可完整使用。
+`arm64` 能跑其他所有功能，但 Google 没有 Linux arm64 版 Chrome，面板会明确显示 MiniApp 签到「不支持」；`amd64` 可完整使用。
 
 ## 端口与反向代理
 

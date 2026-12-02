@@ -2,6 +2,11 @@
 
 按版本倒序记录全部发布内容。README 只保留最近 10 条，完整历史以本文件为准。写法固定为「功能 / 优化 / 修复名称：用户能感知的行为与影响」，不写实现过程、调试记录与个人环境。
 
+## 1.49.2：签到栏目改名 MiniApp 签到，新增假日飞行中心模板
+
+- **栏目改名**：签到任务里的「CF 验证签到」改名为「MiniApp 签到」，添加按钮、空状态、表单标题、日志和提示文案同步更新；栏目现在明确覆盖两种情况：页面需要 Turnstile，或像假日飞行中心这样打开 MiniApp 就自动验证 Telegram 身份、不需要 CF。设置里的「CF验证环境」名称和安装入口保持不变。
+- **假日飞行中心模板**：新增 `@holivator_bot` 预设，流程为 `/start` → 点「打开 Mini App」→ 小程序自动验证 Telegram 身份 → 点「签到」→ 等成功关键词；不需要人机验证。表单底部新增「假日飞行」按钮，可一键填入，也可以在现有目标上手动套用同样的配置。
+
 ## 1.49.1：CF 签到不再强制 SwiftShader
 
 - **移除 GL 启动参数**：原生 Chrome 和 Playwright 兜底都不再带 `--use-gl=angle`、`--use-angle=swiftshader`、`--enable-unsafe-swiftshader`，改由 Chrome 按当前机器选择默认图形后端。无 GPU 的 Xvfb 环境不再被识别成 `Google SwiftShader`，避免 Turnstile 卡在「Verifying...」或直接报验证失败。

@@ -12422,7 +12422,7 @@ DEPS_TABLE = [
     ("qrcode", "qrcode[pil]>=7.4", "扫码登录二维码"),
     ("PIL", "qrcode[pil]>=7.4", "二维码图片编码"),
     ("ddddocr", "ddddocr>=1.4.11", "验证码识别"),
-    ("playwright", "playwright>=1.40", "CF 验证签到浏览器"),
+    ("playwright", "playwright>=1.40", "MiniApp 签到浏览器"),
     ("httpx", "httpx>=0.27", "通知与 AI 请求"),
     ("yaml", "PyYAML>=6.0", "配置文件读写"),
     ("cryptography", "cryptography>=42.0", "凭据加密"),
@@ -14915,7 +14915,7 @@ async def run_web_signin(wid: int):
     return {"result": result}
 
 
-# ---------------- CF 验证签到（Telegram 小程序 + Cloudflare Turnstile） ----------------
+# ---------------- MiniApp 签到（Telegram 小程序 + 可选 Turnstile） ----------------
 
 CF_SHOTS = DATA / "cf_shots"
 CF_SHOT_RE = re.compile(r"cf-[0-9]{8}-[0-9]{6}-[a-z0-9-]+\.png")
@@ -15184,11 +15184,11 @@ async def _cf_run_worker(target, target_id, dry, emit, runtime=None):
                 reason = (job.get("text") or "")[:300] or ("已签到" if ok_flag else "未签到成功")
                 me = ((runtime.tg_state.get("me") if runtime else {}) or {})
                 add_hit("signin", ok_flag,
-                        content=("CF 验证签到 · %s · %s" % (site, "超时" if forced else ("成功" if ok_flag else "失败")))[:500],
+                        content=("MiniApp 签到 · %s · %s" % (site, "超时" if forced else ("成功" if ok_flag else "失败")))[:500],
                         reply=reason,
                         grp_name=site[:100],
                         sender=str(me.get("username") or "")[:80],
-                        detail={"task": "CF 验证签到", "bot": target.get("bot"), "site": site,
+                        detail={"task": "MiniApp 签到", "bot": target.get("bot"), "site": site,
                                 "cf": True, "account": getattr(runtime, "id", "") if runtime else "",
                                 "phase": str(job.get("phase") or ""), "forced": bool(forced),
                                 "elapsed": int(time.time() - int(job.get("started") or time.time())),
@@ -15258,11 +15258,11 @@ def _cf_force_stop(reason):
 
             def _write_forced_hit():
                 add_hit("signin", False,
-                        content=("CF 验证签到 · %s · 超时" % site)[:500],
+                        content=("MiniApp 签到 · %s · 超时" % site)[:500],
                         reply=reason_text,
                         grp_name=site[:100],
                         sender=str(me.get("username") or "")[:80],
-                        detail={"task": "CF 验证签到", "bot": target.get("bot"), "site": site,
+                        detail={"task": "MiniApp 签到", "bot": target.get("bot"), "site": site,
                                 "cf": True, "account": getattr(runtime, "id", "") if runtime else "",
                                 "phase": phase, "forced": True, "elapsed": elapsed,
                                 "shots": shots, "url": str(job.get("url") or "")[:300],
@@ -15520,13 +15520,13 @@ async def cf_env_state():
 
 @app.post("/api/cf/env/install")
 async def cf_env_install(body: dict):
-    """按需安装浏览器环境：不装不影响其他功能，只有 CF 验证签到要用。"""
+    """按需安装浏览器环境：不装不影响其他功能，只有 MiniApp 签到要用。"""
     target = str((body or {}).get("target") or "all").strip().lower()
     if target not in ("playwright", "chromium", "xvfb", "fonts", "all"):
         raise HTTPException(400, "安装项不正确")
     if target in ("chromium", "all") and not cf_signin.chrome_supported():
         raise HTTPException(400, "当前是 %s 架构，Google 没有发布 Linux 版 Chrome，"
-                                 "CF 验证签到不支持；其他功能不受影响" % cf_signin.arch_name())
+                                 "MiniApp 签到不支持；其他功能不受影响" % cf_signin.arch_name())
     job = _cf_env_job()
     if job["running"]:
         raise HTTPException(409, "已经有一个安装任务在执行")
