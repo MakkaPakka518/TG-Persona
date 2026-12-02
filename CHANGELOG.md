@@ -1,5 +1,12 @@
 # 更新日志
 
+## 2.4.6 · 2026-12-03
+
+### 优化
+- Release 改为 push `main` 自动触发；手动 `Run workflow` 保留作补发或重跑。
+- 发布流程不再由 bot 修改 main：要求提交内 `VERSION` 已升好、README 徽章已同步，只创建标签和 Release，避免受 main 的 PR 保护影响。
+- Docker 自动打包继续保持关闭；Release 只生成 `tar.gz` / `zip` 和 `SHA256SUMS.txt`，不构建镜像。
+
 ## 2.4.5 · 2026-12-03
 
 ### 优化

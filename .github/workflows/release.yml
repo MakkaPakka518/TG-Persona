@@ -1,13 +1,13 @@
 name: 发布公开版
 
-# 在线更新仍读取 main。本流程先同步 VERSION，再从同一提交打标签和打包。
+# 在线更新仍读取 main。push main 自动发布：
+# 提交里先把 VERSION 升好并同步 README 徽章；工作流只打标签、创建 Release，
+# 不改 main（main 有 PR 保护，bot 直推会被挡）。手动 Run workflow 仅用于补发/重跑。
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
-    inputs:
-      version:
-        description: '留空使用 VERSION；若已发布则递增。也可指定 v1.2.3'
-        required: false
-        default: ''
 
 permissions:
   contents: write
@@ -26,14 +26,14 @@ jobs:
       - name: 仅允许从 main 发布
         run: |
           test "$GITHUB_REF" = refs/heads/main || {
-            echo "请在 Run workflow 中选择 main 分支" >&2
+            echo "请在 main 分支触发" >&2
             exit 1
           }
 
-      - name: 拉取最新 main 和完整标签
+      - name: 拉取触发提交和完整标签
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.sha }}
           fetch-depth: 0
 
       - name: 准备回归测试环境
@@ -43,33 +43,31 @@ jobs:
 
       - name: 语法检查（回归测试由本地手动执行）
         run: python3 -m py_compile main.py updater.py release_tools/release_version.py release_tools/sync_readme_version.py
-      - name: 计算版本并同步 VERSION
+
+      - name: 校验版本与 README 徽章
         id: ver
-        env:
-          RELEASE_VERSION: ${{ inputs.version }}
-        run: python3 release_tools/release_version.py
-
-      - name: 同步 README 版本徽章
-        run: python3 release_tools/sync_readme_version.py
-
-      - name: 提交版本号并锁定打包提交
-        id: commit
-        env:
-          TAG: ${{ steps.ver.outputs.tag }}
         run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add VERSION README.md
-          if ! git diff --cached --quiet; then
-            git commit -m "chore: 同步发布版本 $TAG"
+          VERSION="$(cat VERSION)"
+          TAG="v$VERSION"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          python3 - <<'PY'
+          import re, sys
+          from pathlib import Path
+          value = Path('VERSION').read_text(encoding='utf-8').strip()
+          if not re.fullmatch(r'(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)', value):
+              raise SystemExit(f'VERSION 格式错误：{value}')
+          PY
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            echo "版本 $TAG 已存在；请先在提交里升 VERSION，再 push main。" >&2
+            exit 1
           fi
-          SHA=$(git rev-parse HEAD)
-          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          python3 release_tools/sync_readme_version.py --check
 
       - name: 生成变更日志与安装包
         env:
           TAG: ${{ steps.ver.outputs.tag }}
-          SHA: ${{ steps.commit.outputs.sha }}
+          SHA: ${{ steps.ver.outputs.sha }}
         run: |
           mkdir -p dist
           python3 - <<'PY'
@@ -89,15 +87,13 @@ jobs:
           (cd dist && sha256sum "TG-Persona-$TAG.tar.gz" "TG-Persona-$TAG.zip" > SHA256SUMS.txt)
           tar -xOf "dist/TG-Persona-$TAG.tar.gz" tg-persona/VERSION
 
-      - name: 原子推送 main 与对应标签
+      - name: 创建并推送标签
         env:
           TAG: ${{ steps.ver.outputs.tag }}
-          SHA: ${{ steps.commit.outputs.sha }}
+          SHA: ${{ steps.ver.outputs.sha }}
         run: |
           git tag -a "$TAG" "$SHA" -m "TG Persona $TAG"
-          # main 期间如有新提交会拒绝推送，不强推、不发布过时快照。
-          # 原子推送确保 VERSION 提交和标签同时成功或同时失败。
-          git push --atomic origin HEAD:refs/heads/main "refs/tags/$TAG"
+          git push origin "refs/tags/$TAG"
 
       - name: 创建 Release 并上传安装包
         env:
@@ -113,4 +109,4 @@ jobs:
             "dist/TG-Persona-$TAG.zip" \
             dist/SHA256SUMS.txt
           echo "已发布: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
-          echo "VERSION、main 提交、标签、安装包版本已同步。" >> "$GITHUB_STEP_SUMMARY"
+          echo "VERSION、标签、安装包版本已同步。" >> "$GITHUB_STEP_SUMMARY"
