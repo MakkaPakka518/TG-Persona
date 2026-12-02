@@ -620,5 +620,16 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(run.await_count, 1)
 
 
+
+class EmbyAiSuggestionTests(unittest.TestCase):
+    def test_only_safe_fields_can_be_written(self):
+        self.assertTrue(ka.ai_suggestion_ok('interval_days', 7))
+        self.assertTrue(ka.ai_suggestion_ok('duration_mode', 'quota'))
+        self.assertTrue(ka.ai_suggestion_ok('clean_userdata', False))
+        self.assertFalse(ka.ai_suggestion_ok('device_id', 'x'))
+        self.assertFalse(ka.ai_suggestion_ok('password', 'x'))
+        self.assertFalse(ka.ai_suggestion_ok('interval_days', 0))
+        self.assertFalse(ka.ai_suggestion_ok('notify_mode', 'sometimes'))
+
 if __name__ == "__main__":
     unittest.main()

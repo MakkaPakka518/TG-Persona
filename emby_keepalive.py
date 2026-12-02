@@ -602,6 +602,28 @@ def public_account(row) -> dict:
     return data
 
 
+AI_FIELDS = {"interval_days", "stream_cap_mb", "clean_userdata", "notify_mode",
+             "duration_mode", "dur_min_sec", "dur_max_sec", "quota_days", "quota_minutes"}
+
+
+def ai_suggestion_ok(field, value):
+    """观看保活 AI 排障的可回写字段；不允许换设备身份和凭据。"""
+    if field not in AI_FIELDS:
+        return False
+    if field == "clean_userdata":
+        return isinstance(value, bool)
+    if field in ("notify_mode", "duration_mode"):
+        return value in ({"all", "fail", "off"} if field == "notify_mode"
+                         else {"bytes", "range", "quota"})
+    if type(value) not in (int, float):
+        return False
+    limits = {"interval_days": (0.1, 60), "stream_cap_mb": (20, 1024),
+              "dur_min_sec": (1, 7200), "dur_max_sec": (1, 7200),
+              "quota_days": (1, 90), "quota_minutes": (1, 600)}
+    low, high = limits[field]
+    return low <= value <= high
+
+
 def list_accounts(db) -> List[dict]:
     cfg = get_config(db)
     rows = db.execute("SELECT * FROM emby_accounts ORDER BY id").fetchall()

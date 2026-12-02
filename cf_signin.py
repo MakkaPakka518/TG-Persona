@@ -231,6 +231,23 @@ def plan_minute(target, day):
     return rng.randrange(start, max(start + 1, end))
 
 
+AI_FIELDS = {"btn_kw", "btn_chain", "confirm", "success_kw", "panel_kw",
+             "start_cmd", "run_at", "run_end", "auto_sign"}
+
+
+def ai_suggestion_ok(field, value):
+    """AI 排障只能改这些低风险字段；不碰 bot、流程步骤和出口。"""
+    if field not in AI_FIELDS:
+        return False
+    if field == "auto_sign":
+        return isinstance(value, bool)
+    if not isinstance(value, str) or len(value) > 200:
+        return False
+    if field in ("run_at", "run_end"):
+        return bool(re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", value))
+    return True
+
+
 def normalize_target(raw, existing_id=""):
     """把一条前端提交的配置整理成可入库的结构；非法直接抛 ValueError。"""
     raw = raw if isinstance(raw, dict) else {}

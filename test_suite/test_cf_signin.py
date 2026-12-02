@@ -1657,3 +1657,15 @@ class ShotPruneTests(unittest.TestCase):
             left = sorted(p.name for p in pathlib.Path(tmp).glob('*.png'))
         self.assertEqual(removed, 2)
         self.assertEqual(left, ['cf-20261201-091500-1-open.png'])
+
+
+
+class CfAiSuggestionTests(unittest.TestCase):
+    def test_only_safe_fields_can_be_written(self):
+        self.assertTrue(cf_signin.ai_suggestion_ok('btn_kw', '签到'))
+        self.assertTrue(cf_signin.ai_suggestion_ok('auto_sign', True))
+        self.assertTrue(cf_signin.ai_suggestion_ok('run_at', '08:30'))
+        self.assertFalse(cf_signin.ai_suggestion_ok('bot', '@other'))
+        self.assertFalse(cf_signin.ai_suggestion_ok('steps', []))
+        self.assertFalse(cf_signin.ai_suggestion_ok('run_at', '8:30'))
+        self.assertFalse(cf_signin.ai_suggestion_ok('auto_sign', 'yes'))

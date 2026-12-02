@@ -2102,6 +2102,8 @@ async function test(name,fn){
     assert(ex("aiSuggestionValid({field:'link_limit',value:3,reason:''},'link_register')"));
     assert(!ex("aiSuggestionValid({field:'link_limit',value:9,reason:''},'link_register')"));
     assert(!ex("aiSuggestionValid({field:'link_limit',value:3,reason:''},'signin')"));
+    assert(html.includes('data-cf-action="aidiag"'),'CF 签到卡应该有 AI 排障');
+    assert(html.includes('data-emby-action="aidiag"'),'观看保活卡应该有 AI 排障');
   });
   await test('AI建议先核对最新配置，仅修改允许字段且取消不提交',async()=>{
     let puts=[],gets=0;app.api=async(p,o)=>{if(o?.method==='PUT'){puts.push(JSON.parse(o.body));return {ok:true}}gets++;return {autos:copy(ex('autos'))}};

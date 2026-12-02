@@ -1880,6 +1880,11 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 .cf-exp.open svg{transform:rotate(180deg)}
 .cf-detail{margin-top:10px;padding:10px;border:1px solid var(--hair);border-radius:10px;background:var(--soft)}
 .cf-detail.hidden{display:none}
+.cf-ai{margin-top:10px;padding:10px;border:1px solid var(--hair);border-radius:10px;background:var(--panel2)}
+.cf-ai[hidden]{display:none}
+.cf-ai-row{display:flex;gap:8px;align-items:flex-start;padding:7px 0;border-top:1px dashed var(--hair)}
+.cf-ai-row .grow{flex:1;min-width:0}
+.cf-ai-row .ghost{flex:none;font-size:11px;padding:4px 10px}
 .cf-dhead{font-size:11px;color:var(--dim);margin-bottom:6px}
 .cf-dtext{font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-word;margin-bottom:8px}
 .cf-dshots{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
@@ -6990,7 +6995,7 @@ async function delWebSignin(id){
   catch(e){toast(e.message||'删除失败',1)}
 }
 // ---------- MiniApp 签到（小程序 + 可选 Turnstile） ----------
-var cfData={targets:[],last:{},env:{},presets:[]},cfBusy=false,cfEditingId=null;
+var cfData={targets:[],last:{},env:{},presets:[]},cfBusy=false,cfEditingId=null,cfAiCache={},cfAiSuggestions={};
 async function loadCf(){
   try{cfData=await api('/api/cf')}catch(e){renderCf();return}
   renderCf();
@@ -7035,10 +7040,12 @@ function renderCf(){
       <div class="auto-actions">
         <button type="button" class="ghost" data-cf-action="run" data-cf-id="${esc(t.id)}" ${cfBusy?'disabled':''}>立即签到</button>
         <button type="button" class="ghost" data-cf-action="probe" data-cf-id="${esc(t.id)}" ${cfBusy?'disabled':''}>只取地址</button>
+        <button type="button" class="ghost" data-cf-action="aidiag" data-cf-id="${esc(t.id)}">AI 排障</button>
         <button type="button" class="ghost" data-cf-action="edit" data-cf-id="${esc(t.id)}">编辑</button>
         <button type="button" class="danger" data-cf-action="delete" data-cf-id="${esc(t.id)}">删除</button>
       </div>
       <div class="cf-detail hidden" data-cf-detail="${esc(t.id)}">${cfDetailHtml(l)}</div>
+      <div class="cf-ai" id="cfAi${esc(t.id)}" ${cfAiCache[String(t.id)]?'':'hidden'}>${cfAiCache[String(t.id)]||''}</div>
     </div>`;
   }).join('');
   for(const id of openDetails){
@@ -7057,6 +7064,8 @@ function renderCf(){
     const id=btn.dataset.cfId,action=btn.dataset.cfAction;
     if(action==='run')runCf(id,false,btn);
     else if(action==='probe')runCf(id,true,btn);
+    else if(action==='aidiag')diagnoseCf(id,btn);
+    else if(action==='apply')applyCfSuggestion(id,btn.dataset.cfField);
     else if(action==='detail')cfToggleDetail(id);
     else if(action==='edit')openCfForm(id);
     else if(action==='delete')delCfTarget(id);
@@ -7074,6 +7083,48 @@ function cfDetailHtml(l){
   ).join('')+'</div>'):'<div class="hint">这次没有截图。</div>';
   const steps=(l.steps||[]).map(x=>`<div class="cf-dstep">[${esc(String(x.t||''))}] ${esc(String(x.msg||''))}</div>`).join('');
   return '<div class="cf-dhead">'+head+'</div>'+text+shots+(steps?('<details class="cf-dlog"><summary>执行步骤（'+l.steps.length+' 条）</summary>'+steps+'</details>'):'');
+}
+function cfAiHtml(id){
+  const data=cfAiSuggestions[String(id)]||{analysis:'',suggestions:[]};
+  const labels={btn_kw:'按钮文字',btn_chain:'按钮路径',confirm:'确认按钮',success_kw:'成功关键词',
+    panel_kw:'面板关键词',start_cmd:'启动指令',run_at:'自动开始',run_end:'自动结束',auto_sign:'页面自动签到'};
+  let html='<div class="cf-dhead"><span class="tag ok">AI 排障</span><span class="s">只分析最近一次执行，不会自动修改配置</span></div>'+
+    '<div class="cf-dtext">'+esc(data.analysis||'')+'</div>';
+  const items=Array.isArray(data.suggestions)?data.suggestions:[];
+  if(!items.length)return html+'<div class="hint">没有可直接回写的配置建议，先按上面的分析处理。</div>';
+  html+='<div class="s" style="margin-top:8px">可回写建议</div>';
+  items.forEach(item=>{
+    const value=typeof item.value==='boolean'?(item.value?'是':'否'):String(item.value==null?'':item.value);
+    html+='<div class="cf-ai-row"><div class="grow"><div class="s">'+esc(labels[item.field]||item.field)+'：<b>'+esc(value)+'</b></div>'+
+      '<div class="hint">'+esc(item.reason||'')+'</div></div>'+
+      '<button type="button" class="ghost" data-cf-action="apply" data-cf-id="'+esc(String(id))+'" data-cf-field="'+esc(item.field)+'">采用</button></div>';
+  });
+  return html;
+}
+async function diagnoseCf(id,btn){
+  const key=String(id),box=document.getElementById('cfAi'+key);
+  if(!box)return;
+  if(btn){btn.disabled=true;btn.textContent='分析中…'}
+  box.hidden=false;box.innerHTML='<div class="hint">AI 正在读取最近一次执行记录并对照项目知识库…</div>';
+  try{
+    const d=await api('/api/cf/'+encodeURIComponent(key)+'/diagnose',{method:'POST'});
+    if(!d.ok){box.innerHTML='<div class="hint">排障失败：'+esc(d.error||'未知错误')+'</div>';return}
+    cfAiSuggestions[key]={analysis:d.analysis||'',suggestions:Array.isArray(d.suggestions)?d.suggestions:[]};
+    cfAiCache[key]=cfAiHtml(key);box.innerHTML=cfAiCache[key];
+  }catch(e){box.innerHTML='<div class="hint">排障失败：'+esc(e&&e.message?e.message:e)+'</div>'}
+  finally{if(btn){btn.disabled=false;btn.textContent='AI 排障'}}
+}
+async function applyCfSuggestion(id,field){
+  const key=String(id),data=cfAiSuggestions[key]||{suggestions:[]};
+  const item=(data.suggestions||[]).find(x=>x.field===field);
+  const target=(cfData.targets||[]).find(x=>String(x.id)===key);
+  if(!item||!target)return;
+  const body=Object.assign({},target);body[field]=item.value;
+  try{
+    await api('/api/cf/targets',{method:'POST',body:JSON.stringify(body)});
+    cfAiCache[key]='';cfAiSuggestions[key]=null;toast('已采用建议：'+(field==='auto_sign'?(item.value?'自动签到':'手动确认'):item.value));
+    await loadCf();
+  }catch(e){toast(e.message||'采用失败',1)}
 }
 function cfToggleDetail(id){
   const key=String(id).replace(/"/g,'');
@@ -7557,7 +7608,7 @@ async function installCfEnv(target){
   }catch(e){toast(e.message||'安装失败',1)}
 }
 // ---------- 观看保号 ----------
-var embyAccounts=[],embyTemplates=[],embyEditingId=null,kaCenterTimer=null;
+var embyAccounts=[],embyTemplates=[],embyEditingId=null,kaCenterTimer=null,embyAiCache={},embyAiSuggestions={};
 function embyFmt(ts){return ts?fmt(ts):'—'}
 function embyRel(ts){
   if(!ts)return '未排期';
@@ -7633,10 +7684,12 @@ function renderEmbyAccounts(){
       <div class="auto-actions">
         <button type="button" class="ghost" data-emby-action="run" data-emby-id="${a.id}" ${a.enabled?'':'disabled'}>立即观看</button>
         <button type="button" class="ghost" data-emby-action="probe" data-emby-id="${a.id}">只测连通</button>
+        <button type="button" class="ghost" data-emby-action="aidiag" data-emby-id="${a.id}">AI 排障</button>
         <button type="button" class="ghost" data-emby-action="toggle" data-emby-id="${a.id}">${a.enabled?'停用':'启用'}</button>
         <button type="button" class="ghost" data-emby-action="edit" data-emby-id="${a.id}">编辑</button>
         <button type="button" class="danger" data-emby-action="delete" data-emby-id="${a.id}">删除</button>
       </div>
+      <div class="cf-ai" id="embyAi${a.id}" ${embyAiCache[String(a.id)]?'':'hidden'}>${embyAiCache[String(a.id)]||''}</div>
     </div>`;
   }).join('');
   box.onclick=e=>{
@@ -7644,10 +7697,55 @@ function renderEmbyAccounts(){
     const id=Number(btn.dataset.embyId),action=btn.dataset.embyAction;
     if(action==='run')runEmbyAccount(id,false,btn);
     else if(action==='probe')runEmbyAccount(id,true,btn);
+    else if(action==='aidiag')diagnoseEmby(id,btn);
+    else if(action==='apply')applyEmbySuggestion(id,btn.dataset.embyField);
     else if(action==='toggle')toggleEmbyAccount(id);
     else if(action==='edit')openEmbyForm(id);
     else if(action==='delete')delEmbyAccount(id);
   };
+}
+function embyAiHtml(id){
+  const data=embyAiSuggestions[String(id)]||{analysis:'',suggestions:[]};
+  const labels={interval_days:'间隔上限（天）',stream_cap_mb:'拉流上限（MB）',clean_userdata:'清除播放记录',
+    notify_mode:'通知方式',duration_mode:'观看时长模式',dur_min_sec:'最短观看（秒）',
+    dur_max_sec:'最长观看（秒）',quota_days:'周期（天）',quota_minutes:'周期目标（分钟）'};
+  let html='<div class="cf-dhead"><span class="tag ok">AI 排障</span><span class="s">只分析最近执行，不会自动修改配置</span></div>'+
+    '<div class="cf-dtext">'+esc(data.analysis||'')+'</div>';
+  const items=Array.isArray(data.suggestions)?data.suggestions:[];
+  if(!items.length)return html+'<div class="hint">没有可直接回写的配置建议，先按上面的分析处理。</div>';
+  html+='<div class="s" style="margin-top:8px">可回写建议</div>';
+  items.forEach(item=>{
+    let value=item.value;
+    if(typeof value==='boolean')value=value?'是':'否';
+    else if(item.field==='notify_mode')value=({all:'成功和失败都通知',fail:'仅失败通知',off:'不通知'}[value]||value);
+    else if(item.field==='duration_mode')value=({bytes:'按拉流上限换算',range:'固定时间范围',quota:'周期累计时长'}[value]||value);
+    html+='<div class="cf-ai-row"><div class="grow"><div class="s">'+esc(labels[item.field]||item.field)+'：<b>'+esc(String(value==null?'':value))+'</b></div>'+
+      '<div class="hint">'+esc(item.reason||'')+'</div></div>'+
+      '<button type="button" class="ghost" data-emby-action="apply" data-emby-id="'+esc(String(id))+'" data-emby-field="'+esc(item.field)+'">采用</button></div>';
+  });
+  return html;
+}
+async function diagnoseEmby(id,btn){
+  const key=String(id),box=document.getElementById('embyAi'+key);
+  if(!box)return;
+  if(btn){btn.disabled=true;btn.textContent='分析中…'}
+  box.hidden=false;box.innerHTML='<div class="hint">AI 正在读取最近执行并对照项目知识库…</div>';
+  try{
+    const d=await api('/api/emby/accounts/'+encodeURIComponent(key)+'/diagnose',{method:'POST'});
+    if(!d.ok){box.innerHTML='<div class="hint">排障失败：'+esc(d.error||'未知错误')+'</div>';return}
+    embyAiSuggestions[key]={analysis:d.analysis||'',suggestions:Array.isArray(d.suggestions)?d.suggestions:[]};
+    embyAiCache[key]=embyAiHtml(key);box.innerHTML=embyAiCache[key];
+  }catch(e){box.innerHTML='<div class="hint">排障失败：'+esc(e&&e.message?e.message:e)+'</div>'}
+  finally{if(btn){btn.disabled=false;btn.textContent='AI 排障'}}
+}
+async function applyEmbySuggestion(id,field){
+  const key=String(id),data=embyAiSuggestions[key]||{suggestions:[]};
+  const item=(data.suggestions||[]).find(x=>x.field===field);
+  if(!item)return;
+  try{
+    await api('/api/emby/accounts/'+encodeURIComponent(key),{method:'PUT',body:JSON.stringify({[field]:item.value})});
+    embyAiCache[key]='';embyAiSuggestions[key]=null;toast('已采用建议');await loadEmbyAccounts();
+  }catch(e){toast(e.message||'采用失败',1)}
 }
 function openEmbyForm(id){
   embyEditingId=id||null;

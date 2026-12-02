@@ -206,6 +206,22 @@ def probe():
             diagnosed=https_client.post('/api/ai/diagnose',json={'id':delayed.json()['id']})
             check(diagnosed.status_code==200 and diagnosed.json()['ok'],'真实路由可返回排障结果')
             check(https_client.post('/api/ai/diagnose',json={'id':99999}).status_code==404,'排障拒绝不存在任务')
+        cf_target=https_client.post('/api/cf/targets',json={'name':'CF排障测试','bot':'@Dummy_bot','btn_kw':'签到'})
+        check(cf_target.status_code==200, '可创建 CF 签到目标')
+        cf_id=cf_target.json()['id']
+        with patch.object(main,'assistant_call_ai',new=AsyncMock(return_value='{"analysis":"页面已加载但卡在验证","suggestions":[{"field":"btn_kw","value":"小程序签到","reason":"按钮文字更精确"},{"field":"bot","value":"@evil","reason":"越权"}]}')):
+            cf_diag=https_client.post('/api/cf/%s/diagnose' % cf_id)
+            check(cf_diag.status_code==200 and cf_diag.json()['ok'], 'CF 签到有独立 AI 排障')
+            check([x['field'] for x in cf_diag.json()['suggestions']]==['btn_kw'], 'CF 排障只回写安全字段')
+        check(guest.post('/api/cf/%s/diagnose' % cf_id).status_code==401, 'CF 排障同样要求鉴权')
+        emby_acc=https_client.post('/api/emby/accounts',json={'name':'观看排障测试','base_url':'https://example.invalid','username':'demo','password':'fixture','interval_days':3,'stream_cap_mb':400})
+        check(emby_acc.status_code==200, '可创建观看保活账号')
+        emby_id=emby_acc.json()['account']['id']
+        with patch.object(main,'assistant_call_ai',new=AsyncMock(return_value='{"analysis":"拉流校验失败","suggestions":[{"field":"stream_cap_mb","value":600,"reason":"降低大码率片源失败概率"},{"field":"device_id","value":"evil","reason":"越权"}]}')):
+            emby_diag=https_client.post('/api/emby/accounts/%s/diagnose' % emby_id)
+            check(emby_diag.status_code==200 and emby_diag.json()['ok'], '观看保活有独立 AI 排障')
+            check([x['field'] for x in emby_diag.json()['suggestions']]==['stream_cap_mb'], '观看保活排障拒绝换设备身份')
+        check(guest.post('/api/emby/accounts/%s/diagnose' % emby_id).status_code==401, '观看保活排障同样要求鉴权')
         check(https_client.post('/api/settings',json={'ai_base':'https://example.invalid/v1','ai_model':'fixture-model','ai_key':'fixture-secret-key'}).status_code==200, '可写入AI测试密钥')
         protected=https_client.get('/api/settings').json()
         check(protected.get('ai_key','')=='', '已保存AI密钥不返回浏览器')
