@@ -34,4 +34,10 @@ assert(!readme.includes('最近 10 条'),'README 不应再提「最近 10 条」
 assert(!/VERSION=\d+\.\d+\.\d+/.test(readme),'README 不应硬编码 VERSION 数值');
 assert(readme.includes('CHANGELOG.md'),'README 需要指向 CHANGELOG.md 的链接');
 assert(/img\.shields\.io\/github\/v\/tag/.test(readme),'README 顶部需要版本徽章');
-console.log(`文档检查通过：VERSION ${version}，CHANGELOG 可见 ${all.length} 条 + 折叠 ${archive.length} 条，README 不复制版本记录`);
+assert(readme.includes('[一键部署](#deploy)') && readme.includes('[更新日志](CHANGELOG.md)'),'README 顶部需要一行快捷导航');
+const sections=[...readme.matchAll(/^## (.+)$/gm)].map(m=>m[1]);
+assert.deepStrictEqual(sections,['界面预览','功能详情','一键部署','使用流程','在线更新','安全','常见问题'],'README 只保留 7 个用户章节');
+assert(!/^## (目录|目录结构|打包发布|版号规则|任务状态|备份清理|反向代理|安全提示|安全说明)/m.test(readme),'README 不应再放目录或开发者/实现细节章节');
+assert(readme.includes('<details>') && readme.includes('反向代理（nginx）'),'反向代理需要折叠在安全章节里');
+assert(readme.includes('docs/DEVELOPMENT.md') && readme.includes('docs/OPERATIONS.md'),'README 需要链接开发与运维文档');
+console.log(`文档检查通过：VERSION ${version}，CHANGELOG 可见 ${all.length} 条 + 折叠 ${archive.length} 条，README 7 个用户章节`);

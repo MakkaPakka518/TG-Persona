@@ -2,24 +2,9 @@
 
 登录个人 Telegram 账号的自动化分身：AI 水群、关键词自动回复与表情互动，BOT 签到（网页 / Cloudflare 验证 / 小程序 / 诗词）与抢注、抢红包，观看保号与群保号、出口 IP 代理，全部在 Web 面板里配置。
 
-[![version](https://img.shields.io/github/v/tag/MakkaPakka518/TG-Persona?label=version&sort=semver)](https://github.com/MakkaPakka518/TG-Persona/releases) 更新历史见 [CHANGELOG.md](CHANGELOG.md)。
+![version](https://img.shields.io/github/v/tag/MakkaPakka518/TG-Persona?label=version&sort=semver) ![python](https://img.shields.io/badge/python-3.11-blue) ![docker](https://img.shields.io/badge/docker-supported-blue)
 
-## 目录
-
-- [界面预览](#preview)
-- [功能详情](#features)
-- [目录结构](#structure)
-- [安全提示](#security-tips)
-- [一键部署](#deploy)
-- [使用流程](#usage)
-- [在线更新](#update)
-- [安全说明](#security)
-- [常见问题](#faq)
-- [打包发布](#release)
-- [反向代理](#https)
-- [任务状态](#autotasks)
-- [备份清理](#backup-clean)
-- [版号规则](#versioning)
+[一键部署](#deploy) · [使用流程](#usage) · [常见问题](#faq) · [更新日志](CHANGELOG.md)
 
 <a id="preview"></a>
 ## 界面预览
@@ -102,49 +87,6 @@
 - **在线更新与版本号**:继续拉取 `main`,开始时锁定其提交快照;安全解包、校验、备份、依赖安装、替换、重启和健康检查,失败自动恢复代码/版本并尝试重启旧版;更新状态跨重启保存。会话与数据库不被覆盖;依赖安装可能修改 venv,不承诺依赖自动回滚
 - **多条规则同时命中**:一条消息可以同时触发多条规则(每条各自冷却),不再只执行第一条
 - **运行面板**:总览统计、日志按类型分开(回复/签到/抢注/红包/自定义)、点一行展开完整记录(谁在哪个群发了什么、我回复/点了什么)、暂停/恢复开关、任务复制、面板密码修改
-
-<a id="structure"></a>
-## 目录结构
-
-```
-tg-persona/
-├── main.py            # FastAPI 后端 + Telethon 监听逻辑(全部核心)
-├── updater.py         # 在线更新器(拉取仓库最新文件、备份、装依赖、重启)
-├── persona_store.py   # 执行历史、恢复检查点、记忆版本和 AI 指标
-├── persona_features.py # 执行与学习中心接口、历史回放和定时摘要
-├── VERSION            # 当前版本号(更新检查以此为准)
-├── install.sh         # systemd 询问式一键部署脚本(端口 + 面板密码; Docker 用 docker/install.sh)
-├── web/index.html     # 可视化面板前端(单文件,无外部依赖)
-├── requirements.txt
-├── tg-persona.service # systemd 服务(手动部署用,install.sh 会按询问结果自动生成)
-├── data/              # 运行时自动创建:config.db / tg.session / 备份目录
-└── README.md
-```
-
-<a id="security-tips"></a>
-## 安全提示
-
-面板默认监听 `0.0.0.0`,直接暴露在公网时请至少做一件事:
-
-```bash
-# 方案 A:只监听本机,用 SSH 隧道访问(最简单)
-sed -i 's/--host 0.0.0.0/--host 127.0.0.1/' /etc/systemd/system/tg-persona.service
-systemctl daemon-reload && systemctl restart tg-persona
-# 本地:ssh -L 8090:127.0.0.1:8090 root@你的服务器 → http://127.0.0.1:8090
-
-# 方案 B:nginx 反代 + Let's Encrypt HTTPS
-# 方案 C:至少用 ufw 只放行你自己的 IP
-```
-
-面板密码只有在**首次启动**时来自 `data/panel_password.txt` 或 `PANEL_PASSWORD` 环境变量,
-之后会转成 scrypt 哈希存入 `data/config.db`,明文文件被自动删除。忘记密码时:
-
-```bash
-systemctl stop tg-persona
-sqlite3 /opt/tg-persona/data/config.db "delete from settings where key='panel_pw_hash'"
-PANEL_PASSWORD=新密码 /opt/tg-persona/venv/bin/python -m uvicorn main:app --port 8090   # 启动一次写回哈希
-systemctl start tg-persona
-```
 
 <a id="deploy"></a>
 ## 一键部署
@@ -277,38 +219,38 @@ sudo systemctl restart tg-persona
 Docker 版先拉 `1.46.2` 镜像，再删除旧容器并重新执行一键安装；`tg-persona-data` 数据卷会复用，面板密码和账号不丢。
 
 <a id="security"></a>
-## 安全说明
+## 安全
 
-- 默认账号会话保存在 `data/tg.session`，其他账号保存在 `data/accounts/<id>/tg.session`；目录权限 700 / 文件 600
-- 面板密码启动后只以 scrypt 哈希存于 `data/config.db`；随机 token 鉴权、30 天服务端过期；图形验证码为 PNG 位图
-- 改密必须填写原密码；改密会注销全部旧 token 并为当前设备换发新 token
-- 不建议把面板端口(8090)直接暴露公网;可用防火墙限定 IP,或通过 Nginx 反代加 HTTPS
-- 提示:频繁回复可能触发 Telegram 限流(代码会自动等待 FloodWait),请合理设置冷却时间
+- 默认账号会话保存在 `data/tg.session`，其他账号保存在 `data/accounts/<id>/tg.session`；目录权限 700 / 文件 600。
+- 面板密码启动后只以 scrypt 哈希存于 `data/config.db`；随机 token 鉴权、30 天服务端过期；图形验证码为 PNG 位图。
+- 改密必须填写原密码；改密会注销全部旧 token，并为当前设备换发新 token。
+- 不建议把面板端口（8090）直接暴露公网；可用防火墙限定 IP，或通过 Nginx 反代加 HTTPS。
+- 频繁回复可能触发 Telegram 限流（代码会自动等待 FloodWait），请合理设置冷却时间。
 
-<a id="faq"></a>
-## 常见问题
+面板默认监听 `0.0.0.0`，直接暴露公网时至少做一件事：
 
-- **收不到验证码**:确认手机号带国家码;Telegram 要求号码前不要加 `+`
-- **登录后群列表为空**:确认登录的是你自己加入了群的账号
-- **改了端口**:编辑 service 里 `--port` 或设环境变量 `PORT`,然后 `sudo systemctl daemon-reload && sudo systemctl restart tg-persona`
-- **日志怎么调大**:`sudo journalctl -u tg-persona -f` 实时查看
+```bash
+# 方案 A:只监听本机,用 SSH 隧道访问(最简单)
+sed -i 's/--host 0.0.0.0/--host 127.0.0.1/' /etc/systemd/system/tg-persona.service
+systemctl daemon-reload && systemctl restart tg-persona
+# 本地:ssh -L 8090:127.0.0.1:8090 root@你的服务器 → http://127.0.0.1:8090
 
-<a id="release"></a>
-## 打包发布
+# 方案 B:nginx 反代 + Let's Encrypt HTTPS
+# 方案 C:至少用 ufw 只放行你自己的 IP
+```
 
-GitHub → Actions →「发布公开版」→ Run workflow，选择 `main`：
+面板密码只有在**首次启动**时来自 `data/panel_password.txt` 或 `PANEL_PASSWORD` 环境变量,
+之后会转成 scrypt 哈希存入 `data/config.db`,明文文件被自动删除。忘记密码时:
 
-- **版本号留空**：优先使用根目录 `VERSION`。若这个版本已经有发布标签，则在当前文件/已发布版本的最高值上递增 patch。
-- **手动填写**：接受 `1.2.3` 或 `v1.2.3`，不允许已有标签或版本倒退。
-- 流程先跑隔离回归，再把最终版本写为 `VERSION` 的 `1.2.3`；若文件发生变化，自动提交回 `main`。
-- 从**同一个提交**生成 `v1.2.3` 标签、tar.gz、zip 与 SHA256SUMS，再原子推送 main 和标签，最后创建 Release/上传安装包。
-- 发布过程中 main 被别人推进，流程会拒绝过时快照，不强推，也不会留下半成功的远端标签。
-- 工作流需要仓库内容写权限；若 main 有分支保护，还需允许工作流的版本同步提交，否则会明确失败。
+```bash
+systemctl stop tg-persona
+sqlite3 /opt/tg-persona/data/config.db "delete from settings where key='panel_pw_hash'"
+PANEL_PASSWORD=新密码 /opt/tg-persona/venv/bin/python -m uvicorn main:app --port 8090   # 启动一次写回哈希
+systemctl start tg-persona
+```
 
-**在线更新仍拉 main，发布并不会把更新来源改成 Release。** 当前版本以根目录 `VERSION` 为准；首次留空发布将使用该文件的值。
-
-<a id="https"></a>
-## 反向代理
+<details>
+<summary>反向代理（nginx）</summary>
 
 新安装已禁用 uvicorn 自动代理头解析。旧服务请在 ExecStart 中补上 `--no-proxy-headers`；应用仅按 `TRUSTED_PROXIES` 明确配置的 IP/CIDR 信任代理，默认不信任任何代理。
 
@@ -333,48 +275,16 @@ location / {
 
 不要设置全网可信 CIDR，也不要允许客户端绕过代理直接访问后端。HTTPS 下自动设置 Secure cookie；HTTP 为兼容现有部署保留，但不适合直接暴露公网。更新代码不会替你签发证书或修改 VPS 的 nginx/systemd 配置。
 
-<a id="autotasks"></a>
-## 任务状态
+</details>
 
-- 签到编辑页可分别设置「发送命令后延迟」和「点击按钮后延迟」，单位秒，范围 0–120；默认 1.6 / 2 秒，0 表示立即进行。
-- 连点可选「刷新按钮状态」和「复用同一按钮」。默认刷新；固定模式不在连点期间重新拉取消息，适合一直不变的按钮。
-- 图片步骤排除已有欢迎图/错误卡片，要求本次动作后的明确验证提示；支持迟到提示与同消息更换图片，不能仅改卡片文字就当作新图片。
-- 提交验证后等待机器人本轮明确成功反馈；常见拒绝提示始终优先判断，不再因未配置失败关键词或发送成功而误记为成功。日志显示图片来源消息、两段延迟、连点模式和失败原因。
+<a id="faq"></a>
+## 常见问题
 
-- `last_at` 只记录成功；`last_attempt`、失败次数、下次重试时间单独存储，失败也留日志。每天是否已签以面板配置时区的当天成功日期判断。
-- `retries` 表示额外重试次数（0–5）；默认每轮最多 3 次尝试。失败退避为 60、120、240…秒，上限 3600 秒，Telegram FloodWait 优先遵守服务器要求。
-- 签到严格使用同日半开窗口 `[开始,结束)`，窗口结束不再开始/重试，并取消超窗的后续步骤。
-- 保号新任务仍先等待一个配置间隔；失败采用有次数上限的短退避，不会因为一次失败马上等待整个七天间隔。失败耗尽后才回到完整间隔，避免无限刷消息。
-- 手动执行和定时执行共用任务锁，防止重复并发；监听开关仍只控制群消息监听，不改成全局任务暂停。
-- 升级保留旧 `last_at`，因为旧版历史记录无法可靠区分成功和失败，不会为了修复而擅自重签全部任务。
+- **收不到验证码**:确认手机号带国家码;Telegram 要求号码前不要加 `+`
+- **登录后群列表为空**:确认登录的是你自己加入了群的账号
+- **改了端口**:编辑 service 里 `--port` 或设环境变量 `PORT`,然后 `sudo systemctl daemon-reload && sudo systemctl restart tg-persona`
+- **日志怎么调大**:`sudo journalctl -u tg-persona -f` 实时查看
 
-<a id="backup-clean"></a>
-## 备份清理
+---
 
-设置 → 系统更新 → 查看备份，显示数量、文件逻辑大小及时间；可保留最新一份可回滚代码备份并清理其余，或确认后删除全部备份。
-
-删除后不能回滚到这些备份版本。只识别 `data/backup-YYYYmmdd-HHMMSS` 与 `data/update-<uuid>` 更新目录；数据库、账号会话、运行配置和虚拟环境不会删除。更新、恢复进行中或目录不安全时，服务器拒绝清理；删除与更新共用文件锁。
-
-空间显示为文件逻辑大小，不等同于真实磁盘分配块。删除途中若权限/I/O 出错会停止，可能已有部分备份删除，需重新查看列表。功能不会自动清理，也不会替用户判断新版本是否稳定。
-
-<a id="versioning"></a>
-## 版号规则（改代码前先看这条）
-
-版本号唯一来源是根目录 `VERSION`；README 和 AGENTS.md 不写具体版本号。发布时只改 `VERSION`，并在 `CHANGELOG.md` 顶部加一条 `## x.y.z · YYYY-MM-DD`，按「新增 / 优化 / 修复」分组。
-
-升哪一位由改动性质决定：
-
-| 改动性质 | 升哪一位 |
-| --- | --- |
-| 修复、优化、调参、小功能，或给已有功能加选项 / 模板 | **末位** patch |
-| 能写进 README「功能详情」的整块新能力，例如 Docker 部署、桌面工作台 | **中位** minor，末位归零 |
-| 数据结构不兼容、需要迁移、整体重构 | **首位** major，中末位归零 |
-
-约定：
-
-- 一次改动只升一位，不要连跳；同时有「小功能 + 优化」按末位算。
-- 纯文档、换图标、调间距不升版本号，也不加新条目。
-- 只有不兼容或整体重构才动首位；中位尽量少动，避免版本号膨胀。
-- 每条只写用户能感知的行为与影响，一行一条；实现细节放提交记录。
-- 发布顺序固定：改代码 → 跑测试 → 改 `VERSION` → 在 `CHANGELOG.md` 顶部加条目 → 部署 → 提交推送。
-- README 只保留版本徽章和 `CHANGELOG.md` 链接，不再复制更新历史。
+开发与运维文档：[目录结构、打包发布与版号规则](docs/DEVELOPMENT.md) · [任务状态与备份清理](docs/OPERATIONS.md)
