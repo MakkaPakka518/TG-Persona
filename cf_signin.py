@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import asyncio
+import html
 import json
 import os
 import random
@@ -27,6 +28,7 @@ import sys
 import time
 import uuid
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 # 只用官方 Chrome：Playwright 自带的 Chromium 在 CF 挑战里基本拿不到 token，
 # 同一个出口 IP 换成官方 Chrome 就能过（实测）。所以不认 chromium/chromium-browser，
@@ -42,6 +44,7 @@ TG_CHROME_DIR = str(os.environ.get("TG_CHROME_DIR") or "").strip()
 DOCKER_CHROME_PATH = str(Path(TG_CHROME_DIR) / "opt/google/chrome/google-chrome") if TG_CHROME_DIR else ""
 
 CHROME_DEB_URL = "https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb"
+CHROME_DEB_URL_ARM64 = "https://dl.google.com/linux/direct/google-chrome-stable_current_arm64.deb"
 
 # 不再强制软件渲染。Xvfb 里强开 ANGLE + SwiftShader 会把 WebGL renderer
 # 暴露成 Google SwiftShader，和 Linux 平台一起成为明显的机器特征，Turnstile
@@ -147,10 +150,11 @@ PRESETS = [
             "btn_chain": "签到 > 开始验证",
             "confirm": "",
             "success_kw": "签到成功,今日已签到,已经签到,签到完成,已完成签到",
-            "auto_sign": True,
-            "flow": "wait_cf|wait_result",
+            "auto_sign": False,
+            "flow": "wait_cf|click:完成验证|follow_return_url",
             "steps": [{"type": "wait_cf", "text": ""},
-                      {"type": "wait_result", "text": ""}],
+                      {"type": "click", "text": "完成验证"},
+                      {"type": "follow_return_url", "text": ""}],
         },
     },
     {
@@ -313,8 +317,15 @@ def arch_name():
 
 
 def chrome_supported():
-    """Google 只发布 Linux amd64 版 Chrome；arm64 明确不支持。"""
-    return arch_name() == "amd64"
+    """Google 发布 Linux amd64 和 arm64 两个版本的 Chrome。"""
+    return arch_name() in ("amd64", "arm64")
+
+
+def chrome_deb_url():
+    """按当前架构返回官方 Chrome deb 地址。"""
+    if arch_name() == "arm64":
+        return CHROME_DEB_URL_ARM64
+    return CHROME_DEB_URL
 
 
 def chrome_path():
@@ -680,7 +691,7 @@ def env_detail(base_dir=""):
         problems = list(problems) + ["缺中文字体，页面中文会显示成方块（点「装中文字体」）"]
     if not supported:
         problems = list(problems) + [
-            "当前是 %s 架构，Google 没有发布 Linux 版 Chrome，MiniApp 签到不支持；其他功能不受影响" % arch]
+            "当前是 %s 架构，MiniApp 签到只支持 amd64 / arm64；其他功能不受影响" % arch]
     elif not chrome:
         problems = list(problems) + ["没有检测到官方 Chrome，MiniApp 签到需要它（点「装 Chrome」）"]
     if not pillow_ready():
@@ -800,14 +811,14 @@ def _install_chrome(log):
         log("官方 Chrome 已存在：%s" % chrome_path())
         return True
     if not chrome_supported():
-        log("当前是 %s 架构，Google 没有发布 Linux 版 Chrome，无法安装/使用 MiniApp 签到" % arch_name())
+        log("当前是 %s 架构，MiniApp 签到只支持 amd64 / arm64，无法安装/使用" % arch_name())
         return False
     if hasattr(os, "geteuid") and os.geteuid() != 0:
         log("当前不是 root，装 Chrome 需要 root 权限")
         return False
     deb = "/tmp/google-chrome-stable.deb"
     log("== 下载 Chrome 安装包")
-    ok, _ = _run_step(["curl", "-L", "--progress-bar", "-o", deb, CHROME_DEB_URL], log, timeout=900)
+    ok, _ = _run_step(["curl", "-L", "--progress-bar", "-o", deb, chrome_deb_url()], log, timeout=900)
     if not ok or not os.path.exists(deb):
         log("下载失败，检查网络能不能到 dl.google.com")
         return False
@@ -868,7 +879,7 @@ def install_env(target, log, base_dir=""):
 
     if "chromium" in want:
         if not chrome_supported():
-            log("当前是 %s 架构，Google 没有发布 Linux 版 Chrome，跳过 Chrome 安装" % arch_name())
+            log("当前是 %s 架构，MiniApp 签到只支持 amd64 / arm64，跳过 Chrome 安装" % arch_name())
             results["chromium"] = False
             arch_blocked = True
             want = [item for item in want if item != "chromium"]
@@ -1818,7 +1829,7 @@ async def _wait_clearance(page, log, timeout=75):
 
 
 async def _wait_confirm_ready(page, target, log, timeout=45, click_after=40, min_none=30,
-                              need_button=True):
+                              need_button=True, job_state=None):
     """三种情况都伺候：自己就验证好了 / 要手动点勾 / 干脆没有验证。
 
     click_after 之前先纯等：Turnstile 接管后常要几十秒自己走完，过早去点勾
@@ -1832,6 +1843,9 @@ async def _wait_confirm_ready(page, target, log, timeout=45, click_after=40, min
     started = time.monotonic()
     deadline = started + timeout
     while time.monotonic() < deadline:
+        if job_state and str(job_state.get("return_url") or "").strip():
+            log("验证接口已返回 return_url，提前进入回机器人")
+            return True
         state, detail = await _turnstile_state(page)
         if not portal_clicked and state == "none" and (time.monotonic() - started) >= 1:
             portal_clicked = True
@@ -1899,17 +1913,24 @@ async def _click_confirm(page, target, log):
     return False, ""
 
 
-STEP_LABELS = {"wait_cf": "等人机验证", "click": "点「%s」", "wait_result": "等签到结果"}
-STEP_TYPES = ("wait_cf", "click", "wait_result")
-STEP_NAMES = {"wait_cf": "等人机验证", "click": "点击按钮", "wait_result": "等签到结果"}
+STEP_LABELS = {"wait_cf": "等人机验证", "click": "点「%s」", "wait_result": "等签到结果",
+               "follow_return_url": "回机器人"}
+STEP_TYPES = ("wait_cf", "click", "wait_result", "follow_return_url")
+STEP_NAMES = {"wait_cf": "等人机验证", "click": "点击按钮", "wait_result": "等签到结果",
+              "follow_return_url": "回机器人"}
 STEP_ALIASES = {
     "wait_cf": "wait_cf", "wait": "wait_cf", "cf": "wait_cf", "verify": "wait_cf",
     "验证": "wait_cf", "等人机验证": "wait_cf", "等验证": "wait_cf",
     "click": "click", "点": "click", "点击": "click", "tap": "click",
     "wait_result": "wait_result", "result": "wait_result", "等结果": "wait_result",
     "等签到结果": "wait_result",
+    "follow_return_url": "follow_return_url", "follow_return": "follow_return_url",
+    "return_url": "follow_return_url", "return": "follow_return_url",
+    "回机器人": "follow_return_url", "返回机器人": "follow_return_url",
+    "follow": "follow_return_url",
 }
-STEP_HELP = "wait_cf=等人机验证 / click:文字=点页面按钮 / wait_result=等签到结果"
+STEP_HELP = ("wait_cf=等人机验证 / click:文字=点页面按钮 / wait_result=等签到结果 / "
+             "follow_return_url=回机器人")
 
 
 def normalize_steps(raw, fallback_text=""):
@@ -1931,7 +1952,7 @@ def normalize_steps(raw, fallback_text=""):
             if not text:
                 continue
             out.append({"type": "click", "text": text})
-        elif name in ("wait_cf", "wait_result"):
+        elif name in ("wait_cf", "wait_result", "follow_return_url"):
             out.append({"type": name, "text": ""})
     return out[:12]
 
@@ -1994,7 +2015,8 @@ def flow_text(target):
     return " → ".join(out)
 
 
-_PHASE_LABELS = {"wait_cf": "等人机验证", "click": "点签到", "wait_result": "等签到结果"}
+_PHASE_LABELS = {"wait_cf": "等人机验证", "click": "点签到", "wait_result": "等签到结果",
+                 "follow_return_url": "回机器人"}
 
 
 def _budget_left(deadline):
@@ -2177,8 +2199,157 @@ async def _step_wait_result(page, target, log, timeout=90, deadline=None):
 _wait_auto_result = _step_wait_result  # 旧名字保留，别的地方还在引用
 
 
+TG_RETURN_HOSTS = ("t.me", "telegram.me", "telegram.dog")
+
+
+def _extract_return_url(body):
+    """从验证接口响应里取 return_url；兼容 JSON 和常见的转义写法。"""
+    raw = html.unescape(str(body or ""))
+    variants = [raw, raw.replace("\\/", "/").replace('\\"', '"')]
+    for text in variants:
+        try:
+            data = json.loads(text)
+        except Exception:  # noqa: BLE001
+            data = None
+        if data is not None:
+            found = _find_return_url(data)
+            if found:
+                return found
+    text = variants[-1]
+    match = re.search(r'return_url\s*["\']?\s*[:=]\s*["\']([^"\']+)', text, re.I)
+    if match:
+        return html.unescape(match.group(1).replace("\\/", "/")).strip()
+    match = re.search(r'https?://(?:t\.me|telegram\.me|telegram\.dog)/[^\s"\'<>]+', text, re.I)
+    if match:
+        return html.unescape(match.group(0).replace("\\/", "/")).strip()
+    return ""
+
+
+def _find_return_url(value):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if str(key).lower() == "return_url" and isinstance(item, str) and item.strip():
+                return html.unescape(item.replace("\\/", "/")).strip()
+            found = _find_return_url(item)
+            if found:
+                return found
+    elif isinstance(value, list):
+        for item in value:
+            found = _find_return_url(item)
+            if found:
+                return found
+    return ""
+
+
+def _return_target(url, fallback_bot=""):
+    """解析 return_url：返回 (机器人用户名, start 参数)。"""
+    raw = html.unescape(str(url or "")).strip()
+    if not raw:
+        raise RuntimeError("return_url 为空")
+    if raw.startswith("tg://"):
+        parsed = urlsplit(raw)
+        query = parse_qs(parsed.query)
+        username = (query.get("domain") or [""])[0]
+        payload = (query.get("start") or [""])[0]
+    else:
+        parsed = urlsplit(raw)
+        host = (parsed.hostname or "").lower()
+        if host not in TG_RETURN_HOSTS:
+            raise RuntimeError("return_url 不是 Telegram 链接：%s" % host)
+        username = parsed.path.strip("/").split("/")[0]
+        payload = (parse_qs(parsed.query).get("start") or [""])[0]
+    username = str(username or "").strip().lstrip("@")
+    bot = ("@" + username) if username else str(fallback_bot or "").strip()
+    if not bot:
+        raise RuntimeError("return_url 里没有机器人用户名")
+    return bot, str(payload or "").strip()
+
+
+async def _follow_return_url(client, target, url, log):
+    """打开 return_url 对应的机器人，发 /start <payload>，等它回签到结果。"""
+    bot, payload = _return_target(url, target.get("bot"))
+    entity = await client.get_entity(bot)
+    before = await client.get_messages(entity, limit=1)
+    before_id = max([int(getattr(item, "id", 0) or 0) for item in (before or [])] or [0])
+    command = "/start" + ((" " + payload) if payload else "")
+    log("回机器人：%s 发 %s" % (bot, command[:80]))
+    await client.send_message(entity, command)
+    deadline = time.monotonic() + 45
+    latest = ""
+    while time.monotonic() < deadline:
+        messages = await client.get_messages(entity, limit=10)
+        for message in messages or []:
+            if int(getattr(message, "id", 0) or 0) <= before_id:
+                continue
+            if bool(getattr(message, "out", False)):
+                continue
+            text = _text_of(message)
+            if not text:
+                labels = []
+                for row in (getattr(message, "buttons", None) or []):
+                    for button in (row or []):
+                        label = str(getattr(button, "text", "") or "").strip()
+                        if label:
+                            labels.append(label)
+                text = " ".join(labels)
+            if not text:
+                continue
+            latest = text
+            if _hit_success(text, target):
+                log("回机器人收到签到回执：%s" % text[:100].replace("\n", " "))
+                return text
+        await asyncio.sleep(2)
+    log("回机器人等了 45 秒没有成功回执%s" % (("，最后一条：" + latest[:80]) if latest else ""))
+    return latest or "回机器人后没收到签到回执"
+
+
+async def _capture_return_response(response, state, log):
+    """监听验证接口响应，提前把 return_url 记到任务状态里。"""
+    try:
+        if not _is_api_post(response.request):
+            return
+        body = await asyncio.wait_for(response.text(), timeout=5)
+    except Exception:  # noqa: BLE001
+        return
+    url = _extract_return_url(body)
+    if not url:
+        return
+    old = str((state or {}).get("return_url") or "")
+    if state is not None:
+        state["return_url"] = url
+    if url != old:
+        log("验证接口返回 return_url：%s" % url[:160])
+
+
+def _schedule_return_capture(response, state, log):
+    try:
+        asyncio.ensure_future(_capture_return_response(response, state, log))
+    except Exception:  # noqa: BLE001
+        pass
+
+
+async def _step_follow_return_url(state, follow_return, target, log, deadline=None, timeout=25):
+    """「回机器人」步骤：等验证接口给出 return_url，再让 Telegram 账号发 /start。"""
+    if follow_return is None:
+        raise RuntimeError("当前执行环境没有 Telegram 回机器人回调")
+    end = time.monotonic() + timeout
+    if deadline is not None:
+        end = min(end, deadline)
+    url = ""
+    while time.monotonic() < end:
+        url = str((state or {}).get("return_url") or "").strip()
+        if url:
+            break
+        await asyncio.sleep(0.5)
+    if not url:
+        raise RuntimeError("没有等到 return_url")
+    log("回机器人：使用验证接口返回的 %s" % url[:120])
+    return await follow_return(url)
+
+
 async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
-                      deadline=None, skip_first_wait_cf=False, state=None, refresh_url=None):
+                      deadline=None, skip_first_wait_cf=False, state=None, refresh_url=None,
+                      follow_return=None):
     """按 flow 一步步走：页面加载 → 各步骤 → 判定结果。每个站顺序不同，各配各的。"""
     steps = parse_flow(target)
     log("流程：%s" % flow_text(target))
@@ -2220,6 +2391,13 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
             except Exception:  # noqa: BLE001
                 body = "<无法读取>"
             hits.append((_api_path(resp.url), resp.status, body[:200]))
+            url = _extract_return_url(body)
+            if url:
+                old = str((state or {}).get("return_url") or "")
+                if state is not None:
+                    state["return_url"] = url
+                if url != old:
+                    log("验证接口返回 return_url：%s" % url[:160])
         try:
             asyncio.ensure_future(_grab())
         except Exception:  # noqa: BLE001
@@ -2234,6 +2412,9 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
             fresh = await _refresh_address(refresh_url, log, "第 %d 次重载前" % attempt)
             if fresh:
                 url = fresh
+        if navigate and state is not None:
+            # 重新打开页面时 token 已失效，别把上一轮的 return_url 带到下一轮。
+            state.pop("return_url", None)
         phase = "页面加载"
         _set_phase(state, phase)
         if navigate:
@@ -2260,10 +2441,16 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
                 _set_phase(state, phase, log)
                 if deadline is not None and _budget_left(deadline) <= 1:
                     raise TimeoutError("阶段预算用完（卡在%s）" % phase)
+                if name == "click" and str((state or {}).get("return_url") or "").strip():
+                    log("已经拿到 return_url，跳过重复点击「%s」" % arg)
+                    continue
                 if name == "wait_cf":
                     text = await _step_wait_cf(page, target, log, deadline=deadline)
                 elif name == "click":
                     text = await _step_click(page, target, arg, log, deadline=deadline)
+                elif name == "follow_return_url":
+                    text = await _step_follow_return_url(state, follow_return, target, log,
+                                                         deadline=deadline)
                 else:
                     text = await _step_wait_result(page, target, log, deadline=deadline)
                 if _hit_success(text, target):
@@ -2338,7 +2525,7 @@ async def _refresh_address(refresh_url, log, tag):
 
 
 async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir, shots,
-                      deadline=None, job_state=None, refresh_url=None):
+                      deadline=None, job_state=None, refresh_url=None, follow_return=None):
     """原生 Chromium 模式：验证期间不连调试通道，过了再接管去点按钮。
 
     Turnstile 会检测 DevTools 通道（Runtime.enable 之类的副作用），所以挑战开始后
@@ -2396,6 +2583,7 @@ async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir
             context = browser.contexts[0] if browser.contexts else await browser.new_context()
             context.set_default_timeout(20000)
             page = context.pages[0] if context.pages else await context.new_page()
+            page.on("response", lambda response: _schedule_return_capture(response, job_state, log))
             if job_state is not None:
                 job_state["page"] = page
                 job_state["shot_dir"] = shot_dir
@@ -2412,8 +2600,13 @@ async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir
             except Exception:  # noqa: BLE001
                 pass
             log("Cookie：%s" % (", ".join(cookies) if cookies else "无（没有 cf_clearance）"))
-            has_click = any(name == "click" for name, _ in parse_flow(target))
-            auto = not has_click
+            steps_now = parse_flow(target)
+            has_click = any(name == "click" for name, _ in steps_now)
+            has_follow = any(name == "follow_return_url" for name, _ in steps_now)
+            first_is_click = bool(steps_now and steps_now[0][0] == "click")
+            # 「等人机验证 → 点按钮 → 回机器人」的站，验证阶段没有可等的签到按钮；
+            # 不能因为流程里有 click 就把它当成「先点按钮再验证」的站。
+            auto = (not has_click) or (has_follow and not first_is_click)
             # 自动签到型没有按钮可等，判定阈值只要 30 秒；有按钮的站得给足渲染时间
             verify_timeout = _budget_timeout(deadline, 45 if auto else 110)
             if _budget_left(deadline) is not None and _budget_left(deadline) <= 1:
@@ -2423,7 +2616,7 @@ async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir
             try:
                 ready = await asyncio.wait_for(
                     _wait_confirm_ready(page, target, log, timeout=wait_timeout,
-                                        need_button=not auto),
+                                        need_button=not auto, job_state=job_state),
                     timeout=max(1.0, wait_timeout))
             except asyncio.TimeoutError:
                 shot = await capture_timeout(job_state)
@@ -2438,7 +2631,8 @@ async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir
                 log("验证已通过，开始%s" % ("等页面自动签到" if auto else "点签到"))
                 return await _drive_page(page, url, target, log, shot_dir, shots,
                                          navigate=False, deadline=deadline,
-                                         skip_first_wait_cf=True, state=job_state)
+                                         skip_first_wait_cf=True, state=job_state,
+                                         follow_return=follow_return)
             state, _ = await _turnstile_state(page)
             last_error = RuntimeError("Turnstile 没通过（状态 %s）" % state)
         except Exception as error:  # noqa: BLE001
@@ -2469,7 +2663,8 @@ async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir
     raise RuntimeError("原生模式都没过验证：%s" % (str(last_error)[:80] if last_error else ""))
 
 
-async def run_browser(url, target, proxy, log, shot_dir=None, state=None, refresh_url=None):
+async def run_browser(url, target, proxy, log, shot_dir=None, state=None, refresh_url=None,
+                      follow_return=None):
     """打开小程序页面 → 过 Turnstile → 点签到 → 回读结果。
 
     state 是 main.py 的任务 job，用于记录当前阶段和超时截图。
@@ -2511,7 +2706,7 @@ async def run_browser(url, target, proxy, log, shot_dir=None, state=None, refres
         async with async_playwright() as pw:
             return await _run_browser_session(
                 pw, chrome, display, headless, url, target, proxy_cfg, signed_proxy,
-                log, shot_dir, shots, state, refresh_url)
+                log, shot_dir, shots, state, refresh_url, follow_return)
     finally:
         if bridge is not None:
             try:
@@ -2521,7 +2716,8 @@ async def run_browser(url, target, proxy, log, shot_dir=None, state=None, refres
 
 
 async def _run_browser_session(pw, chrome, display, headless, url, target, proxy_cfg,
-                               signed_proxy, log, shot_dir, shots, state, refresh_url):
+                               signed_proxy, log, shot_dir, shots, state, refresh_url,
+                               follow_return=None):
     # --proxy-server 带不了账号密码，带认证的 HTTP 节点只能走 Playwright 的代理通道
     if display and not signed_proxy:
         native_deadline = time.monotonic() + CF_NATIVE_TIMEOUT
@@ -2531,7 +2727,7 @@ async def _run_browser_session(pw, chrome, display, headless, url, target, proxy
             result = await asyncio.wait_for(
                 _run_native(pw, chrome, display, url, target, proxy_cfg, log,
                             shot_dir, shots, deadline=native_deadline, job_state=state,
-                            refresh_url=refresh_url),
+                            refresh_url=refresh_url, follow_return=follow_return),
                 timeout=CF_NATIVE_TIMEOUT + 5)
             if result.get("ok"):
                 return result
@@ -2583,7 +2779,8 @@ async def _run_browser_session(pw, chrome, display, headless, url, target, proxy
     try:
         return await asyncio.wait_for(
             _drive_page(page, url, target, log, shot_dir, shots,
-                        deadline=fallback_deadline, state=state, refresh_url=refresh_url),
+                        deadline=fallback_deadline, state=state, refresh_url=refresh_url,
+                        follow_return=follow_return),
             timeout=CF_FALLBACK_TIMEOUT + 5)
     except (TimeoutError, asyncio.TimeoutError):
         await capture_timeout(state)
@@ -2663,8 +2860,11 @@ async def run_target(client, target, proxy=None, shot_dir=None, dry=False, log=N
             emit("刷新签名地址失败：%s" % type(error).__name__)
             return ""
 
+    async def follow_return(return_url):
+        return await _follow_return_url(client, target, return_url, emit)
+
     result = await run_browser(prepared["url"], target, proxy, emit, shot_dir=shot_dir,
-                               refresh_url=refresh)
+                               refresh_url=refresh, follow_return=follow_return)
     emit("完成：%s" % ("签到成功" if result["ok"] else "未命中成功关键词"))
     result.update({"steps": steps, "url": prepared["url"], "signed": prepared["signed"]})
     return result

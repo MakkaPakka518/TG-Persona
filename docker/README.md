@@ -31,7 +31,7 @@ PANEL_PASSWORD='至少六位' docker compose up -d
 默认镜像：`ghcr.io/makkapakka518/tg-persona:latest`。也可以指定版本：
 
 ```bash
-TG_PERSONA_IMAGE=ghcr.io/makkapakka518/tg-persona:1.49.2 docker compose up -d
+TG_PERSONA_IMAGE=ghcr.io/makkapakka518/tg-persona:1.50.0 docker compose up -d
 ```
 
 每次 `main` 有推送，GitHub Actions 会自动构建并推送 `amd64` / `arm64` 镜像，标签取当时的 `VERSION`，同时更新 `latest`；不需要手动打 tag。连续推送时，旧的构建会被新构建取消。
@@ -50,7 +50,7 @@ TG_PERSONA_IMAGE=ghcr.io/makkapakka518/tg-persona:1.49.2 docker compose up -d
 - 设置 → CF 验证环境：Playwright、Chrome、Xvfb、中文字体。
 - 设置 → 依赖/账号页：ddddocr 等可选 Python 包。
 
-`arm64` 能跑其他所有功能，但 Google 没有 Linux arm64 版 Chrome，面板会明确显示 MiniApp 签到「不支持」；`amd64` 可完整使用。
+`arm64` 和 `amd64` 都支持 MiniApp 签到：面板会按架构安装官方 Chrome（arm64 用 `google-chrome-stable_current_arm64.deb`），Playwright 的 `libatomic1` 也会一起补。
 
 ## 端口与反向代理
 

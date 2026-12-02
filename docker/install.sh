@@ -26,7 +26,7 @@ docker info >/dev/null 2>&1 || die "Docker 服务未运行：systemctl enable --
 
 ARCH="$(uname -m)"
 if [ "$ARCH" = "aarch64" ] || [ "$ARCH" = "arm64" ]; then
-  say "提示：当前是 arm64。Google 没有 Linux arm64 版 Chrome，MiniApp 签到会显示「不支持」；其他功能正常。"
+  say "提示：当前是 arm64，面板会安装 Chrome arm64 版；如果自检缺系统库，按面板提示补齐。"
 fi
 
 if docker inspect "$NAME" >/dev/null 2>&1; then

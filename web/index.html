@@ -2904,7 +2904,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <label>流程步骤（从上到下依次执行，长按左侧手柄拖动排序）</label>
           <div id="cfSteps" class="cf-steps"></div>
           <div class="flex" style="gap:8px;margin-top:8px"><button class="ghost" type="button" onclick="cfStepAddMenu()">＋ 添加步骤</button></div>
-          <div class="hint" id="cfStepHint">等人机验证=等 Turnstile 过；点击按钮=点页面上的那个按钮；等签到结果=盯成功关键词。不需要验证的站，把「等人机验证」删掉即可；月饼这类验证完自己签到的站，把「点击按钮」删掉即可。</div>
+          <div class="hint" id="cfStepHint">等人机验证=等 Turnstile 过；点击按钮=点页面上的那个按钮；等签到结果=盯页面上的成功关键词；回机器人=等验证接口返回 t.me 链接后，用当前账号给机器人发 /start 并等回执。不需要验证的站，把「等人机验证」删掉即可；月饼这类验证完自己签到的站，把「点击按钮」删掉即可。</div>
           <label class="check"><input type="checkbox" id="cfAuto"> 每天在窗口内自动签到</label>
           <div class="hint">窗口内随机一个时刻执行，同一天固定、重启不漂移；当天成功后不再重复，失败最多再试 1 次。结束要晚于开始，不支持跨天。</div>
           <div class="hint">支持直接带小程序地址的 webview 按钮，也支持「先点回调按钮、bot 再回一条新面板」的链式流程；纯文字回复或点了直接签到型的站仍用上面的「BOT 签到」。验证 token 一次性，失败请重跑一次，不要连点。</div>
@@ -6506,7 +6506,7 @@ function fillCfPreset(index){
 }
 // ---------- CF 签到流程步骤（长按手柄拖动排序，手感和自动化卡片一致） ----------
 var cfStepData=[];
-var CF_STEP_NAMES={wait_cf:'等人机验证',click:'点击按钮',wait_result:'等签到结果'};
+var CF_STEP_NAMES={wait_cf:'等人机验证',click:'点击按钮',wait_result:'等签到结果',follow_return_url:'回机器人'};
 function cfStepsOf(t){
   t=t||{};
   const list=Array.isArray(t.steps)?t.steps:[];
@@ -6526,7 +6526,8 @@ function cfStepsOf(t){
       const head=(cut<0?seg:seg.slice(0,cut)).trim();
       const arg=cut<0?'':seg.slice(cut+1).trim();
       const map={wait_cf:'wait_cf',wait:'wait_cf',cf:'wait_cf',verify:'wait_cf','等人机验证':'wait_cf','验证':'wait_cf',
-                 click:'click','点':'click','点击':'click',wait_result:'wait_result',result:'wait_result','等签到结果':'wait_result','等结果':'wait_result'};
+                 click:'click','点':'click','点击':'click',wait_result:'wait_result',result:'wait_result','等签到结果':'wait_result','等结果':'wait_result',
+                 follow_return_url:'follow_return_url','follow_return':'follow_return_url',return_url:'follow_return_url','回机器人':'follow_return_url','返回机器人':'follow_return_url'};
       const type=map[head];
       if(type==='click'){const text=arg||String(t.confirm||'');if(text)out.push({type:'click',text:text})}
       else if(type)out.push({type:type,text:''});
@@ -6552,7 +6553,7 @@ function renderCfSteps(){
     const head=document.createElement('div');head.className='cf-step-head';
     const no=document.createElement('b');no.className='cf-step-no';no.textContent=String(i+1);
     const sel=document.createElement('select');
-    ['wait_cf','click','wait_result'].forEach(key=>{
+    ['wait_cf','click','wait_result','follow_return_url'].forEach(key=>{
       const op=document.createElement('option');op.value=key;op.textContent=CF_STEP_NAMES[key];if(key===step.type)op.selected=true;sel.appendChild(op);
     });
     sel.addEventListener('change',()=>{step.type=sel.value;renderCfSteps()});
@@ -6576,7 +6577,7 @@ function cfStepAddMenu(){
   if(old){old.remove();return}
   if(cfStepData.length>=8){toast('最多 8 个步骤',1);return}
   const menu=document.createElement('div');menu.id='cfAddMenu';menu.className='cf-addmenu';
-  [['wait_cf','等人机验证'],['click','点击按钮'],['wait_result','等签到结果']].forEach(([type,label])=>{
+  [['wait_cf','等人机验证'],['click','点击按钮'],['wait_result','等签到结果'],['follow_return_url','回机器人']].forEach(([type,label])=>{
     const b=document.createElement('button');b.type='button';b.className='ghost';b.textContent=label;
     b.addEventListener('click',()=>{cfStepData.push({type:type,text:''});menu.remove();renderCfSteps()});
     menu.appendChild(b);
@@ -6642,7 +6643,7 @@ async function saveCfTarget(){
   const wasEditing=!!cfEditingId;
   if(!body.steps.length){toast('至少加一个步骤',1);return}
   if(body.steps.some(s=>s.type==='click'&&!String(s.text||'').trim())){toast('「点击按钮」这一步要填按钮文字',1);return}
-  if(!body.steps.some(s=>s.type==='wait_result')){toast('流程里缺「等签到结果」，加上才能判断成功',1);return}
+  if(!body.steps.some(s=>s.type==='wait_result'||s.type==='follow_return_url')){toast('流程里缺「等签到结果」或「回机器人」，加上才能判断成功',1);return}
   try{
     await api('/api/cf/targets',{method:'POST',body:JSON.stringify(body)});
     closeCfForm();toast(wasEditing?'已更新':'已添加');await loadCf();
@@ -6781,7 +6782,7 @@ function renderCfEnv(){
       cfEnvItem('Playwright（Python 包）',!!st.playwright,st.playwright_version?('版本 '+st.playwright_version):'未检测到'),
       cfEnvItem('Chrome 浏览器',chromeOk,
         chromeSupported?(st.chromium? (st.chromium_version||st.chromium) : '未检测到官方 Chrome，点「装 Chrome」')
-          :('当前 '+(st.arch||'arm64')+' 架构不支持：Google 没有发布 Linux 版 Chrome，MiniApp 签到不可用'),
+          :('当前 '+(st.arch||'未知')+' 架构不支持：MiniApp 签到只支持 amd64 / arm64'),
         chromeSupported?'':'不支持'),
       cfEnvItem('Xvfb 虚拟屏',!!st.xvfb,'没有时自动用无头模式，验证通过率会低一些'),
       cfEnvItem('中文字体',st.fonts!==false,'缺了页面中文会显示成方块，不影响签到判定')

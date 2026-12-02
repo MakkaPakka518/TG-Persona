@@ -15525,8 +15525,8 @@ async def cf_env_install(body: dict):
     if target not in ("playwright", "chromium", "xvfb", "fonts", "all"):
         raise HTTPException(400, "安装项不正确")
     if target in ("chromium", "all") and not cf_signin.chrome_supported():
-        raise HTTPException(400, "当前是 %s 架构，Google 没有发布 Linux 版 Chrome，"
-                                 "MiniApp 签到不支持；其他功能不受影响" % cf_signin.arch_name())
+        raise HTTPException(400, "当前是 %s 架构，MiniApp 签到只支持 amd64 / arm64；"
+                                 "其他功能不受影响" % cf_signin.arch_name())
     job = _cf_env_job()
     if job["running"]:
         raise HTTPException(409, "已经有一个安装任务在执行")

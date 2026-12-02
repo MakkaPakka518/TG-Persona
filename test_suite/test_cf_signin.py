@@ -285,23 +285,22 @@ class CfEnvProgressTests(unittest.TestCase):
         self.assertIsInstance(detail["chrome_official"], bool)
         self.assertIn(detail["arch"], ("amd64", "arm64"))
 
-    def test_arm64_reports_cf_signin_unsupported(self):
+    def test_arm64_reports_supported_but_missing_chrome(self):
         with patch.object(cf_signin, "arch_name", return_value="arm64"), \
              patch.object(cf_signin, "chrome_path", return_value=""), \
              patch.object(cf_signin, "playwright_ready", return_value=True):
             detail = cf_signin.env_detail()
-            self.assertFalse(detail["chrome_supported"])
+            self.assertTrue(detail["chrome_supported"])
             self.assertFalse(detail["ready"])
-            self.assertTrue(any("MiniApp 签到不支持" in item for item in detail["problems"]))
+            self.assertTrue(any("没有检测到官方 Chrome" in item for item in detail["problems"]))
+            self.assertFalse(any("只支持 amd64 / arm64" in item for item in detail["problems"]))
 
-    def test_arm64_chromium_install_is_rejected_without_apt(self):
-        runner = Mock(return_value=(True, 0))
-        with patch.object(cf_signin, "arch_name", return_value="arm64"), \
-             patch.object(cf_signin, "_run_step", runner):
-            result = cf_signin.install_env("chromium", lambda _msg: None)
-        self.assertFalse(result["ok"])
-        self.assertEqual(result["reason"], "arch_unsupported")
-        runner.assert_not_called()
+    def test_chrome_deb_url_by_arch(self):
+        with patch.object(cf_signin, "arch_name", return_value="amd64"):
+            self.assertEqual(cf_signin.chrome_deb_url(), cf_signin.CHROME_DEB_URL)
+        with patch.object(cf_signin, "arch_name", return_value="arm64"):
+            self.assertEqual(cf_signin.chrome_deb_url(), cf_signin.CHROME_DEB_URL_ARM64)
+            self.assertTrue(cf_signin.CHROME_DEB_URL_ARM64.endswith("_arm64.deb"))
 
     def test_official_chrome_ranks_first(self):
         self.assertIn("google-chrome-stable", cf_signin.CHROME_CANDIDATES[0])
@@ -1082,7 +1081,8 @@ class ClearanceTests(unittest.TestCase):
     def test_waits_before_clicking_confirm(self):
         source = Path('cf_signin.py').read_text(encoding='utf-8')
         self.assertIn('if not await _clearance_value(page):', source)
-        self.assertIn('await _wait_clearance(page, log, timeout=30)', source)
+        self.assertIn('await _wait_clearance(page, log, timeout=wait)', source)
+        self.assertIn('wait = 90 if target.get("_need_clearance") else 60', source)
 
 
 class NoFakePassTests(unittest.TestCase):
@@ -1266,6 +1266,70 @@ class FlowTests(unittest.TestCase):
         steps = cf_signin.parse_flow({'flow': '验证|点：立即签到|等结果'})
         self.assertEqual(steps, [('wait_cf', ''), ('click', '立即签到'), ('wait_result', '')])
 
+    def test_follow_return_url_step(self):
+        steps = cf_signin.parse_flow({'flow': 'wait_cf|click:完成验证|follow_return_url'})
+        self.assertEqual([name for name, _ in steps],
+                         ['wait_cf', 'click', 'follow_return_url'])
+        self.assertEqual(cf_signin.flow_text({'flow': 'follow_return_url'}), '回机器人')
+
+    def test_extract_return_url(self):
+        body = '{"ok":true,"return_url":"https://t.me/XGFree_bot?start=tv_abc123"}'
+        self.assertEqual(cf_signin._extract_return_url(body),
+                         'https://t.me/XGFree_bot?start=tv_abc123')
+        self.assertEqual(cf_signin._return_target(
+            'https://t.me/XGFree_bot?start=tv_abc123'), ('@XGFree_bot', 'tv_abc123'))
+
+    def test_follow_return_step_calls_telegram(self):
+        import asyncio
+        called = []
+
+        async def follow(url):
+            called.append(url)
+            return '签到成功'
+
+        async def go():
+            return await cf_signin._step_follow_return_url(
+                {'return_url': 'https://t.me/XGFree_bot?start=tv_abc123'},
+                follow, {'success_kw': '签到成功'}, lambda _msg: None)
+
+        self.assertEqual(asyncio.run(go()), '签到成功')
+        self.assertEqual(called, ['https://t.me/XGFree_bot?start=tv_abc123'])
+
+    def test_follow_return_sends_start_and_reads_new_reply(self):
+        import asyncio
+
+        class Msg:
+            def __init__(self, mid, text, out=False):
+                self.id, self.raw_text, self.out = mid, text, out
+
+        class FakeClient:
+            def __init__(self):
+                self.sent = []
+                self.polls = 0
+
+            async def get_entity(self, name):
+                self.entity = name
+                return name
+
+            async def get_messages(self, entity, limit=10):
+                self.polls += 1
+                if self.polls == 1:
+                    return [Msg(1, '旧消息')]
+                return [Msg(2, '✅ 签到成功，明天再来')]
+
+            async def send_message(self, entity, text):
+                self.sent.append((entity, text))
+
+        client = FakeClient()
+        target = {'bot': '@XGFree_bot', 'success_kw': '签到成功'}
+        with patch.object(cf_signin.asyncio, 'sleep', AsyncMock()):
+            text = asyncio.run(cf_signin._follow_return_url(
+                client, target, 'https://t.me/XGFree_bot?start=tv_abc123',
+                lambda _msg: None))
+        self.assertEqual(client.entity, '@XGFree_bot')
+        self.assertEqual(client.sent, [('@XGFree_bot', '/start tv_abc123')])
+        self.assertIn('签到成功', text)
+
     def test_flow_text_is_readable(self):
         self.assertEqual(cf_signin.flow_text(cf_signin.PRESETS[1]['target']),
                          '点「签到」 → 等人机验证 → 等签到结果')
@@ -1283,6 +1347,14 @@ class StepListTests(unittest.TestCase):
             {'type': 'wait_cf'}, {'type': 'wait_result'}]})
         self.assertEqual([s['type'] for s in row['steps']], ['wait_cf', 'wait_result'])
         self.assertEqual(row['flow'], 'wait_cf|wait_result')
+
+    def test_follow_return_step_round_trips(self):
+        row = cf_signin.normalize_target({'bot': '@XGFree_bot', 'steps': [
+            {'type': 'wait_cf'}, {'type': 'click', 'text': '完成验证'},
+            {'type': 'follow_return_url'}]})
+        self.assertEqual([s['type'] for s in row['steps']],
+                         ['wait_cf', 'click', 'follow_return_url'])
+        self.assertEqual(row['flow'], 'wait_cf|click:完成验证|follow_return_url')
 
     def test_order_is_kept(self):
         row = cf_signin.normalize_target({'bot': '@Bocchi_the_Roc_bot', 'steps': [
@@ -1313,7 +1385,8 @@ class StepListTests(unittest.TestCase):
     def test_presets_have_steps(self):
         for item in cf_signin.PRESETS:
             self.assertTrue(item['target'].get('steps'), item['key'])
-            self.assertTrue(item['target']['steps'][-1]['type'] == 'wait_result', item['key'])
+            self.assertIn(item['target']['steps'][-1]['type'],
+                          ('wait_result', 'follow_return_url'), item['key'])
 
 
 class ButtonChainTests(unittest.TestCase):
@@ -1345,7 +1418,9 @@ class ButtonChainTests(unittest.TestCase):
         self.assertEqual(target['name'], '常温西瓜')
         self.assertEqual(target['bot'], '@XGFree_bot')
         self.assertEqual(target['btn_chain'], '签到 > 开始验证')
-        self.assertEqual([s['type'] for s in target['steps']], ['wait_cf', 'wait_result'])
+        self.assertEqual([s['type'] for s in target['steps']],
+                         ['wait_cf', 'click', 'follow_return_url'])
+        self.assertEqual(target['steps'][1]['text'], '完成验证')
 
     def test_click_chain_uses_new_panel_button(self):
         import asyncio
