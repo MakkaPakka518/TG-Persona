@@ -73,6 +73,7 @@ def probe():
         check('ab12' not in (response.text or ''), '登录响应不回显验证码')
         check('secure' not in response.headers['set-cookie'].lower(), '不可信XFP不能伪造HTTPS')
         check(client.get('/api/settings').status_code == 200, '有效会话可访问API')
+        check(client.get('/api/settings').json().get('ui_dock') == 'float', '默认底部导航为浮岛')
         check(client.post('/api/settings',json={'ui_dock':'float'}).status_code == 200, '底部导航可切换为浮岛')
         check(client.get('/api/settings').json().get('ui_dock') == 'float', '底部导航选择已写入设置')
         check(client.post('/api/settings',json={'ui_dock':'bogus'}).status_code == 400, '非法底部导航值被拒绝')

@@ -8,7 +8,7 @@
 (function(){try{var L=localStorage;if(L.getItem('tgp_theme_v2')!=='1'){var old=L.getItem('tgp_theme_color');if(!old||old==='forest'){L.setItem('tgp_theme_color','daynight');L.setItem('tgp_theme','dark')}L.setItem('tgp_theme_v2','1')}var t=L.getItem('tgp_theme');if(t!=='light'&&t!=='dark')t='dark';var c=L.getItem('tgp_theme_color');var B={forest:['#f3f2e9','#0b211e'],paper:['#f6f4f0','#121210'],capsule:['#f2ecdc','#0a0d1c'],daynight:['#f1efea','#08080c']};if(!B[c])c='daynight';var bg=B[c][t==='light'?0:1];document.documentElement.dataset.theme=t;document.documentElement.dataset.palette=c;document.documentElement.style.colorScheme=t;document.documentElement.style.backgroundColor=bg;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',bg)}catch(e){}})();
 </script>
 <script>try{var _c=localStorage.getItem('tgp_component');document.documentElement.dataset.component=(_c==='focus'||_c==='sketch')?_c:'pixel'}catch(e){}</script>
-<script>try{var _d=localStorage.getItem('tgp_dock');document.documentElement.dataset.dock=(_d==='compact'||_d==='float'||_d==='hover')?_d:'classic'}catch(e){document.documentElement.dataset.dock='classic'}</script>
+<script>(function(){try{var L=localStorage,d=L.getItem('tgp_dock'),v=L.getItem('tgp_dock_v');if(v!=='1'){d='float';L.setItem('tgp_dock',d);L.setItem('tgp_dock_v','1')}document.documentElement.dataset.dock=(d==='compact'||d==='float'||d==='hover')?d:'float'}catch(e){document.documentElement.dataset.dock='float'}})();</script>
 <title>TG Persona · 人形分身面板</title>
 <style>
 :root{
@@ -11121,7 +11121,7 @@ const UI_DOCKS=Object.freeze({
   compact:{name:'简约'},
   float:{name:'浮岛'}
 });
-function normalizeDockName(v){return UI_DOCKS[v]?v:'classic'}
+function normalizeDockName(v){return UI_DOCKS[v]?v:'float'}
 function currentDockName(){return normalizeDockName(document.documentElement.dataset.dock)}
 function applyDock(value,persist){
   const d=normalizeDockName(value);
@@ -14438,7 +14438,7 @@ async function bootstrap(){
   applyTheme((localStorage.getItem('tgp_theme'))||'dark');
   applyThemeColor((localStorage.getItem('tgp_theme_color'))||'daynight',false);
   applyComponent(localStorage.getItem('tgp_component')||'pixel',false);
-  applyDock(localStorage.getItem('tgp_dock')||'classic',false);
+  applyDock(localStorage.getItem('tgp_dock')||'float',false);
   mountAiBotAvatars();refreshAiBotState();
   if(aiBotTimer)clearInterval(aiBotTimer);
   aiBotTimer=setInterval(refreshAiBotState,15000);
