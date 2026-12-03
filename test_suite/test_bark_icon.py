@@ -14,7 +14,7 @@ class BarkIconTests(unittest.IsolatedAsyncioTestCase):
     def tearDown(self):
         self.b['conn'].close()
 
-    def request(self, host='tg.778477.xyz', scheme='http', forwarded_host='', forwarded_proto='',
+    def request(self, host='tg.example.com', scheme='http', forwarded_host='', forwarded_proto='',
                 peer='127.0.0.1', path='/', origin='', referer='', cf_visitor=''):
         headers = {'host': host}
         if forwarded_host:
@@ -32,8 +32,8 @@ class BarkIconTests(unittest.IsolatedAsyncioTestCase):
 
     def test_host_normalization_accepts_domains_and_ports(self):
         n = self.b['_normalize_public_host']
-        for value, expected in (('tg.778477.xyz', 'tg.778477.xyz'),
-                                ('TG.778477.xyz:443', 'tg.778477.xyz:443'),
+        for value, expected in (('tg.example.com', 'tg.example.com'),
+                                ('TG.example.com:443', 'tg.example.com:443'),
                                 ('1.2.3.4:8090', '1.2.3.4:8090'),
                                 ('[2001:db8::1]:8443', '[2001:db8::1]:8443')):
             with self.subTest(value=value):
@@ -44,36 +44,36 @@ class BarkIconTests(unittest.IsolatedAsyncioTestCase):
 
     def test_forwarded_headers_are_used_only_from_trusted_proxy(self):
         b = self.b
-        self.assertEqual(b['_public_base_from_request'](self.request(forwarded_host='tg.778477.xyz', forwarded_proto='https')),
-                         'https://tg.778477.xyz')
+        self.assertEqual(b['_public_base_from_request'](self.request(forwarded_host='tg.example.com', forwarded_proto='https')),
+                         'https://tg.example.com')
         self.b['_trusted_ip'] = lambda host: False
         self.assertEqual(b['_public_base_from_request'](self.request(peer='203.0.113.9', forwarded_host='evil.example', forwarded_proto='https')),
-                         'http://tg.778477.xyz')
+                         'http://tg.example.com')
         # 回环对端（本机反代 / cloudflared）即使没配 TRUSTED_PROXIES 也信任转发协议
         self.assertEqual(b['_public_base_from_request'](self.request(forwarded_proto='https')),
-                         'https://tg.778477.xyz')
+                         'https://tg.example.com')
 
     def test_origin_header_wins_over_rewritten_host(self):
         b = self.b
         # Cloudflare Tunnel 回源时 Host 可能是源站主机名，Origin 才是用户实际访问的域名
-        req = self.request(host='luv.778477.xyz:8090', origin='https://tg.778477.xyz')
-        self.assertEqual(b['_public_base_from_request'](req), 'https://tg.778477.xyz')
-        req = self.request(host='luv.778477.xyz:8090', referer='https://tg.778477.xyz/index.html')
-        self.assertEqual(b['_public_base_from_request'](req), 'https://tg.778477.xyz')
+        req = self.request(host='luv.example.com:8090', origin='https://tg.example.com')
+        self.assertEqual(b['_public_base_from_request'](req), 'https://tg.example.com')
+        req = self.request(host='luv.example.com:8090', referer='https://tg.example.com/index.html')
+        self.assertEqual(b['_public_base_from_request'](req), 'https://tg.example.com')
         # 非可信对端不采信 Origin
         b['_trusted_ip'] = lambda host: False
         req = self.request(peer='203.0.113.9', origin='https://evil.example')
-        self.assertEqual(b['_public_base_from_request'](req), 'http://tg.778477.xyz')
+        self.assertEqual(b['_public_base_from_request'](req), 'http://tg.example.com')
 
     def test_cf_visitor_scheme_marks_https(self):
-        req = self.request(host='tg.778477.xyz', cf_visitor='{"scheme":"https"}')
-        self.assertEqual(self.b['_public_base_from_request'](req), 'https://tg.778477.xyz')
+        req = self.request(host='tg.example.com', cf_visitor='{"scheme":"https"}')
+        self.assertEqual(self.b['_public_base_from_request'](req), 'https://tg.example.com')
 
     def test_http_request_cannot_downgrade_recorded_https(self):
         b = self.b
-        b['set_setting']('panel_public_base', 'https://tg.778477.xyz')
-        b['remember_public_base'](self.request(host='luv.778477.xyz:8090'))
-        self.assertEqual(b['get_setting']('panel_public_base'), 'https://tg.778477.xyz')
+        b['set_setting']('panel_public_base', 'https://tg.example.com')
+        b['remember_public_base'](self.request(host='luv.example.com:8090'))
+        self.assertEqual(b['get_setting']('panel_public_base'), 'https://tg.example.com')
 
     def test_private_host_is_ignored(self):
         self.assertEqual(self.b['_public_base_from_request'](self.request(host='192.168.1.8:8090')), '')
@@ -81,10 +81,10 @@ class BarkIconTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_remember_base_and_bark_icon(self):
         b = self.b
-        req = self.request(forwarded_host='tg.778477.xyz', forwarded_proto='https')
+        req = self.request(forwarded_host='tg.example.com', forwarded_proto='https')
         b['remember_public_base'](req)
-        self.assertEqual(b['get_setting']('panel_public_base'), 'https://tg.778477.xyz')
-        self.assertEqual(b['bark_icon_url'](), 'https://tg.778477.xyz/icon-192.png')
+        self.assertEqual(b['get_setting']('panel_public_base'), 'https://tg.example.com')
+        self.assertEqual(b['bark_icon_url'](), 'https://tg.example.com/icon-192.png')
 
     def test_send_notify_source_passes_icon_param(self):
         from pathlib import Path
