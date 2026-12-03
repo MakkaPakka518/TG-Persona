@@ -9,7 +9,7 @@
   <sub>一个页面让你了解 TG Persona</sub>
 </p>
 
-![version](https://img.shields.io/badge/version-v2.8.15-blue) ![python](https://img.shields.io/badge/python-3.11-blue) ![docker](https://img.shields.io/badge/docker-supported-blue) ![license](https://img.shields.io/badge/license-AGPL--3.0-blue)
+![version](https://img.shields.io/badge/version-v2.8.16-blue) ![python](https://img.shields.io/badge/python-3.11-blue) ![docker](https://img.shields.io/badge/docker-supported-blue) ![license](https://img.shields.io/badge/license-AGPL--3.0-blue)
 
 [一键部署](#deploy) · [使用流程](#usage) · [常见问题](#faq) · [许可证](#license) · [更新日志](CHANGELOG.md)
 

@@ -153,7 +153,7 @@ class AssistantTests(unittest.TestCase):
         knowledge=project_knowledge()
         self.assertIn('# TG Persona 项目知识库（AI 版）', knowledge)
         self.assertIn('1.1 面板中文名与代码对象对照',knowledge)
-        for label in ('服务器管理','问问 AI','AI 助手 · 生成/试跑','系统与更新'):
+        for label in ('服务器管理','不懂就问我','AI 助手 · 生成/试跑','系统与更新'):
             self.assertIn(label,knowledge)
         response=self.draft();self.assertEqual(response.status_code,200,response.text)
         prompt=self.requests[0][1]

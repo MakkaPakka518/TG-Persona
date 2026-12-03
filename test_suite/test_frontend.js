@@ -3148,14 +3148,15 @@ async function test(name,fn){
     assert(js.includes('const atBottom=log.scrollHeight-log.scrollTop-log.clientHeight<24'),'CF 运行日志要先判断是否在底部');
     assert(js.includes('if(first||atBottom)log.scrollTop=log.scrollHeight'),'只有原本在底部才跟随新步骤');
   });
-  await test('问问AI设置写清三种工作方式的内存与磁盘占用',async()=>{
+  await test('不懂就问我设置写清三种工作方式的内存与磁盘占用',async()=>{
+    assert(html.includes('<b>不懂就问我</b>')&&html.includes('data-mset-title="不懂就问我"'),'设置入口使用「不懂就问我」并与其他入口等长');
     assert(html.includes('复用面板进程，额外内存约 0'),'问答要说明不额外占内存');
     assert(html.includes('额外内存 &lt;10MB')&&html.includes('2–5MB'),'巡检要写内存与依赖磁盘');
     assert(html.includes('实测常驻约 500MB')&&html.includes('2GB 磁盘'),'代维要写 opencode 实测占用和建议预留');
     assert(html.includes('最长 8 份')||html.includes('最多 8 份'),'会话快照要说明上限');
     assert(html.includes('data-ops-mode="plus" onclick="opsSetMode(\'plus\')">巡检')&&html.includes('data-ops-mode="pro" onclick="opsSetMode(\'pro\')">代维'),'用户可见模式名不能叫 Plus/Pro');
     assert(!html.includes('>Plus<')&&!html.includes('>Pro<'),'按钮上不能出现套餐式英文名');
-    assert(html.includes('<dialog class="ops-modal"')&&html.includes('aria-label="关闭问问 AI"'),'问问AI要用真正的顶层 dialog 并有关闭按钮');
+    assert(html.includes('<dialog class="ops-modal"')&&html.includes('aria-label="关闭不懂就问我"'),'问问AI要用真正的顶层 dialog 并有关闭按钮');
     assert(html.includes('<details class="ops-pro" id="opsProBox">')&&!html.includes('id="opsProBox" open'),'opencode 设置要默认折叠');
     assert(html.includes('showModal()')&&html.includes('ops-lock')&&html.includes('overscroll-behavior:contain'),'弹窗要锁背景并隔离滚动');
     assert(html.includes('巡检依赖未安装')&&html.includes('代维未连接 opencode'),'未装依赖/未连接时点击要给出提示');
@@ -3276,7 +3277,7 @@ async function test(name,fn){
   });
   await test('API 与用量支持独立 AI 出口 IP',async()=>{
     assert(html.includes('id="aiProxyNode"')&&html.includes('saveAIProxy('),'API 与用量要有 AI 出口选择器');
-    assert(html.includes('AI 水群、问问 AI')&&html.includes('NAS'),'说明要覆盖 NAS 和所有 AI 场景');
+    assert(html.includes('AI 水群、不懂就问我')&&html.includes('NAS'),'说明要覆盖 NAS 和所有 AI 场景');
     assert(html.includes("'/api/proxy/ai'"),'AI 出口保存要调专用接口');
     const main=fs.readFileSync(path.join(__dirname,'../main.py'),'utf8');
     assert(main.includes('@app.post("/api/proxy/ai")')&&main.includes('def ai_egress_url()'),'后端要有 AI 出口设置与解析');

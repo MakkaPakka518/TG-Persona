@@ -1573,7 +1573,7 @@ html[data-palette="capsule"][data-theme="dark"]{--brand-tile:#ffbd66;--brand-ink
 }
 html[data-theme="dark"] #mAutoHub .mset-val.ok{background:transparent;color:var(--dim);padding:0;font-weight:500}
 html[data-theme="dark"] #mAutoHub .mset-val.ok::before{width:5px;height:5px;background:var(--ok);opacity:.7}
-/* 问问AI：原生 dialog 顶层弹窗，背景不可滚动 */
+/* 不懂就问我：原生 dialog 顶层弹窗，背景不可滚动 */
 .ops-modal{position:fixed;inset:0;z-index:12000;width:100%;height:100vh;height:100dvh;max-width:none;max-height:none;margin:0;padding:18px;border:0;background:transparent;color:inherit;overflow:hidden;overscroll-behavior:contain;display:none;align-items:center;justify-content:center}
 .ops-modal[open]{display:flex}
 .ops-modal::backdrop{background:rgba(4,6,12,.62);backdrop-filter:blur(8px)}
@@ -4134,7 +4134,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       <div class="mset-group"><div class="mset-label">账号与 AI</div><div class="mset-list">
         <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="acctHubCard" data-mset-title="账号与行为"><span class="mset-ico"><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></span><span class="mset-copy"><b>账号与行为</b></span><span class="mset-val" id="msetAccountVal">—</span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
         <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="apiHubCard" data-mset-title="API 与用量"><span class="mset-ico"><svg viewBox="0 0 24 24"><path d="M12 3a4 4 0 0 0-4 4v1a4 4 0 0 0-3 6v1a4 4 0 0 0 4 4h6a4 4 0 0 0 4-4v-1a4 4 0 0 0-3-6V7a4 4 0 0 0-4-4zM9 12h6M12 9v6"/></svg></span><span class="mset-copy"><b>API 与用量</b></span><span class="mset-val" id="msetApiVal">—</span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
-        <button class="mset-row mset-ai-row" type="button" onclick="openOpsAi()" data-mset-target="opsAiCard" data-mset-title="问问 AI"><span class="mset-ico"><svg viewBox="0 0 24 24"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/><path d="M8 9h8M8 13h5"/></svg></span><span class="mset-copy"><b>问问 AI</b><span class="mset-sub">排障 · 任务优化 · VPS 体检</span></span><span class="mset-val" id="msetOpsVal">问答</span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button class="mset-row mset-ai-row" type="button" onclick="openOpsAi()" data-mset-target="opsAiCard" data-mset-title="不懂就问我"><span class="mset-ico"><svg viewBox="0 0 24 24"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/><path d="M8 9h8M8 13h5"/></svg></span><span class="mset-copy"><b>不懂就问我</b><span class="mset-sub">排障 · 任务优化 · VPS 体检</span></span><span class="mset-val" id="msetOpsVal">问答</span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
         <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="learnHubCard" data-mset-title="AI学习拓展"><span class="mset-ico"><svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20M4 19.5V5a2 2 0 0 1 2-2h14v14H6.5A2.5 2.5 0 0 0 4 19.5zM8 7h8M8 11h6"/></svg></span><span class="mset-copy"><b>AI学习拓展</b></span><span class="mset-val" id="msetLearnVal"></span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
       </div></div>
       <div class="mset-group"><div class="mset-label">网络与环境</div><div class="mset-list">
@@ -4733,7 +4733,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       <div class="fold sub-fold" id="aiProxyFold">
         <h3 class="fold-h" onclick="foldToggle(this);loadProxy()"><span class="lbl"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.4 4 5.6 4 9s-1.4 6.6-4 9c-2.6-2.4-4-5.6-4-9s1.4-6.6 4-9"/></svg>AI 出口 IP</span><span class="cnt" id="aiProxyBadge">本机直连</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
         <div class="fold-b">
-          <div class="hint">所有 AI API 请求都走这里：AI 水群、问问 AI、AI 助手、签到识别、学习和画像。NAS 或当前 VPS 出口不被 AI 服务接受时，给 AI 单独选一个可用节点；Telegram、Emby 和签到浏览器不受影响。</div>
+          <div class="hint">所有 AI API 请求都走这里：AI 水群、不懂就问我、AI 助手、签到识别、学习和画像。NAS 或当前 VPS 出口不被 AI 服务接受时，给 AI 单独选一个可用节点；Telegram、Emby 和签到浏览器不受影响。</div>
           <label for="aiProxyNode">AI 请求出口</label>
           <select id="aiProxyNode" onchange="saveAIProxy(this.value)"></select>
           <div class="hint" id="aiProxyHint">默认本机直连（沿用升级前行为）。选「跟随当前出口」会跟上面的全局出口；指定节点则只给 AI 请求使用。</div>
@@ -4778,7 +4778,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       </div>
     </div>
     <div class="card fold" id="opsAiCard">
-      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/><path d="M8 9h8M8 13h5"/></svg>问问 AI</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/><path d="M8 9h8M8 13h5"/></svg>不懂就问我</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
         <div class="hint">像 Agent 一样对话：问更新后为什么掉 TG 登录、某个任务为什么失败、VPS 内存/虚拟内存怎么设。问答只读诊断，不装大依赖；巡检按需装 psutil 后可执行只读命令；代维连接你 VPS 上已有的 opencode。</div>
         <div class="ops-res" aria-label="三种工作方式的大致资源占用">
@@ -4787,7 +4787,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <div class="ops-res-row"><b>代维</b><span>面板额外占用约 0；opencode 是独立进程，实测常驻约 500MB 内存，安装包约 205MB。<em>数据目录起步几十 MB，长期对话/快照会持续增长（实测可达 2GB+）；建议至少预留 2GB 内存和 2GB 磁盘。</em></span></div>
         </div>
         <div class="flex" style="margin-top:12px;flex-wrap:wrap">
-          <button class="btn" type="button" onclick="openOpsAi()">打开问问 AI</button>
+          <button class="btn" type="button" onclick="openOpsAi()">打开不懂就问我</button>
           <button class="ghost" type="button" onclick="exportDiagnostics()">导出诊断日志</button>
           <button class="ghost" type="button" onclick="loadDiagnosticTail()">看最近日志</button>
         </div>
@@ -15671,13 +15671,13 @@ function kaHudSync(live){
   <div class="ops-shell">
     <div class="ops-head">
       <div class="ops-head-copy">
-        <div class="ops-title" id="opsAiTitle">问问 AI <span class="ops-badge" id="opsModeBadge">问答</span></div>
+        <div class="ops-title" id="opsAiTitle">不懂就问我 <span class="ops-badge" id="opsModeBadge">问答</span></div>
         <div class="ops-sub" id="opsHeadSub">只读诊断 · 不安装依赖</div>
       </div>
       <div class="ops-spacer"></div>
       <button class="ops-iconbtn" type="button" title="新对话" aria-label="新对话" onclick="opsNewChat()">＋</button>
       <button class="ops-iconbtn" type="button" title="导出诊断日志" aria-label="导出诊断日志" onclick="exportDiagnostics()">⇩</button>
-      <button class="ops-iconbtn ops-close" type="button" title="关闭" aria-label="关闭问问 AI" onclick="closeOpsAi()">×</button>
+      <button class="ops-iconbtn ops-close" type="button" title="关闭" aria-label="关闭不懂就问我" onclick="closeOpsAi()">×</button>
     </div>
     <div class="ops-modes">
       <button class="ops-mode on" type="button" data-ops-mode="base" onclick="opsSetMode('base')">问答</button>
