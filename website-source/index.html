@@ -1,0 +1,1762 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#07070b">
+<title>TG Persona — 你的 Telegram 自己会来事。</title>
+<meta name="description" content="TG Persona 是登录你自己 Telegram 账号的人形分身：AI 水群、自动签到、抢注、抢红包与观看保号，全部在一个 Web 面板里。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'%3E%3Crect width='96' height='96' rx='24' fill='%237c6bff'/%3E%3Crect x='12' y='17' width='72' height='50' rx='20' fill='white'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://miaoda.feishu.cn">
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Sora:wght@400;500;600;700;800&family=Noto+Sans+SC:wght@300;400;500;600;700;900&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* =========================================================
+   TG Persona — landing page
+   Single-file HTML. All visuals are rendered with CSS / SVG.
+   ========================================================= */
+
+:root{
+  --bg:#07070b;
+  --bg-soft:#0a0a10;
+  --panel:#0d0d15;
+  --panel-2:#11111b;
+  --panel-3:#151522;
+  --line:rgba(255,255,255,.085);
+  --line-strong:rgba(255,255,255,.15);
+  --text:#f2f0f8;
+  --muted:#9896aa;
+  --dim:#696778;
+  --violet:#8d7bff;
+  --violet-2:#c6bbff;
+  --violet-3:#6d5be8;
+  --violet-soft:rgba(141,123,255,.12);
+  --lime:#c9ff72;
+  --green:#7de2a7;
+  --green-soft:rgba(125,226,167,.11);
+  --amber:#ffc76a;
+  --red:#ff6d7a;
+  --red-soft:rgba(255,109,122,.12);
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;
+  --sans:"Sora","Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
+  --max:1160px;
+  --radius:18px;
+}
+
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--text);
+  font-family:var(--sans);
+  -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;
+  overflow-x:hidden;
+}
+body::before{
+  content:"";
+  position:fixed;
+  inset:0;
+  z-index:-1;
+  pointer-events:none;
+  background:
+    radial-gradient(ellipse 75% 48% at 50% -12%,rgba(117,94,255,.18),transparent 62%),
+    radial-gradient(ellipse 36% 30% at 88% 24%,rgba(96,64,210,.08),transparent 70%),
+    radial-gradient(ellipse 40% 30% at 6% 51%,rgba(70,52,160,.07),transparent 72%);
+}
+::selection{background:rgba(141,123,255,.35);color:#fff}
+a{color:inherit;text-decoration:none}
+button{font:inherit;color:inherit}
+img,svg{display:block}
+button,a{-webkit-tap-highlight-color:transparent}
+a:focus-visible,button:focus-visible{outline:2px solid var(--violet-2);outline-offset:3px}
+
+.container{width:min(var(--max),calc(100% - 48px));margin:0 auto}
+.mono{font-family:var(--mono)}
+.skip{
+  position:fixed;left:16px;top:-64px;z-index:200;
+  background:var(--violet-2);color:#0b0814;padding:10px 16px;border-radius:10px;
+  font-size:13px;font-weight:700;transition:top .2s;
+}
+.skip:focus{top:12px}
+
+/* ---------- header ---------- */
+.site-header{
+  position:sticky;top:0;z-index:80;
+  border-bottom:1px solid transparent;
+  background:rgba(7,7,11,.72);
+  -webkit-backdrop-filter:blur(18px) saturate(140%);
+  backdrop-filter:blur(18px) saturate(140%);
+  transition:border-color .25s,background .25s;
+}
+.site-header.scrolled{border-color:var(--line);background:rgba(7,7,11,.9)}
+.header-inner{height:68px;display:flex;align-items:center;gap:22px}
+.brand{display:flex;align-items:center;gap:10px;flex:none}
+.brand-mark{width:31px;height:31px;border-radius:9px;box-shadow:0 0 0 1px rgba(255,255,255,.09),0 8px 24px -12px rgba(141,123,255,.75)}
+.brand-word{display:flex;align-items:baseline;gap:8px;white-space:nowrap}
+.brand-name{font-size:13.5px;font-weight:700;letter-spacing:.13em}
+.brand-slash{font-size:10px;color:var(--dim);letter-spacing:.08em}
+.brand-sub{font-size:10.5px;color:var(--muted);letter-spacing:.05em}
+.nav{display:flex;align-items:center;gap:28px;margin:0 auto}
+.nav a{font-size:12.5px;color:var(--muted);transition:color .18s}
+.nav a:hover{color:var(--text)}
+.header-actions{display:flex;align-items:center;gap:10px;flex:none}
+.version-pill{
+  display:inline-flex;align-items:center;gap:7px;height:31px;padding:0 11px;
+  border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.025);
+  color:var(--muted);font-family:var(--mono);font-size:10.5px;
+}
+.version-pill i{width:5px;height:5px;border-radius:50%;background:var(--green);box-shadow:0 0 0 4px rgba(125,226,167,.1)}
+.header-github{
+  display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 13px;
+  border:1px solid var(--line-strong);border-radius:9px;background:rgba(255,255,255,.02);
+  font-size:12px;transition:border-color .2s,background .2s,transform .2s;
+}
+.header-github:hover{border-color:rgba(198,187,255,.45);background:rgba(141,123,255,.08);transform:translateY(-1px)}
+.header-github svg{width:14px;height:14px;fill:currentColor}
+.menu-btn{
+  display:none;width:38px;height:38px;border:1px solid var(--line);border-radius:10px;
+  background:transparent;align-items:center;justify-content:center;cursor:pointer;
+}
+.menu-btn span{position:relative;width:15px;height:1px;background:var(--text);transition:transform .2s}
+.menu-btn span::before,.menu-btn span::after{content:"";position:absolute;left:0;width:15px;height:1px;background:var(--text);transition:transform .2s}
+.menu-btn span::before{top:-5px}.menu-btn span::after{top:5px}
+.menu-btn[aria-expanded="true"] span{background:transparent}
+.menu-btn[aria-expanded="true"] span::before{transform:translateY(5px) rotate(45deg)}
+.menu-btn[aria-expanded="true"] span::after{transform:translateY(-5px) rotate(-45deg)}
+
+/* ---------- hero ---------- */
+.hero{position:relative;padding:88px 0 108px;overflow:hidden}
+.hero::before{
+  content:"";position:absolute;left:50%;top:-220px;width:920px;height:720px;transform:translateX(-50%);
+  background:radial-gradient(ellipse,rgba(113,91,245,.18),transparent 66%);
+  pointer-events:none;filter:blur(8px);
+}
+.hero::after{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background-image:linear-gradient(rgba(255,255,255,.022) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.022) 1px,transparent 1px);
+  background-size:70px 70px;
+  mask-image:linear-gradient(to bottom,transparent 0,rgba(0,0,0,.8) 20%,transparent 82%);
+  -webkit-mask-image:linear-gradient(to bottom,transparent 0,rgba(0,0,0,.8) 20%,transparent 82%);
+  opacity:.55;
+}
+.hero .container{position:relative;z-index:2}
+.hero-center{text-align:center;max-width:960px;margin:0 auto}
+.hero-badge{
+  display:inline-flex;align-items:center;gap:8px;padding:7px 12px 7px 10px;
+  border:1px solid rgba(141,123,255,.28);border-radius:999px;background:rgba(141,123,255,.07);
+  color:#c9c0ff;font-family:var(--mono);font-size:10.5px;letter-spacing:.02em;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.04);
+}
+.hero-badge .live-dot{width:5px;height:5px;border-radius:50%;background:var(--green);box-shadow:0 0 0 4px rgba(125,226,167,.1);animation:pulseDot 2.4s infinite}
+.hero-badge .sep{width:1px;height:10px;background:rgba(198,187,255,.25)}
+.hero-badge b{font-weight:500;color:#eeeaff}
+.eyebrow{
+  margin:30px 0 13px;color:#a99cff;font-family:var(--mono);font-size:10.5px;
+  letter-spacing:.24em;text-transform:uppercase;
+}
+.hero h1{
+  margin:0;font-size:clamp(54px,7.9vw,92px);line-height:1.03;letter-spacing:-.055em;font-weight:700;
+  text-wrap:balance;
+}
+.hero h1 .line{display:block}
+.hero h1 .grad{
+  background:linear-gradient(100deg,#f1eeff 2%,#c9beff 32%,#8d7bff 72%,#735fe8 100%);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+}
+.hero-sub{
+  width:min(650px,100%);margin:27px auto 0;color:var(--muted);font-size:15.5px;line-height:1.95;
+  letter-spacing:.005em;text-wrap:pretty;
+}
+.hero-cta{display:flex;align-items:center;justify-content:center;gap:11px;margin-top:31px;flex-wrap:wrap}
+.install-switch{
+  width:min(760px,100%);margin:31px auto 0;display:flex;align-items:center;gap:6px;
+}
+.install-switch button{
+  height:29px;padding:0 11px;border:1px solid var(--line);border-radius:7px;
+  background:rgba(255,255,255,.018);color:var(--dim);font-family:var(--mono);font-size:9px;
+  letter-spacing:.04em;cursor:pointer;transition:color .18s,border-color .18s,background .18s;
+}
+.install-switch button:hover{color:#d9d3ee;border-color:rgba(198,187,255,.28)}
+.install-switch button.active{color:#f0ecff;border-color:rgba(141,123,255,.42);background:rgba(141,123,255,.13)}
+.install-switch .note{margin-left:auto;color:#5f5b70;font-family:var(--mono);font-size:8.5px;letter-spacing:.02em}
+.install-pane[hidden]{display:none}
+.install-pane .install{margin-top:10px}
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:16px;height:48px;padding:0 22px;
+  border-radius:10px;border:1px solid transparent;font-size:13.5px;font-weight:600;
+  transition:transform .2s,box-shadow .25s,background .2s,border-color .2s;position:relative;overflow:hidden;
+}
+.btn svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s}
+.btn:hover svg{transform:translate(2px,-2px)}
+.btn-primary{
+  color:#0b0815;
+  background:linear-gradient(180deg,#ded8ff 0%,#b9adff 55%,#a99aff 100%);
+  border-color:rgba(255,255,255,.38);
+  box-shadow:0 0 0 1px rgba(141,123,255,.24),0 16px 34px -15px rgba(141,123,255,.78),inset 0 1px 0 rgba(255,255,255,.72);
+}
+.btn-primary::after{
+  content:"";position:absolute;inset:-40% -20%;background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.55) 50%,transparent 65%);
+  transform:translateX(-85%) rotate(4deg);transition:transform .65s ease;
+}
+.btn-primary:hover{transform:translateY(-2px);box-shadow:0 0 0 1px rgba(198,187,255,.36),0 21px 42px -14px rgba(141,123,255,.85),inset 0 1px 0 rgba(255,255,255,.8)}
+.btn-primary:hover::after{transform:translateX(85%) rotate(4deg)}
+.btn-ghost{background:rgba(255,255,255,.022);border-color:var(--line-strong);color:var(--text)}
+.btn-ghost:hover{background:rgba(141,123,255,.08);border-color:rgba(198,187,255,.4);transform:translateY(-2px)}
+.install{
+  width:min(760px,100%);height:52px;margin:31px auto 0;display:flex;align-items:center;gap:12px;
+  padding:0 12px 0 16px;border:1px solid var(--line);border-radius:10px;
+  background:linear-gradient(180deg,rgba(255,255,255,.025),rgba(255,255,255,.012));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.025),0 20px 50px -34px rgba(0,0,0,.9);
+  text-align:left;
+}
+.install .dollar{font-family:var(--mono);font-size:13px;color:var(--violet-2);flex:none}
+.install-pane[data-install-pane="systemd"] code{font-size:9.2px}
+.install code{
+  flex:1;min-width:0;font-family:var(--mono);font-size:10.4px;color:#c9c6d8;letter-spacing:-.012em;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.copy-btn{
+  width:32px;height:32px;flex:none;display:inline-flex;align-items:center;justify-content:center;
+  border:0;border-radius:7px;background:transparent;color:var(--dim);cursor:pointer;transition:color .2s,background .2s;
+}
+.copy-btn:hover{color:var(--text);background:rgba(255,255,255,.06)}
+.copy-btn svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.meta-row{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:18px}
+.meta-chip{
+  display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 10px;
+  border:1px solid var(--line);border-radius:6px;background:rgba(255,255,255,.018);
+  color:var(--muted);font-size:10.5px;
+}
+.meta-chip b{color:#d6d2e5;font-weight:500}
+a.meta-chip:hover{border-color:rgba(198,187,255,.35);color:#e6e0ff;background:rgba(141,123,255,.06)}
+.meta-chip .mini{width:4px;height:4px;border-radius:50%;background:var(--violet)}
+.meta-chip .link-arrow{width:10px;height:10px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;opacity:.8}
+.hero-note{margin-top:14px;color:var(--dim);font-size:10.5px;font-family:var(--mono);letter-spacing:.03em}
+
+/* ---------- terminal ---------- */
+.terminal{
+  width:min(820px,100%);margin:62px auto 0;border:1px solid rgba(255,255,255,.11);border-radius:14px;
+  background:linear-gradient(180deg,#0d0d15,#09090f);
+  box-shadow:0 0 0 1px rgba(0,0,0,.45),0 50px 100px -42px rgba(0,0,0,.95),0 0 90px -42px rgba(119,91,255,.45);
+  overflow:hidden;position:relative;
+}
+.terminal::after{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(180deg,rgba(141,123,255,.035),transparent 30%);
+}
+.term-bar{
+  height:42px;display:flex;align-items:center;gap:10px;padding:0 14px;
+  border-bottom:1px solid var(--line);background:rgba(255,255,255,.018);
+}
+.term-dots{display:flex;gap:5px;flex:none}
+.term-dots i{width:8px;height:8px;border-radius:50%;background:#ff5f57}
+.term-dots i:nth-child(2){background:#febc2e}
+.term-dots i:nth-child(3){background:#28c840}
+.term-name{font-family:var(--mono);font-size:10px;color:var(--dim);margin-left:2px}
+.term-live{margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:9px;letter-spacing:.08em;color:var(--green)}
+.term-live i{width:4px;height:4px;border-radius:50%;background:var(--green);animation:pulseDot 1.8s infinite}
+.term-body{min-height:249px;padding:20px 22px 18px;font-family:var(--mono);font-size:11.5px;line-height:2.05;position:relative;z-index:2}
+.term-line{
+  display:flex;gap:10px;align-items:flex-start;white-space:pre-wrap;
+  opacity:0;transform:translateY(5px);transition:opacity .32s,transform .32s;
+}
+.term-line.show{opacity:1;transform:none}
+.term-line .prompt{color:var(--violet-2);flex:none}
+.term-line .cmd{color:#e8e4f6}
+.term-line .arrow{color:#5d5970;flex:none}
+.term-chev{width:10px;height:10px;margin-top:7px;flex:none;stroke:#5d5970;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.term-line .ok{color:var(--green)}
+.term-line .muted{color:#6d697f}
+.term-line .violet{color:#b6a8ff}
+.term-line .amber{color:var(--amber)}
+.term-line .label{display:inline-block;min-width:172px;color:#918da4}
+.term-line .value{color:#c9c5d6}
+.term-line .success{
+  display:inline-flex;align-items:center;gap:8px;padding:5px 10px;border-radius:7px;
+  background:rgba(125,226,167,.075);border:1px solid rgba(125,226,167,.19);color:#a4f2c4;line-height:1.4;
+}
+.term-line .success b{display:inline-flex;align-items:center;gap:6px;font-weight:500}
+.term-check{width:11px;height:11px;flex:none;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.term-cursor{display:inline-block;width:6px;height:13px;background:var(--violet-2);vertical-align:-2px;animation:blink 1s steps(1) infinite}
+.term-foot{
+  height:38px;display:flex;align-items:center;gap:14px;padding:0 16px;border-top:1px solid var(--line);
+  background:rgba(255,255,255,.012);font-family:var(--mono);font-size:9px;color:var(--dim);
+}
+.term-foot .ok{color:var(--green)}
+.term-dot{width:5px;height:5px;flex:none;fill:currentColor;color:var(--green)}
+.term-foot .grow{flex:1}
+.term-foot button{
+  border:0;background:transparent;color:var(--dim);font-family:var(--mono);font-size:9px;cursor:pointer;
+  display:inline-flex;align-items:center;gap:5px;padding:4px 6px;border-radius:4px;
+}
+.term-foot button:hover{color:var(--text);background:rgba(255,255,255,.05)}
+.term-foot button svg{width:11px;height:11px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+
+/* ---------- section base ---------- */
+.section{padding:112px 0;border-top:1px solid rgba(255,255,255,.065);position:relative;scroll-margin-top:82px}
+.section-head{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(260px,.6fr);gap:56px;align-items:end;margin-bottom:48px}
+.kicker{
+  display:flex;align-items:center;gap:9px;margin-bottom:17px;
+  color:#9a8cff;font-family:var(--mono);font-size:9.5px;letter-spacing:.19em;text-transform:uppercase;
+}
+.kicker::before{content:"";width:17px;height:1px;background:linear-gradient(90deg,var(--violet),transparent)}
+.section h2{
+  margin:0;font-size:clamp(34px,4.3vw,54px);line-height:1.12;letter-spacing:-.05em;font-weight:650;
+}
+.section h2 em{font-style:normal;color:#8d8a9f}
+.section-lead{margin:0 0 4px;color:var(--muted);font-size:13px;line-height:1.9;max-width:360px;justify-self:end}
+.section-lead b{color:#d5d1e3;font-weight:500}
+
+/* ---------- feature cards ---------- */
+.feature-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:13px}
+.feature-card{
+  position:relative;min-height:402px;padding:26px 25px 22px;border:1px solid var(--line);border-radius:var(--radius);
+  background:linear-gradient(180deg,rgba(255,255,255,.028),rgba(255,255,255,.011));
+  overflow:hidden;transition:transform .28s,border-color .28s,background .28s;
+}
+.feature-card::before{
+  content:"";position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .3s;
+  background:radial-gradient(340px circle at var(--mx,50%) var(--my,0%),rgba(141,123,255,.13),transparent 58%);
+}
+.feature-card:hover{transform:translateY(-5px);border-color:rgba(151,133,255,.3);background:linear-gradient(180deg,rgba(141,123,255,.045),rgba(255,255,255,.012))}
+.feature-card:hover::before{opacity:1}
+.feature-top{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;position:relative;z-index:2}
+.feature-icon{
+  width:38px;height:38px;border-radius:11px;border:1px solid rgba(141,123,255,.23);
+  background:rgba(141,123,255,.09);display:grid;place-items:center;color:#aa9cff;
+}
+.feature-icon svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
+.feature-index{font-family:var(--mono);font-size:9px;color:#4f4d5d;letter-spacing:.1em}
+.feature-card h3{position:relative;z-index:2;margin:24px 0 6px;font-size:19px;letter-spacing:-.02em;font-weight:600}
+.feature-card .feature-en{position:relative;z-index:2;font-family:var(--mono);font-size:9px;color:#6d6982;letter-spacing:.14em}
+.feature-card p{position:relative;z-index:2;margin:17px 0 0;color:var(--muted);font-size:12.5px;line-height:1.8;min-height:68px}
+.feature-tags{position:relative;z-index:2;display:flex;flex-wrap:wrap;gap:6px;margin-top:15px}
+.feature-tags span{
+  padding:4px 8px;border:1px solid var(--line);border-radius:5px;background:rgba(255,255,255,.018);
+  color:#8f8b9f;font-family:var(--mono);font-size:8.5px;
+}
+.feature-visual{position:absolute;left:25px;right:25px;bottom:21px;height:92px;z-index:2}
+.mini-chat{display:flex;flex-direction:column;gap:6px}
+.mini-msg{max-width:82%;padding:7px 10px;border-radius:9px 9px 9px 2px;background:#161622;border:1px solid rgba(255,255,255,.07);font-size:10px;color:#c3bfce;line-height:1.45;box-shadow:0 5px 16px -12px #000}
+.mini-msg.me{align-self:flex-end;border-radius:9px 9px 2px 9px;background:rgba(141,123,255,.14);border-color:rgba(141,123,255,.15);color:#cdc4ff}
+.mini-typing{width:max-content;display:flex;gap:3px;padding:6px 8px;border-radius:999px;background:#14141e;border:1px solid rgba(255,255,255,.06)}
+.mini-typing i{width:3px;height:3px;border-radius:50%;background:#a696ff;animation:typingDot 1.1s infinite}
+.mini-typing i:nth-child(2){animation-delay:.15s}.mini-typing i:nth-child(3){animation-delay:.3s}
+.mini-tasks{display:flex;flex-direction:column;gap:6px}
+.mini-task{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:8px;background:rgba(255,255,255,.025);border:1px solid rgba(255,255,255,.05)}
+.mini-task .dot{width:5px;height:5px;border-radius:50%;background:var(--green);flex:none;box-shadow:0 0 0 3px rgba(125,226,167,.08)}
+.mini-task:nth-child(2) .dot{background:var(--violet);box-shadow:0 0 0 3px rgba(141,123,255,.1)}
+.mini-task:nth-child(3) .dot{background:var(--amber);box-shadow:0 0 0 3px rgba(255,199,106,.08)}
+.mini-task b{font-size:9.5px;font-weight:500;color:#c9c5d6;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mini-task em{display:inline-flex;align-items:center;gap:3px;font-style:normal;font-family:var(--mono);font-size:8px;color:#6d697d}
+.mini-check{width:8px;height:8px;flex:none;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.mini-watch{display:flex;align-items:center;gap:10px}
+.mini-poster{width:46px;height:60px;border-radius:7px;background:linear-gradient(145deg,rgba(141,123,255,.24),rgba(60,49,110,.18));display:grid;place-items:center;border:1px solid rgba(141,123,255,.12)}
+.mini-poster svg{width:17px;height:17px;fill:#c9beff}
+.mini-watch-info{flex:1;min-width:0}
+.mini-watch-info b{display:block;font-size:10px;font-weight:500;color:#d4d0e0}
+.mini-watch-info small{display:block;margin-top:4px;font-size:8.5px;color:#777387}
+.mini-progress{height:4px;border-radius:99px;background:rgba(255,255,255,.075);margin-top:9px;overflow:hidden}
+.mini-progress i{display:block;height:100%;width:64%;border-radius:99px;background:linear-gradient(90deg,var(--violet),var(--violet-2));animation:minorProgress 4s ease-in-out infinite}
+.mini-live{display:inline-flex;align-items:center;gap:5px;font-family:var(--mono);font-size:8px;color:var(--green);white-space:nowrap}
+.mini-live i{width:4px;height:4px;border-radius:50%;background:var(--green);animation:pulseDot 1.8s infinite}
+
+/* ---------- capability grid ---------- */
+.cap-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;background:var(--line)}
+.cap-item{
+  min-height:172px;padding:23px 24px;background:#0a0a10;position:relative;
+  transition:background .25s;overflow:hidden;
+}
+.cap-item::after{
+  content:"";position:absolute;right:-35px;bottom:-45px;width:120px;height:120px;border-radius:50%;
+  background:radial-gradient(circle,rgba(141,123,255,.08),transparent 68%);opacity:0;transition:opacity .3s;
+}
+.cap-item:hover{background:#0e0d17}
+.cap-item:hover::after{opacity:1}
+.cap-number{font-family:var(--mono);font-size:8.5px;letter-spacing:.12em;color:#504d61}
+.cap-item h3{margin:24px 0 8px;font-size:14.5px;font-weight:600;letter-spacing:-.01em}
+.cap-item p{margin:0;font-size:11.5px;line-height:1.78;color:#8c889d;max-width:270px}
+
+/* ---------- demo ---------- */
+.demo-section{padding-bottom:118px}
+.demo-shell{
+  max-width:1040px;margin-left:auto;margin-right:auto;
+  border:1px solid var(--line-strong);border-radius:22px;overflow:hidden;
+  background:linear-gradient(180deg,#0d0d16 0%,#09090f 100%);
+  box-shadow:0 50px 110px -56px rgba(0,0,0,.95),0 0 120px -70px rgba(141,123,255,.62);
+  position:relative;
+}
+.demo-shell::before{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:radial-gradient(ellipse 55% 75% at 50% 0%,rgba(141,123,255,.055),transparent 64%);
+}
+.demo-head{
+  min-height:93px;display:flex;align-items:center;justify-content:space-between;gap:20px;
+  padding:18px 21px 17px 24px;border-bottom:1px solid var(--line);position:relative;z-index:2;
+}
+.demo-title-block{display:flex;align-items:center;gap:15px}
+.demo-mark{
+  width:38px;height:38px;border-radius:11px;display:grid;place-items:center;flex:none;
+  border:1px solid rgba(141,123,255,.25);background:rgba(141,123,255,.08);
+}
+.demo-mark svg{width:18px;height:18px;stroke:#b9aeff;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.demo-eyebrow{font-family:var(--mono);font-size:8px;letter-spacing:.17em;color:#6e6a80;text-transform:uppercase}
+.demo-title{font-size:15px;font-weight:600;margin-top:4px;letter-spacing:-.01em}
+.demo-tabs{display:flex;align-items:center;gap:2px;padding:3px;border:1px solid var(--line);border-radius:9px;background:rgba(255,255,255,.02);position:relative}
+.demo-tab{
+  position:relative;border:0;background:transparent;color:#817d92;cursor:pointer;
+  font-size:11px;font-weight:500;padding:8px 15px 10px;border-radius:6px;transition:color .2s,background .2s;
+  white-space:nowrap;
+}
+.demo-tab:hover{color:#d8d3e8}
+.demo-tab.active{color:#f1edff;background:rgba(141,123,255,.12)}
+.demo-tab::after{
+  content:"";position:absolute;left:13px;right:13px;bottom:4px;height:1.5px;border-radius:99px;
+  background:linear-gradient(90deg,var(--violet),var(--violet-2));transform:scaleX(0);transform-origin:left;
+}
+.demo-tab.active::after{animation:tabFill 5.4s linear forwards}
+.demo-screen{margin:0 17px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#0a0a11;position:relative;z-index:2}
+.demo-chrome{
+  height:37px;display:flex;align-items:center;gap:8px;padding:0 13px;border-bottom:1px solid var(--line);
+  background:rgba(255,255,255,.016);
+}
+.demo-chrome .term-dots i{width:6px;height:6px}
+.demo-cmd{font-family:var(--mono);font-size:9px;color:#777287;margin-left:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.demo-tag{
+  margin-left:auto;flex:none;color:#c5bcff;background:rgba(141,123,255,.1);
+  border:1px solid rgba(141,123,255,.12);border-radius:999px;padding:3px 8px;
+  font-family:var(--mono);font-size:8px;letter-spacing:.02em;
+}
+.demo-viewport{position:relative;height:420px;overflow:hidden;background:
+  radial-gradient(circle at 50% 45%,rgba(141,123,255,.055),transparent 40%),
+  linear-gradient(rgba(255,255,255,.018) 1px,transparent 1px),
+  linear-gradient(90deg,rgba(255,255,255,.018) 1px,transparent 1px);
+  background-size:auto,34px 34px,34px 34px;
+}
+.scene{
+  position:absolute;inset:0 190px 0 0;display:flex;align-items:center;justify-content:center;padding:28px;
+  opacity:0;transform:scale(.975) translateY(8px);pointer-events:none;
+  transition:opacity .3s ease,transform .48s cubic-bezier(.22,1,.36,1);
+}
+.scene.active{opacity:1;transform:none;pointer-events:auto}
+.scene:not(.active) *{animation-play-state:paused!important}
+.demo-foot{
+  min-height:45px;display:flex;align-items:center;justify-content:space-between;gap:16px;
+  padding:11px 22px;position:relative;z-index:2;
+}
+.demo-foot .autoplay{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:8.5px;color:#615e70;letter-spacing:.04em}
+.autoplay-bars{display:flex;align-items:flex-end;gap:2px;height:9px}
+.autoplay-bars i{display:block;width:2px;background:#6d5be8;border-radius:1px;animation:eq 1.1s ease-in-out infinite}
+.autoplay-bars i:nth-child(1){height:4px}.autoplay-bars i:nth-child(2){height:8px;animation-delay:.12s}.autoplay-bars i:nth-child(3){height:6px;animation-delay:.24s}.autoplay-bars i:nth-child(4){height:9px;animation-delay:.36s}
+.demo-count{font-family:var(--mono);font-size:8.5px;color:#5c596a;letter-spacing:.12em}
+.demo-count b{color:#b8addd;font-weight:500}
+
+
+.demo-rail{position:absolute;right:0;top:0;bottom:0;width:190px;border-left:1px solid var(--line);background:linear-gradient(180deg,rgba(255,255,255,.018),rgba(0,0,0,.08));padding:18px 15px;z-index:5}
+.rail-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-family:var(--mono);font-size:7.5px;letter-spacing:.12em;color:#777288}
+.rail-head .live{display:inline-flex;align-items:center;gap:5px;color:var(--green);letter-spacing:.06em}
+.rail-head .live i{width:4px;height:4px;border-radius:50%;background:var(--green);box-shadow:0 0 0 3px rgba(125,226,167,.08);animation:pulseDot 1.8s infinite}
+.rail-rows{display:flex;flex-direction:column;gap:0;margin-top:17px}
+.rail-row{display:flex;align-items:center;justify-content:space-between;gap:9px;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.055)}
+.rail-row span{font-family:var(--mono);font-size:7px;letter-spacing:.08em;color:#5d596a;white-space:nowrap}
+.rail-row b{font-family:var(--mono);font-size:8px;font-weight:500;color:#c7c2d5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rail-row b.ok{color:var(--green)}
+.rail-feed{margin-top:17px;padding:10px;border:1px solid rgba(141,123,255,.12);border-radius:8px;background:rgba(141,123,255,.045)}
+.rail-feed small{display:block;font-family:var(--mono);font-size:6.5px;letter-spacing:.09em;color:#6e6881;margin-bottom:6px}
+.rail-feed b{display:block;font-size:9px;font-weight:500;color:#d6d0e7;line-height:1.5}
+.rail-feed em{display:block;margin-top:4px;font-style:normal;font-family:var(--mono);font-size:7px;color:#8e87a4}
+.rail-bars{display:flex;align-items:flex-end;gap:3px;height:18px;margin-top:20px;opacity:.55}
+.rail-bars i{width:3px;border-radius:2px;background:#7c6bff}
+.rail-bars i:nth-child(1){height:7px}.rail-bars i:nth-child(2){height:12px}.rail-bars i:nth-child(3){height:9px}.rail-bars i:nth-child(4){height:16px}.rail-bars i:nth-child(5){height:10px}.rail-bars i:nth-child(6){height:5px}
+.rail-foot{margin-top:8px;font-family:var(--mono);font-size:6.5px;color:#4f4c5d;letter-spacing:.04em}
+
+/* scene 1 */
+.scene-orbit{position:relative;width:320px;height:290px;display:grid;place-items:center}
+.orbit-ring{position:absolute;border:1px solid rgba(141,123,255,.22);border-radius:50%}
+.orbit-ring.r1{width:165px;height:165px;animation:orbitPulse 3.2s ease-out infinite}
+.orbit-ring.r2{width:250px;height:250px;animation:orbitPulse 3.2s 1.6s ease-out infinite}
+.orbit-ring.r3{width:330px;height:330px;opacity:.36;border-style:dashed;animation:spinSlow 24s linear infinite}
+.orbit-ring.r3::after{content:"";position:absolute;left:50%;top:-2px;width:4px;height:4px;border-radius:50%;background:#b3a5ff;box-shadow:0 0 12px 3px rgba(141,123,255,.7)}
+.success-core{
+  position:relative;z-index:3;display:flex;align-items:center;gap:12px;padding:12px 18px 12px 13px;
+  border:1px solid rgba(255,255,255,.14);border-radius:999px;
+  background:linear-gradient(180deg,#171724,#101018);box-shadow:0 18px 45px -22px #000,0 0 0 1px rgba(141,123,255,.1);
+  animation:coreBob 3.4s ease-in-out infinite;
+}
+.success-check{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:rgba(125,226,167,.1);border:1px solid rgba(125,226,167,.18);color:var(--green)}
+.success-check svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.success-core b{display:block;font-size:13px;font-weight:600;letter-spacing:.02em}
+.success-core small{display:block;margin-top:3px;font-family:var(--mono);font-size:8.5px;color:#8d899d;letter-spacing:.01em}
+.float-chip{
+  position:absolute;z-index:2;padding:6px 10px;border:1px solid rgba(255,255,255,.09);border-radius:999px;
+  background:rgba(15,15,24,.94);color:#aaa6b7;font-family:var(--mono);font-size:8.5px;
+  box-shadow:0 12px 26px -18px #000;white-space:nowrap;animation:chipFloat 4.6s ease-in-out infinite;
+}
+.float-chip.a{left:0;top:36px}
+.float-chip.b{right:-4px;top:64px;animation-delay:.7s}
+.float-chip.c{left:14px;bottom:35px;animation-delay:1.5s}
+.float-chip.d{right:7px;bottom:23px;animation-delay:2.2s}
+.float-chip::before{content:"";display:inline-block;width:4px;height:4px;margin-right:6px;border-radius:50%;background:var(--green);vertical-align:1px}
+.float-chip.b::before{background:var(--violet)}
+.float-chip.c::before{background:var(--amber)}
+.float-chip.d::before{background:#7ee7ff}
+.scene-signin .float-chip{opacity:0;animation:chipIn .5s forwards,chipFloat 4.6s .5s ease-in-out infinite}
+.scene-signin .float-chip.a{animation-delay:.15s,.6s}
+.scene-signin .float-chip.b{animation-delay:.3s,.85s}
+.scene-signin .float-chip.c{animation-delay:.45s,1.2s}
+.scene-signin .float-chip.d{animation-delay:.6s,1.45s}
+
+/* scene 2 */
+.chat-demo{width:min(390px,100%);display:flex;flex-direction:column;gap:8px}
+.chat-head{display:flex;align-items:center;gap:9px;margin-bottom:3px}
+.chat-avatar{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;flex:none;background:linear-gradient(140deg,#a695ff,#6d5be8);color:#fff;font-family:var(--mono);font-size:8px;font-weight:500;box-shadow:0 0 0 4px rgba(141,123,255,.08)}
+.chat-name b{display:block;font-size:11px;font-weight:500}
+.chat-name small{display:block;margin-top:3px;font-size:8.5px;color:#777387}
+.chat-live{margin-left:auto;display:inline-flex;align-items:center;gap:5px;font-family:var(--mono);font-size:8px;color:var(--green)}
+.chat-live i{width:4px;height:4px;border-radius:50%;background:var(--green);box-shadow:0 0 0 3px rgba(125,226,167,.08);animation:pulseDot 1.8s infinite}
+.bubble{
+  width:max-content;max-width:84%;padding:8px 12px;border-radius:11px 11px 11px 3px;
+  border:1px solid rgba(255,255,255,.075);background:#151520;color:#c9c5d7;font-size:10.5px;line-height:1.5;
+  box-shadow:0 7px 18px -16px #000;opacity:0;transform:translateY(7px);
+}
+.bubble.me{align-self:flex-end;border-radius:11px 11px 3px 11px;background:rgba(141,123,255,.15);border-color:rgba(141,123,255,.16);color:#d8d1ff}
+.bubble.third{align-self:flex-start;background:#11111a;color:#8f8b9f}
+.scene-water.active .bubble.b1{animation:bubbleIn .5s .1s forwards}
+.scene-water.active .bubble.b2{animation:bubbleIn .5s .55s forwards}
+.scene-water.active .bubble.b3{animation:bubbleIn .5s 1s forwards}
+.scene-water.active .bubble.b4{animation:bubbleIn .5s 1.45s forwards}
+.typing-demo{display:flex;align-items:center;gap:4px;width:max-content;padding:7px 10px;border-radius:999px;background:#151520;border:1px solid rgba(255,255,255,.06);opacity:0}
+.typing-demo i{width:3px;height:3px;border-radius:50%;background:#9d8dff;animation:typingDot 1.1s infinite}
+.typing-demo i:nth-child(2){animation-delay:.15s}.typing-demo i:nth-child(3){animation-delay:.3s}
+.scene-water.active .typing-demo{animation:bubbleIn .4s 1.95s forwards}
+
+/* scene 3 */
+.watch-demo{width:min(400px,100%);display:flex;flex-direction:column;gap:12px}
+.watch-card{display:flex;align-items:center;gap:12px;padding:11px 12px;border:1px solid rgba(255,255,255,.09);border-radius:11px;background:#151520;box-shadow:0 15px 35px -28px #000}
+.watch-poster{position:relative;width:54px;height:69px;border-radius:7px;flex:none;background:linear-gradient(145deg,rgba(141,123,255,.36),rgba(57,46,105,.25));display:grid;place-items:center;overflow:hidden;border:1px solid rgba(141,123,255,.18)}
+.watch-poster::before{content:"";position:absolute;inset:0;background:linear-gradient(135deg,rgba(255,255,255,.13),transparent 45%)}
+.watch-poster svg{width:19px;height:19px;fill:#d3caff;position:relative;z-index:1}
+.watch-info{flex:1;min-width:0}
+.watch-info b{display:block;font-size:11.5px;font-weight:500;color:#dcd8e8}
+.watch-info small{display:block;margin-top:5px;font-size:8.5px;color:#777387}
+.watch-live{display:inline-flex;align-items:center;gap:5px;flex:none;padding:4px 7px;border-radius:999px;background:rgba(125,226,167,.09);color:var(--green);font-family:var(--mono);font-size:7.5px}
+.watch-live i{width:3px;height:3px;border-radius:50%;background:var(--green);animation:pulseDot 1.5s infinite}
+.watch-progress-row{display:flex;align-items:center;gap:9px;padding:0 2px}
+.watch-spinner{width:15px;height:15px;border-radius:50%;border:1.5px solid rgba(255,255,255,.09);border-top-color:#a696ff;animation:spin 1s linear infinite;flex:none}
+.watch-bar{height:4px;flex:1;border-radius:99px;background:rgba(255,255,255,.08);position:relative}
+.watch-bar i{position:absolute;inset:0;border-radius:99px;background:linear-gradient(90deg,var(--violet),var(--violet-2));transform-origin:left;animation:watchSeek 4.5s ease-in-out infinite}
+.watch-bar b{position:absolute;top:50%;left:48%;width:9px;height:9px;border-radius:50%;background:#c9beff;box-shadow:0 0 0 4px rgba(141,123,255,.12);transform:translate(-50%,-50%);animation:watchThumb 4.5s ease-in-out infinite}
+.watch-foot{display:flex;justify-content:space-between;gap:10px;padding:0 2px;font-family:var(--mono);font-size:7.5px;color:#696577}
+.watch-foot b{color:#9a8cff;font-weight:500}
+
+
+.watch-queue{display:flex;align-items:center;gap:9px;padding:8px 11px;border:1px solid rgba(255,255,255,.06);border-radius:8px;background:rgba(255,255,255,.018)}
+.watch-queue span{font-family:var(--mono);font-size:7px;color:#5f5b6e;letter-spacing:.08em}
+.watch-queue b{flex:1;font-size:9px;font-weight:500;color:#a8a3b5}
+.watch-queue em{font-style:normal;font-family:var(--mono);font-size:7px;color:#8b80bf}
+
+/* scene 4 */
+.interact-demo{width:min(430px,100%);display:flex;flex-direction:column;gap:8px}
+.interact-cards{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.hb-demo,.game-demo{position:relative;min-height:132px;border:1px solid rgba(255,255,255,.08);border-radius:11px;padding:11px 12px;overflow:hidden;background:#14141e;animation:cardBob 4s ease-in-out infinite}
+.hb-demo{background:linear-gradient(145deg,rgba(224,49,49,.14),rgba(255,143,64,.055)),#14141e}
+.game-demo{animation-delay:.55s}
+.hb-top,.game-top{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.hb-icon{width:30px;height:24px;border-radius:5px;display:grid;place-items:center;background:linear-gradient(135deg,#ff7668,#dd3540);color:#fff;box-shadow:0 7px 16px -8px rgba(224,49,49,.8)}
+.hb-icon svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.7}
+.hb-tag{font-family:var(--mono);font-size:7px;color:#ff958c;background:rgba(224,49,49,.11);padding:3px 6px;border-radius:999px}
+.game-live{font-family:var(--mono);font-size:7px;color:var(--green);background:rgba(125,226,167,.09);padding:3px 6px;border-radius:999px}
+.hb-demo b,.game-demo b{display:block;margin-top:8px;font-size:10px;font-weight:500;color:#c8c4d3}
+.hb-amount{margin-top:2px;font-size:25px;font-weight:700;letter-spacing:-.04em;color:#ff7e78;line-height:1.2;animation:amountPop 3s ease-in-out infinite}
+.hb-demo small,.game-demo small{display:block;margin-top:3px;font-size:7.5px;color:#716d80}
+.hb-ring{position:absolute;width:60px;height:60px;right:-16px;top:-16px;border:1px solid rgba(255,109,122,.24);border-radius:50%;animation:orbitPulse 2.6s ease-out infinite}
+.game-q{margin-top:7px;font-size:20px;font-weight:700;letter-spacing:.05em;color:#e8e4f1}
+.game-options{display:flex;gap:5px;margin-top:5px}
+.game-options span{width:25px;height:25px;display:grid;place-items:center;border:1px solid rgba(255,255,255,.08);border-radius:6px;background:#101019;font-family:var(--mono);font-size:9px;color:#777387}
+.game-options span.on{color:var(--green);border-color:rgba(125,226,167,.3);background:rgba(125,226,167,.09);animation:optionGlow 2.2s ease-in-out infinite}
+.debate{display:flex;flex-direction:column;gap:4px;padding:7px 10px 8px;border:1px solid rgba(255,255,255,.07);border-radius:9px;background:linear-gradient(100deg,rgba(224,49,49,.05),#12121b);overflow:hidden}
+.debate-q{font-size:8px;color:#777387;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.debate-a{display:flex;align-items:center;gap:6px;font-size:8.5px;color:#a6f0c4;white-space:nowrap;animation:debatePulse 3s ease-in-out infinite}
+.debate-ai{width:17px;height:17px;border-radius:50%;display:grid;place-items:center;flex:none;background:rgba(125,226,167,.09);border:1px solid rgba(125,226,167,.18);font-family:var(--mono);font-size:6px;font-style:normal;color:var(--green)}
+
+/* ---------- quickstart ---------- */
+.quick-grid{display:grid;grid-template-columns:.82fr 1.18fr;gap:68px;align-items:start}
+.steps{display:flex;flex-direction:column;gap:0;margin-top:4px}
+.step{display:flex;gap:16px;padding:21px 0;border-bottom:1px solid var(--line)}
+.step:first-child{padding-top:0}
+.step:last-child{border-bottom:0}
+.step-num{
+  width:27px;height:27px;flex:none;display:grid;place-items:center;border-radius:7px;
+  border:1px solid var(--line);background:rgba(255,255,255,.02);font-family:var(--mono);font-size:9px;color:#aba6bc;
+}
+.step.done .step-num{color:#0b0815;background:var(--violet-2);border-color:var(--violet-2)}
+.step h3{margin:3px 0 6px;font-size:13.5px;font-weight:600}
+.step p{margin:0;color:#8c889b;font-size:11.5px;line-height:1.75}
+.step code{font-family:var(--mono);font-size:10.5px;color:#b7acff;background:rgba(141,123,255,.08);padding:1px 5px;border-radius:4px}
+.quick-note{
+  margin-top:17px;padding:12px 13px;border:1px solid rgba(141,123,255,.16);border-radius:9px;
+  background:rgba(141,123,255,.055);color:#9691a8;font-size:10.5px;line-height:1.7;
+}
+.quick-note b{color:#cbc4ff;font-weight:500}
+.code-panel{
+  border:1px solid var(--line-strong);border-radius:14px;overflow:hidden;background:#09090f;
+  box-shadow:0 35px 80px -45px #000;
+}
+.code-head{height:48px;display:flex;align-items:center;gap:4px;padding:0 13px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.018)}
+.code-tabs{display:flex;gap:2px}
+.code-tab{border:0;background:transparent;color:#777387;cursor:pointer;font-family:var(--mono);font-size:9.5px;padding:6px 9px;border-radius:5px;transition:color .2s,background .2s}
+.code-tab:hover{color:#d7d2e6}
+.code-tab.active{color:#dcd5ff;background:rgba(141,123,255,.11)}
+.code-copy{margin-left:auto;display:flex;align-items:center;gap:6px;border:0;background:transparent;color:#625f70;font-family:var(--mono);font-size:8px;cursor:pointer;padding:5px 6px;border-radius:5px}
+.code-copy:hover{color:#e4dfff;background:rgba(255,255,255,.05)}
+.code-copy svg{width:11px;height:11px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.code-body{position:relative;min-height:260px;padding:20px 20px 24px;overflow:auto}
+.code-pane{display:none;margin:0;font-family:var(--mono);font-size:10.5px;line-height:2;color:#c7c2d4;white-space:pre-wrap;overflow-wrap:anywhere}
+.code-pane.active{display:block}
+.code-pane .cmt{color:#5e5a6d}
+.code-pane .kw{color:#b9a9ff}
+.code-pane .str{color:#a6e0bd}
+.code-pane .url{color:#d1c6ff;text-decoration:underline;text-decoration-color:rgba(141,123,255,.25);text-underline-offset:3px}
+.code-pane .flag{color:#ffc76a}
+.code-foot{min-height:40px;display:flex;align-items:center;gap:8px;padding:9px 15px;border-top:1px solid var(--line);font-family:var(--mono);font-size:8px;color:#5f5b6e;background:rgba(255,255,255,.012)}
+.code-foot i{width:4px;height:4px;border-radius:50%;background:var(--green)}
+.code-foot .grow{flex:1}
+
+/* ---------- faq ---------- */
+.faq-grid{display:grid;grid-template-columns:.72fr 1.28fr;gap:72px;align-items:start}
+.faq-side{position:sticky;top:102px}
+.faq-side h2{font-size:clamp(34px,3.9vw,48px)}
+.faq-side h2 em{white-space:nowrap}
+.faq-side .section-lead{justify-self:start;margin-top:20px;max-width:280px}
+.faq-side .faq-link{display:inline-flex;align-items:center;gap:8px;margin-top:22px;color:#c3b8ff;font-family:var(--mono);font-size:9.5px}
+.faq-side .faq-link:hover{text-decoration:underline;text-underline-offset:4px}
+.faq-side .faq-link svg{width:11px;height:11px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.faq-list{border-top:1px solid var(--line)}
+.faq-item{border-bottom:1px solid var(--line)}
+.faq-q{
+  width:100%;min-height:69px;display:flex;align-items:center;gap:18px;text-align:left;
+  border:0;background:transparent;cursor:pointer;padding:0 2px;
+}
+.faq-q .idx{font-family:var(--mono);font-size:8px;color:#565364;flex:none}
+.faq-q .txt{font-size:13px;font-weight:500;color:#cac5d8;flex:1;transition:color .2s}
+.faq-q:hover .txt{color:#fff}
+.faq-plus{position:relative;width:13px;height:13px;flex:none;color:#6f6b7e;transition:transform .25s,color .25s}
+.faq-plus::before,.faq-plus::after{content:"";position:absolute;left:50%;top:50%;background:currentColor;border-radius:1px;transform:translate(-50%,-50%)}
+.faq-plus::before{width:11px;height:1px}
+.faq-plus::after{width:1px;height:11px;transition:transform .25s}
+.faq-item.open .faq-plus{color:#c3b8ff;transform:rotate(90deg)}
+.faq-item.open .faq-plus::after{transform:translate(-50%,-50%) scaleY(0)}
+.faq-a{display:grid;grid-template-rows:0fr;transition:grid-template-rows .32s ease}
+.faq-item.open .faq-a{grid-template-rows:1fr}
+.faq-a>div{overflow:hidden}
+.faq-a p{margin:0;padding:0 35px 23px 40px;color:#8c889b;font-size:11.5px;line-height:1.85;max-width:640px}
+.faq-a code{font-family:var(--mono);font-size:10px;color:#b8adff;background:rgba(141,123,255,.08);padding:1px 4px;border-radius:3px}
+
+/* ---------- closing ---------- */
+.closing{padding:112px 0 56px;border-top:1px solid rgba(255,255,255,.065)}
+.closing-panel{
+  position:relative;overflow:hidden;border:1px solid rgba(141,123,255,.2);border-radius:24px;
+  padding:68px 58px;background:
+    radial-gradient(ellipse 72% 130% at 82% 10%,rgba(141,123,255,.18),transparent 56%),
+    radial-gradient(ellipse 50% 90% at 0% 100%,rgba(99,71,220,.12),transparent 60%),
+    linear-gradient(140deg,#10101a 0%,#0a0a11 100%);
+}
+.closing-panel::before{
+  content:"";position:absolute;right:-90px;top:-150px;width:460px;height:460px;border-radius:50%;
+  border:1px solid rgba(141,123,255,.12);box-shadow:0 0 0 60px rgba(141,123,255,.025),0 0 0 120px rgba(141,123,255,.018);
+}
+.closing-panel::after{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background-image:radial-gradient(circle,rgba(198,187,255,.18) 1px,transparent 1.5px);
+  background-size:15px 15px;mask-image:linear-gradient(90deg,transparent 58%,#000 100%);
+  -webkit-mask-image:linear-gradient(90deg,transparent 58%,#000 100%);opacity:.28;
+}
+
+.closing-orbit{position:absolute;right:72px;top:50%;width:300px;height:300px;transform:translateY(-50%);z-index:1;display:grid;place-items:center;pointer-events:none}
+.co-ring{position:absolute;border-radius:50%;border:1px solid rgba(141,123,255,.17)}
+.co-ring.a{width:288px;height:288px;border-style:dashed;animation:spinSlow 32s linear infinite}
+.co-ring.a::after{content:"";position:absolute;left:50%;top:-3px;width:6px;height:6px;border-radius:50%;background:#c9beff;box-shadow:0 0 18px 4px rgba(141,123,255,.55)}
+.co-ring.b{width:212px;height:212px;border-color:rgba(198,187,255,.13)}
+.co-ring.c{width:156px;height:156px;border-color:rgba(198,187,255,.1)}
+.co-core{position:relative;z-index:2;width:148px;height:148px;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;border:1px solid rgba(198,187,255,.18);background:radial-gradient(circle at 40% 30%,rgba(141,123,255,.19),rgba(10,10,17,.9) 70%);box-shadow:0 0 60px -20px rgba(141,123,255,.55),inset 0 0 35px rgba(141,123,255,.07)}
+.co-live{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:7.5px;letter-spacing:.13em;color:#a6f0c4}
+.co-live i{width:4px;height:4px;border-radius:50%;background:var(--green);box-shadow:0 0 0 4px rgba(125,226,167,.08);animation:pulseDot 1.8s infinite}
+.co-core b{font-family:var(--mono);font-size:17px;font-weight:500;letter-spacing:-.04em;color:#f1edff}
+.co-core small{font-family:var(--mono);font-size:7px;letter-spacing:.03em;color:#8e899e}
+.co-dot{position:absolute;width:5px;height:5px;border-radius:50%;background:#a99aff;box-shadow:0 0 12px 2px rgba(141,123,255,.55)}
+.co-dot.d1{left:8px;top:102px}.co-dot.d2{right:30px;top:56px;background:var(--green);box-shadow:0 0 12px 2px rgba(125,226,167,.36)}.co-dot.d3{right:13px;bottom:72px}.co-dot.d4{left:44px;bottom:29px;background:#ffc76a;box-shadow:0 0 12px 2px rgba(255,199,106,.32)}
+
+.closing-copy{position:relative;z-index:2;max-width:690px}
+.closing-copy .kicker{margin-bottom:19px}
+.closing-copy h2{margin:0;font-size:clamp(38px,5.2vw,64px);line-height:1.07;letter-spacing:-.055em;font-weight:650}
+.closing-copy h2 .grad{background:linear-gradient(100deg,#f1eeff 0%,#c8bcff 45%,#8d7bff 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.closing-copy p{margin:20px 0 0;color:#9b96aa;font-size:13px;line-height:1.8;max-width:510px}
+.closing-actions{position:relative;z-index:2;display:flex;align-items:center;gap:11px;margin-top:30px;flex-wrap:wrap}
+.closing-meta{position:relative;z-index:2;display:flex;gap:18px;margin-top:25px;flex-wrap:wrap;font-family:var(--mono);font-size:8.5px;color:#5e5a6d}
+.closing-meta span{display:inline-flex;align-items:center;gap:6px}
+.closing-meta i{width:4px;height:4px;border-radius:50%;background:#7c6bff}
+.footer{padding:0 0 30px}
+.footer-inner{display:flex;align-items:center;gap:20px;padding-top:25px;border-top:1px solid var(--line);flex-wrap:wrap}
+.footer-brand{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:600;letter-spacing:.08em}
+.footer-brand .brand-mark{width:22px;height:22px;border-radius:6px}
+.footer-copy{font-size:10px;color:#5d596b}
+.footer-links{display:flex;align-items:center;gap:18px;margin-left:auto;flex-wrap:wrap}
+.footer-links a{font-size:10px;color:#777285;transition:color .2s}
+.footer-links a:hover{color:#ddd7ef}
+
+/* ---------- toast ---------- */
+.toast{
+  position:fixed;left:50%;bottom:28px;z-index:120;transform:translate(-50%,16px);
+  display:flex;align-items:center;gap:8px;padding:10px 14px;border:1px solid rgba(141,123,255,.26);
+  border-radius:9px;background:rgba(17,16,27,.96);box-shadow:0 16px 40px -18px #000;
+  color:#d9d3f2;font-size:11px;opacity:0;pointer-events:none;transition:opacity .22s,transform .22s;
+}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast svg{width:13px;height:13px;stroke:var(--green);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+
+/* ---------- reveal ---------- */
+[data-reveal]{opacity:0;transform:translateY(22px);transition:opacity .7s cubic-bezier(.2,.6,.2,1),transform .7s cubic-bezier(.2,.6,.2,1)}
+[data-reveal].in{opacity:1;transform:none}
+[data-reveal][data-delay="1"]{transition-delay:.08s}
+[data-reveal][data-delay="2"]{transition-delay:.16s}
+[data-reveal][data-delay="3"]{transition-delay:.24s}
+
+/* ---------- keyframes ---------- */
+@keyframes pulseDot{0%,100%{opacity:1}50%{opacity:.3}}
+@keyframes blink{0%,49%{opacity:1}50%,100%{opacity:0}}
+@keyframes typingDot{0%,100%{opacity:.28;transform:translateY(0)}50%{opacity:1;transform:translateY(-2px)}}
+@keyframes minorProgress{0%,100%{transform:scaleX(.45);transform-origin:left}50%{transform:scaleX(.82);transform-origin:left}}
+@keyframes tabFill{to{transform:scaleX(1)}}
+@keyframes eq{0%,100%{transform:scaleY(.45)}50%{transform:scaleY(1)}}
+@keyframes orbitPulse{0%{transform:scale(.72);opacity:.7}100%{transform:scale(1.18);opacity:0}}
+@keyframes spinSlow{to{transform:rotate(360deg)}}
+@keyframes coreBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+@keyframes chipFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+@keyframes chipIn{to{opacity:1}}
+@keyframes bubbleIn{to{opacity:1;transform:none}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes watchSeek{0%,10%{transform:scaleX(.08)}48%,70%{transform:scaleX(.62)}100%{transform:scaleX(.08)}}
+@keyframes watchThumb{0%,10%{left:8%}48%,70%{left:62%}100%{left:8%}}
+@keyframes cardBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+@keyframes amountPop{0%,100%{transform:scale(1)}38%{transform:scale(1.08)}56%{transform:scale(1.02)}}
+@keyframes optionGlow{0%,100%{box-shadow:0 0 0 0 rgba(125,226,167,0)}50%{box-shadow:0 0 0 4px rgba(125,226,167,.08)}}
+@keyframes debatePulse{0%,100%{opacity:.76}48%{opacity:1}}
+
+/* ---------- responsive ---------- */
+@media(min-width:900px){
+  .chat-demo{width:470px}
+  .watch-demo{width:515px}
+  .interact-demo{width:535px}
+  .hb-demo,.game-demo{min-height:148px}
+  .scene-orbit{width:760px;height:330px}
+  .orbit-ring.r1{width:210px;height:210px}
+  .orbit-ring.r2{width:360px;height:360px}
+  .orbit-ring.r3{width:700px;height:700px}
+  .float-chip.a{left:8%;top:28px}
+  .float-chip.b{right:8%;top:66px}
+  .float-chip.c{left:11%;bottom:28px}
+  .float-chip.d{right:10%;bottom:30px}
+}
+@media(max-width:1000px){
+  .feature-card{min-height:420px}
+  .section-head{gap:35px}
+  .quick-grid{gap:40px}
+  .faq-grid{gap:50px}
+}
+@media(max-width:820px){
+  :root{--max:720px}
+  .container{width:calc(100% - 38px)}
+  .nav{
+    position:absolute;left:19px;right:19px;top:60px;margin:0;padding:8px;
+    flex-direction:column;align-items:stretch;gap:2px;
+    border:1px solid var(--line);border-radius:13px;background:rgba(12,11,19,.98);
+    box-shadow:0 20px 45px -20px #000;opacity:0;visibility:hidden;transform:translateY(-6px);
+    transition:opacity .2s,transform .2s,visibility .2s;
+  }
+  .nav.open{opacity:1;visibility:visible;transform:none}
+  .nav a{padding:12px 14px;border-radius:7px;font-size:13px}
+  .nav a:hover{background:rgba(255,255,255,.05)}
+  .menu-btn{display:flex}
+  .header-actions{margin-left:auto}
+  .version-pill{display:none}
+  .header-brand .brand-sub{display:none}
+  .header-github{height:34px;padding:0 11px}
+  .hero{padding-top:65px}
+  .hero h1{font-size:clamp(46px,10.8vw,68px)}
+  .section-head{grid-template-columns:1fr;gap:18px}
+  .section-lead{justify-self:start;max-width:520px}
+  .feature-grid{grid-template-columns:1fr;gap:10px}
+  .feature-card{min-height:0;padding-bottom:19px}
+  .feature-card p{min-height:0}
+  .feature-visual{position:relative;left:auto;right:auto;bottom:auto;height:auto;min-height:82px;margin-top:20px}
+  .cap-grid{grid-template-columns:1fr 1fr}
+  .quick-grid{grid-template-columns:1fr;gap:37px}
+  .faq-grid{grid-template-columns:1fr;gap:31px}
+  .faq-side{position:static}
+  .closing-orbit{display:none}
+  .closing-panel{padding:50px 32px}
+  .demo-head{align-items:flex-start;flex-direction:column;gap:14px;padding:17px 16px}
+  .demo-tabs{width:100%}
+  .demo-tab{flex:1;padding-inline:6px}
+  .demo-screen{margin:0 10px}
+  .demo-viewport{height:370px}
+  .demo-rail{display:none}
+  .scene{inset:0}
+}
+@media(max-width:560px){
+  .container{width:calc(100% - 30px)}
+  .header-inner{height:61px;gap:10px}
+  .brand-name{font-size:12px}
+  .brand-slash,.brand-sub{display:none}
+  .header-github{padding:0 9px;font-size:10.5px}
+  .hero{padding:52px 0 76px}
+  .hero-badge{font-size:9px;padding:6px 10px}
+  .eyebrow{margin-top:23px;font-size:8.5px;letter-spacing:.2em}
+  .hero h1{font-size:clamp(43px,12.6vw,58px);line-height:1.06;letter-spacing:-.065em}
+  .hero-sub{font-size:13px;line-height:1.9;margin-top:22px}
+  .hero-cta{gap:8px;margin-top:25px}
+  .btn{height:44px;padding:0 16px;font-size:12px;gap:11px}
+  .install-switch{margin-top:25px}
+  .install-switch button{flex:1;height:32px;padding:0 4px}
+  .install-switch .note{display:none}
+  .install{height:auto;min-height:48px;margin-top:24px;padding:8px 9px 8px 12px}
+  .install .dollar{align-self:flex-start;margin-top:7px}
+  .install code{font-size:9px;white-space:normal;line-height:1.55;overflow:visible;text-overflow:clip;overflow-wrap:normal;word-break:normal}
+  .install .dollar{font-size:11px}
+  .meta-row{gap:5px;margin-top:14px}
+  .meta-chip{height:25px;font-size:9px;padding:0 7px}
+  .hero-note{font-size:8.5px;line-height:1.6}
+  .terminal{margin-top:42px;border-radius:11px}
+  .term-body{min-height:260px;padding:17px 14px 15px;font-size:9.5px;line-height:2.1}
+  .term-line{gap:7px}
+  .term-line .label{min-width:134px}
+  .term-foot{padding:0 11px;font-size:7.5px;gap:8px}
+  .section{padding:78px 0}
+  .section h2{font-size:clamp(32px,9vw,43px)}
+  .section-lead{font-size:12px}
+  .section-head{margin-bottom:32px}
+  .kicker{font-size:8px}
+  .feature-card{padding:22px 19px 18px;min-height:340px;border-radius:15px}
+  .feature-visual{left:auto;right:auto;bottom:auto}
+  .feature-card h3{font-size:18px}
+  .cap-grid{grid-template-columns:1fr}
+  .cap-item{min-height:140px;padding:19px}
+  .cap-item h3{margin-top:17px}
+  .demo-section{padding-bottom:82px}
+  .demo-shell{border-radius:16px}
+  .demo-title-block{gap:11px}
+  .demo-mark{width:34px;height:34px}
+  .demo-title{font-size:13.5px}
+  .demo-tabs{gap:1px;padding:2px}
+  .demo-tab{font-size:9.5px;padding:8px 3px 9px}
+  .demo-tab::after{left:7px;right:7px;bottom:3px}
+  .demo-screen{margin:0 8px;border-radius:9px}
+  .demo-chrome{padding:0 9px;gap:6px}
+  .demo-cmd{font-size:8px}
+  .demo-tag{font-size:7px}
+  .demo-viewport{height:338px}
+  .demo-rail{display:none}
+  .scene{inset:0;padding:15px}
+  .scene-orbit{transform:scale(.84)}
+  .chat-demo{width:100%}
+  .bubble{font-size:10px}
+  .watch-demo{width:100%}
+  .interact-demo{width:100%}
+  .hb-demo,.game-demo{min-height:120px;padding:9px 10px}
+  .game-q{font-size:18px}
+  .demo-foot{padding:9px 12px}
+  .demo-foot .autoplay{font-size:7.5px}
+  .demo-count{font-size:7.5px}
+  .step{padding:17px 0}
+  .code-body{padding:16px 14px;min-height:235px}
+  .code-pane{font-size:9.2px;line-height:1.95}
+  .faq-q{min-height:62px;gap:10px}
+  .faq-q .txt{font-size:12px}
+  .faq-a p{padding:0 20px 19px 28px;font-size:10.5px}
+  .closing{padding:80px 0 34px}
+  .closing-panel{padding:40px 22px;border-radius:18px}
+  .closing-copy h2{font-size:clamp(35px,10vw,46px)}
+  .closing-copy p{font-size:11.5px}
+  .closing-actions .btn{width:100%}
+  .closing-meta{gap:10px;font-size:7.5px}
+  .footer-inner{gap:11px}
+  .footer-copy{width:100%;order:3;padding-left:30px}
+  .footer-links{margin-left:0;gap:13px}
+}
+@media(max-width:340px){
+  .hero h1{font-size:39px;letter-spacing:-.06em}
+  .hero-sub{font-size:12px}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.001ms!important}
+  [data-reveal]{opacity:1;transform:none}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">跳到主要内容</a>
+
+<!-- =========================================================
+     Header
+     ========================================================= -->
+<header class="site-header" id="siteHeader">
+  <div class="container header-inner">
+    <a class="brand" href="#top" aria-label="TG Persona 首页">
+      <svg class="brand-mark" viewBox="0 0 96 96" aria-hidden="true">
+        <rect width="96" height="96" rx="24" fill="#7c6bff"/>
+        <g transform="translate(0 3)">
+          <rect x="12" y="14" width="72" height="50" rx="20" fill="#fff"/>
+          <g fill="#7c6bff">
+            <g fill-opacity=".34" transform="translate(16 0)"><circle cx="40" cy="31" r="7"/><path d="M27 56V52C27 45 33 41 40 41C47 41 53 45 53 52V56Z"/></g>
+            <circle cx="40" cy="31" r="7"/><path d="M27 56V52C27 45 33 41 40 41C47 41 53 45 53 52V56Z"/>
+          </g>
+          <g transform="translate(39 35.6) scale(.55)">
+            <path d="M14 44 L84 16 L64 80 L47 58 Z" fill="#7c6bff" stroke="#7c6bff" stroke-width="13" stroke-linejoin="round"/>
+            <path d="M14 44 L84 16 L64 80 L47 58 Z" fill="#fff"/>
+            <path d="M47 58L84 16" fill="none" stroke="#7c6bff" stroke-width="5" stroke-linecap="round"/>
+          </g>
+        </g>
+      </svg>
+      <span class="brand-word">
+        <span class="brand-name">TG PERSONA</span>
+        <span class="brand-slash">/</span>
+        <span class="brand-sub">人形分身</span>
+      </span>
+    </a>
+
+    <nav class="nav" id="siteNav" aria-label="主导航">
+      <a href="#features">产品</a>
+      <a href="#demo">演示</a>
+      <a href="#capabilities">能力</a>
+      <a href="#quickstart">部署</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+
+    <div class="header-actions">
+      <span class="version-pill"><i></i><span data-project-version>v…</span></span>
+      <a class="header-github" href="https://github.com/MakkaPakka518/TG-Persona" target="_blank" rel="noopener noreferrer">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+        <span>GitHub</span>
+      </a>
+      <button class="menu-btn" id="menuBtn" type="button" aria-label="打开导航" aria-controls="siteNav" aria-expanded="false"><span></span></button>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <!-- =========================================================
+       Hero
+       ========================================================= -->
+  <section class="hero" id="top">
+    <div class="container">
+      <div class="hero-center">
+        <div class="hero-badge"><i class="live-dot"></i><span><span data-project-version>v…</span> · 已上线</span><span class="sep"></span><b>Docker / systemd</b></div>
+        <p class="eyebrow">YOUR ACCOUNT. YOUR RHYTHM.</p>
+        <h1>
+          <span class="line">你的 Telegram</span>
+          <span class="line grad">自己会来事。</span>
+        </h1>
+        <p class="hero-sub">登录你自己的账号，让 AI 水群、自动签到、抢注、抢红包和观看保号在后台运行。不是另一个 Bot，是更像你的那一个。</p>
+
+        <div class="hero-cta">
+          <a class="btn btn-primary" href="#quickstart"><span>部署分身</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg></a>
+          <a class="btn btn-ghost" href="https://github.com/MakkaPakka518/TG-Persona" target="_blank" rel="noopener noreferrer"><span>查看源码</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg></a>
+        </div>
+
+        <div class="install-switch" role="tablist" aria-label="部署方式">
+          <button class="active" id="installTabSystemd" type="button" role="tab" aria-selected="true" aria-controls="installSystemd" data-install-tab="systemd">普通部署</button>
+          <button id="installTabDocker" type="button" role="tab" aria-selected="false" aria-controls="installDocker" data-install-tab="docker">Docker</button>
+          <span class="note">二选一，不要同时安装</span>
+        </div>
+
+        <div class="install-pane" id="installSystemd" role="tabpanel" aria-labelledby="installTabSystemd" data-install-pane="systemd">
+          <div class="install">
+            <span class="dollar">$</span>
+            <code id="heroInstallSystemd">git clone <wbr>https://<wbr>github.com/<wbr>MakkaPakka518/<wbr>TG-Persona.git <wbr>/opt/<wbr>tg-persona <wbr>&& cd <wbr>/opt/<wbr>tg-persona <wbr>&& sudo <wbr>./install.sh</code>
+            <button class="copy-btn" type="button" data-copy-target="heroInstallSystemd" aria-label="复制普通部署命令" title="复制普通部署命令">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="10" height="10" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="install-pane" id="installDocker" role="tabpanel" aria-labelledby="installTabDocker" data-install-pane="docker" hidden>
+          <div class="install">
+            <span class="dollar">$</span>
+            <code id="heroInstallDocker">curl -fsSL <wbr>https://<wbr>raw.githubusercontent.com/<wbr>MakkaPakka518/<wbr>TG-Persona/<wbr>main/<wbr>docker/<wbr>install.sh <wbr>| sudo bash</code>
+            <button class="copy-btn" type="button" data-copy-target="heroInstallDocker" aria-label="复制 Docker 安装命令" title="复制 Docker 安装命令">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="10" height="10" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="meta-row">
+          <span class="meta-chip"><i class="mini"></i><b>Docker</b> / <b>systemd</b></span>
+          <span class="meta-chip"><i class="mini"></i><b>Python 3.11</b></span>
+          <span class="meta-chip"><i class="mini"></i><b>多账号</b> 独立会话</span>
+          <span class="meta-chip"><i class="mini"></i><b>AGPL-3.0</b></span>
+          <a class="meta-chip" href="https://tg.778477.xyz/" target="_blank" rel="noopener noreferrer"><i class="mini"></i><b>在线面板</b><svg class="link-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg></a>
+        </div>
+        <p class="hero-note">开箱即用 / 数据自持 / 不依赖托管服务</p>
+      </div>
+
+      <!-- terminal -->
+      <div class="terminal" id="heroTerminal" aria-label="TG Persona 运行日志演示">
+        <div class="term-bar">
+          <span class="term-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="term-name">persona.log</span>
+          <span class="term-live"><i></i>LIVE</span>
+        </div>
+        <div class="term-body" id="termBody">
+          <div class="term-line" data-line><span class="prompt">$</span><span class="cmd">tgp run signin --account main</span></div>
+          <div class="term-line" data-line><svg class="term-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span class="label">Telegram session</span><span class="ok">OK</span></div>
+          <div class="term-line" data-line><svg class="term-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span class="label">target @EmbyBot</span><span class="value">/sign</span></div>
+          <div class="term-line" data-line><svg class="term-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span class="label">captcha</span><span class="violet">recognized</span><span class="muted"> · 0.8s</span></div>
+          <div class="term-line" data-line><svg class="term-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span class="label">button</span><span class="value">clicked</span><span class="muted"> · retry 0</span></div>
+          <div class="term-line" data-line><span class="success"><b><svg class="term-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l5 5 11-11"/></svg>签到成功</b><span class="muted">+12 积分 · 连续 3 天</span></span></div>
+          <div class="term-line" data-line><svg class="term-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span class="label">next</span><span class="muted">观看保号</span><span class="amber">00:30</span><span class="term-cursor" aria-hidden="true"></span></div>
+        </div>
+        <div class="term-foot">
+          <svg class="term-dot" viewBox="0 0 8 8" aria-hidden="true"><circle cx="4" cy="4" r="4"/></svg><span>4 个任务运行中</span><span class="grow"></span><span>PID 2841</span>
+          <button type="button" id="replayTerm" aria-label="重播日志"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.7"/><path d="M20 4v7h-7"/></svg>重播</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       Features
+       ========================================================= -->
+  <section class="section" id="features">
+    <div class="container">
+      <div class="section-head" data-reveal>
+        <div>
+          <div class="kicker">01 / WHAT IT DOES</div>
+          <h2>不是外挂，<br><em>是另一个你。</em></h2>
+        </div>
+        <p class="section-lead">它用你的账号、在你的群、按你的节奏说话。你不需要一直盯着手机，<b>但群里始终有你的存在感。</b></p>
+      </div>
+
+      <div class="feature-grid">
+        <article class="feature-card" data-reveal data-spotlight>
+          <div class="feature-top">
+            <span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v10H9l-5 4v-14Z"/><path d="M8 9h8M8 12h5"/></svg></span>
+            <span class="feature-index">01</span>
+          </div>
+          <h3>AI 水群</h3>
+          <div class="feature-en">READ THE ROOM, BE YOURSELF</div>
+          <p>从主人消息里学语气，从群聊里学上下文。多人跟话才接，随机延迟、同群冷却、主人纠正，都是为了让一句回复更像你。</p>
+          <div class="feature-tags"><span>人格 skill.md</span><span>群记忆 study.md</span><span>从众发言</span></div>
+          <div class="feature-visual" aria-hidden="true">
+            <div class="mini-chat">
+              <div class="mini-msg">今晚有人一起看球吗？</div>
+              <div class="mini-msg me">刚忙完，算我一个</div>
+              <div class="mini-typing"><i></i><i></i><i></i></div>
+            </div>
+          </div>
+        </article>
+
+        <article class="feature-card" data-reveal data-delay="1" data-spotlight>
+          <div class="feature-top">
+            <span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4.5 13H11l-1 9 8.5-11H12l1-9Z"/></svg></span>
+            <span class="feature-index">02</span>
+          </div>
+          <h3>自动化任务</h3>
+          <div class="feature-en">ON TIME. EVERY TIME.</div>
+          <p>BOT 签到、网页签到、MiniApp、诗词填空、邀请码抢注、红包和群游戏。每条任务都有时间窗、重试、结果判定和日志。</p>
+          <div class="feature-tags"><span>BOT 签到</span><span>抢注监控</span><span>红包 / 群游戏</span></div>
+          <div class="feature-visual" aria-hidden="true">
+            <div class="mini-tasks">
+              <div class="mini-task"><i class="dot"></i><b>Emby 公益服 · 签到</b><em>08:02 <svg class="mini-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l4 4 10-10"/></svg></em></div>
+              <div class="mini-task"><i class="dot"></i><b>邀请码监控 · 3 个群</b><em>LISTEN</em></div>
+              <div class="mini-task"><i class="dot"></i><b>群红包 · 自动领取</b><em>0.3s</em></div>
+            </div>
+          </div>
+        </article>
+
+        <article class="feature-card" data-reveal data-delay="2" data-spotlight>
+          <div class="feature-top">
+            <span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9l5 3-5 3V9Z"/><path d="M7 2.8v2.2M17 2.8v2.2"/></svg></span>
+            <span class="feature-index">03</span>
+          </div>
+          <h3>观看与保号</h3>
+          <div class="feature-en">STAY PRESENT, QUIETLY</div>
+          <p>Emby 观看、群聊保号、定时删消息。观看任务可以单独走出口 IP，节点失效会明确报错，不悄悄改回直连。</p>
+          <div class="feature-tags"><span>Emby 观看</span><span>群聊保号</span><span>独立出口 IP</span></div>
+          <div class="feature-visual" aria-hidden="true">
+            <div class="mini-watch">
+              <div class="mini-poster"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></div>
+              <div class="mini-watch-info">
+                <b>观看保号 · 第 8 集</b>
+                <small>浏览详情页 · 自动起播</small>
+                <div class="mini-progress"><i></i></div>
+              </div>
+              <span class="mini-live"><i></i>ON</span>
+            </div>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       Live demo (code-rendered concept animation)
+       ========================================================= -->
+  <section class="section demo-section" id="demo">
+    <div class="container">
+      <div class="section-head" data-reveal>
+        <div>
+          <div class="kicker">02 / LIVE CONCEPT</div>
+          <h2>它已经在群里了。</h2>
+        </div>
+        <p class="section-lead">不是录屏，也不是一张示意图。下面四个场景由页面里的代码实时渲染，<b>切到哪一段，分身就演到哪一段。</b></p>
+      </div>
+
+      <div class="demo-shell" id="conceptDemo" data-reveal>
+        <div class="demo-head">
+          <div class="demo-title-block">
+            <span class="demo-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="3"/><path d="M8 9h8M8 12h5M8 15h3"/><path d="M16.5 15.2h.01"/></svg></span>
+            <div>
+              <div class="demo-eyebrow">FEATURE DEMO / 功能演示</div>
+              <div class="demo-title">人形分身能干什么？</div>
+            </div>
+          </div>
+          <div class="demo-tabs" role="tablist" aria-label="功能演示">
+            <button class="demo-tab active" type="button" role="tab" aria-selected="true" data-demo="signin">签到</button>
+            <button class="demo-tab" type="button" role="tab" aria-selected="false" data-demo="water">水群</button>
+            <button class="demo-tab" type="button" role="tab" aria-selected="false" data-demo="keep">观看</button>
+            <button class="demo-tab" type="button" role="tab" aria-selected="false" data-demo="interact">互动</button>
+          </div>
+        </div>
+
+        <div class="demo-screen">
+          <div class="demo-chrome">
+            <span class="term-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="demo-cmd" id="demoCmd">POST /sign</span>
+            <span class="demo-tag" id="demoTag">定时签到</span>
+          </div>
+          <div class="demo-viewport">
+            <aside class="demo-rail" aria-label="演示运行状态">
+              <div class="rail-head"><span>LIVE TRACE</span><span class="live"><i></i>ON</span></div>
+              <div class="rail-rows">
+                <div class="rail-row"><span>ACCOUNT</span><b>@main</b></div>
+                <div class="rail-row"><span>SCENE</span><b id="railScene">签到</b></div>
+                <div class="rail-row"><span>STATE</span><b class="ok" id="railState">成功</b></div>
+                <div class="rail-row"><span>LATENCY</span><b id="railLatency">0.8s</b></div>
+              </div>
+              <div class="rail-feed"><small>LAST EVENT</small><b id="railEvent">/sign 已发送</b><em id="railMeta">+12 积分 · 连续 3 天</em></div>
+              <div class="rail-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+              <div class="rail-foot">TASK 04 / RUNNING</div>
+            </aside>
+            <!-- 签到 -->
+            <div class="scene scene-signin active" data-scene="signin">
+              <div class="scene-orbit">
+                <i class="orbit-ring r1"></i><i class="orbit-ring r2"></i><i class="orbit-ring r3"></i>
+                <div class="success-core">
+                  <span class="success-check"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg></span>
+                  <div><b>签到成功</b><small>+12 积分 · 连续 3 天</small></div>
+                </div>
+                <span class="float-chip a">/sign 已发送</span>
+                <span class="float-chip b">验证码已识别</span>
+                <span class="float-chip c">今日已签到</span>
+                <span class="float-chip d">按钮已点击</span>
+              </div>
+            </div>
+
+            <!-- 水群 -->
+            <div class="scene scene-water" data-scene="water">
+              <div class="chat-demo">
+                <div class="chat-head">
+                  <span class="chat-avatar">AI</span>
+                  <div class="chat-name"><b>群聊水群</b><small>随机延迟 · 自然发言</small></div>
+                  <span class="chat-live"><i></i>LIVE</span>
+                </div>
+                <div class="bubble third b1">今晚有人一起看球吗？</div>
+                <div class="bubble me b2">刚忙完，算我一个。不过我先去倒杯水</div>
+                <div class="bubble third b3">我也在，等开球</div>
+                <div class="bubble b4">那我去买点吃的，马上回来</div>
+                <div class="typing-demo"><i></i><i></i><i></i></div>
+              </div>
+            </div>
+
+            <!-- 观看 -->
+            <div class="scene scene-keep" data-scene="keep">
+              <div class="watch-demo">
+                <div class="watch-card">
+                  <div class="watch-poster"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></div>
+                  <div class="watch-info"><b>观看保号 · 第 8 集</b><small>浏览详情页 · 自动起播</small></div>
+                  <span class="watch-live"><i></i>观看中</span>
+                </div>
+                <div class="watch-progress-row">
+                  <span class="watch-spinner"></span>
+                  <div class="watch-bar"><i></i><b></b></div>
+                </div>
+                <div class="watch-foot"><span>起播模拟卡顿 · 缓冲中…</span><span><b>模拟拖动进度</b> 00:18 / 00:30</span></div>
+                <div class="watch-queue"><span>QUEUE</span><b>群聊保号 · 5 分钟后</b><em>READY</em></div>
+              </div>
+            </div>
+
+            <!-- 互动 -->
+            <div class="scene scene-interact" data-scene="interact">
+              <div class="interact-demo">
+                <div class="interact-cards">
+                  <div class="hb-demo">
+                    <div class="hb-top">
+                      <span class="hb-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 8l9 6 9-6"/></svg></span>
+                      <span class="hb-tag">手速 0.3s</span>
+                    </div>
+                    <b>抢红包</b>
+                    <div class="hb-amount">+0.88</div>
+                    <small>已抢到 · 自动入账</small>
+                    <i class="hb-ring"></i>
+                  </div>
+                  <div class="game-demo">
+                    <div class="game-top"><b>群游戏</b><span class="game-live">进行中</span></div>
+                    <div class="game-q">3 + 4 = ?</div>
+                    <div class="game-options"><span>6</span><span class="on">7</span><span>8</span></div>
+                    <small>答对 +1 · 等待下一题</small>
+                  </div>
+                </div>
+                <div class="debate">
+                  <span class="debate-q">群友：抢这么快，是脚本吧？</span>
+                  <span class="debate-a"><i class="debate-ai">AI</i>手速快而已，真人在线</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="demo-foot">
+          <span class="autoplay"><span class="autoplay-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>AUTO PLAY · 5.4S</span>
+          <span class="demo-count"><b id="demoIndex">01</b> / 04 · <span id="demoSceneName">签到</span></span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       Capabilities
+       ========================================================= -->
+  <section class="section" id="capabilities">
+    <div class="container">
+      <div class="section-head" data-reveal>
+        <div>
+          <div class="kicker">03 / THE CONTROL PLANE</div>
+          <h2>不是功能堆在一起，<br><em>是同一套控制面。</em></h2>
+        </div>
+        <p class="section-lead">账号、任务、记忆、日志和更新都在一个面板里。你看到的是总览，<b>背后是一条完整的工作流。</b></p>
+      </div>
+
+      <div class="cap-grid" data-reveal>
+        <article class="cap-item"><div class="cap-number">01 / ACCOUNTS</div><h3>多账号，各自独立</h3><p>每个账号有自己的会话、任务、人格与群记忆。切换账号，不串数据。</p></article>
+        <article class="cap-item"><div class="cap-number">02 / WORKFLOW</div><h3>可视化工作流</h3><p>发送、等待、按钮、回复判断、验证码、小程序，串成一条可复用的任务链。</p></article>
+        <article class="cap-item"><div class="cap-number">03 / AI OPS</div><h3>AI 控制面</h3><p>全局体检、批量改配置、升级管家、人格调音台。默认只建议，不擅自修改。</p></article>
+        <article class="cap-item"><div class="cap-number">04 / SNAPSHOT</div><h3>每次修改都可回退</h3><p>AI 改任务前保留完整快照，任务卡一键「回退 AI」，整批操作也能撤销。</p></article>
+        <article class="cap-item"><div class="cap-number">05 / MIGRATION</div><h3>加密整机迁移</h3><p>一个 <code style="font-family:var(--mono);font-size:10px;color:#b8adff">.tgp</code> 包带走账号、会话、任务、凭据和日志，换机不重配。</p></article>
+        <article class="cap-item"><div class="cap-number">06 / OBSERVE</div><h3>通知、日志与诊断</h3><p>Bark / Telegram 推送，按类型查每一次动作；运行时日志和诊断包随时导出。</p></article>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       Quickstart
+       ========================================================= -->
+  <section class="section" id="quickstart">
+    <div class="container">
+      <div class="section-head" data-reveal>
+        <div>
+          <div class="kicker">04 / GET IT RUNNING</div>
+          <h2>三分钟，<br><em>把分身拉起来。</em></h2>
+        </div>
+        <p class="section-lead">普通 VPS 选 systemd，NAS / 容器平台选 Docker。<b>两种方式只装一种</b>，别让两份任务同时跑。</p>
+      </div>
+
+      <div class="quick-grid">
+        <div data-reveal>
+          <div class="steps">
+            <div class="step done">
+              <span class="step-num">01</span>
+              <div><h3>选运行方式</h3><p>有 systemd 的 VPS 用 <code>systemd</code>；NAS、Unraid、群晖或已经在用 Docker 的机器用 <code>Docker</code>。</p></div>
+            </div>
+            <div class="step">
+              <span class="step-num">02</span>
+              <div><h3>执行安装</h3><p>脚本会询问端口和面板密码。首次启动的随机密码只打印一次，记得保存。</p></div>
+            </div>
+            <div class="step">
+              <span class="step-num">03</span>
+              <div><h3>登录你的账号</h3><p>打开面板，用手机号或扫码登录。会话保存在你自己的服务器，重启免登录。</p></div>
+            </div>
+          </div>
+          <div class="quick-note"><b>升级提示：</b>面板内在线更新会先锁定提交快照，更新失败自动恢复代码和版本；会话与数据库不会被覆盖。</div>
+        </div>
+
+        <div class="code-panel" data-reveal data-delay="1">
+          <div class="code-head">
+            <div class="code-tabs" role="tablist" aria-label="部署方式">
+              <button class="code-tab active" type="button" role="tab" aria-selected="true" data-code="docker">Docker</button>
+              <button class="code-tab" type="button" role="tab" aria-selected="false" data-code="systemd">systemd</button>
+              <button class="code-tab" type="button" role="tab" aria-selected="false" data-code="source">源码</button>
+            </div>
+            <button class="code-copy" type="button" id="copyCode"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="10" height="10" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>复制</button>
+          </div>
+          <div class="code-body">
+            <pre class="code-pane active" data-pane="docker"><span class="cmt"># Docker — NAS / 容器平台</span>
+<span class="kw">curl</span> <span class="flag">-fsSL</span> \
+  <span class="url">https://raw.githubusercontent.com/MakkaPakka518/TG-Persona/main/docker/install.sh</span> \
+  | <span class="kw">sudo bash</span>
+
+<span class="cmt"># 也可以预置密码和端口</span>
+<span class="kw">curl</span> <span class="flag">-fsSL</span> \
+  <span class="url">https://raw.githubusercontent.com/MakkaPakka518/TG-Persona/main/docker/install.sh</span> \
+  | <span class="kw">sudo</span> <span class="str">PANEL_PASSWORD</span>=<span class="str">'至少六位'</span> <span class="str">PORT</span>=8090 <span class="kw">bash</span></pre>
+
+            <pre class="code-pane" data-pane="systemd"><span class="cmt"># systemd — 普通 VPS / 独立服务器</span>
+<span class="kw">git clone</span> <span class="url">https://github.com/MakkaPakka518/TG-Persona.git</span> /opt/tg-persona
+<span class="kw">cd</span> /opt/tg-persona
+
+<span class="cmt"># 询问端口和面板密码，自动完成安装</span>
+<span class="kw">sudo</span> ./install.sh
+
+<span class="cmt"># 查看状态</span>
+<span class="kw">sudo systemctl</span> status tg-persona</pre>
+
+            <pre class="code-pane" data-pane="source"><span class="cmt"># 源码 — 自己控制每一步</span>
+<span class="kw">git clone</span> <span class="url">https://github.com/MakkaPakka518/TG-Persona.git</span> /opt/tg-persona
+<span class="kw">cd</span> /opt/tg-persona
+<span class="kw">python3</span> -m venv venv
+./venv/bin/pip install -r requirements.txt
+
+<span class="cmt"># 启动面板</span>
+./venv/bin/python main.py</pre>
+          </div>
+          <div class="code-foot"><i></i><span>安装完成后打开 <b style="color:#9e93c9">http://你的IP:8090</b></span><span class="grow"></span><span data-project-version>v…</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       FAQ
+       ========================================================= -->
+  <section class="section" id="faq">
+    <div class="container">
+      <div class="faq-grid">
+        <div class="faq-side" data-reveal>
+          <div class="kicker">05 / GOOD TO KNOW</div>
+          <h2>开始之前，<br><em>你可能想了解。</em></h2>
+          <p class="section-lead">实用的解答，明确的边界。它不保证绕过平台风控，也不会替你做决定。</p>
+          <a class="faq-link" href="https://github.com/MakkaPakka518/TG-Persona/issues" target="_blank" rel="noopener noreferrer">在 GitHub 提问 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg></a>
+        </div>
+
+        <div class="faq-list" data-reveal data-delay="1">
+          <div class="faq-item open">
+            <button class="faq-q" type="button" aria-expanded="true"><span class="idx">01</span><span class="txt">这和普通 Telegram Bot 有什么区别？</span><span class="faq-plus" aria-hidden="true"></span></button>
+            <div class="faq-a"><div><p>Bot 是另一个账号，只能在被拉进的群里说话。TG Persona 登录的是<strong style="color:#c8c3d6;font-weight:500">你自己的账号</strong>，所以它能以你的身份接话、点按钮、看消息，也能读取你这个账号本来就有的群和上下文。</p></div></div>
+          </div>
+          <div class="faq-item">
+            <button class="faq-q" type="button" aria-expanded="false"><span class="idx">02</span><span class="txt">我的账号数据会去哪？</span><span class="faq-plus" aria-hidden="true"></span></button>
+            <div class="faq-a"><div><p>全部留在你自己的服务器。账号会话、任务、记忆、日志和凭据都在本机数据库与文件里；AI 请求只会按你配置的 API 线路发出。面板密码用 scrypt 哈希存储，连续输错会触发验证码和锁定。</p></div></div>
+          </div>
+          <div class="faq-item">
+            <button class="faq-q" type="button" aria-expanded="false"><span class="idx">03</span><span class="txt">支持多个 Telegram 账号吗？</span><span class="faq-plus" aria-hidden="true"></span></button>
+            <div class="faq-a"><div><p>支持。每个账号有独立的登录会话、任务、关键词规则、人格与记忆文件，切换账号不会串数据。也可以分别给每个账号配置不同的 AI API 线路。</p></div></div>
+          </div>
+          <div class="faq-item">
+            <button class="faq-q" type="button" aria-expanded="false"><span class="idx">04</span><span class="txt">会不会触发 Telegram 风控？</span><span class="faq-plus" aria-hidden="true"></span></button>
+            <div class="faq-a"><div><p>它提供拟人化延迟、同群冷却、从众发言、主人发言后暂停等机制，但<strong style="color:#c8c3d6;font-weight:500">不承诺绕过平台风控</strong>。请只在自己的账号、自己管理的群和获得授权的范围内使用，并遵守 Telegram 的服务条款。</p></div></div>
+          </div>
+          <div class="faq-item">
+            <button class="faq-q" type="button" aria-expanded="false"><span class="idx">05</span><span class="txt">更新会丢会话和任务吗？</span><span class="faq-plus" aria-hidden="true"></span></button>
+            <div class="faq-a"><div><p>正常更新不会覆盖会话、数据库和任务。更新器会先锁定 <code>main</code> 的提交快照，再解包、备份、安装依赖、替换和重启；失败会自动恢复代码、版本并尝试拉起旧版。</p></div></div>
+          </div>
+          <div class="faq-item">
+            <button class="faq-q" type="button" aria-expanded="false"><span class="idx">06</span><span class="txt">项目使用什么许可证？</span><span class="faq-plus" aria-hidden="true"></span></button>
+            <div class="faq-a"><div><p>AGPL-3.0。可以自部署、修改和分发；如果你把它作为网络服务提供给他人，需要按许可证公开对应的源代码。</p></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       Closing
+       ========================================================= -->
+  <section class="closing">
+    <div class="container">
+      <div class="closing-panel" data-reveal>
+        <div class="closing-orbit" aria-hidden="true">
+          <i class="co-ring a"></i><i class="co-ring b"></i><i class="co-ring c"></i>
+          <span class="co-dot d1"></span><span class="co-dot d2"></span><span class="co-dot d3"></span><span class="co-dot d4"></span>
+          <div class="co-core">
+            <span class="co-live"><i></i>ONLINE</span>
+            <b>@main</b>
+            <small>4 TASKS · 24H</small>
+          </div>
+        </div>
+        <div class="closing-copy">
+          <div class="kicker">MAKE IT YOURS.</div>
+          <h2>群还在聊，<br><span class="grad">分身已经醒了。</span></h2>
+          <p>把自己的 Telegram 交给一个更像自己的自动化层。部署在你自己的机器上，数据和节奏都归你。</p>
+          <div class="closing-actions">
+            <a class="btn btn-primary" href="#quickstart"><span>部署 TG Persona</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg></a>
+            <a class="btn btn-ghost" href="https://github.com/MakkaPakka518/TG-Persona" target="_blank" rel="noopener noreferrer"><span>在 GitHub 查看</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg></a>
+          </div>
+          <div class="closing-meta"><span><i></i><span data-project-version>v…</span></span><span><i></i>Docker / systemd</span><span><i></i>AGPL-3.0</span><span><i></i>数据自持</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="container footer-inner">
+    <a class="footer-brand" href="#top">
+      <svg class="brand-mark" viewBox="0 0 96 96" aria-hidden="true">
+        <rect width="96" height="96" rx="24" fill="#7c6bff"/>
+        <g transform="translate(0 3)">
+          <rect x="12" y="14" width="72" height="50" rx="20" fill="#fff"/>
+          <g fill="#7c6bff"><g fill-opacity=".34" transform="translate(16 0)"><circle cx="40" cy="31" r="7"/><path d="M27 56V52C27 45 33 41 40 41C47 41 53 45 53 52V56Z"/></g><circle cx="40" cy="31" r="7"/><path d="M27 56V52C27 45 33 41 40 41C47 41 53 45 53 52V56Z"/></g>
+          <g transform="translate(39 35.6) scale(.55)"><path d="M14 44 L84 16 L64 80 L47 58 Z" fill="#7c6bff" stroke="#7c6bff" stroke-width="13" stroke-linejoin="round"/><path d="M14 44 L84 16 L64 80 L47 58 Z" fill="#fff"/><path d="M47 58L84 16" fill="none" stroke="#7c6bff" stroke-width="5" stroke-linecap="round"/></g>
+        </g>
+      </svg>
+      <span>TG PERSONA</span>
+    </a>
+    <span class="footer-copy">用代码，替自己在线。</span>
+    <div class="footer-links">
+      <a href="https://tg.778477.xyz/" target="_blank" rel="noopener noreferrer">在线面板</a>
+      <a href="https://github.com/MakkaPakka518/TG-Persona" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <a href="https://github.com/MakkaPakka518/TG-Persona/blob/main/README.md" target="_blank" rel="noopener noreferrer">文档</a>
+      <a href="https://github.com/MakkaPakka518/TG-Persona/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">更新日志</a>
+      <a href="https://github.com/MakkaPakka518/TG-Persona/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">AGPL-3.0</a>
+    </div>
+  </div>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg><span>已复制</span>
+</div>
+
+<script>
+/* =========================================================
+   Small helpers
+   ========================================================= */
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function showToast(text = '已复制') {
+  const toast = $('#toast');
+  if (!toast) return;
+  toast.querySelector('span').textContent = text;
+  toast.classList.add('show');
+  clearTimeout(showToast._timer);
+  showToast._timer = setTimeout(() => toast.classList.remove('show'), 1800);
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (err) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.cssText = 'position:fixed;opacity:0;pointer-events:none';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+  }
+  showToast('已复制到剪贴板');
+}
+
+/* =========================================================
+   Header
+   ========================================================= */
+const header = $('#siteHeader');
+function syncHeader() {
+  if (!header) return;
+  header.classList.toggle('scrolled', window.scrollY > 18);
+}
+syncHeader();
+window.addEventListener('scroll', syncHeader, { passive: true });
+
+const menuBtn = $('#menuBtn');
+const siteNav = $('#siteNav');
+function closeMenu() {
+  if (!menuBtn || !siteNav) return;
+  menuBtn.setAttribute('aria-expanded', 'false');
+  siteNav.classList.remove('open');
+}
+menuBtn?.addEventListener('click', () => {
+  const open = menuBtn.getAttribute('aria-expanded') === 'true';
+  menuBtn.setAttribute('aria-expanded', String(!open));
+  siteNav.classList.toggle('open', !open);
+});
+$$('#siteNav a').forEach(a => a.addEventListener('click', closeMenu));
+document.addEventListener('click', e => {
+  if (!siteNav || !menuBtn) return;
+  if (!siteNav.contains(e.target) && !menuBtn.contains(e.target)) closeMenu();
+});
+
+/* =========================================================
+   Copy buttons
+   ========================================================= */
+$$('[data-copy-target]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const el = document.getElementById(btn.dataset.copyTarget);
+    if (el) copyText(el.textContent.trim());
+  });
+});
+
+/* =========================================================
+   Version + install mode
+   ========================================================= */
+const VERSION_RE = /^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/;
+async function readProjectVersion(url) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 3500);
+  try {
+    const response = await fetch(url, { cache: 'no-store', signal: ctrl.signal });
+    if (!response.ok) return '';
+    const value = (await response.text()).trim();
+    return VERSION_RE.test(value) ? value : '';
+  } catch (err) {
+    return '';
+  } finally {
+    clearTimeout(timer);
+  }
+}
+(async () => {
+  const remote = 'https://raw.githubusercontent.com/MakkaPakka518/TG-Persona/main/VERSION?t=' + Date.now();
+  const sources = location.protocol === 'file:'
+    ? [remote]
+    : ['../VERSION', './VERSION', remote];
+  for (const source of sources) {
+    const version = await readProjectVersion(source);
+    if (version) {
+      $$('[data-project-version]').forEach(el => { el.textContent = 'v' + version; });
+      return;
+    }
+  }
+})();
+
+const installTabs = $$('[data-install-tab]');
+function setInstallMode(mode) {
+  installTabs.forEach(tab => {
+    const on = tab.dataset.installTab === mode;
+    tab.classList.toggle('active', on);
+    tab.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  $$('[data-install-pane]').forEach(pane => {
+    pane.hidden = pane.dataset.installPane !== mode;
+  });
+}
+installTabs.forEach((tab, index) => {
+  tab.addEventListener('click', () => setInstallMode(tab.dataset.installTab));
+  tab.addEventListener('keydown', event => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    const step = event.key === 'ArrowRight' ? 1 : -1;
+    const next = installTabs[(index + step + installTabs.length) % installTabs.length];
+    next.focus();
+    setInstallMode(next.dataset.installTab);
+  });
+});
+setInstallMode('systemd');
+
+/* =========================================================
+   Reveal on scroll
+   ========================================================= */
+if ('IntersectionObserver' in window) {
+  const revealObserver = new IntersectionObserver(entries => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) {
+        entry.target.classList.add('in');
+        revealObserver.unobserve(entry.target);
+      }
+    });
+  }, { threshold: 0.12, rootMargin: '0px 0px -40px 0px' });
+  $$('[data-reveal]').forEach(el => revealObserver.observe(el));
+} else {
+  $$('[data-reveal]').forEach(el => el.classList.add('in'));
+}
+
+/* =========================================================
+   Card spotlight
+   ========================================================= */
+$$('[data-spotlight]').forEach(card => {
+  card.addEventListener('pointermove', e => {
+    const r = card.getBoundingClientRect();
+    card.style.setProperty('--mx', `${e.clientX - r.left}px`);
+    card.style.setProperty('--my', `${e.clientY - r.top}px`);
+  });
+});
+
+/* =========================================================
+   Hero terminal
+   ========================================================= */
+const terminal = $('#heroTerminal');
+const termLines = $$('#termBody [data-line]');
+let terminalTimers = [];
+function clearTerminalTimers() {
+  terminalTimers.forEach(t => clearTimeout(t));
+  terminalTimers = [];
+}
+function playTerminal() {
+  if (!terminal) return;
+  clearTerminalTimers();
+  termLines.forEach(line => line.classList.remove('show'));
+  const base = reducedMotion ? 0 : 260;
+  termLines.forEach((line, i) => {
+    terminalTimers.push(setTimeout(() => line.classList.add('show'), 220 + i * base));
+  });
+}
+let terminalStarted = false;
+if ('IntersectionObserver' in window && terminal) {
+  const termObserver = new IntersectionObserver(entries => {
+    if (entries[0].isIntersecting && !terminalStarted) {
+      terminalStarted = true;
+      playTerminal();
+      termObserver.disconnect();
+    }
+  }, { threshold: 0.18 });
+  termObserver.observe(terminal);
+} else {
+  playTerminal();
+}
+$('#replayTerm')?.addEventListener('click', playTerminal);
+
+/* =========================================================
+   Concept demo — rendered by code, not a GIF
+   ========================================================= */
+const demo = $('#conceptDemo');
+if (demo) {
+  const tabs = $$('.demo-tab', demo);
+  const scenes = $$('.scene', demo);
+  const cmdEl = $('#demoCmd');
+  const tagEl = $('#demoTag');
+  const indexEl = $('#demoIndex');
+  const nameEl = $('#demoSceneName');
+  const railScene = $('#railScene');
+  const railState = $('#railState');
+  const railLatency = $('#railLatency');
+  const railEvent = $('#railEvent');
+  const railMeta = $('#railMeta');
+  const meta = {
+    signin: ['POST /sign', '定时签到', '签到', '成功', '0.8s', '/sign 已发送', '+12 积分 · 连续 3 天'],
+    water: ['AUTO / CHAT', '水群', '水群', '发言', '1.4s', '跟随群聊', '已生成 1 条回复'],
+    keep: ['AUTO / WATCH', '观看', '观看', '观看中', '24ms', '第 8 集缓冲', '00:18 / 00:30'],
+    interact: ['AUTO / INTERACT', '互动', '互动', '命中', '0.3s', '红包 +0.88', '群游戏答对 +1']
+  };
+  let current = 0;
+  let demoTimer = null;
+  let demoVisible = true;
+
+  function stopDemo() {
+    if (demoTimer) {
+      clearInterval(demoTimer);
+      demoTimer = null;
+    }
+  }
+
+  function restartTabProgress(tab) {
+    if (!tab) return;
+    tab.classList.remove('active');
+    void tab.offsetWidth;
+    tab.classList.add('active');
+  }
+
+  function setStep(index) {
+    current = index;
+    const key = tabs[index]?.dataset.demo;
+    tabs.forEach((tab, i) => {
+      const on = i === index;
+      tab.classList.toggle('active', on);
+      tab.setAttribute('aria-selected', on ? 'true' : 'false');
+      if (on) restartTabProgress(tab);
+    });
+    scenes.forEach(scene => scene.classList.toggle('active', scene.dataset.scene === key));
+    if (key && meta[key]) {
+      if (cmdEl) cmdEl.textContent = meta[key][0];
+      if (tagEl) tagEl.textContent = meta[key][1];
+      if (indexEl) indexEl.textContent = String(index + 1).padStart(2, '0');
+      if (nameEl) nameEl.textContent = meta[key][2];
+      if (railScene) railScene.textContent = meta[key][2];
+      if (railState) railState.textContent = meta[key][3];
+      if (railLatency) railLatency.textContent = meta[key][4];
+      if (railEvent) railEvent.textContent = meta[key][5];
+      if (railMeta) railMeta.textContent = meta[key][6];
+    }
+  }
+
+  function startDemo() {
+    stopDemo();
+    if (!demoVisible || document.hidden || reducedMotion) return;
+    demoTimer = setInterval(() => setStep((current + 1) % tabs.length), 5400);
+  }
+
+  tabs.forEach((tab, i) => {
+    tab.addEventListener('click', () => {
+      setStep(i);
+      startDemo();
+    });
+  });
+  demo.addEventListener('mouseenter', stopDemo);
+  demo.addEventListener('mouseleave', startDemo);
+  demo.addEventListener('focusin', stopDemo);
+  demo.addEventListener('focusout', startDemo);
+
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(entries => {
+      demoVisible = !!(entries[0] && entries[0].isIntersecting);
+      if (demoVisible) startDemo();
+      else stopDemo();
+    }, { threshold: 0.22 }).observe(demo);
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopDemo();
+    else startDemo();
+  });
+  setStep(0);
+  startDemo();
+}
+
+/* =========================================================
+   Deployment tabs
+   ========================================================= */
+$$('.code-tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    const key = tab.dataset.code;
+    $$('.code-tab').forEach(t => {
+      const on = t === tab;
+      t.classList.toggle('active', on);
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    $$('.code-pane').forEach(pane => pane.classList.toggle('active', pane.dataset.pane === key));
+  });
+});
+$('#copyCode')?.addEventListener('click', () => {
+  const active = $('.code-pane.active');
+  if (active) copyText(active.innerText.trim());
+});
+
+/* =========================================================
+   FAQ
+   ========================================================= */
+$$('.faq-item').forEach(item => {
+  const button = $('.faq-q', item);
+  button?.addEventListener('click', () => {
+    const isOpen = item.classList.contains('open');
+    $$('.faq-item').forEach(other => {
+      other.classList.remove('open');
+      $('.faq-q', other)?.setAttribute('aria-expanded', 'false');
+    });
+    if (!isOpen) {
+      item.classList.add('open');
+      button.setAttribute('aria-expanded', 'true');
+    }
+  });
+});
+</script>
+</body>
+</html>
