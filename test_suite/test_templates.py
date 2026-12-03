@@ -125,6 +125,17 @@ class TemplateTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(row['cc_username'], '')
         self.assertEqual(row['groups'], '')
 
+    async def test_reject_broken_custom_template(self):
+        trigger = json.dumps({'mode': 'group', 'groups': ['-1001234567890'], 'text': '签到'})
+        steps = json.dumps([{'t': 'send', 'to': '@bot', 'text': 'hi'}])
+        aid = await self.task(name='自定义', type='custom', target='@bot', command='',
+                              custom_trigger=trigger, custom_steps=steps)
+        tpl = self.b['_automation_template'](self.row('automations', aid))
+        tpl['data']['custom_steps'] = '[坏掉的 JSON'
+        with self.assertRaises(HTTPException) as ctx:
+            await self.b['import_template'](self.b['TemplateImportIn'](template=tpl))
+        self.assertEqual(ctx.exception.status_code, 400)
+
     async def test_reject_foreign_json(self):
         with self.assertRaises(HTTPException) as ctx:
             await self.b['import_template'](self.b['TemplateImportIn'](template={'hello': 'world'}))

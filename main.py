@@ -15204,10 +15204,14 @@ async def import_template(body: TemplateImportIn):
     except ValueError:
         raise HTTPException(400, "任务模板字段格式不正确") from None
     # 模板导入绕过启用态的类型校验：导入结果一律停用，等用户补群/凭据后再走正常编辑校验。
+    try:
+        values = _auto_vals(task, [int(time.time())])
+    except (TypeError, ValueError) as error:
+        raise HTTPException(400, f"任务模板字段格式不正确：{error}") from None
     db = get_account_db()
     cur = db.execute(
         f"INSERT INTO automations({_AUTO_COLS},created_at) VALUES({','.join('?' * (len(_AUTO_COLS.split(',')) + 1))})",
-        _auto_vals(task, [int(time.time())]),
+        values,
     )
     db.commit()
     _reset_auto_schedule(cur.lastrowid)
