@@ -52,6 +52,8 @@ def probe():
         desktop_html = client.get('/').text
         check(client.get('/').status_code == 200, '首页正常')
         check('desktop.css?v=' in desktop_html, '桌面 UA 下发带版本号的工作台样式')
+        for asset in ('server.js', 'server.css', 'vendor/xterm.js', 'vendor/addon-fit.js', 'vendor/xterm.css'):
+            check(f'/static/{asset}?v=' in desktop_html, '前端静态资源必须带版本号: ' + asset)
         mobile_html = client.get('/', headers={
             'user-agent': 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36',
             'sec-ch-ua-mobile': '?1'}).text

@@ -20068,13 +20068,32 @@ async def export_logs(kind: str = "", q: str = ""):
 _MOBILE_UA_RE = re.compile(r"Mobile|Android|iPhone|iPod|Windows Phone|HarmonyOS", re.I)
 
 
+def _panel_version() -> str:
+    try:
+        return (BASE / "VERSION").read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
 def _desktop_css_href() -> str:
     """样式地址带版本号，升级后不会被 CDN 或浏览器旧缓存卡住。"""
-    try:
-        version = (BASE / "VERSION").read_text(encoding="utf-8").strip()
-    except OSError:
-        version = ""
+    version = _panel_version()
     return "/desktop.css" + (f"?v={version}" if version else "")
+
+
+def _version_static_assets(html: str) -> str:
+    """给前端静态资源加版本号，绕开 CDN/浏览器对旧 JS/CSS 的强缓存。
+
+    生产环境经 Cloudflare 时，静态响应会被叠加 4 小时 Browser Cache TTL；
+    只改 HTML 而不换 JS URL，会出现新按钮配旧脚本、点击静默无效。
+    """
+    version = _panel_version()
+    if not version:
+        return html
+    for asset in ("server.css", "server.js", "vendor/xterm.js",
+                  "vendor/addon-fit.js", "vendor/xterm.css"):
+        html = html.replace(f'"/static/{asset}"', f'"/static/{asset}?v={version}"')
+    return html
 
 
 def _wants_desktop_ui(request: Request) -> bool:
@@ -20091,6 +20110,7 @@ def _wants_desktop_ui(request: Request) -> bool:
 async def index(request: Request):
     # 面板是单文件前端，缓存住旧 HTML 会让新功能"看不见"，必须每次都向服务端确认。
     html = (BASE / "web" / "index.html").read_text(encoding="utf-8")
+    html = _version_static_assets(html)
     if _wants_desktop_ui(request):
         link = f'  <link rel="stylesheet" href="{_desktop_css_href()}">\n</head>'
         html = html.replace("</head>", link, 1)

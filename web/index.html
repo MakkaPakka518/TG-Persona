@@ -14,6 +14,24 @@
 </script>
 <script>try{var _c=localStorage.getItem('tgp_component');document.documentElement.dataset.component=(_c==='focus'||_c==='sketch')?_c:'pixel'}catch(e){}</script>
 <script>(function(){try{var L=localStorage,d=L.getItem('tgp_dock'),v=L.getItem('tgp_dock_v');if(v!=='1'){d='float';L.setItem('tgp_dock',d);L.setItem('tgp_dock_v','1')}document.documentElement.dataset.dock=(d==='compact'||d==='float'||d==='hover')?d:'float'}catch(e){document.documentElement.dataset.dock='float'}})();</script>
+<script>
+// 静态 JS 被 CDN 缓存成旧版本时，onclick 里的函数可能不存在；这里兜底重载一次带版本号的脚本。
+window.tgpInstallClick=function(){
+  if(typeof window.serverInstallAgent==='function'){window.serverInstallAgent();return;}
+  var state=document.getElementById('serverInstallState');
+  if(state){state.textContent='页面脚本版本过旧，正在加载最新脚本…';state.className='hint err';}
+  var script=document.createElement('script');
+  script.src='/static/server.js?v='+Date.now();
+  script.onload=function(){
+    if(typeof window.serverInstallAgent==='function'){window.serverInstallAgent();return;}
+    if(state){state.textContent='页面脚本加载失败，请下拉刷新或重新打开面板。';state.className='hint err';}
+  };
+  script.onerror=function(){
+    if(state){state.textContent='页面脚本加载失败，请检查网络后下拉刷新。';state.className='hint err';}
+  };
+  document.body.appendChild(script);
+};
+</script>
 <title>TG Persona · 人形分身面板</title>
 <style>
 :root{
@@ -4543,8 +4561,8 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <div class="svc-install-box">
               <label for="serverInstallPw" class="svc-install-label">面板密码</label>
               <div class="svc-inline">
-                <input id="serverInstallPw" type="password" autocomplete="current-password" placeholder="安装前再次验证面板密码" onkeydown="if(event.key==='Enter')serverInstallAgent()">
-                <button class="btn" type="button" id="serverInstallBtn" onclick="serverInstallAgent()">安装 / 升级 Agent</button>
+                <input id="serverInstallPw" type="password" autocomplete="current-password" placeholder="安装前再次验证面板密码" onkeydown="if(event.key==='Enter')tgpInstallClick()">
+                <button class="btn" type="button" id="serverInstallBtn" onclick="tgpInstallClick()">安装 / 升级 Agent</button>
               </div>
               <div class="hint" id="serverInstallState">只在 systemd + root 的宿主机部署可用；安装会创建 `/opt/tg-persona-agent` 和 `tg-persona-agent.service`。开始后可关闭或刷新页面，进度会自动续上。</div>
               <div class="svc-install-progress hidden" id="serverInstallProgress" aria-live="polite">
