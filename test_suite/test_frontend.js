@@ -1977,6 +1977,7 @@ async function test(name,fn){
     assert(html.includes('@keyframes sklsh'));
     assert(html.includes('onclick="restartTour()"'));
     assert(html.includes('window.pcConfirm')&&html.includes('.tour-hole')&&html.includes('float-top'));
+    assert(html.includes('bottom:calc(102px + env(safe-area-inset-bottom))'),'回顶按钮要避开底栏并叠加手机安全区');
     assert(html.includes('function prepareStep(step)')&&html.includes('goTab(step.tab)'),'引导每一步要先切到目标页签');
     assert(html.includes("key:'autos'")&&html.includes("key:'theme'")&&html.includes("key:'notify'"),'引导要覆盖自动化、主题和更新通知');
     assert(html.includes("split(',')")&&html.includes('openSettingsDetail(nodes[n])'),'多目标设置入口要能展开通知卡片');

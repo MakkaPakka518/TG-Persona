@@ -2110,7 +2110,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 .tour-dots{display:flex;gap:5px;align-items:center}
 .tour-dots i{width:5px;height:5px;border-radius:3px;background:var(--hair2);display:block}
 .tour-dots i.on{width:14px;background:var(--acc)}
-.float-top{position:fixed;right:14px;bottom:86px;z-index:60;width:40px;height:40px;border-radius:50%;
+.float-top{position:fixed;right:calc(14px + env(safe-area-inset-right));bottom:calc(102px + env(safe-area-inset-bottom));z-index:60;width:40px;height:40px;border-radius:50%;
   display:flex;align-items:center;justify-content:center;background:var(--card);border:1px solid var(--hair2);
   color:var(--acc);box-shadow:0 10px 26px rgba(0,0,0,.34);opacity:0;transform:translateY(8px);pointer-events:none;
   transition:opacity .18s ease,transform .18s ease}

@@ -383,6 +383,7 @@ a.meta-chip:hover{border-color:rgba(198,187,255,.35);color:#e6e0ff;background:rg
 /* ---------- demo ---------- */
 .demo-section{padding-bottom:118px}
 .demo-shell{
+  --demo-dwell:3.24s;
   max-width:1040px;margin-left:auto;margin-right:auto;
   border:1px solid var(--line-strong);border-radius:22px;overflow:hidden;
   background:linear-gradient(180deg,#0d0d16 0%,#09090f 100%);
@@ -417,7 +418,7 @@ a.meta-chip:hover{border-color:rgba(198,187,255,.35);color:#e6e0ff;background:rg
   content:"";position:absolute;left:13px;right:13px;bottom:4px;height:1.5px;border-radius:99px;
   background:linear-gradient(90deg,var(--violet),var(--violet-2));transform:scaleX(0);transform-origin:left;
 }
-.demo-tab.active::after{animation:tabFill 5.4s linear forwards}
+.demo-tab.active::after{animation:tabFill var(--demo-dwell) linear forwards}
 .demo-screen{margin:0 17px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#0a0a11;position:relative;z-index:2}
 .demo-chrome{
   height:37px;display:flex;align-items:center;gap:8px;padding:0 13px;border-bottom:1px solid var(--line);
@@ -1236,7 +1237,7 @@ a.meta-chip:hover{border-color:rgba(198,187,255,.35);color:#e6e0ff;background:rg
         </div>
 
         <div class="demo-foot">
-          <span class="autoplay"><span class="autoplay-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>AUTO PLAY · 5.4S</span>
+          <span class="autoplay"><span class="autoplay-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>AUTO PLAY · 3.2S</span>
           <span class="demo-count"><b id="demoIndex">01</b> / 04 · <span id="demoSceneName">签到</span></span>
         </div>
       </div>
@@ -1656,6 +1657,7 @@ if (demo) {
     keep: ['AUTO / WATCH', '观看', '观看', '观看中', '24ms', '第 8 集缓冲', '00:18 / 00:30'],
     interact: ['AUTO / INTERACT', '互动', '互动', '命中', '0.3s', '红包 +0.88', '群游戏答对 +1']
   };
+  const DEMO_DWELL = 3240;
   let current = 0;
   let demoTimer = null;
   let demoVisible = true;
@@ -1700,7 +1702,7 @@ if (demo) {
   function startDemo() {
     stopDemo();
     if (!demoVisible || document.hidden || reducedMotion) return;
-    demoTimer = setInterval(() => setStep((current + 1) % tabs.length), 5400);
+    demoTimer = setInterval(() => setStep((current + 1) % tabs.length), DEMO_DWELL);
   }
 
   tabs.forEach((tab, i) => {

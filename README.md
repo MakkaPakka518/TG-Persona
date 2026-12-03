@@ -4,7 +4,7 @@
 
 登录个人 Telegram 账号的自动化分身：AI 水群、关键词自动回复与表情互动，BOT 签到（网页 / Cloudflare 验证 / 小程序 / 诗词）与抢注、抢红包，观看保号与群保号、出口 IP 代理，全部在 Web 面板里配置。
 
-![version](https://img.shields.io/badge/version-v2.8.7-blue) ![python](https://img.shields.io/badge/python-3.11-blue) ![docker](https://img.shields.io/badge/docker-supported-blue) ![license](https://img.shields.io/badge/license-AGPL--3.0-blue)
+![version](https://img.shields.io/badge/version-v2.8.8-blue) ![python](https://img.shields.io/badge/python-3.11-blue) ![docker](https://img.shields.io/badge/docker-supported-blue) ![license](https://img.shields.io/badge/license-AGPL--3.0-blue)
 
 [一键部署](#deploy) · [使用流程](#usage) · [常见问题](#faq) · [许可证](#license) · [更新日志](CHANGELOG.md)
 
@@ -15,7 +15,7 @@
 
 打开面板第一屏就是这块轮播：签到、水群、观看保号、群互动四个场景，用一个小终端把「人形分身能干什么」演一遍。
 
-![总览功能演示：签到 / 水群 / 观看 / 互动](assets/preview/overview-demo.gif)
+<p align="center"><img src="assets/preview/overview-demo.gif" width="440" alt="手机端总览功能演示：签到 / 水群 / 观看 / 互动"></p>
 
 ### 主题组件
 
