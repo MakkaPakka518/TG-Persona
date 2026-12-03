@@ -14,6 +14,8 @@
     editorPath: '',
     loadSeq: 0
   };
+  const T = { term: null, fit: null, ws: null, seq: 0, connected: false, ro: null };
+  const I = { job: null, timer: null, seq: 0 };
 
   function el(id) { return document.getElementById(id); }
   function esc(value) {
@@ -99,6 +101,7 @@
       const mobile = el('msetServerVal');
       if (mobile) mobile.textContent = data.agent_error ? '异常' : data.agent_installed ? (data.unlocked ? '已解锁' : '已锁定') : '未安装';
       if (!S.agentInstalled) {
+        closeTerm();
         statePill('未安装', 'err');
         badge('未安装', '');
         const title = el('serverMissingTitle');
@@ -106,7 +109,9 @@
         const err = el('serverAgentError');
         if (err) err.textContent = '';
         showPane('missing');
+        resumeInstall();
       } else if (S.agentError) {
+        closeTerm();
         statePill('连接异常', 'err');
         badge('异常', '');
         const title = el('serverMissingTitle');
@@ -115,6 +120,7 @@
         if (err) err.textContent = S.agentError;
         showPane('missing');
       } else if (!S.unlocked) {
+        closeTerm();
         statePill('已锁定', 'warn');
         badge('已锁定', '');
         showPane('locked');
@@ -162,6 +168,7 @@
   }
 
   async function lockServerConsole() {
+    closeTerm();
     try { await request('/api/server/lock', { method: 'POST' }); } catch (e) {}
     S.unlocked = false;
     S.entries = [];
@@ -386,15 +393,155 @@
     await loadPath(S.path);
   }
 
+  function termState(text, kind) {
+    const node = el('serverTermState');
+    if (!node) return;
+    node.textContent = text;
+    node.className = 'svc-term-state' + (kind ? ' ' + kind : '');
+  }
+
+  function termFit() {
+    if (!T.fit) return;
+    const wrap = el('serverTermWrap');
+    if (!wrap || wrap.clientWidth < 40 || wrap.clientHeight < 40) return;
+    try { T.fit.fit(); } catch (e) {}
+  }
+
+  function ensureTerm() {
+    if (T.term) return true;
+    if (typeof window.Terminal !== 'function' || !window.FitAddon || typeof window.FitAddon.FitAddon !== 'function') {
+      termState('终端组件未加载', 'err');
+      return false;
+    }
+    T.term = new window.Terminal({
+      cursorBlink: true,
+      cursorStyle: 'bar',
+      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+      fontSize: 13,
+      lineHeight: 1.25,
+      scrollback: 2000,
+      allowTransparency: true,
+      theme: {
+        background: '#0b0f14', foreground: '#d8dee9', cursor: '#7dd3fc',
+        selectionBackground: '#334155', black: '#1f2937', red: '#fb7185',
+        green: '#34d399', yellow: '#fbbf24', blue: '#60a5fa',
+        magenta: '#c084fc', cyan: '#67e8f9', white: '#e5e7eb',
+        brightBlack: '#64748b', brightRed: '#fda4af', brightGreen: '#6ee7b7',
+        brightYellow: '#fde68a', brightBlue: '#93c5fd', brightMagenta: '#d8b4fe',
+        brightCyan: '#a5f3fc', brightWhite: '#f8fafc'
+      }
+    });
+    T.fit = new window.FitAddon.FitAddon();
+    T.term.loadAddon(T.fit);
+    T.term.open(el('serverTerm'));
+    T.term.onData(data => {
+      if (!T.ws || T.ws.readyState !== WebSocket.OPEN) return;
+      T.ws.send(new TextEncoder().encode(data));
+    });
+    T.term.onResize(() => sendTermResize());
+    if (window.ResizeObserver) {
+      T.ro = new ResizeObserver(() => termFit());
+      const wrap = el('serverTermWrap');
+      if (wrap) T.ro.observe(wrap);
+    }
+    return true;
+  }
+
+  function sendTermResize() {
+    if (!T.term || !T.ws || T.ws.readyState !== WebSocket.OPEN) return;
+    T.ws.send(JSON.stringify({ type: 'resize', cols: T.term.cols, rows: T.term.rows }));
+  }
+
+  function closeTerm() {
+    T.seq++;
+    if (T.ws) {
+      const ws = T.ws;
+      T.ws = null;
+      try { ws.close(1000, 'close'); } catch (e) {}
+    }
+    T.connected = false;
+    termState('未连接', '');
+  }
+
+  function connectTerm() {
+    if (!ensureTerm()) return;
+    closeTerm();
+    const seq = T.seq;
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    let ws;
+    try {
+      ws = new WebSocket(proto + '//' + location.host + '/api/server/pty?cwd=%2F');
+      ws.binaryType = 'arraybuffer';
+    } catch (e) {
+      termState('连接失败', 'err');
+      return;
+    }
+    T.ws = ws;
+    termState('连接中…', 'warn');
+    ws.onopen = () => {
+      if (seq !== T.seq) return;
+      T.connected = true;
+      termState('已连接 · root', 'ok');
+      setTimeout(() => { termFit(); sendTermResize(); if (T.term) T.term.focus(); }, 30);
+    };
+    ws.onmessage = async event => {
+      if (seq !== T.seq) return;
+      if (typeof event.data === 'string') {
+        let control = null;
+        try { control = JSON.parse(event.data); } catch (e) {}
+        if (control && control.type === 'error') {
+          termState('连接失败', 'err');
+          if (T.term) T.term.write('\r\n\x1b[31m' + String(control.message || '终端连接失败') + '\x1b[0m\r\n');
+        }
+        return;
+      }
+      let buffer = event.data;
+      if (buffer instanceof Blob) buffer = await buffer.arrayBuffer();
+      if (seq !== T.seq || !T.term) return;
+      T.term.write(new Uint8Array(buffer));
+    };
+    ws.onerror = () => {
+      if (seq === T.seq) termState('连接异常', 'err');
+    };
+    ws.onclose = event => {
+      if (seq !== T.seq) return;
+      T.connected = false;
+      T.ws = null;
+      if (event.code === 1000) termState('已断开', '');
+      else termState('连接已断开，点重连', 'err');
+    };
+  }
+
+  function reconnectTerm() {
+    if (!S.unlocked) { toastSafe('请先解锁服务器管理', true); return; }
+    closeTerm();
+    connectTerm();
+  }
+
+  function clearTerm() {
+    if (T.term) T.term.clear();
+  }
+
   function setTab(tab) {
     S.tab = tab;
     document.querySelectorAll('[data-svc-tab]').forEach(node => {
       node.classList.toggle('on', node.dataset.svcTab === tab);
+      node.setAttribute('aria-selected', node.dataset.svcTab === tab ? 'true' : 'false');
     });
     const files = el('serverFilesPane');
     const cmd = el('serverCmdPane');
+    const term = el('serverTermPane');
     if (files) files.classList.toggle('hidden', tab !== 'files');
     if (cmd) cmd.classList.toggle('hidden', tab !== 'cmd');
+    if (term) term.classList.toggle('hidden', tab !== 'term');
+    if (tab === 'term') {
+      ensureTerm();
+      setTimeout(() => {
+        termFit();
+        if (!T.ws || T.ws.readyState > WebSocket.OPEN) connectTerm();
+        if (T.term) T.term.focus();
+      }, 30);
+    }
   }
 
   function quickCommand(command) {
@@ -431,33 +578,150 @@
     }
   }
 
+  function installState(text, kind) {
+    const node = el('serverInstallState');
+    if (!node) return;
+    node.textContent = text;
+    node.className = 'hint' + (kind ? ' ' + kind : '');
+  }
+
+  function installRender(job) {
+    if (!job) return;
+    I.job = job;
+    const progress = el('serverInstallProgress');
+    const bar = el('serverInstallBar');
+    const pct = el('serverInstallPct');
+    const step = el('serverInstallStep');
+    const meta = el('serverInstallMeta');
+    const output = el('serverInstallOutput');
+    const button = el('serverInstallBtn');
+    const running = job.status === 'running';
+    const failed = job.status === 'error' || job.status === 'timeout';
+    const done = job.status === 'ok';
+    if (progress) progress.classList.remove('hidden');
+    if (bar) bar.style.width = Math.max(0, Math.min(100, Number(job.progress) || 0)) + '%';
+    if (pct) pct.textContent = Math.max(0, Math.min(100, Number(job.progress) || 0)) + '%';
+    if (step) step.textContent = job.step_label || (running ? '安装中…' : (done ? '安装完成' : '安装失败'));
+    if (meta) meta.textContent = '已用 ' + Math.floor(Number(job.elapsed) || 0) + ' 秒 · 页面可以关闭，安装会在后台继续；回来后自动续上进度。';
+    const order = ['precheck', 'prepare', 'source', 'deps', 'service', 'start', 'done'];
+    const current = done ? order.length - 1 : Math.max(0, order.indexOf(job.step || 'precheck'));
+    document.querySelectorAll('[data-install-step]').forEach((node, index) => {
+      node.classList.toggle('done', done || index < current);
+      node.classList.toggle('on', running && index === current);
+    });
+    if (output) {
+      output.classList.remove('hidden');
+      output.className = 'svc-output' + (failed ? ' err' : (done ? ' ok' : ''));
+      const text = String(job.output || '');
+      output.textContent = text + (job.error && !done ? (text ? '\n\n' : '') + '[错误] ' + job.error : '');
+      output.scrollTop = output.scrollHeight;
+    }
+    if (running) installState('安装中，请稍候…失败或断网都不会吞掉日志。', '');
+    else if (done) installState('安装完成，正在重新检测宿主 Agent…', 'ok');
+    else installState((job.error || '安装失败') + ' 可修正后重新安装。', 'err');
+    if (button) {
+      button.disabled = running;
+      button.textContent = running ? '安装中…' : '在面板安装';
+    }
+  }
+
+  async function installPoll(seq) {
+    if (seq !== I.seq || !I.job) return;
+    I.timer = null;
+    const id = encodeURIComponent(I.job.job_id || '');
+    try {
+      const data = await request('/api/server/agent/install/status?job_id=' + id);
+      if (seq !== I.seq) return;
+      if (!data.job) {
+        I.job = null;
+        const button = el('serverInstallBtn');
+        if (button) { button.disabled = false; button.textContent = '在面板安装'; }
+        installState('安装任务状态已丢失（面板可能重启过），请重新点击安装或重新检测。', 'err');
+        return;
+      }
+      installRender(data.job);
+      if (data.job.status === 'running') {
+        I.timer = setTimeout(() => installPoll(seq), 1200);
+        return;
+      }
+      if (data.job.status === 'ok') {
+        refreshAfterInstall(seq);
+      }
+    } catch (error) {
+      if (seq !== I.seq) return;
+      I.timer = setTimeout(() => installPoll(seq), 2000);
+    }
+  }
+
+  async function refreshAfterInstall(seq) {
+    // Agent 刚启动时 socket 可能晚几百毫秒出现，连续重试几次，避免停在“正在重新检测”。
+    for (let attempt = 0; attempt < 6; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, attempt === 0 ? 700 : 1200));
+      if (seq !== I.seq) return;
+      S.loaded = false;
+      try { await loadServerConsole(true); } catch (error) {}
+      if (S.agentInstalled) return;
+    }
+    if (seq === I.seq) installState('安装已完成，但暂时仍未检测到宿主 Agent；请点“重新检测”，或查看上方完整日志。', 'err');
+  }
+
+  function startInstallPoll(job) {
+    I.seq++;
+    if (I.timer) { clearTimeout(I.timer); I.timer = null; }
+    installRender(job);
+    if (job && job.status === 'running') installPoll(I.seq);
+  }
+
+  async function resumeInstall() {
+    if (I.timer) return;
+    try {
+      const data = await request('/api/server/agent/install/status');
+      const job = data.job;
+      if (!job) return;
+      // 成功任务不在这里回放，避免 Agent 后来又缺失时显示过期的“100% 完成”。
+      if (job.status === 'ok') return;
+      if (job.status !== 'running' && (Date.now() / 1000 - Number(job.finished_at || 0)) > 300) return;
+      startInstallPoll(job);
+    } catch (error) {
+      // 未登录或状态接口不可达时保持缺省安装界面，不阻塞用户手动安装。
+    }
+  }
+
   async function installAgent() {
     const input = el('serverInstallPw');
     const button = el('serverInstallBtn');
-    const state = el('serverInstallState');
     const output = el('serverInstallOutput');
     const password = input ? input.value : '';
-    if (!password) { toastSafe('请输入面板密码', true); return; }
+    if (!password) {
+      installState('请输入面板密码后再安装。', 'err');
+      if (input) input.focus();
+      toastSafe('请输入面板密码', true);
+      return;
+    }
     if (button) { button.disabled = true; button.textContent = '安装中…'; }
-    if (state) state.textContent = '正在安装宿主 Agent，通常需要几十秒…';
-    if (output) { output.classList.remove('hidden'); output.className = 'svc-output'; output.textContent = '安装中…'; }
+    installState('正在提交安装任务…', '');
+    if (output) { output.classList.remove('hidden'); output.className = 'svc-output'; output.textContent = '正在创建后台安装任务…'; }
     try {
       const data = await request('/api/server/agent/install', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ password: password })
       });
       if (input) input.value = '';
-      if (output) output.textContent = data.output || '安装完成';
-      if (state) state.textContent = '安装完成，正在重新检测…';
-      toastSafe('宿主 Agent 安装完成');
-      S.loaded = false;
-      await loadServerConsole(true);
+      if (input) input.removeAttribute('aria-invalid');
+      startInstallPoll(data.job);
+      toastSafe(data.resumed ? '安装任务已在运行，已续上进度' : '安装任务已开始，可关闭页面');
     } catch (error) {
       const message = error.message || '安装失败';
-      if (output) { output.className = 'svc-output err'; output.textContent = message; }
-      if (state) state.textContent = '安装失败：' + message;
-      toastSafe(message, true);
-    } finally {
+      const wrong = error.status === 403;
+      const text = wrong ? '面板密码错误，请重新输入。' : message;
+      installState(text, 'err');
+      if (output) { output.className = 'svc-output err'; output.textContent = text; }
+      toastSafe(text, true);
+      if (wrong && input) {
+        input.setAttribute('aria-invalid', 'true');
+        input.focus();
+        try { input.select(); } catch (e) {}
+      }
       if (button) { button.disabled = false; button.textContent = '在面板安装'; }
     }
   }
@@ -491,6 +755,8 @@
   window.serverQuick = quickCommand;
   window.serverRunCommand = runCommand;
   window.serverInstallAgent = installAgent;
+  window.serverTermReconnect = reconnectTerm;
+  window.serverTermClear = clearTerm;
   window.serverCopyInstall = copyInstall;
   window.serverRefresh = function () { return loadPath(S.path); };
 })();

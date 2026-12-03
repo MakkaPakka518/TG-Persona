@@ -28,9 +28,10 @@
 | 账号与 AI | 设置分组 `账号与行为` / `API 与用量` | 账号切换、AI 服务商、AI 助手 |
 | AI 助手 · 生成/试跑 | `ai_assistant.py` | 六个标签：生成任务、AI 试跑、全局体检、批量改配置、升级管家、人格调音台 |
 | 问问 AI | `ai_ops.py` | 三种方式：问答、巡检、代维；入口在设置 → 问问 AI |
-| 服务器管理 | `server_console.py`、`host_agent.py` | VPS 文件与命令；含「文件」「命令」页签，后续加「终端」 |
+| 服务器管理 | `server_console.py`、`host_agent.py` | VPS 文件、命令与 root 交互式终端；含「文件」「命令」「终端」页签 |
 | VPS 文件与命令 | `/api/server/files*`、`/api/server/exec` | 文件浏览/上传/下载/编辑，root 非交互命令 |
-| 在面板安装 | `POST /api/server/agent/install`、`agent/install.sh` | 仅 systemd + root 可用；Docker 容器内拒绝，需宿主机执行命令 |
+| VPS 终端 | `/api/server/pty`、`/v1/pty` | root 交互式 shell，支持方向键、Tab、Ctrl+C、粘贴、重连；锁定或断线会清理进程 |
+| 在面板安装 | `POST /api/server/agent/install`、`GET /api/server/agent/install/status`、`agent/install.sh` | 仅 systemd + root 可用；安装转后台任务，返回步骤/百分比/日志，密码错误明确提示；刷新可续传，面板重启会丢任务状态 |
 | 系统与更新 | `updater.py`、`/api/version*` | 检查更新、更新日志、历史版本、更新开关 |
 | 出口 IP 设置 | `proxy_kernel.py`、代理订阅 | 直连/代理、Pro 内核、订阅节点 |
 | 通知与时区 | 通知设置、时区设置 | Bark/TG 推送、静默时段、面板时区 |

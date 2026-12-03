@@ -1,10 +1,13 @@
 """Host agent 文件管理与命令执行回归。"""
 import importlib
+import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi.testclient import TestClient
 
@@ -85,6 +88,21 @@ class HostAgentTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertFalse(target.exists())
         self.assertTrue(any(self.trash.iterdir()))
+
+    def test_pty_streams_interactive_shell(self):
+        with self.client.websocket_connect("/v1/pty?cwd=" + quote(str(self.root))) as ws:
+            time.sleep(0.8)
+            ws.send_text(json.dumps({"type": "resize", "cols": 100, "rows": 30}))
+            ws.send_bytes(b'printf "PTY_TEST_$((6*7))\\n"\n')
+            output = b""
+            for _ in range(40):
+                message = ws.receive()
+                if message.get("type") == "websocket.close":
+                    break
+                output += message.get("bytes") or (message.get("text") or "").encode()
+                if b"PTY_TEST_42" in output:
+                    break
+        self.assertIn(b"PTY_TEST_42", output)
 
     def test_exec_and_timeout(self):
         result = self.client.post("/v1/exec", json={"command": "printf hello", "timeout": 5, "cwd": str(self.root)})

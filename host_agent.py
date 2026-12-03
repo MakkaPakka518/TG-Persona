@@ -8,20 +8,25 @@ TCP 端口；Docker 部署时由宿主 systemd 运行，面板容器只挂 socke
 from __future__ import annotations
 
 import asyncio
+import fcntl
 import hmac
+import json
 import logging
 import mimetypes
 import os
+import pty
 import secrets
 import shutil
 import signal
 import stat
+import struct
+import termios
 import time
 import uuid
 from pathlib import Path
 from typing import Iterable, List, Optional
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
@@ -35,6 +40,9 @@ MAX_UPLOAD = int(os.environ.get("TG_AGENT_MAX_UPLOAD", str(512 * 1024 * 1024)))
 MAX_EXEC_OUTPUT = int(os.environ.get("TG_AGENT_MAX_EXEC_OUTPUT", str(512 * 1024)))
 DEFAULT_TIMEOUT = 30.0
 MAX_TIMEOUT = 300.0
+PTY_MAX_SESSIONS = int(os.environ.get("TG_AGENT_PTY_MAX", "4"))
+PTY_IDLE_SECONDS = float(os.environ.get("TG_AGENT_PTY_IDLE", "1800"))
+_pty_sessions = 0
 
 log = logging.getLogger("tg-persona-agent")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -174,11 +182,14 @@ def _read_token() -> str:
         return ""
 
 
-async def require_token(request: Request) -> None:
+async def require_token(request: Request = None, websocket: WebSocket = None) -> None:
     expected = _read_token()
     if not expected:
         return
-    supplied = request.headers.get("x-agent-token", "")
+    connection = request or websocket
+    if connection is None:
+        raise HTTPException(401, "Agent 鉴权失败")
+    supplied = connection.headers.get("x-agent-token", "")
     if not hmac.compare_digest(supplied, expected):
         raise HTTPException(401, "Agent 鉴权失败")
 
@@ -232,6 +243,184 @@ def _entry(path: Path, name: str, st: os.stat_result) -> dict:
         "protected": _is_protected(path),
         "readonly": _is_readonly(path),
     }
+
+
+def _ws_token_ok(websocket: WebSocket) -> bool:
+    expected = _read_token()
+    if not expected:
+        return True
+    supplied = websocket.headers.get("x-agent-token", "")
+    return hmac.compare_digest(supplied, expected)
+
+
+def _set_winsize(fd: int, rows: int, cols: int) -> None:
+    rows = max(8, min(int(rows or 24), 200))
+    cols = max(20, min(int(cols or 100), 500))
+    try:
+        fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+    except OSError:
+        pass
+
+
+def _pty_env() -> dict:
+    env = dict(os.environ)
+    env["TERM"] = "xterm-256color"
+    env["COLORTERM"] = "truecolor"
+    env.setdefault("LANG", "C.UTF-8")
+    return env
+
+
+def _pty_preexec() -> None:
+    # 让子进程成为会话首进程，并把当前 stdin 变成控制终端；
+    # 这样 bash 才有作业控制、方向键和 Ctrl+C 行为。
+    os.setsid()
+    try:
+        fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+    except OSError:
+        pass
+
+
+async def _stop_process(proc: asyncio.subprocess.Process) -> None:
+    # 交互式 bash 会忽略 SIGTERM，直接 SIGKILL 才能保证关闭页签后
+    # 不留下 root shell，也不会让 WebSocket 清理一直等下去。
+    if proc.returncode is not None:
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        return
+    try:
+        await asyncio.wait_for(proc.wait(), timeout=1)
+    except (asyncio.TimeoutError, asyncio.CancelledError):
+        pass
+
+
+@app.websocket("/v1/pty")
+async def pty_socket(websocket: WebSocket):
+    global _pty_sessions
+    if not _ws_token_ok(websocket):
+        await websocket.close(code=4401, reason="Agent 鉴权失败")
+        return
+    if _pty_sessions >= PTY_MAX_SESSIONS:
+        await websocket.close(code=1013, reason="终端会话过多，请稍后再试")
+        return
+    await websocket.accept()
+    try:
+        cwd = _resolve(websocket.query_params.get("cwd", "/"), must_exist=True)
+        if not cwd.is_dir():
+            raise HTTPException(400, "工作目录不是目录")
+    except HTTPException as exc:
+        await websocket.send_text(json.dumps(
+            {"type": "error", "message": str(exc.detail)}, ensure_ascii=False))
+        await websocket.close(code=1008)
+        return
+
+    shell = os.environ.get("TG_AGENT_SHELL", "/bin/bash")
+    if not os.path.exists(shell):
+        shell = "/bin/sh"
+    master, slave = pty.openpty()
+    _set_winsize(master, 24, 100)
+    proc = None
+    _pty_sessions += 1
+    log.info("pty open cwd=%s shell=%s", cwd, shell)
+    try:
+        # 不使用 pty.fork()，避免从 uvicorn 线程进程里直接 fork Python；
+        # 子进程仍是独立会话，并把 slave 作为控制终端。
+        proc = await asyncio.create_subprocess_exec(
+            shell, "-l", cwd=str(cwd), stdin=slave, stdout=slave, stderr=slave,
+            env=_pty_env(), preexec_fn=_pty_preexec, close_fds=True,
+        )
+        os.close(slave)
+        loop = asyncio.get_running_loop()
+        last_activity = loop.time()
+
+        async def read_output() -> None:
+            nonlocal last_activity
+            while True:
+                try:
+                    chunk = await loop.run_in_executor(None, os.read, master, 65536)
+                except OSError:
+                    return
+                if not chunk:
+                    return
+                last_activity = loop.time()
+                try:
+                    await websocket.send_bytes(chunk)
+                except Exception:
+                    return
+
+        async def read_input() -> None:
+            nonlocal last_activity
+            while True:
+                message = await websocket.receive()
+                if message.get("type") == "websocket.disconnect":
+                    return
+                data = message.get("bytes")
+                text = message.get("text")
+                if text is not None:
+                    try:
+                        control = json.loads(text)
+                    except ValueError:
+                        control = None
+                    if isinstance(control, dict) and control.get("type") == "resize":
+                        _set_winsize(master, control.get("rows", 24), control.get("cols", 100))
+                        last_activity = loop.time()
+                        continue
+                    if isinstance(control, dict) and control.get("type") == "ping":
+                        last_activity = loop.time()
+                        continue
+                    data = text.encode("utf-8")
+                if not data:
+                    continue
+                last_activity = loop.time()
+                try:
+                    await loop.run_in_executor(None, os.write, master, data)
+                except OSError:
+                    return
+
+        tasks = {asyncio.create_task(read_output()), asyncio.create_task(read_input())}
+        idle_timeout = False
+        while tasks:
+            done, pending = await asyncio.wait(
+                tasks, timeout=5, return_when=asyncio.FIRST_COMPLETED)
+            if done:
+                break
+            if loop.time() - last_activity >= PTY_IDLE_SECONDS:
+                idle_timeout = True
+                break
+        for task in tasks:
+            task.cancel()
+        if idle_timeout:
+            try:
+                await websocket.send_text(json.dumps(
+                    {"type": "error", "message": "终端空闲超时，请重新连接"}, ensure_ascii=False))
+            except Exception:
+                pass
+    except Exception as exc:
+        log.warning("pty failed cwd=%s: %s", cwd, exc)
+        try:
+            await websocket.send_text(json.dumps(
+                {"type": "error", "message": diagnostics_message(exc)}, ensure_ascii=False))
+        except Exception:
+            pass
+    finally:
+        if proc is not None:
+            await _stop_process(proc)
+        try:
+            os.close(master)
+        except OSError:
+            pass
+        _pty_sessions = max(0, _pty_sessions - 1)
+        try:
+            await websocket.close()
+        except Exception:
+            pass
+        log.info("pty close cwd=%s", cwd)
+
+
+def diagnostics_message(exc: Exception) -> str:
+    text = str(exc or "").strip()
+    return text[:500] or "终端启动失败"
 
 
 @app.get("/v1/health")

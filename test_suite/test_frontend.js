@@ -3241,9 +3241,34 @@ async function test(name,fn){
     assert(html.includes('id="serverInstallPw"')&&html.includes('serverInstallAgent()'),'缺失 Agent 时要有密码输入和面板安装按钮');
     assert(html.includes('约 35 MB')&&html.includes('常驻约 50 MB')&&html.includes('3–8 MB'),'要写明磁盘、常驻内存和终端会话增量');
     assert(serverJs.includes("'/api/server/agent/install'"),'面板安装要调专用接口');
-    assert(consolePy.includes('@router.post("/agent/install")'),'后端要有 Agent 安装接口');
+    assert(consolePy.includes('@router.post("/agent/install"'),'后端要有 Agent 安装接口');
     assert(consolePy.includes('Path("/.dockerenv")')&&consolePy.includes('os.geteuid() != 0'),'Docker 和非 root 必须拒绝面板安装');
     assert(fs.existsSync(path.join(__dirname,'../agent/install.sh')),'仓库要带宿主 Agent 安装脚本');
+  });
+  await test('Agent 面板安装有后台进度、错误提示和离开页面续传',async()=>{
+    const serverJs=fs.readFileSync(path.join(__dirname,'../web/static/server.js'),'utf8');
+    const consolePy=fs.readFileSync(path.join(__dirname,'../server_console.py'),'utf8');
+    const installSh=fs.readFileSync(path.join(__dirname,'../agent/install.sh'),'utf8');
+    assert(html.includes('id="serverInstallProgress"')&&html.includes('id="serverInstallBar"'),'安装要有进度条');
+    assert(html.includes('data-install-step="precheck"')&&html.includes('data-install-step="deps"')&&html.includes('data-install-step="done"'),'安装要展示分步进度');
+    assert(serverJs.includes("'/api/server/agent/install/status?job_id='")&&serverJs.includes('resumeInstall()'),'刷新或离开页面后要能续上安装进度');
+    assert(serverJs.includes('refreshAfterInstall(seq)')&&serverJs.includes('attempt < 6'),'安装成功后要连续重试检测 Agent，避免停在正在重新检测');
+    assert(serverJs.includes('面板密码错误，请重新输入')&&serverJs.includes("error.status === 403"),'密码错误要有明确提示');
+    assert(consolePy.includes('@router.get("/agent/install/status")')&&consolePy.includes('_run_install_job'),'后端要提供后台安装任务和状态接口');
+    assert(installSh.includes('##TGP_STEP|')&&installSh.includes('step deps 42'),'安装脚本要输出分步进度标记');
+  });
+  await test('服务器管理提供 root 交互终端',async()=>{
+    const serverJs=fs.readFileSync(path.join(__dirname,'../web/static/server.js'),'utf8');
+    const consolePy=fs.readFileSync(path.join(__dirname,'../server_console.py'),'utf8');
+    const hostPy=fs.readFileSync(path.join(__dirname,'../host_agent.py'),'utf8');
+    assert(html.includes('data-svc-tab="term"')&&html.includes('id="serverTerm"'),'服务器管理要有终端页签和容器');
+    assert(html.includes('/static/vendor/xterm.js')&&html.includes('/static/vendor/addon-fit.js')&&html.includes('/static/vendor/xterm.css'),'终端要引用 vendored xterm 资源');
+    assert(html.includes('serverTermReconnect()')&&html.includes('serverTermClear()'),'终端要有重连和清屏按钮');
+    assert(serverJs.includes("'/api/server/pty?cwd=%2F'")&&serverJs.includes('new window.Terminal'),'前端要连接面板 PTY 代理并初始化 xterm');
+    assert(serverJs.includes('new TextEncoder().encode(data)')&&serverJs.includes("type: 'resize'"),'终端输入和 resize 要发送给宿主');
+    assert(consolePy.includes('@router.websocket("/pty")')&&consolePy.includes('main.session_ok(panel_token)'),'PTY 代理必须校验面板会话');
+    assert(hostPy.includes('@app.websocket("/v1/pty")')&&hostPy.includes('pty.openpty()')&&hostPy.includes('TIOCSCTTY'),'宿主 Agent 要提供带控制终端的 PTY');
+    for(const f of ['xterm.js','addon-fit.js','xterm.css','LICENSE.xterm'])assert(fs.existsSync(path.join(__dirname,'../web/static/vendor',f)),'缺少 vendored 终端资源 '+f);
   });
   await test('API 与用量支持独立 AI 出口 IP',async()=>{
     assert(html.includes('id="aiProxyNode"')&&html.includes('saveAIProxy('),'API 与用量要有 AI 出口选择器');

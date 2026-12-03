@@ -2,6 +2,7 @@
 import importlib.util
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -25,11 +26,12 @@ def probe():
     from fastapi.testclient import TestClient
     with tempfile.TemporaryDirectory(prefix='tg-api-test-') as tmp:
         base = Path(tmp)
-        for name in ('main.py', 'updater.py', 'diagnostics.py', 'docker_ops.py', 'ai_ops.py', 'VERSION', 'CHANGELOG.md', 'account_runtime.py', 'task_management.py', 'icon_library.py', 'ai_assistant.py', 'ai_control.py', 'data_migration.py', 'custom_workflow.py', 'persona_store.py', 'persona_features.py', 'emby_keepalive.py', 'proxy_kernel.py', 'cf_signin.py', 'knowledge.md'):
+        for name in ('main.py', 'updater.py', 'diagnostics.py', 'docker_ops.py', 'ai_ops.py', 'VERSION', 'CHANGELOG.md', 'account_runtime.py', 'task_management.py', 'icon_library.py', 'ai_assistant.py', 'ai_control.py', 'data_migration.py', 'custom_workflow.py', 'persona_store.py', 'persona_features.py', 'emby_keepalive.py', 'proxy_kernel.py', 'cf_signin.py', 'knowledge.md', 'server_console.py'):
             (base / name).write_bytes((ROOT / name).read_bytes())
         (base / 'web').mkdir()
         (base / 'web/index.html').write_bytes((ROOT / 'web/index.html').read_bytes())
         (base / 'web/desktop.css').write_bytes((ROOT / 'web/desktop.css').read_bytes())
+        shutil.copytree(ROOT / 'web/static/vendor', base / 'web/static/vendor')
         os.environ['PANEL_PASSWORD'] = 'Only-test-password-123'
         os.environ['TRUSTED_PROXIES'] = ''
         os.environ['TG_AGENT_SOCKET'] = str(base / 'agent.sock')
@@ -56,7 +58,11 @@ def probe():
         check('desktop.css' not in mobile_html, '手机 UA 不下发桌面样式')
         css = client.get('/desktop.css')
         check(css.status_code == 200 and '--rail-w' in css.text, '桌面样式可访问')
+        for asset in ('xterm.js', 'addon-fit.js', 'xterm.css'):
+            resp = client.get('/static/vendor/' + asset)
+            check(resp.status_code == 200 and len(resp.content) > 100, '终端静态资源可访问: ' + asset)
         check(client.get('/api/settings').status_code == 401, '未登录API必须拒绝')
+        check(client.get('/api/server/agent/install/status').status_code == 401, '未登录不能查询安装任务')
         captcha = client.get('/api/panel/captcha').json()
         check(captcha['image'].startswith('data:image/png;base64,'), '验证码为PNG dataURL')
         check('svg' not in captcha, '验证码不携带明文SVG')
@@ -75,6 +81,7 @@ def probe():
         check('ab12' not in (response.text or ''), '登录响应不回显验证码')
         check('secure' not in response.headers['set-cookie'].lower(), '不可信XFP不能伪造HTTPS')
         check(client.get('/api/settings').status_code == 200, '有效会话可访问API')
+        check(client.get('/api/server/agent/install/status').json().get('job') is None, '无安装任务时返回空状态')
         check(client.get('/api/settings').json().get('ui_dock') == 'float', '默认底部导航为浮岛')
         check(client.get('/api/settings').json().get('notify_update_popup') == '1', '更新弹窗默认开启')
         check(client.get('/api/settings').json().get('notify_update_push') == '1', '更新推送默认开启')

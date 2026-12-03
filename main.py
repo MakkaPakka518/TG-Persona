@@ -20162,6 +20162,27 @@ async def server_console_js():
                         headers={"Cache-Control": "no-cache, must-revalidate"})
 
 
+@app.get("/static/vendor/xterm.js")
+async def server_xterm_js():
+    return FileResponse(BASE / "web" / "static" / "vendor" / "xterm.js",
+                        media_type="application/javascript",
+                        headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/static/vendor/addon-fit.js")
+async def server_xterm_fit_js():
+    return FileResponse(BASE / "web" / "static" / "vendor" / "addon-fit.js",
+                        media_type="application/javascript",
+                        headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/static/vendor/xterm.css")
+async def server_xterm_css():
+    return FileResponse(BASE / "web" / "static" / "vendor" / "xterm.css",
+                        media_type="text/css",
+                        headers={"Cache-Control": "public, max-age=86400"})
+
+
 # ---------------- 在线更新 ----------------
 @app.get("/api/version")
 async def get_version(check: int = 0):

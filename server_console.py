@@ -13,14 +13,15 @@ import hmac
 import json
 import logging
 import os
+import re
 import secrets
 import time
 from pathlib import Path
 from typing import Optional
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, WebSocket
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from starlette.background import BackgroundTask
@@ -43,6 +44,20 @@ router = APIRouter(prefix="/api/server")
 
 _unlock: dict = {}
 _fails: dict = {}
+_install_jobs: dict = {}
+_install_current: dict = {}
+INSTALL_TIMEOUT = 300.0
+INSTALL_JOB_KEEP = 20
+INSTALL_STEPS = (
+    ("precheck", "检查环境"),
+    ("prepare", "创建目录"),
+    ("source", "写入 Agent"),
+    ("deps", "安装依赖"),
+    ("service", "配置服务"),
+    ("start", "启动 Agent"),
+    ("done", "完成"),
+)
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 
 
 class UnlockBody(BaseModel):
@@ -276,9 +291,135 @@ async def server_lock(request: Request, response: Response):
     return {"ok": True}
 
 
-@router.post("/agent/install")
+def _install_view(job: dict) -> dict:
+    output = "".join(job.get("output") or [])
+    if len(output) > 8000:
+        output = output[-8000:]
+    end = job.get("finished_at") or time.time()
+    return {
+        "job_id": job["id"],
+        "status": job["status"],
+        "step": job.get("step", ""),
+        "step_label": job.get("step_label", ""),
+        "progress": int(job.get("progress", 0)),
+        "output": output,
+        "error": job.get("error", ""),
+        "returncode": job.get("returncode"),
+        "elapsed": max(0, round(end - job.get("started_at", end), 1)),
+        "started_at": job.get("started_at", 0),
+        "finished_at": job.get("finished_at", 0),
+    }
+
+
+def _install_line(job: dict, raw: bytes) -> None:
+    line = _ANSI_RE.sub("", raw.decode("utf-8", "replace").rstrip("\r\n"))
+    if line.startswith("##TGP_STEP|"):
+        parts = line.split("|", 3)
+        if len(parts) == 4:
+            try:
+                job["progress"] = max(0, min(100, int(parts[2])))
+            except ValueError:
+                pass
+            job["step"] = parts[1].strip()[:40]
+            job["step_label"] = parts[3].strip()[:120]
+            job["updated_at"] = time.time()
+        return
+    if not line:
+        return
+    lines = job.setdefault("output", [])
+    lines.append(line + "\n")
+    if len(lines) > 600:
+        del lines[:200]
+    job["updated_at"] = time.time()
+
+
+def _install_cleanup() -> None:
+    done = [job for job in _install_jobs.values()
+            if job.get("status") in ("ok", "error", "timeout")]
+    done.sort(key=lambda item: item.get("finished_at") or 0)
+    for job in done[:-INSTALL_JOB_KEEP]:
+        _install_jobs.pop(job["id"], None)
+
+
+async def _run_install_job(job: dict, script: Path, env: dict, request: Request) -> None:
+    proc = None
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "bash", str(script), cwd=str(script.resolve().parents[1]), env=env,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+            start_new_session=True,
+        )
+
+        async def pump() -> None:
+            assert proc is not None and proc.stdout is not None
+            while True:
+                raw = await proc.stdout.readline()
+                if not raw:
+                    return
+                _install_line(job, raw)
+
+        try:
+            await asyncio.wait_for(pump(), timeout=INSTALL_TIMEOUT)
+            code = await proc.wait()
+        except asyncio.TimeoutError:
+            try:
+                os.killpg(proc.pid, 9)
+            except ProcessLookupError:
+                pass
+            try:
+                await asyncio.wait_for(proc.wait(), timeout=3)
+            except (asyncio.TimeoutError, asyncio.CancelledError):
+                pass
+            job["status"] = "timeout"
+            job["error"] = "安装超时（%d 秒），请查看 systemctl status tg-persona-agent" % int(INSTALL_TIMEOUT)
+            job["returncode"] = -9
+            return
+        job["returncode"] = code
+        if code == 0:
+            job["status"] = "ok"
+            job["step"] = "done"
+            job["step_label"] = "宿主 Agent 已安装并启动"
+            job["progress"] = 100
+        else:
+            job["status"] = "error"
+            tail = "".join(job.get("output") or [])[-1200:].strip()
+            job["error"] = "安装失败（退出码 %s）%s" % (code, ("：" + tail) if tail else "")
+    except asyncio.CancelledError:
+        if proc is not None and proc.returncode is None:
+            try:
+                os.killpg(proc.pid, 9)
+            except ProcessLookupError:
+                pass
+        job["status"] = "error"
+        job["error"] = "安装任务被中断（面板进程可能正在重启），请重新安装"
+        raise
+    except Exception as exc:
+        if proc is not None and proc.returncode is None:
+            try:
+                os.killpg(proc.pid, 9)
+            except ProcessLookupError:
+                pass
+        job["status"] = "error"
+        job["error"] = "启动安装脚本失败：%s" % exc
+        log.warning("agent install job failed: %s", exc)
+    finally:
+        job["finished_at"] = time.time()
+        job["updated_at"] = job["finished_at"]
+        try:
+            _audit(request, "agent_install", {
+                "ok": job.get("status") == "ok",
+                "job": job.get("id", ""),
+                "code": job.get("returncode"),
+                "timeout": job.get("status") == "timeout",
+            })
+        except Exception:
+            pass
+
+
+@router.post("/agent/install", status_code=202)
 async def install_agent(body: InstallBody, request: Request, response: Response):
-    """从面板内安装/修复宿主 Agent（仅限 root + systemd 的宿主机部署）。"""
+    """从面板内安装/修复宿主 Agent，后台执行并可通过状态接口跟踪。"""
     _check_origin(request)
     panel_token = request.cookies.get("panel_token", "")
     if not panel_token:
@@ -305,43 +446,61 @@ async def install_agent(body: InstallBody, request: Request, response: Response)
     if not script.is_file():
         raise HTTPException(500, "项目里缺少 agent/install.sh，无法安装")
 
-    env = os.environ.copy()
-    env["TG_PANEL_DATA_DIR"] = str(main.DATA)
-    env.setdefault("TG_AGENT_DIR", "/opt/tg-persona-agent")
-    env.setdefault("TG_AGENT_DATA_DIR", "/var/lib/tg-persona-agent")
-    proc = None
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            "bash", str(script), cwd=str(main.BASE), env=env,
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
-            start_new_session=True,
-        )
-        output, _ = await asyncio.wait_for(proc.communicate(), timeout=180)
-    except asyncio.TimeoutError:
-        if proc is not None:
-            try:
-                os.killpg(proc.pid, 9)
-            except ProcessLookupError:
-                pass
-        _audit(request, "agent_install", {"ok": False, "timeout": True})
-        raise HTTPException(504, "安装超时（180 秒），请查看 systemctl status tg-persona-agent")
-    except OSError as exc:
-        raise HTTPException(500, "启动安装脚本失败：%s" % exc)
-    text = (output or b"").decode("utf-8", "replace")
-    if proc.returncode != 0:
-        _audit(request, "agent_install", {"ok": False, "code": proc.returncode})
-        raise HTTPException(500, "安装失败（退出码 {}）：\n{}".format(
-            proc.returncode, text[-2000:] or "安装脚本没有输出"))
-
+    # 密码验证通过就解锁服务器管理；即使安装失败，用户也能看到日志和修复入口。
     token = secrets.token_urlsafe(32)
     _unlock[token] = {"panel": _hash(panel_token), "exp": time.time() + UNLOCK_TTL}
     response.set_cookie(
         COOKIE_NAME, token, max_age=UNLOCK_TTL, httponly=True,
         samesite="lax", secure=_request_secure(request), path="/api/server",
     )
-    _audit(request, "agent_install", {"ok": True, "code": proc.returncode})
-    return {"ok": True, "output": text[-4000:], "unlocked": True}
+
+    panel_key = _hash(panel_token)
+    current_id = _install_current.get(panel_key, "")
+    current = _install_jobs.get(current_id)
+    if current and current.get("status") == "running":
+        return {"ok": True, "job": _install_view(current), "resumed": True}
+
+    job = {
+        "id": secrets.token_hex(8),
+        "panel": panel_key,
+        "status": "running",
+        "step": "precheck",
+        "step_label": "检查安装环境",
+        "progress": 2,
+        "output": [],
+        "error": "",
+        "returncode": None,
+        "started_at": time.time(),
+        "finished_at": 0,
+        "updated_at": time.time(),
+    }
+    _install_jobs[job["id"]] = job
+    _install_current[panel_key] = job["id"]
+    _install_cleanup()
+
+    env = os.environ.copy()
+    env["TG_PANEL_DATA_DIR"] = str(main.DATA)
+    env.setdefault("TG_AGENT_DIR", "/opt/tg-persona-agent")
+    env.setdefault("TG_AGENT_DATA_DIR", "/var/lib/tg-persona-agent")
+    _audit(request, "agent_install_start", {"job": job["id"]})
+    job["task"] = asyncio.create_task(_run_install_job(job, script, env, request))
+    return {"ok": True, "job": _install_view(job), "resumed": False}
+
+
+@router.get("/agent/install/status")
+async def install_status(request: Request, response: Response, job_id: str = ""):
+    """返回当前面板最近一次安装任务；不要求解锁，便于安装中刷新页面后续上。"""
+    response.headers["Cache-Control"] = "no-store"
+    panel_token = request.cookies.get("panel_token", "")
+    if not panel_token:
+        raise HTTPException(401, "未登录面板")
+    panel_key = _hash(panel_token)
+    if not job_id:
+        job_id = _install_current.get(panel_key, "")
+    job = _install_jobs.get(job_id)
+    if not job or job.get("panel") != panel_key:
+        return {"ok": True, "job": None}
+    return {"ok": True, "job": _install_view(job)}
 
 
 @router.get("/files", dependencies=[Depends(require_server_access)])
@@ -456,3 +615,104 @@ async def server_exec(request: Request, body: ExecBody):
     _audit(request, "exec", {"command": body.command[:200], "code": result.get("code"),
                              "timed_out": result.get("timed_out")})
     return result
+
+
+def _ws_origin_ok(websocket: WebSocket) -> bool:
+    origin = websocket.headers.get("origin")
+    if origin:
+        host = websocket.headers.get("host", "")
+        if urlparse(origin).netloc != host:
+            return False
+    return websocket.headers.get("sec-fetch-site") != "cross-site"
+
+
+async def _ws_error(websocket: WebSocket, message: str, code: int = 1008) -> None:
+    from starlette.websockets import WebSocketState
+    try:
+        if websocket.client_state == WebSocketState.CONNECTING:
+            await websocket.accept()
+        await websocket.send_text(json.dumps({"type": "error", "message": message},
+                                              ensure_ascii=False))
+    except Exception:
+        pass
+    try:
+        await websocket.close(code=code)
+    except Exception:
+        pass
+
+
+@router.websocket("/pty")
+async def server_pty(websocket: WebSocket):
+    """把浏览器的 xterm WebSocket 代理到宿主 Agent 的 root PTY。"""
+    if not _ws_origin_ok(websocket):
+        await _ws_error(websocket, "跨站终端连接已拒绝", 1008)
+        return
+    panel_token = websocket.cookies.get("panel_token", "")
+    if not panel_token:
+        await _ws_error(websocket, "未登录面板，请重新登录", 4401)
+        return
+    try:
+        import main
+        if not main.session_ok(panel_token):
+            await _ws_error(websocket, "面板登录已过期，请重新登录", 4401)
+            return
+    except Exception as exc:
+        log.warning("server pty session check failed: %s", exc)
+        await _ws_error(websocket, "面板会话校验失败，请重新登录", 4401)
+        return
+    if not _unlocked(websocket):
+        await _ws_error(websocket, "服务器管理未解锁或已过期，请重新解锁", 4403)
+        return
+
+    cwd = str(websocket.query_params.get("cwd") or "/")
+    await websocket.accept()
+    _audit(websocket, "pty_open", {"cwd": cwd})
+    try:
+        import websockets
+    except ImportError:
+        await _ws_error(websocket, "面板缺少 websockets 依赖，请更新依赖后重启", 1011)
+        return
+
+    uri = "ws://agent/v1/pty?cwd=" + quote(cwd, safe="")
+    try:
+        async with websockets.connect(
+                uri, unix=True, path=AGENT_SOCKET, additional_headers=_agent_headers(),
+                max_size=None, open_timeout=10, ping_interval=20, ping_timeout=20) as upstream:
+            async def browser_to_agent():
+                while True:
+                    message = await websocket.receive()
+                    if message.get("type") == "websocket.disconnect":
+                        return
+                    if message.get("bytes") is not None:
+                        await upstream.send(message["bytes"])
+                    elif message.get("text") is not None:
+                        await upstream.send(message["text"])
+
+            async def agent_to_browser():
+                async for message in upstream:
+                    if isinstance(message, bytes):
+                        await websocket.send_bytes(message)
+                    else:
+                        await websocket.send_text(message)
+
+            tasks = {asyncio.create_task(browser_to_agent()),
+                     asyncio.create_task(agent_to_browser())}
+            done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            for task in pending:
+                task.cancel()
+            for task in done:
+                try:
+                    task.result()
+                except Exception:
+                    pass
+    except (OSError, FileNotFoundError) as exc:
+        await _ws_error(websocket, "宿主 Agent 未安装或未启动：%s" % exc, 1011)
+    except Exception as exc:
+        log.warning("server pty failed: %s", exc)
+        await _ws_error(websocket, "终端连接失败：%s" % str(exc)[:300], 1011)
+    finally:
+        try:
+            await websocket.close()
+        except Exception:
+            pass
+        _audit(websocket, "pty_close", {"cwd": cwd})

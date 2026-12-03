@@ -2369,7 +2369,10 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
   .upd-hist-v{min-width:56px}
 }
 </style>
+<link rel="stylesheet" href="/static/vendor/xterm.css">
 <link rel="stylesheet" href="/static/server.css">
+<script defer src="/static/vendor/xterm.js"></script>
+<script defer src="/static/vendor/addon-fit.js"></script>
 <script defer src="/static/server.js"></script>
 </head>
 <body>
@@ -4122,7 +4125,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       </div></div>
       <div class="mset-group"><div class="mset-label">系统</div><div class="mset-list">
         <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="systemUpdateCard" data-mset-title="系统与更新"><span class="mset-ico"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg></span><span class="mset-copy"><b>系统与更新</b></span><span class="mset-val" id="msetUpdVal">—</span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
-        <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="serverConsoleCard" data-mset-title="服务器管理"><span class="mset-ico"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="7" rx="2"/><rect x="4" y="14" width="16" height="7" rx="2"/><path d="M8 6.5h.01M8 17.5h.01"/></svg></span><span class="mset-copy"><b>服务器管理</b><span class="mset-sub">文件 · 命令</span></span><span class="mset-val" id="msetServerVal">—</span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="serverConsoleCard" data-mset-title="服务器管理"><span class="mset-ico"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="7" rx="2"/><rect x="4" y="14" width="16" height="7" rx="2"/><path d="M8 6.5h.01M8 17.5h.01"/></svg></span><span class="mset-copy"><b>服务器管理</b><span class="mset-sub">文件 · 命令 · 终端</span></span><span class="mset-val" id="msetServerVal">—</span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
         <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="configIoCard,migrationCard" data-mset-title="导出与迁移"><span class="mset-ico"><svg viewBox="0 0 24 24"><path d="M7 4v14m0 0-3-3m3 3 3-3M17 20V6m0 0-3 3m3-3 3 3"/></svg></span><span class="mset-copy"><b>导出与迁移</b></span><span class="mset-val"></span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
         <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="notificationCard,timezoneCard" data-mset-title="通知与时区"><span class="mset-ico"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/></svg></span><span class="mset-copy"><b>通知与时区</b></span><span class="mset-val"></span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
         <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="panelSecurityCard,loginDeviceCard" data-mset-title="面板与安全"><span class="mset-ico"><svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span><span class="mset-copy"><b>面板与安全</b></span><span class="mset-val"></span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
@@ -4516,7 +4519,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       <h3 class="fold-h" onclick="foldToggle(this);if(typeof loadServerConsole==='function')loadServerConsole()"><span class="lbl"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="7" rx="2"/><rect x="4" y="14" width="16" height="7" rx="2"/><path d="M8 6.5h.01M8 17.5h.01"/></svg>服务器管理</span><span class="cnt" id="serverAgentBadge">未检测</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
         <div class="svc-hero">
-          <div><b>VPS 文件与命令</b><p>通过宿主 Agent 管理整台服务器的文件，并以 root 执行命令。进入前需要再次验证面板密码。</p></div>
+          <div><b>VPS 文件、命令与终端</b><p>通过宿主 Agent 管理整台服务器的文件，以 root 执行命令，或打开交互式终端。进入前需要再次验证面板密码。</p></div>
           <span class="svc-state" id="serverStatePill">检测中</span>
         </div>
 
@@ -4543,7 +4546,21 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
                 <input id="serverInstallPw" type="password" autocomplete="current-password" placeholder="安装前再次验证面板密码" onkeydown="if(event.key==='Enter')serverInstallAgent()">
                 <button class="btn" type="button" id="serverInstallBtn" onclick="serverInstallAgent()">在面板安装</button>
               </div>
-              <div class="hint" id="serverInstallState">只在 systemd + root 的宿主机部署可用；安装会创建 `/opt/tg-persona-agent` 和 `tg-persona-agent.service`。</div>
+              <div class="hint" id="serverInstallState">只在 systemd + root 的宿主机部署可用；安装会创建 `/opt/tg-persona-agent` 和 `tg-persona-agent.service`。开始后可关闭或刷新页面，进度会自动续上。</div>
+              <div class="svc-install-progress hidden" id="serverInstallProgress" aria-live="polite">
+                <div class="svc-install-bar"><i id="serverInstallBar"></i></div>
+                <div class="svc-install-meta"><span id="serverInstallStep">准备安装…</span><b id="serverInstallPct">0%</b></div>
+                <div class="svc-install-steps" id="serverInstallSteps">
+                  <span data-install-step="precheck">检查环境</span>
+                  <span data-install-step="prepare">创建目录</span>
+                  <span data-install-step="source">写入程序</span>
+                  <span data-install-step="deps">安装依赖</span>
+                  <span data-install-step="service">配置服务</span>
+                  <span data-install-step="start">启动</span>
+                  <span data-install-step="done">完成</span>
+                </div>
+                <div class="hint" id="serverInstallMeta">页面可以关闭，安装会在后台继续；回来后自动续上进度。</div>
+              </div>
               <div class="svc-resource">
                 <span><b>磁盘</b>约 35 MB（Agent venv 与依赖，安装临时下载另需约 20 MB）</span>
                 <span><b>内存</b>常驻约 50 MB；每开一个终端会话再增加约 3–8 MB</span>
@@ -4560,6 +4577,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <div class="svc-tabs" role="tablist" aria-label="服务器管理分类">
             <button class="svc-tab on" type="button" data-svc-tab="files" role="tab" aria-selected="true" onclick="serverSetTab('files')">文件</button>
             <button class="svc-tab" type="button" data-svc-tab="cmd" role="tab" aria-selected="false" onclick="serverSetTab('cmd')">命令</button>
+            <button class="svc-tab" type="button" data-svc-tab="term" role="tab" aria-selected="false" onclick="serverSetTab('term')">终端</button>
           </div>
 
           <div id="serverFilesPane">
@@ -4592,6 +4610,20 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <textarea class="svc-cmd-input" id="serverCmdInput" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="输入命令，以 root 身份在 / 下执行"></textarea>
             <div class="svc-cmd-actions"><span class="hint">工作目录 / · 超时 30 秒 · 输出最多 512 KB</span><button class="btn" type="button" id="serverRunBtn" onclick="serverRunCommand()">执行</button></div>
             <pre class="svc-output" id="serverCmdOutput">输出会显示在这里</pre>
+          </div>
+
+          <div id="serverTermPane" class="hidden">
+            <div class="svc-term-head">
+              <span class="svc-term-state" id="serverTermState">未连接</span>
+              <span class="hint">root 交互终端 · 默认 / · 关闭页面或锁定后断开</span>
+              <span class="svc-term-actions">
+                <button class="ghost" type="button" onclick="serverTermReconnect()">重连</button>
+                <button class="ghost" type="button" onclick="serverTermClear()">清屏</button>
+                <button class="ghost" type="button" onclick="lockServerConsole()">锁定</button>
+              </span>
+            </div>
+            <div class="svc-term-wrap" id="serverTermWrap"><div id="serverTerm"></div></div>
+            <div class="hint svc-term-tip">支持方向键、Tab、Ctrl+C 和粘贴；手机端可点终端后使用键盘。</div>
           </div>
         </div>
       </div>
