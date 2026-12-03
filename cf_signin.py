@@ -716,6 +716,30 @@ def set_swap(target_gb, log):
     return {"ok": True, "changed": True, "resources": after}
 
 
+def parse_ldd_missing(text):
+    """从 ldd 输出里提取 not found 的库名。"""
+    missing = []
+    for line in str(text or "").splitlines():
+        if "=> not found" not in line:
+            continue
+        name = line.split("=>", 1)[0].strip().split()
+        if name:
+            missing.append(name[0])
+    return sorted(set(missing))
+
+
+def chrome_missing_libs(path=""):
+    """检查官方 Chrome 还缺哪些系统库；没有 ldd 时返回空列表。"""
+    binary = path or chrome_path()
+    if not binary or not shutil.which("ldd"):
+        return []
+    try:
+        proc = subprocess.run(["ldd", binary], capture_output=True, text=True, timeout=20)
+    except Exception:  # noqa: BLE001
+        return []
+    return parse_ldd_missing((proc.stdout or "") + "\n" + (proc.stderr or ""))
+
+
 def env_detail(base_dir=""):
     """给设置页用的详细状态：路径、版本、缺什么。"""
     chrome = chrome_path()
@@ -724,6 +748,7 @@ def env_detail(base_dir=""):
     arch = arch_name()
     resources = system_resources(base_dir)
     problems, suggest = resource_advice(resources)
+    missing_libs = chrome_missing_libs(chrome) if chrome else []
     if not fonts_ready():
         problems = list(problems) + ["缺中文字体，页面中文会显示成方块（点「装中文字体」）"]
     if not supported:
@@ -731,6 +756,10 @@ def env_detail(base_dir=""):
             "当前是 %s 架构，MiniApp 签到只支持 amd64 / arm64；其他功能不受影响" % arch]
     elif not chrome:
         problems = list(problems) + ["没有检测到官方 Chrome，MiniApp 签到需要它（点「装 Chrome」）"]
+    if missing_libs:
+        problems = list(problems) + [
+            "Chrome 缺系统库：%s（点「装 Chrome」补齐，Ubuntu 24.04 用 t64 包名）"
+            % "、".join(missing_libs[:8])]
     if not pillow_ready():
         problems = list(problems) + [
             "缺 Pillow：超时截图只能走页面截图，CDP 卡死时抓不到 Xvfb 整屏；更新面板依赖会补装"]
@@ -741,12 +770,13 @@ def env_detail(base_dir=""):
         "chromium": chrome,
         "chromium_version": chromium_version(chrome),
         "chrome_official": official,
+        "chrome_missing_libs": missing_libs,
         "xvfb": bool(shutil.which("Xvfb")),
         "fonts": fonts_ready(),
         "arch": arch,
         "chrome_supported": supported,
         "root": hasattr(os, "geteuid") and os.geteuid() == 0,
-        "ready": bool(playwright_ready() and chrome and supported),
+        "ready": bool(playwright_ready() and chrome and supported and not missing_libs),
         "resources": resources,
         "problems": problems,
         "suggest_swap_gb": suggest,
@@ -829,7 +859,41 @@ def _run_step(cmd, log, timeout=1500, env=None):
     return code == 0, code
 
 
+def apt_package_candidates(package):
+    """Ubuntu 24.04 把一批库改成了 t64 命名；优先试真实存在的 t64 包。
+
+    Debian bookworm 没有 t64 包，会回退到原名；这样官方 Docker 和 Ubuntu
+    24.04 宿主机都能装，不写死发行版判断。
+    """
+    package = str(package or "").strip()
+    if not package:
+        return []
+    if package.endswith("t64"):
+        return [package]
+    return [package + "t64", package]
+
+
+def _apt_package_exists(package):
+    """apt-cache 能看到这个真实包名才返回 True；虚拟包不算。"""
+    if not shutil.which("apt-cache"):
+        return False
+    try:
+        proc = subprocess.run(["apt-cache", "show", package], stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=15)
+        return proc.returncode == 0
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _apt_pick_package(package):
+    for candidate in apt_package_candidates(package):
+        if _apt_package_exists(candidate):
+            return candidate
+    return package
+
+
 def _apt_install(packages, log):
+    """逐个装系统库，避免一个不存在的包名让整批 apt 回滚。"""
     if hasattr(os, "geteuid") and os.geteuid() != 0:
         log("当前不是 root，装系统包需要 root 权限")
         return False
@@ -838,8 +902,18 @@ def _apt_install(packages, log):
     ok, _ = _run_step(["apt-get", "update", "-qq"], log, timeout=600, env=env)
     if not ok:
         log("apt-get update 失败，继续尝试直接安装")
-    ok, code = _run_step(["apt-get", "install", "-y", "-qq"] + list(packages), log, timeout=1500, env=env)
-    return ok
+    failed = []
+    for package in [str(item).strip() for item in packages if str(item).strip()]:
+        chosen = _apt_pick_package(package)
+        ok, _ = _run_step(["apt-get", "install", "-y", "-qq", chosen], log,
+                          timeout=1500, env=env)
+        if not ok:
+            failed.append(package)
+        elif chosen != package:
+            log("系统库 %s 使用 %s（Ubuntu 24.04 t64 命名）" % (package, chosen))
+    if failed:
+        log("以下系统库没装上：%s；Chrome 可能缺库、黑屏或启动超时" % "、".join(failed))
+    return not failed
 
 
 def _install_chrome(log):
@@ -2663,8 +2737,14 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
         phase = "页面加载"
         _set_phase(state, phase)
         if navigate:
-            await page.goto(url, wait_until="domcontentloaded", timeout=45000)
-        log("小程序页面已加载（第 %d 次）" % attempt)
+            # 页面加载也受阶段预算约束；否则 goto 的 45 秒会越过 180 秒兜底预算，
+            # 日志里就会把「原生 + 兜底 + 最后这次加载」的总耗时误报成页面加载。
+            goto_timeout = int(_budget_timeout(deadline, 45) * 1000)
+            started = time.monotonic()
+            await page.goto(url, wait_until="domcontentloaded", timeout=goto_timeout)
+            log("小程序页面已加载（第 %d 次，%.1f 秒）" % (attempt, time.monotonic() - started))
+        else:
+            log("小程序页面已加载（第 %d 次）" % attempt)
         await page.wait_for_timeout(2500)
         scroll = await _scroll_to_top(page)
         if attempt == 1:
@@ -2825,6 +2905,25 @@ async def _refresh_address(refresh_url, log, tag):
     return ""
 
 
+def _chrome_stderr_tail(path, limit=600):
+    """从 Chrome 的 stderr 里挑出和启动/渲染有关的错误，脱敏后返回。"""
+    try:
+        text = Path(path).read_text(encoding="utf-8", errors="replace")
+    except Exception:  # noqa: BLE001
+        return ""
+    keys = ("error", "failed", "cannot", "not found", "libgl", "libegl", "libgbm",
+            "gpu", "swiftshader", "sandbox", "crash")
+    lines = []
+    for raw in text.splitlines():
+        line = re.sub(r"\s+", " ", str(raw or "")).strip()
+        if not line or not any(key in line.lower() for key in keys):
+            continue
+        line = re.sub(r"https?://\S+", "[url]", line)
+        line = re.sub(r"(tgWebAppData=)[^&\s]+", r"\1***", line)
+        lines.append(line[:180])
+    return " | ".join(lines[-5:])[:limit]
+
+
 async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir, shots,
                       deadline=None, job_state=None, refresh_url=None, follow_return=None):
     """原生 Chromium 模式：验证期间不连调试通道，过了再接管去点按钮。
@@ -2873,9 +2972,15 @@ async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir
         log("原生 %s 第 %d 次：先让它自己验证 %d 秒（这期间不连调试通道）"
             % ("Chrome" if chrome_official(chrome) else "Chromium", attempt, wait))
         # 独立进程组：超时/异常时能连同渲染、GPU 子进程一起收掉，不然会留在后台吃内存
-        proc = subprocess.Popen(args, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        stderr_path = Path(profile) / "chrome-stderr.log"
+        try:
+            stderr_file = open(stderr_path, "wb")
+        except Exception:  # noqa: BLE001
+            stderr_file = subprocess.DEVNULL
+        proc = subprocess.Popen(args, env=env, stdout=subprocess.DEVNULL, stderr=stderr_file,
                                 start_new_session=True)
         browser = None
+        failed = False
         try:
             if not _wait_port(port):
                 raise RuntimeError("原生 Chromium 没起来（端口未监听）")
@@ -2937,6 +3042,7 @@ async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir
             state, _ = await _turnstile_state(page)
             last_error = RuntimeError("Turnstile 没通过（状态 %s）" % state)
         except Exception as error:  # noqa: BLE001
+            failed = True
             last_error = error
             if isinstance(error, TimeoutError) and job_state is not None:
                 await capture_timeout(job_state)
@@ -2960,6 +3066,15 @@ async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir
                 proc.wait(timeout=6)
             except Exception:  # noqa: BLE001
                 pass
+            if stderr_file is not None and stderr_file != subprocess.DEVNULL:
+                try:
+                    stderr_file.close()
+                except Exception:  # noqa: BLE001
+                    pass
+            if failed:
+                tail = _chrome_stderr_tail(stderr_path)
+                if tail:
+                    log("Chrome 错误输出：%s" % tail)
             shutil.rmtree(profile, ignore_errors=True)
     raise RuntimeError("原生模式都没过验证：%s" % (str(last_error)[:80] if last_error else ""))
 

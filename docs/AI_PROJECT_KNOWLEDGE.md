@@ -269,6 +269,7 @@
 - **「回机器人」步骤报“没有 Telegram 回调”**：该步骤依赖主程序把 `follow_return` 回调注入 `cf_signin.run_browser`；定时与面板手动签到都走 `_cf_run_worker`，必须在那里注入，不能只在 `run_target` 内部定义。
 - **Turnstile 失败**：日志出现 `Turnstile验证失败`、`人机验证没通过`、`阶段预算用完（卡在等人机验证）`，说明已经到验证层，不是按钮定位；优先检查出口 IP 信誉、节点、代理和浏览器环境。
 - **登录/注册墙**：页面停在登录/注册，说明当前 Telegram 账号还没绑定该站；不要反复重点按钮，先完成绑定或改用账号密码流程。
+- **Chrome 黑屏 / 缺库**：Ubuntu 24.04 的系统库是 t64 命名（`libasound2t64`、`libatk1.0-0t64`、`libcups2t64` 等），安装必须逐包回退，不能整批 apt；`ldd` 出现 `not found` 先补库。不要用恢复 SwiftShader/GL 参数掩盖黑屏，那会破坏 CF 环境信任。
 
 ### 6.3 签到排错顺序
 

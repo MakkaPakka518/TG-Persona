@@ -355,6 +355,73 @@ class CfEnvProgressTests(unittest.TestCase):
         self.assertFalse(cf_signin.chrome_official(
             "/root/.cache/ms-playwright/chromium-1140/chrome-linux/chrome"))
 
+    def test_apt_candidates_prefer_t64_for_ubuntu_24_04(self):
+        self.assertEqual(cf_signin.apt_package_candidates("libasound2"),
+                         ["libasound2t64", "libasound2"])
+        self.assertEqual(cf_signin.apt_package_candidates("libasound2t64"),
+                         ["libasound2t64"])
+
+    def test_apt_pick_uses_available_t64_or_base(self):
+        with patch.object(cf_signin, "_apt_package_exists", side_effect=lambda name: name.endswith("t64")):
+            self.assertEqual(cf_signin._apt_pick_package("libcups2"), "libcups2t64")
+        with patch.object(cf_signin, "_apt_package_exists", side_effect=lambda name: name == "libcups2"):
+            self.assertEqual(cf_signin._apt_pick_package("libcups2"), "libcups2")
+
+    def test_apt_install_installs_one_package_at_a_time(self):
+        calls = []
+        with patch.object(cf_signin.os, "geteuid", return_value=0), \
+             patch.object(cf_signin, "_apt_package_exists",
+                          side_effect=lambda name: name in ("libasound2t64", "libgbm1")), \
+             patch.object(cf_signin, "_run_step", side_effect=lambda *args, **kwargs: (True, 0)) as step:
+            self.assertTrue(cf_signin._apt_install(["libasound2", "libgbm1"], calls.append))
+        installs = [call.args[0] for call in step.call_args_list
+                    if call.args and call.args[0][:2] == ["apt-get", "install"]]
+        self.assertEqual(len(installs), 2)
+        self.assertEqual([cmd[-1] for cmd in installs], ["libasound2t64", "libgbm1"])
+
+    def test_apt_install_keeps_going_after_one_failure(self):
+        attempted = []
+
+        def run(cmd, *args, **kwargs):
+            if cmd[:2] == ["apt-get", "install"]:
+                attempted.append(cmd[-1])
+                return (cmd[-1] != "libgbm1", 100 if cmd[-1] == "libgbm1" else 0)
+            return True, 0
+
+        with patch.object(cf_signin.os, "geteuid", return_value=0), \
+             patch.object(cf_signin, "_apt_package_exists",
+                          side_effect=lambda name: name in ("libasound2t64", "libgbm1")), \
+             patch.object(cf_signin, "_run_step", side_effect=run):
+            self.assertFalse(cf_signin._apt_install(["libasound2", "libgbm1"], lambda message: None))
+        self.assertEqual(attempted, ["libasound2t64", "libgbm1"])
+
+    def test_ldd_missing_parser(self):
+        text = ("\tlinux-vdso.so.1 (0x00007fff)\n"
+                "\tlibasound.so.2 => not found\n"
+                "\tlibnss3.so => /usr/lib/x86_64-linux-gnu/libnss3.so (0x00007f)\n"
+                "\tlibgbm.so.1 => not found\n")
+        self.assertEqual(cf_signin.parse_ldd_missing(text),
+                         ["libasound.so.2", "libgbm.so.1"])
+
+    def test_env_detail_reports_missing_chrome_libs(self):
+        with patch.object(cf_signin, "chrome_path", return_value="/opt/google/chrome/chrome"),              patch.object(cf_signin, "chrome_missing_libs", return_value=["libasound.so.2"]),              patch.object(cf_signin, "playwright_ready", return_value=True),              patch.object(cf_signin, "arch_name", return_value="amd64"):
+            detail = cf_signin.env_detail()
+        self.assertEqual(detail["chrome_missing_libs"], ["libasound.so.2"])
+        self.assertFalse(detail["ready"])
+        self.assertTrue(any("Chrome 缺系统库" in item for item in detail["problems"]))
+
+    def test_chrome_stderr_tail_filters_and_redacts(self):
+        path = Path(tempfile.mkdtemp()) / "chrome.err"
+        path.write_text(
+            "benign line\n"
+            "[ERROR:gpu_init.cc] Failed to create GL context\n"
+            "url https://example.test/app?tgWebAppData=secret123&x=1\n",
+            encoding="utf-8")
+        tail = cf_signin._chrome_stderr_tail(str(path))
+        self.assertIn("gpu_init", tail)
+        self.assertNotIn("secret123", tail)
+        self.assertNotIn("benign line", tail)
+
 
 class CfEnvJobTests(unittest.TestCase):
     def setUp(self):
@@ -874,6 +941,19 @@ class CfBudgetTests(unittest.TestCase):
         deadline = time.monotonic() + 35
         self.assertLessEqual(cf_signin._budget_timeout(deadline, 90), 35)
         self.assertEqual(cf_signin._budget_timeout(None, 90), 90)
+
+    def test_page_goto_is_capped_by_stage_budget(self):
+        page = SimpleNamespace(goto=AsyncMock(), on=lambda *args: None,
+                               wait_for_timeout=AsyncMock())
+        target = {'flow': 'wait_result', 'steps': [{'type': 'wait_result'}],
+                  'success_kw': '签到成功'}
+        with patch.object(cf_signin, '_scroll_to_top', AsyncMock()),              patch.object(cf_signin, '_page_text', AsyncMock(return_value='签到成功')),              patch.object(cf_signin, '_hit_success', return_value=True):
+            asyncio.run(cf_signin._drive_page(
+                page, 'https://example.test/app', target, lambda message: None,
+                None, [], navigate=True, deadline=time.monotonic() + 5))
+        timeout = page.goto.call_args.kwargs['timeout']
+        self.assertGreaterEqual(timeout, 1000)
+        self.assertLessEqual(timeout, 5000)
 
     def test_drive_page_skips_first_wait_after_native_verification(self):
         page = SimpleNamespace(on=lambda *args: None, wait_for_timeout=AsyncMock())
