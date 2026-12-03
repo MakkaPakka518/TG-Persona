@@ -1632,9 +1632,18 @@ async function test(name,fn){
     img.listeners.error();assert.strictEqual(box.children.length,0);assert.strictEqual(box.textContent,'<');
     const bad=ex("makeTaskIcon('Alpha','javascript:alert(1)')");assert.strictEqual(bad.textContent,'A');assert.strictEqual(bad.children.length,0);
   });
-  await test('图标选择必须显式加载，不自动请求JSON，名称URL只通过DOM赋值',async()=>{
+  await test('设置入口进入即刷新图标库/工作方式/服务器摘要',async()=>{
+    ex("iconLibraries=[];iconLibrariesLoaded=false;updateSettingsHub()");assert.strictEqual(q('#msetIconVal').textContent,'TFEL');
+    ex("iconLibraries=[{id:'tfel',name:'TFEL',enabled:true},{id:'off',name:'备用',enabled:false}];iconLibrariesLoaded=true;updateSettingsHub()");assert.strictEqual(q('#msetIconVal').textContent,'TFEL');
+    ex("iconLibraries=[{id:'tfel',name:'TFEL',enabled:true},{id:'x',name:'备用',enabled:true}];updateSettingsHub()");assert.strictEqual(q('#msetIconVal').textContent,'TFEL、备用');
+    assert(html.includes('/api/ai/ops/summary')&&html.includes('loadOpsSummary();'),'设置页加载工作方式摘要');
+    assert(html.includes('loadServerSummary();'),'设置页加载服务器状态摘要');
+    assert(html.includes('if(!iconLibrariesLoaded&&!iconLibrariesBusy)loadIconLibraries();'),'设置页只加载图标库配置，不加载图标');
+    ex("iconLibraries=[];iconLibrariesLoaded=false;updateSettingsHub()");
+  });
+  await test('图标选择打开时自动加载已启用图标库，名称URL只通过DOM赋值',async()=>{
     let sent=0;app.api=async()=>{sent++;return {libraries:[{id:'lib1',name:'默认',enabled:true}],icons:[{name:"');bad();//<img>",url:'https://dummy.invalid/a.png',library_id:'lib1'}],errors:[]}};
-    ex("cancelAutoEdit('signin');openAutoForm('signin');iconsLoaded=false;iconItems=[];openIconPicker()");assert.strictEqual(sent,0);await ex('loadIcons()');assert.strictEqual(sent,1);
+    ex("cancelAutoEdit('signin');openAutoForm('signin');iconsLoaded=false;iconItems=[];openIconPicker()");await new Promise(r=>setTimeout(r,20));assert.strictEqual(sent,1);
     const choice=q('#iconGrid').children[0];assert.strictEqual(choice.children[1].textContent,"');bad();//<img>");assert(!choice.onclick);
     choice.listeners.click();assert.strictEqual(q('#sIconUrl').value,'https://dummy.invalid/a.png');assert(!q('#iconPicker').classList.contains('show'));assert(q('#af-signin').classList.contains('show'));
   });

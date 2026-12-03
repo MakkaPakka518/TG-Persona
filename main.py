@@ -21194,6 +21194,15 @@ async def get_ops_ai():
             "examples": ai_ops.build_prompt_examples()}
 
 
+@app.get("/api/ai/ops/summary")
+async def get_ops_ai_summary():
+    """设置入口只需要当前工作方式，不加载对话和提示词示例。"""
+    cfg = ops_service.config()
+    return {"ok": True, "mode": str(cfg.get("mode") or "base"),
+            "plus_ready": bool((cfg.get("plus") or {}).get("ready")),
+            "pro_ready": bool((cfg.get("pro") or {}).get("ready"))}
+
+
 @app.post("/api/ai/ops/config")
 async def save_ops_ai_config(body: OpsConfigIn):
     try:
