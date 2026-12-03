@@ -3134,6 +3134,41 @@ async function test(name,fn){
     assert(html.includes('showModal()')&&html.includes('ops-lock')&&html.includes('overscroll-behavior:contain'),'弹窗要锁背景并隔离滚动');
     assert(html.includes('巡检依赖未安装')&&html.includes('代维未连接 opencode'),'未装依赖/未连接时点击要给出提示');
   });
+  await test('AI 控制面四个标签、只读默认与直接执行开关都存在',async()=>{
+    const card=html.slice(html.indexOf('id="aiAssistantCard"'),html.indexOf('<section id="tab-groups"'));
+    for(const t of ['audit','bulk','upgrade','persona'])assert(card.includes('data-ai-tool="'+t+'"'),t);
+    for(const id of ['aiAuditPane','aiBulkPane','aiUpgradePane','aiPersonaPane'])assert(card.includes('id="'+id+'"'),id);
+    assert(card.includes('AI 只报告问题和建议，不会自动改配置'),'体检要说明默认只读');
+    assert(card.includes('每个任务写入前都会保留完整快照'),'批量改要说明快照');
+    assert(card.includes('生成后直接执行')&&!card.includes('id="aiBulkDirect" checked'),'直接执行默认不勾选');
+    assert(js.includes("AI_TOOLS=['draft','run','audit','bulk','upgrade','persona']"),'标签切换要认识新面板');
+    assert(js.includes("if(!$('#aiBulkDirect')?.checked&&!confirm("),'未勾直接执行时必须先确认');
+    assert(js.includes('changes:aiBulkPlan.changes,confirm:true'),'应用请求必须显式 confirm');
+    assert(js.includes("if(value==='persona'&&!aiPersonaLoaded)loadAIPersonaJobs()"),'人格标签首次打开要加载任务');
+  });
+  await test('体检每条 finding 都能先征求同意再出修改计划',async()=>{
+    assert(js.includes('需要 AI 帮你改吗？'),'finding 上要有征求同意的入口');
+    assert(js.includes('function askAIFix(i)'),'要有逐条求助函数');
+    assert(js.includes("const text=`只处理任务 #${f.task_id}"),'求助指令必须限定到单个任务');
+    assert(js.includes("switchAITool('bulk')")&&js.includes('previewAIBulk()'),'同意后只生成计划，不能直接写');
+    const fn=js.slice(js.indexOf('function askAIFix(i)'),js.indexOf('async function runAIAudit'));
+    assert(!fn.includes('bulk-apply')&&!fn.includes('applyAIBulk'),'求助入口不得自动应用修改');
+    assert(js.includes('aiFindings=list'),'体检结果要留存供逐条求助');
+  });
+  await test('AI 改过的任务卡显示快照时间并可回退',async()=>{
+    app.snapTask={id:7,type:'signin',name:'快照任务',target:'@dummy',command:'/sign',win_start:'08:00',win_end:'12:00',enabled:1,ai_snapshot:{at:1796093876,source:'AI 批量改配置'}};
+    ex('autos=[snapTask];openedAutoIds=new Set([7]);renderAutoList("signin")');
+    const markup=q('#aListSign').innerHTML;
+    assert(markup.includes('回退 AI'),'任务卡要有回退按钮');
+    assert(markup.includes('AI 修改前快照'),'展开详情要显示快照时间');
+    app.api=async(...args)=>{fullCalls.push(['api',...args]);return {snapshot_at:1796093876}};
+    app.loadAutos=async()=>{};
+    ex('confirm=()=>true');
+    await ex('rollbackAISnapshot(7,accountContext())');
+    const call=fullCalls.filter(x=>x[0]==='api').at(-1);
+    assert(call&&call[1]==='/api/autos/7/rollback','回退要调单任务快照接口');
+    assert(call[2].method==='POST','回退必须 POST');
+  });
   const declared=(fs.readFileSync(__filename,'utf8').match(/^\s*await test\(/gm)||[]).length;
   if(failures.length)throw new Error('前端回归失败 '+failures.length+' 项：'+failures.map(([n])=>n).join('；'));
   if(count!==declared)throw new Error('前端回归只执行了 '+count+' 项，文件里共 '+declared+' 项，有用例被静默跳过');

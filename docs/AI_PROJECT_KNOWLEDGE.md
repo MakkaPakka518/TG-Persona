@@ -261,7 +261,8 @@
 ## 7. AI 生成任务草稿规则
 
 - 只返回一个 JSON 对象，不执行任何操作；字段必须来自当前 `AutoIn` 和步骤白名单。
-- 只能生成 `type=signin/custom/keepalive` 的草稿；其他类型由用户手动配置，除非未来明确扩展。
+- 可以生成全部 12 类任务草稿：`signin/signin_poem/signin_guard/scheduled_register/grabcodes/redpacket/keepalive/custom/link_register/button_register/code_register/cc_register`。
+- `cc_register` 只生成非敏感骨架，用户名、邮箱、密码必须由用户手动补；任何类型都不代填凭据、API Key、session 或验证码答案。
 - 草稿一律 `enabled=0`；不生成 `id`、执行状态、日志、凭据、API 地址或密钥。
 - 用户只说“签到”时：优先 `signin`；说“打开小程序/网页签到/CF 验证”时用 `custom` + `miniapp_open` 组；说“每天在群里发一句话”时用 `keepalive`。
 - 签到只有开始时间时，结束默认开始后 30 分钟且不能跨日；完全没提时间时默认 08:00–12:00；群保号没提时间段就不要填 `win_start/win_end`。
@@ -358,7 +359,41 @@ AI 风格学习的记忆蒸馏默认 1600 Token，截断时用 3 倍预算重试
 
 更新器在重启前会调用 `snapshot_sessions(..., "pre-restart-<版本>")`；启动时调用 `restore_missing_sessions()`。这两个动作只保证“文件没丢”，不能修复 Telegram 服务端已吊销的 auth key。
 
-## 9. 症状 → 原因 → 处理
+## 9. AI 控制面：体检 / 批量改 / 升级 / 调音台
+
+AI 助手卡片现在有六个标签：生成任务、AI 试跑、全局体检、批量改配置、升级管家、人格调音台。除生成任务和试跑外，新增能力都遵守同一条边界：**默认只读，先给问题和建议；只有用户明确要求或点击确认后，AI 才能写配置。**
+
+### 9.1 全局体检
+
+- 入口 `POST /api/ai/audit`，只读，不写库、不发消息。
+- 先跑本地确定性检查：复用 `_valid_auto` 校验全部任务，再补 AI API 引用失效、空群组、过期定时、空触发词、未保存凭据、重复任务、上次执行异常等跨任务问题。
+- AI 只根据本地 findings 做总结、排序和下一步建议；AI 失败时保留本地体检结果，不阻断页面。
+- 页面默认只展示问题和建议，不自动生成修改。每条 finding 下有一个「需要 AI 帮你改吗？」按钮：点了才把“只处理任务 #id 的某个字段”的指令填进批量改配置并生成计划；仍然不会写入，必须再点「应用变更」。这就是“AI 默认只报告，用户同意后才改”的入口。
+- 不允许在体检完成时自动调用 `bulk-preview` 或 `bulk-apply`；体检接口本身不能产生任何写副作用。
+
+### 9.2 批量改配置
+
+- `POST /api/ai/bulk-preview` 只生成变更计划，不写库；`POST /api/ai/bulk-apply` 必须带 `confirm=true`，否则 400。
+- 字段白名单直接复用 `TYPE_SUGGESTIONS` 和 `valid_suggestion()`；只允许改任务级配置字段和 `name`。绝对不碰 `type`、`target`、`enabled`、`groups`、`custom_steps`、`custom_trigger`、`ai_flock_prompt` 和任何凭据。
+- 应用前必须用 `_valid_auto` 重新校验；运行中的任务跳过，返回 409 类错误。
+- **严格规定：任何 AI 写任务配置都必须先保存该任务修改前的完整快照**。统一走 `_ai_update_task_with_snapshot()`：先校验，再在同一事务里写 `ai_config_snapshots` 和 `automations`；快照写入失败、更新失败或提交失败都整体回滚，绝不允许“改了但没快照”。
+- 每个任务只保留最近一次 AI 修改前的快照；任务卡在有快照时显示「回退 AI」按钮，调 `POST /api/autos/{aid}/rollback` 恢复完整旧配置。批量应用还额外提供会话内 `undo_token`，可整批撤销。
+- 前端默认不勾「生成后直接执行」；用户必须自己点「应用变更」或主动勾选直接执行。AI 不会在后台自动改配置。
+
+### 9.3 升级 / 事故管家
+
+- 入口 `POST /api/ai/upgrade-brief`，三种模式：`pre` 升级前、`post` 升级后、`incident` 事故摘要。
+- 证据来自 `CHANGELOG.md`、`updater.current_version()`、`updater.STATE`、`diagnostics.tail_runtime()`、`diagnostics.tail_events()` 和任务摘要；只读，不触发更新、不重启服务。
+- 输出 summary、risks、checklist、affected_tasks、evidence；无法确认的内容必须写“需要人工确认”，不能编造日志。
+
+### 9.4 人格调音台
+
+- 入口 `POST /api/ai/persona-preview`，选择一个 AI 水群任务，读取该群最近 4–40 条文本消息，生成 3 条候选回复，**只展示不发送**。
+- 人格提示词来自任务的 `prompt`，语气参考来自 `skill.md` 的引用块和 `study.md` 的分层摘要；返回值记录引用了哪些 `skill.md#id` 和 `study.md`。
+- 每条候选带 `owner_score`（像主人程度）、`ai_score`（AI 味）、`repeat_score`（和最近群聊重复度）和 `risk`；这些只是辅助比较，不是自动发送依据。
+- 不要复用 AI 水群测试的真实发送链路；调音台永远不调用发送接口。
+
+## 10. 症状 → 原因 → 处理
 
 | 症状 | 优先怀疑 | 处理 |
 | --- | --- | --- |
@@ -374,7 +409,7 @@ AI 风格学习的记忆蒸馏默认 1600 Token，截断时用 3 倍预算重试
 | 防群验证点错人 | 按钮不是回复本人、群选错、机器人不是目标 | 只处理回复当前账号的按钮；核对群 ID 和机器人 |
 | Docker 更新后所有 TG 账号掉登录 | 匿名卷被重建、停机时旧连接未断导致 AuthKeyDuplicated、两个实例共用 session、Telegram 已吊销 | 先看 `sessions[]` 和 `session_probe`；匿名卷改用命名卷；确认只跑一个实例；看 `app_shutdown_*`；服务端已吊销只能重新登录，备份不能绕过 |
 
-## 10. 版本、测试与交付
+## 11. 版本、测试与交付
 
 - 版本唯一来源是根目录 `VERSION`；每次改代码同步 `CHANGELOG.md` 顶部条目。
 - 版本规则：修复/优化/小功能升末位；能写进 README 功能详情的整块新能力升中位；不兼容/迁移/重构升首位。

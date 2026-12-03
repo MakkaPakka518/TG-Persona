@@ -82,6 +82,7 @@ import data_migration
 import docker_ops
 import diagnostics
 import ai_ops
+import ai_control
 import persona_store
 import persona_features
 import emby_keepalive
@@ -337,6 +338,12 @@ def db_init(database=None):
             task_id INTEGER PRIMARY KEY,
             ack_key TEXT NOT NULL DEFAULT '',
             ack_at INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS ai_config_snapshots (
+            task_id INTEGER PRIMARY KEY,
+            created_at INTEGER NOT NULL DEFAULT 0,
+            source TEXT NOT NULL DEFAULT '',
+            before_json TEXT NOT NULL DEFAULT '{}'
         );
         CREATE TABLE IF NOT EXISTS web_signins (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -14813,6 +14820,12 @@ async def list_autos():
             "reply": hit["reply"] or detail.get("error") or hit["content"], "detail": detail}
     window = _global_signin_window()
     today = now_local().strftime("%Y-%m-%d")
+    snapshots = {}
+    try:
+        for snap in db.execute("SELECT task_id,created_at,source FROM ai_config_snapshots"):
+            snapshots[int(snap["task_id"])] = {"at": int(snap["created_at"] or 0), "source": snap["source"] or ""}
+    except sqlite3.Error:
+        snapshots = {}
     output = []
     for row in rows:
         start, end = _effective_signin_window(row)
@@ -14825,7 +14838,8 @@ async def list_autos():
             queued=(row["id"] in _auto_runtime_state().auto_queued), last_result=results.get(row["id"]),
             uses_global_window=(_is_signin_type(row["type"]) and window["enabled"] and not row["signin_independent"]),
             effective_win_start=start, effective_win_end=end,
-            link_credential_set=bool(get_link_credential(row["id"]).get("u"))))
+            link_credential_set=bool(get_link_credential(row["id"]).get("u")),
+            ai_snapshot=snapshots.get(int(row["id"]))))
     return {"autos": output}
 
 
@@ -20168,7 +20182,8 @@ def root_set_setting(key, value):
 app.include_router(build_icon_router(root_get_setting, root_set_setting))
 app.include_router(persona_features.build_persona_router(globals()))
 
-from ai_assistant import build_ai_assistant_router, redact as ai_redact, knowledge_prompt, parse_object
+from ai_assistant import (build_ai_assistant_router, redact as ai_redact, redact_detail as ai_redact_detail,
+                          knowledge_prompt, parse_object, TYPE_SUGGESTIONS, valid_suggestion)
 
 async def assistant_call_ai(*args, **kwargs):
     kwargs['assistant_mode'] = True
@@ -20361,6 +20376,402 @@ async def ai_diagnose_chat(body: AiDiagChatIn):
         return {"ok": True, "answer": ai_redact(answer, secrets_list, None)}
     except Exception as error:  # noqa: BLE001
         return {"ok": False, "error": ai_redact(_safe_ai_error(error, shared_cfg.get("key", "")), secrets_list, None)}
+
+
+# ---------------- AI 控制面：体检、批量配置、升级管家、人格调音台 ----------------
+_AI_BULK_UNDO = OrderedDict()
+_AI_BULK_UNDO_TTL = 3600
+
+
+def _ai_control_tasks():
+    rows = get_account_db().execute("SELECT * FROM automations ORDER BY id").fetchall()
+    return [dict(row) for row in rows]
+
+
+def _ai_control_enabled_providers():
+    return {row["id"] for row in _ai_provider_configs()}
+
+
+def _ai_control_validate_task(row):
+    """复用现有 _valid_auto，让体检结论和手工保存使用同一套规则。"""
+    errors = []
+    data = {key: row.get(key) for key in AutoIn.model_fields if key in row}
+    try:
+        _valid_auto(AutoIn(**data))
+    except HTTPException as error:
+        errors.append(str(error.detail))
+    except Exception as error:  # noqa: BLE001
+        errors.append("校验器异常：" + str(error)[:200])
+    if str(row.get("type") or "") == "custom":
+        try:
+            parse_trigger(row.get("custom_trigger"))
+            parse_steps(row.get("custom_steps"))
+        except ValueError as error:
+            errors.append("自定义步骤/触发无效：" + str(error))
+    return errors
+
+
+_AI_CONTROL_SECRET_FIELDS = {"custom_steps", "custom_trigger", "ai_flock_prompt", "cc_username",
+                             "cc_email", "cc_last_code", "signin_image_prompt", "icon_url"}
+
+
+def _ai_control_brief(row, detailed=False):
+    keep = ["id", "name", "type", "enabled", "target", "command", "win_start", "win_end",
+            "groups", "keywords", "reply_text", "btn_text", "btn_emoji", "button_mode",
+            "scheduled_at", "success_kw", "fail_kw", "poll_interval", "keep_window", "cooldown",
+            "link_mode", "link_limit", "link_wait", "existing_kw", "announcement_kw",
+            "announcement_button", "history_first", "ai_provider_ids", "ai_flock_enabled",
+            "last_status"]
+    if detailed:
+        keep = list(dict.fromkeys(keep + [key for key in _AUTO_COLS.split(",")
+                                          if key not in _AI_CONTROL_SECRET_FIELDS]))
+    result = {}
+    for key in keep:
+        if key not in row:
+            continue
+        value = row.get(key)
+        if isinstance(value, str):
+            value = ai_redact(value, limit=2000)
+        result[key] = value
+    return result
+
+
+def _ai_control_counts(tasks):
+    counts = {}
+    for row in tasks:
+        kind = str(row.get("type") or "")
+        counts[kind] = counts.get(kind, 0) + 1
+    return counts
+
+
+async def _ai_control_call(prompt):
+    if not _ai_provider_configs():
+        raise HTTPException(409, "请先在 AI 设置中启用至少一个 AI API")
+    cfg, secrets_list = _ai_diag_shared_cfg()
+    raw = await assistant_call_ai(cfg, prompt, max_tokens=None)
+    return parse_object(raw), secrets_list
+
+
+@app.post("/api/ai/audit")
+async def ai_control_audit():
+    """全局只读体检：本地规则先出证据，AI 只负责总结和排序。"""
+    tasks = _ai_control_tasks()
+    findings = ai_control.audit_tasks(
+        tasks, validate_task=_ai_control_validate_task,
+        enabled_providers=_ai_control_enabled_providers(),
+        credential_exists=lambda aid: bool(get_link_credential(aid)))
+    local = {
+        "summary": ("发现 %d 个问题" % len(findings)) if findings else "未发现确定性配置问题",
+        "highlights": [{"task": item["task_name"], "issue": item["title"], "severity": item["severity"]}
+                       for item in findings[:5]],
+        "next_actions": ["按严重度处理上面的配置问题", "修改后重新体检"] if findings else [],
+    }
+    if not tasks:
+        local["summary"] = "当前账号还没有任务"
+    ai_note = ""
+    if tasks and _ai_provider_configs():
+        try:
+            obj, secrets_list = await _ai_control_call(ai_control.audit_prompt(findings, len(tasks)))
+            if isinstance(obj, dict):
+                for key in ("summary", "highlights", "next_actions"):
+                    if key in obj:
+                        local[key] = (ai_redact(obj.get(key), secrets_list, None) if key == "summary"
+                                      else ai_redact_detail(obj.get(key), secrets_list, 500))
+            ai_note = "AI 已补充总结"
+        except Exception as error:  # noqa: BLE001
+            ai_note = "AI 总结失败，已保留本地体检结果：" + _safe_ai_error(error, "")
+    return {"ok": True, "findings": findings, "summary": local,
+            "stats": {"tasks": len(tasks), "errors": sum(1 for item in findings if item["severity"] == "error"),
+                      "warnings": sum(1 for item in findings if item["severity"] == "warn"),
+                      "types": _ai_control_counts(tasks)}, "ai_note": ai_note}
+
+
+class AIBulkInput(BaseModel):
+    text: str = Field(..., min_length=1, max_length=4000)
+    task_ids: Optional[List[int]] = None
+
+
+class AIBulkApplyInput(BaseModel):
+    changes: List[dict] = Field(default_factory=list)
+    confirm: bool = False
+
+
+@app.post("/api/ai/bulk-preview")
+async def ai_control_bulk_preview(body: AIBulkInput):
+    """把自然语言改配置转成待确认的 diff，不写库。"""
+    tasks = _ai_control_tasks()
+    if body.task_ids:
+        wanted = {int(item) for item in body.task_ids}
+        tasks = [row for row in tasks if int(row.get("id") or 0) in wanted]
+    if not tasks:
+        raise HTTPException(400, "没有可修改的任务")
+    briefs = [_ai_control_brief(row, detailed=True) for row in tasks[:80]]
+    try:
+        obj, secrets_list = await _ai_control_call(ai_control.bulk_prompt(briefs, TYPE_SUGGESTIONS))
+    except HTTPException:
+        raise
+    except Exception as error:  # noqa: BLE001
+        raise HTTPException(502, "AI 生成修改计划失败：" + _safe_ai_error(error, "")) from None
+    changes, warnings = ai_control.sanitize_bulk_changes(obj, tasks, TYPE_SUGGESTIONS, valid_suggestion)
+    for change in changes:
+        if "name" in change["fields"]:
+            name = str(change["fields"].get("name") or "").strip()
+            if not name or len(name) > 80:
+                change["fields"].pop("name", None)
+                warnings.append("任务 #%s 的名称长度不合法，已跳过" % change["task_id"])
+    summary = ai_redact((obj or {}).get("summary", "") if isinstance(obj, dict) else "", secrets_list, None)
+    return {"ok": True, "summary": summary or ("生成 %d 条修改" % len(changes)),
+            "changes": changes, "warnings": warnings, "task_count": len(tasks)}
+
+
+def _save_ai_snapshot(task_id, row, source, commit=True):
+    """严格规定：AI 改任务前必须先落完整快照；每个任务只保留最近一次。"""
+    db = get_account_db()
+    db.execute(
+        "INSERT INTO ai_config_snapshots(task_id,created_at,source,before_json) VALUES(?,?,?,?) "
+        "ON CONFLICT(task_id) DO UPDATE SET created_at=excluded.created_at,source=excluded.source,"
+        "before_json=excluded.before_json",
+        (int(task_id), int(time.time()), str(source or "AI 修改"), json.dumps(dict(row), ensure_ascii=False)))
+    if commit:
+        db.commit()
+
+
+def _ai_update_task_with_snapshot(aid, fields, source):
+    """AI 写任务的唯一入口：先校验，再在同一事务里写快照和更新。
+
+    快照写入失败、更新失败或提交失败都会回滚，绝不允许“改了但没快照”。
+    """
+    row = get_account_db().execute("SELECT * FROM automations WHERE id=?", (int(aid),)).fetchone()
+    if row is None:
+        raise HTTPException(404, "任务不存在")
+    if int(aid) in get_runtime().auto_tasks:
+        raise HTTPException(409, "任务正在执行，请完成后再修改")
+    current = dict(row)
+    data = {key: current.get(key) for key in AutoIn.model_fields if key in current}
+    data.update(fields or {})
+    new_body = AutoIn(**data)
+    _valid_auto(new_body)
+    cols = _AUTO_COLS.split(",")
+    try:
+        get_account_db().execute(
+            "UPDATE automations SET " + ",".join(col + "=?" for col in cols) + " WHERE id=?",
+            _auto_vals(new_body, [int(aid)]))
+        _save_ai_snapshot(aid, current, source, commit=False)
+        get_account_db().commit()
+    except Exception:
+        try:
+            get_account_db().rollback()
+        except Exception:
+            pass
+        raise
+    _reset_auto_schedule(int(aid))
+    return current, new_body
+
+
+def _clear_ai_snapshot(task_id, commit=True):
+    get_account_db().execute("DELETE FROM ai_config_snapshots WHERE task_id=?", (int(task_id),))
+    if commit:
+        get_account_db().commit()
+
+
+@app.post("/api/autos/{aid}/rollback")
+async def rollback_ai_config(aid: int):
+    """回退该任务最近一次 AI 修改前的快照。"""
+    row = get_account_db().execute("SELECT * FROM automations WHERE id=?", (aid,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "任务不存在")
+    snap = get_account_db().execute("SELECT * FROM ai_config_snapshots WHERE task_id=?", (aid,)).fetchone()
+    if snap is None:
+        raise HTTPException(404, "这个任务没有可回退的 AI 快照")
+    if aid in get_runtime().auto_tasks:
+        raise HTTPException(409, "任务正在执行，请完成后再回退")
+    try:
+        before = json.loads(snap["before_json"] or "{}")
+    except (TypeError, ValueError):
+        raise HTTPException(422, "快照内容损坏，无法回退") from None
+    if not isinstance(before, dict):
+        raise HTTPException(422, "快照内容损坏，无法回退")
+    cols = _AUTO_COLS.split(",")
+    missing = [col for col in cols if col not in before]
+    if missing:
+        raise HTTPException(422, "快照字段不完整，无法回退")
+    get_account_db().execute(
+        "UPDATE automations SET " + ",".join(col + "=?" for col in cols) + " WHERE id=?",
+        ([before.get(col) for col in cols] + [aid]))
+    get_account_db().execute("DELETE FROM ai_config_snapshots WHERE task_id=?", (aid,))
+    get_account_db().commit()
+    _reset_auto_schedule(aid)
+    return {"ok": True, "restored": aid, "snapshot_at": int(snap["created_at"] or 0)}
+
+
+@app.post("/api/ai/bulk-apply")
+async def ai_control_bulk_apply(body: AIBulkApplyInput):
+    """确认后写回白名单字段；每批保留一份可撤销快照。"""
+    if not body.confirm:
+        raise HTTPException(400, "请先确认修改计划")
+    if not body.changes:
+        raise HTTPException(400, "没有可应用的修改")
+    tasks = _ai_control_tasks()
+    changes, warnings = ai_control.sanitize_bulk_changes({"changes": body.changes}, tasks,
+                                                         TYPE_SUGGESTIONS, valid_suggestion)
+    if not changes:
+        raise HTTPException(400, "没有通过白名单和范围校验的修改")
+    if len(changes) > 100:
+        raise HTTPException(400, "一次最多应用 100 条修改")
+    applied, failed, snapshot = [], [], []
+    for change in changes:
+        aid = int(change["task_id"])
+        try:
+            current, _ = _ai_update_task_with_snapshot(aid, change["fields"], "AI 批量改配置")
+            snapshot.append({"id": aid, "row": current})
+            applied.append({"task_id": aid, "task_name": change["task_name"],
+                            "fields": sorted(change["fields"].keys())})
+        except HTTPException as error:
+            failed.append({"task_id": aid, "error": str(error.detail)})
+        except Exception as error:  # noqa: BLE001
+            failed.append({"task_id": aid, "error": _safe_ai_error(error, "")})
+    undo_token = ""
+    if snapshot:
+        undo_token = secrets.token_urlsafe(12)
+        _AI_BULK_UNDO[undo_token] = {"at": time.time(), "items": snapshot}
+        cutoff = time.time() - _AI_BULK_UNDO_TTL
+        for key, item in list(_AI_BULK_UNDO.items()):
+            if item.get("at", 0) < cutoff:
+                _AI_BULK_UNDO.pop(key, None)
+        while len(_AI_BULK_UNDO) > 20:
+            _AI_BULK_UNDO.popitem(last=False)
+    return {"ok": bool(applied), "applied": applied, "failed": failed, "warnings": warnings,
+            "undo_token": undo_token}
+
+
+@app.post("/api/ai/bulk-undo")
+async def ai_control_bulk_undo(body: dict):
+    token = str((body or {}).get("token") or "").strip()
+    if not token:
+        raise HTTPException(400, "缺少撤销令牌")
+    item = _AI_BULK_UNDO.pop(token, None)
+    if not item:
+        raise HTTPException(410, "这次修改的快照已过期或不存在")
+    restored, failed = [], []
+    cols = _AUTO_COLS.split(",")
+    for entry in item.get("items", []):
+        aid = int(entry.get("id") or 0)
+        row = entry.get("row") or {}
+        if aid in get_runtime().auto_tasks:
+            failed.append({"task_id": aid, "error": "任务正在执行"})
+            continue
+        try:
+            get_account_db().execute(
+                "UPDATE automations SET " + ",".join(col + "=?" for col in cols) + " WHERE id=?",
+                ([row.get(col) for col in cols] + [aid]))
+            get_account_db().commit()
+            _reset_auto_schedule(aid)
+            restored.append(aid)
+        except Exception as error:  # noqa: BLE001
+            failed.append({"task_id": aid, "error": str(error)[:200]})
+    return {"ok": bool(restored), "restored": restored, "failed": failed}
+
+
+class AIUpgradeInput(BaseModel):
+    mode: str = Field("pre", max_length=12)
+    notes: str = Field("", max_length=2000)
+
+
+@app.post("/api/ai/upgrade-brief")
+async def ai_control_upgrade_brief(body: AIUpgradeInput):
+    """升级前/升级后/事故三种只读简报，不触发更新。"""
+    mode = str(body.mode or "pre").strip().lower()
+    if mode not in ("pre", "post", "incident"):
+        raise HTTPException(400, "模式只能是 pre、post 或 incident")
+    tasks = _ai_control_tasks()
+    try:
+        changelog = (BASE / "CHANGELOG.md").read_text(encoding="utf-8")[:8000]
+    except OSError:
+        changelog = ""
+    state = {key: value for key, value in dict(updater.STATE).items() if key != "log"}
+    state["log"] = list(dict(updater.STATE).get("log") or [])[-30:]
+    payload = {
+        "version": updater.current_version(), "mode": mode, "notes": body.notes,
+        "changelog": changelog, "update_state": state,
+        "tasks": {"count": len(tasks), "types": _ai_control_counts(tasks),
+                  "briefs": [_ai_control_brief(row) for row in tasks[:40]]},
+        "runtime_log": diagnostics.tail_runtime(120),
+        "events": diagnostics.tail_events(80),
+    }
+    local = {"summary": "当前版本 " + str(payload["version"]),
+             "risks": [], "checklist": [], "affected_tasks": [], "evidence": []}
+    try:
+        obj, secrets_list = await _ai_control_call(ai_control.upgrade_prompt(mode, payload))
+        if isinstance(obj, dict):
+            for key in local:
+                if key in obj:
+                    local[key] = (ai_redact(obj.get(key), secrets_list, None) if key == "summary"
+                                  else ai_redact_detail(obj.get(key), secrets_list, 500))
+        note = "AI 已生成简报"
+    except Exception as error:  # noqa: BLE001
+        note = "AI 简报失败，以下为本地证据：" + _safe_ai_error(error, "")
+        local["evidence"] = [payload["runtime_log"][-1200:]] if payload["runtime_log"] else []
+    return {"ok": True, "mode": mode, "brief": local, "note": note,
+            "version": payload["version"], "tasks": payload["tasks"]["types"]}
+
+
+class AIPersonaInput(BaseModel):
+    job_id: int
+    limit: int = Field(20, ge=4, le=40)
+
+
+@app.post("/api/ai/persona-preview")
+async def ai_control_persona_preview(body: AIPersonaInput):
+    """读取群最近上下文，生成候选回复但不发送；用于人格调音台。"""
+    job = get_account_db().execute("SELECT * FROM ai_flock_jobs WHERE id=?", (int(body.job_id),)).fetchone()
+    if job is None:
+        raise HTTPException(404, "AI 水群任务不存在")
+    job = dict(job)
+    runtime = get_runtime()
+    if runtime.client is None or runtime.tg_state.get("phase") != "ready":
+        raise HTTPException(409, "TG 尚未登录，无法读取群上下文")
+    group = str(job.get("groups") or "").split(",")[0].strip()
+    if not group:
+        raise HTTPException(400, "该任务没有配置群组")
+    entity = int(group) if re.fullmatch(r"-?\d+", group) else group
+    try:
+        messages = await asyncio.wait_for(runtime.client.get_messages(entity, limit=max(4, body.limit)), timeout=15)
+    except Exception as error:  # noqa: BLE001
+        raise HTTPException(502, "读取群上下文失败：" + str(error)[:200]) from None
+    context = []
+    for message in reversed(list(messages or [])):
+        text = str(getattr(message, "raw_text", "") or "").strip()
+        if not text or text.startswith("/") or len(text) > 500:
+            continue
+        sender = getattr(message, "sender", None)
+        name = getattr(sender, "first_name", "") or getattr(sender, "title", "") or str(getattr(message, "sender_id", ""))
+        context.append({"sender": str(name)[:60], "text": text[:300]})
+    if not context:
+        raise HTTPException(422, "这个群最近没有可用文本消息")
+    used_ids = []
+    skill = _skill_reference(int(job.get("skill_chars") or 0), group,
+                             " ".join(item["text"] for item in context), used_sink=used_ids)
+    study = _study_layered_text()[:3000]
+    memory = "\n[skill.md]\n" + skill if skill else ""
+    memory += "\n[study.md]\n" + study if study else ""
+    selected = _ordered_ai_providers(job.get("provider_ids"))
+    if not selected:
+        raise HTTPException(409, "该 AI 水群任务没有可用的 AI API")
+    prompt = ai_control.persona_prompt(job, context, memory)
+    try:
+        raw = await assistant_call_ai(dict(selected[0]), prompt, max_tokens=None)
+        obj = parse_object(raw)
+    except Exception as error:  # noqa: BLE001
+        raise HTTPException(502, "生成候选失败：" + _safe_ai_error(error, "")) from None
+    candidates = ai_control.sanitize_candidates(obj, 3)
+    if not candidates:
+        raise HTTPException(502, "AI 没有返回可用候选")
+    used = ["skill.md"] + ["skill.md#" + str(item) for item in used_ids[:8] if item]
+    if study:
+        used.append("study.md")
+    return {"ok": True, "job": {"id": job.get("id"), "name": job.get("name")},
+            "candidates": candidates, "used_memory": used, "context_count": len(context)}
+
 
 app.include_router(build_ai_assistant_router(
     get_account_db, AutoIn, _valid_auto, _auto_vals, _AUTO_COLS,

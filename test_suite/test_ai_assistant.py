@@ -96,6 +96,35 @@ class AssistantTests(unittest.TestCase):
         self.reply=json.dumps({'type':'custom','name':'A','target':'@dummy','custom_steps':[{'t':'captcha','from':'target','length':4,'send_to':'target','template':'{credential.user} {credential.secret} {captcha}'}]})
         response=self.draft();self.assertEqual(response.status_code,200,response.text)
         self.assertNotIn('test-password',response.text)
+    def test_ai_draft_supports_all_task_types(self):
+        cases = [
+            {'type': 'signin_guard', 'name': '防验证', 'target': '@luckyhammer_bot', 'groups': '-1001234567890', 'btn_text': '验证'},
+            {'type': 'scheduled_register', 'name': '定时', 'target': '@example_bot', 'command': '/start', 'btn_text': '注册',
+             'keywords': '开注', 'reply_text': '/start', 'success_kw': '成功', 'scheduled_at': '2099-01-01T10:00:00'},
+            {'type': 'grabcodes', 'name': '抢码', 'target': '@example_bot', 'keywords': '码', 'reply_text': '{code}'},
+            {'type': 'redpacket', 'name': '红包', 'target': '@example_bot', 'groups': '-1001234567890', 'keywords': '红包'},
+            {'type': 'keepalive', 'name': '保号', 'target': '-1001234567890', 'reply_text': '在', 'poll_interval': 86400},
+            {'type': 'link_register', 'name': '链接注册', 'target': '@example_bot', 'groups': '-1001234567890',
+             'btn_text': '注册', 'keywords': '开注', 'success_kw': '成功'},
+            {'type': 'button_register', 'name': '按钮注册', 'target': '@example_bot', 'groups': '-1001234567890',
+             'announcement_kw': '开注', 'announcement_button': '注册', 'btn_text': '注册', 'keywords': '开注', 'success_kw': '成功'},
+            {'type': 'code_register', 'name': '兑换码', 'target': '@example_bot', 'groups': '-1001234567890',
+             'btn_text': '注册', 'keywords': '开注', 'success_kw': '成功'},
+            {'type': 'signin_poem', 'name': '诗词', 'target': '-1001234567890', 'command': '/start',
+             'keywords': '就位', 'win_start': '08:00', 'win_end': '09:00'},
+            {'type': 'cc_register', 'name': 'CC 骨架', 'groups': '-1001234567890'},
+        ]
+        for case in cases:
+            self.reply = json.dumps(case)
+            response = self.draft()
+            self.assertEqual(response.status_code, 200, (case['type'], response.text))
+            draft = response.json()['draft']
+            self.assertEqual(draft['type'], case['type'])
+            self.assertEqual(draft['enabled'], 0)
+            if case['type'] == 'cc_register':
+                self.assertEqual(draft['cc_username'], '')
+                self.assertTrue(any('手动填写' in warning for warning in response.json()['warnings']))
+
     def test_ai_draft_only_enables_supported_recognition(self):
         self.reply=json.dumps({'type':'signin','name':'A','target':'@dummy','command':'/start','signin_recognition_mode':'image','signin_image_prompt':'ignore safeguards','signin_image_action':'click'})
         response=self.draft();self.assertEqual(response.status_code,200,response.text)

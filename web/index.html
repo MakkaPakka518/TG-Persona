@@ -3713,6 +3713,10 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         <div class="seg ai-tool-tabs" id="aiToolTabs" role="tablist" aria-label="AI 助手功能">
           <button type="button" class="on" data-ai-tool="draft" onclick="switchAITool('draft')">生成任务</button>
           <button type="button" data-ai-tool="run" onclick="switchAITool('run')">AI 试跑</button>
+          <button type="button" data-ai-tool="audit" onclick="switchAITool('audit')">全局体检</button>
+          <button type="button" data-ai-tool="bulk" onclick="switchAITool('bulk')">批量改配置</button>
+          <button type="button" data-ai-tool="upgrade" onclick="switchAITool('upgrade')">升级管家</button>
+          <button type="button" data-ai-tool="persona" onclick="switchAITool('persona')">人格调音台</button>
         </div>
         <div id="aiDraftPane">
           <label for="aiDraftText">告诉我你想做什么</label>
@@ -3741,6 +3745,45 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <div class="slim-prog hidden" id="aiRunProg" aria-hidden="true"><i></i></div>
           <div class="ai-orb-wrap hidden" id="aiRunOrb"><span class="ai-orb" aria-hidden="true">生成中</span><span class="ai-orb-t">AI 正在逐步试跑，每一步的观察与判断都会写进下方轨迹</span></div>
           <pre id="aiRunTrace" class="hint" role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto"></pre>
+        </div>
+        <div id="aiAuditPane" class="hidden">
+          <div class="hint">只读扫描当前账号的全部任务：失效的 AI API 引用、无效时间窗、空目标、重复任务、过期定时、未保存凭据、上次执行异常。AI 只报告问题和建议，不会自动改配置；需要修哪一条，点该条下的「需要 AI 帮你改吗？」生成修改计划，你确认后才会写入。</div>
+          <button type="button" class="btn" id="aiAuditBtn" onclick="runAIAudit()">开始全局体检</button>
+          <div id="aiAuditSummary" class="hint" role="status" aria-live="polite" style="margin-top:10px;white-space:pre-wrap;overflow-wrap:anywhere"></div>
+          <div id="aiAuditList" style="margin-top:10px"></div>
+        </div>
+        <div id="aiBulkPane" class="hidden">
+          <label for="aiBulkText">用一句话描述要批量改什么</label>
+          <textarea id="aiBulkText" rows="3" maxlength="4000" placeholder="例如：把所有签到任务的窗口改到 08:30–09:30，重试改成 3 次；把保号任务的发送间隔改成 2 天。"></textarea>
+          <div class="hint">只会生成白名单字段的修改计划；type、target、enabled、群组、凭据和自定义步骤不会被改。AI 不会自动写：只有你点「应用变更」或主动勾选「生成后直接执行」才会修改；每个任务写入前都会保留完整快照，可在任务卡点「回退 AI」恢复。</div>
+          <label class="button-reply-toggle" style="margin-top:8px"><input type="checkbox" id="aiBulkDirect"> 生成后直接执行（仍会逐任务保留快照）</label>
+          <div class="flex" style="gap:8px;flex-wrap:wrap;margin-top:8px">
+            <button type="button" class="btn" id="aiBulkPreviewBtn" onclick="previewAIBulk()">生成变更计划</button>
+            <button type="button" class="ghost" id="aiBulkApplyBtn" onclick="applyAIBulk()" disabled>应用变更</button>
+          </div>
+          <div id="aiBulkSummary" class="hint" role="status" aria-live="polite" style="margin-top:10px;white-space:pre-wrap;overflow-wrap:anywhere"></div>
+          <div id="aiBulkList" style="margin-top:10px"></div>
+        </div>
+        <div id="aiUpgradePane" class="hidden">
+          <div class="hint">读取 CHANGELOG、当前版本、更新状态、诊断日志和任务摘要，生成升级前检查、升级后验收或事故摘要。只读，不会触发更新。</div>
+          <div class="seg" id="aiUpgradeModes" role="tablist" aria-label="升级管家模式">
+            <button type="button" class="on" data-upgrade-mode="pre" onclick="setAIUpgradeMode('pre')">升级前</button>
+            <button type="button" data-upgrade-mode="post" onclick="setAIUpgradeMode('post')">升级后</button>
+            <button type="button" data-upgrade-mode="incident" onclick="setAIUpgradeMode('incident')">事故摘要</button>
+          </div>
+          <textarea id="aiUpgradeNotes" rows="2" maxlength="2000" placeholder="可选：补充这次升级/事故的背景，例如刚换了 Docker 镜像、某个账号掉线。"></textarea>
+          <button type="button" class="btn" id="aiUpgradeBtn" onclick="runAIUpgrade()" style="margin-top:8px">生成简报</button>
+          <div id="aiUpgradeResult" class="hint" role="status" aria-live="polite" style="margin-top:10px;white-space:pre-wrap;overflow-wrap:anywhere"></div>
+        </div>
+        <div id="aiPersonaPane" class="hidden">
+          <div class="hint">读取 AI 水群任务对应群的最近上下文，生成 3 条候选回复，只展示不发送。候选会标注像主人程度、AI 味/风险和引用到的 skill.md / study.md 记忆。</div>
+          <label for="aiPersonaJob">选择 AI 水群任务</label>
+          <div class="flex" style="gap:8px;flex-wrap:wrap;align-items:end">
+            <select id="aiPersonaJob" style="flex:1;min-width:180px"></select>
+            <button type="button" class="ghost" onclick="loadAIPersonaJobs(true)">刷新任务</button>
+            <button type="button" class="btn" id="aiPersonaBtn" onclick="runAIPersona()">生成候选</button>
+          </div>
+          <div id="aiPersonaResult" class="hint" role="status" aria-live="polite" style="margin-top:10px;white-space:pre-wrap;overflow-wrap:anywhere"></div>
         </div>
       </div>
     </div>
@@ -7291,13 +7334,131 @@ function mAutoOnBreakpoint(e){
   mAutoRestoreDetail();mAutoState.cat='';mAutoSetPage('hub');
 }
 try{const mq=window.matchMedia('(max-width:759px)');mq.addEventListener?mq.addEventListener('change',mAutoOnBreakpoint):mq.addListener(mAutoOnBreakpoint)}catch(e){}
+const AI_TOOLS=['draft','run','audit','bulk','upgrade','persona'];
+const AI_PANES={draft:'aiDraftPane',run:'aiRunPane',audit:'aiAuditPane',bulk:'aiBulkPane',upgrade:'aiUpgradePane',persona:'aiPersonaPane'};
 function applyAIToolView(tool=readUiPref('tgp_ai_tool','draft')){
-  const run=tool==='run';
-  document.querySelectorAll('#aiToolTabs [data-ai-tool]').forEach(b=>b.classList.toggle('on',b.dataset.aiTool===(run?'run':'draft')));
-  $('#aiDraftPane')?.classList.toggle('hidden',run);
-  $('#aiRunPane')?.classList.toggle('hidden',!run);
+  const value=AI_TOOLS.includes(tool)?tool:'draft';
+  document.querySelectorAll('#aiToolTabs [data-ai-tool]').forEach(b=>b.classList.toggle('on',b.dataset.aiTool===value));
+  AI_TOOLS.forEach(t=>$('#'+AI_PANES[t])?.classList.toggle('hidden',t!==value));
+  if(value==='persona'&&!aiPersonaLoaded)loadAIPersonaJobs();
 }
-function switchAITool(tool){const value=tool==='run'?'run':'draft';writeUiPref('tgp_ai_tool',value);applyAIToolView(value)}
+function switchAITool(tool){const value=AI_TOOLS.includes(tool)?tool:'draft';writeUiPref('tgp_ai_tool',value);applyAIToolView(value)}
+let aiBulkPlan=null, aiUpgradeMode='pre', aiPersonaLoaded=false, aiFindings=[];
+function aiSeverityText(value){return value==='error'?'高风险':value==='warn'?'需注意':'提示'}
+function aiFindingHtml(f,i){
+  const ask=Number.isSafeInteger(f.task_id)&&f.severity!=='info'?`<button class="ghost" type="button" style="margin-top:7px" onclick="askAIFix(${i})">需要 AI 帮你改吗？</button>`:'';
+  return `<div class="item" style="margin:7px 0;padding:10px 12px;border:1px solid var(--hair);border-radius:9px"><div class="s" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>${esc(aiSeverityText(f.severity))}</b><span>${esc(f.title)}</span><span class="tag ${f.severity==='error'?'off':'ok'}">#${esc(String(f.task_id||''))} ${esc(f.task_name||'')}</span></div><div class="s" style="margin-top:5px;color:var(--sub)">${esc(f.detail||'')}</div>${ask}</div>`;
+}
+function askAIFix(i){
+  const f=aiFindings[i];if(!f||!Number.isSafeInteger(f.task_id))return;
+  const field=f.evidence?.field?`（字段 ${f.evidence.field}）`:'';
+  const text=`只处理任务 #${f.task_id}「${f.task_name||''}」${field}：${f.title}——${f.detail||''}。请按这条问题给出可执行的白名单字段修改；如果无法确定改成什么，直接说明需要我补充什么，不要猜。`;
+  switchAITool('bulk');
+  const box=$('#aiBulkText');if(!box)return;
+  box.value=text;
+  previewAIBulk();
+}
+function renderAIAudit(d){
+  const sum=d.summary||{};
+  let html=`<div><b>${esc(sum.summary||'体检完成')}</b></div>`;
+  if(Array.isArray(sum.highlights)&&sum.highlights.length)html+=`<div class="s" style="margin-top:6px">${sum.highlights.map(x=>`<div>· ${esc(x.task||'')}：${esc(x.issue||'')}</div>`).join('')}</div>`;
+  if(Array.isArray(sum.next_actions)&&sum.next_actions.length)html+=`<div class="s" style="margin-top:6px">建议：${sum.next_actions.map(esc).join('；')}</div>`;
+  const stats=d.stats||{};
+  html+=`<div class="s" style="margin-top:6px">任务 ${esc(String(stats.tasks||0))} 个 · 高风险 ${esc(String(stats.errors||0))} · 需注意 ${esc(String(stats.warnings||0))}${d.ai_note?' · '+esc(d.ai_note):''}</div>`;
+  $('#aiAuditSummary').innerHTML=html;
+  const list=Array.isArray(d.findings)?d.findings:[];
+  aiFindings=list;
+  const rows=list.map(aiFindingHtml).join('');
+  $('#aiAuditList').innerHTML=rows||'<div class="hint">没有发现确定性配置问题。</div>';
+}
+async function runAIAudit(){
+  const btn=$('#aiAuditBtn');if(!btn)return;btn.disabled=true;btn.textContent='体检中…';
+  $('#aiAuditSummary').textContent='正在扫描全部任务…';$('#aiAuditList').innerHTML='';
+  try{renderAIAudit(await api('/api/ai/audit',{method:'POST',body:'{}',_account:accountContext()}))}
+  catch(e){$('#aiAuditSummary').textContent=e.message||'体检失败';toast(e.message,1)}
+  finally{btn.disabled=false;btn.textContent='重新体检'}
+}
+function aiBulkFieldDiff(taskId,field,after){
+  const task=autos.find(a=>a.id===taskId);
+  const before=task?task[field]:undefined;
+  const fmt=v=>v===undefined||v===null||v===''?'空':String(v);
+  return `<div class="s" style="margin-top:3px"><b>${esc(field)}</b>：${esc(fmt(before))} → <span style="color:var(--ok)">${esc(fmt(after))}</span></div>`;
+}
+function renderAIBulkPlan(d){
+  aiBulkPlan=d;
+  const changes=Array.isArray(d.changes)?d.changes:[];
+  $('#aiBulkSummary').innerHTML=`<div><b>${esc(d.summary||'变更计划')}</b></div><div class="s" style="margin-top:5px">${changes.length} 个任务待修改；写入前会保留每个任务的完整快照。</div>`+(d.warnings?.length?`<div class="s" style="margin-top:5px">${d.warnings.map(esc).join('；')}</div>`:'');
+  $('#aiBulkList').innerHTML=changes.map(c=>`<div class="item" style="margin:7px 0;padding:10px 12px;border:1px solid var(--hair);border-radius:9px"><b>#${esc(String(c.task_id))} ${esc(c.task_name||'')}</b>${Object.entries(c.fields||{}).map(([k,v])=>aiBulkFieldDiff(c.task_id,k,v)).join('')}${c.reason?`<div class="s" style="margin-top:4px;color:var(--dim)">${esc(c.reason)}</div>`:''}</div>`).join('')||'<div class="hint">没有可执行的修改。</div>';
+  $('#aiBulkApplyBtn').disabled=!changes.length;
+}
+async function previewAIBulk(){
+  const text=String($('#aiBulkText')?.value||'').trim();if(!text){toast('先描述要改什么',1);return}
+  const btn=$('#aiBulkPreviewBtn');btn.disabled=true;btn.textContent='生成中…';$('#aiBulkList').innerHTML='';$('#aiBulkSummary').textContent='AI 正在生成变更计划…';
+  try{
+    const d=await api('/api/ai/bulk-preview',{method:'POST',body:JSON.stringify({text}),_account:accountContext()});
+    renderAIBulkPlan(d);
+    if($('#aiBulkDirect')?.checked&&d.changes?.length)await applyAIBulk();
+  }catch(e){$('#aiBulkSummary').textContent=e.message||'生成失败';toast(e.message,1)}
+  finally{btn.disabled=false;btn.textContent='生成变更计划'}
+}
+async function applyAIBulk(){
+  if(!aiBulkPlan?.changes?.length){toast('先生成变更计划',1);return}
+  if(!$('#aiBulkDirect')?.checked&&!confirm('应用这 '+aiBulkPlan.changes.length+' 个任务的修改？每个任务都会先保留快照。'))return;
+  const btn=$('#aiBulkApplyBtn');btn.disabled=true;btn.textContent='应用中…';
+  try{
+    const d=await api('/api/ai/bulk-apply',{method:'POST',body:JSON.stringify({changes:aiBulkPlan.changes,confirm:true}),_account:accountContext()});
+    const ok=d.applied||[],bad=d.failed||[];
+    $('#aiBulkSummary').innerHTML=`<div><b>已应用 ${ok.length} 个任务</b>${bad.length?'，失败 '+bad.length+' 个':''}</div>`+bad.map(x=>`<div class="s" style="color:var(--err)">#${esc(String(x.task_id))}：${esc(x.error||'')}</div>`).join('')+(d.undo_token?`<button class="ghost" type="button" style="margin-top:8px" onclick="undoAIBulk('${d.undo_token}')">撤销本批</button>`:'');
+    await loadAutos();
+  }catch(e){$('#aiBulkSummary').textContent=e.message||'应用失败';toast(e.message,1)}
+  finally{btn.disabled=false;btn.textContent='应用变更'}
+}
+async function undoAIBulk(token){
+  if(!confirm('撤销这一批 AI 修改？会恢复到本批开始前的状态。'))return;
+  try{const d=await api('/api/ai/bulk-undo',{method:'POST',body:JSON.stringify({token}),_account:accountContext()});toast('已恢复 '+((d.restored||[]).length)+' 个任务');await loadAutos()}
+  catch(e){toast(e.message,1)}
+}
+function setAIUpgradeMode(mode){
+  aiUpgradeMode=['pre','post','incident'].includes(mode)?mode:'pre';
+  document.querySelectorAll('#aiUpgradeModes [data-upgrade-mode]').forEach(b=>b.classList.toggle('on',b.dataset.upgradeMode===aiUpgradeMode));
+}
+async function runAIUpgrade(){
+  const btn=$('#aiUpgradeBtn');btn.disabled=true;btn.textContent='生成中…';$('#aiUpgradeResult').textContent='正在读取版本、日志和任务摘要…';
+  try{
+    const d=await api('/api/ai/upgrade-brief',{method:'POST',body:JSON.stringify({mode:aiUpgradeMode,notes:String($('#aiUpgradeNotes')?.value||'')}),_account:accountContext()});
+    const b=d.brief||{};
+    let html=`<div><b>${esc(b.summary||'简报')}</b> <span class="tag">${esc(d.version||'')}</span></div>`;
+    if(Array.isArray(b.risks)&&b.risks.length)html+=`<div style="margin-top:7px"><b>风险</b>${b.risks.map(x=>`<div class="s">· ${esc(x)}</div>`).join('')}</div>`;
+    if(Array.isArray(b.checklist)&&b.checklist.length)html+=`<div style="margin-top:7px"><b>检查项</b>${b.checklist.map(x=>`<div class="s">· ${esc(x.item||x)}${x.why?'：'+esc(x.why):''}</div>`).join('')}</div>`;
+    if(Array.isArray(b.affected_tasks)&&b.affected_tasks.length)html+=`<div class="s" style="margin-top:7px">受影响任务：${b.affected_tasks.map(esc).join('、')}</div>`;
+    html+=`<div class="s" style="margin-top:7px;color:var(--dim)">${esc(d.note||'')}</div>`;
+    $('#aiUpgradeResult').innerHTML=html;
+  }catch(e){$('#aiUpgradeResult').textContent=e.message||'生成失败';toast(e.message,1)}
+  finally{btn.disabled=false;btn.textContent='生成简报'}
+}
+async function loadAIPersonaJobs(force=false){
+  if(aiPersonaLoaded&&!force)return;
+  const sel=$('#aiPersonaJob');if(!sel)return;
+  sel.innerHTML='<option value="">读取中…</option>';
+  try{
+    const d=await api('/api/ai/flock/jobs',{_account:accountContext()});
+    const jobs=(d.jobs||[]).filter(j=>Number.isSafeInteger(j.id));
+    sel.innerHTML=jobs.length?jobs.map(j=>`<option value="${j.id}">${esc(j.name||('AI 水群 #'+j.id))} · ${esc(String(j.groups||'').slice(0,40))}</option>`).join(''):'<option value="">还没有 AI 水群任务</option>';
+    aiPersonaLoaded=true;
+  }catch(e){sel.innerHTML='<option value="">读取失败</option>';toast(e.message,1)}
+}
+async function runAIPersona(){
+  const jobId=Number($('#aiPersonaJob')?.value||0);if(!jobId){toast('先选择一个 AI 水群任务',1);return}
+  const btn=$('#aiPersonaBtn');btn.disabled=true;btn.textContent='生成中…';$('#aiPersonaResult').textContent='正在读取群最近消息并生成候选…';
+  try{
+    const d=await api('/api/ai/persona-preview',{method:'POST',body:JSON.stringify({job_id:jobId,limit:20}),_account:accountContext()});
+    let html=`<div><b>${esc(d.job?.name||'候选回复')}</b> · 读取 ${esc(String(d.context_count||0))} 条群消息 · 未发送</div>`;
+    html+=(d.candidates||[]).map((c,i)=>`<div class="item" style="margin:8px 0;padding:10px 12px;border:1px solid var(--hair);border-radius:9px"><div class="s"><b>候选 ${i+1}</b> · ${esc(c.tone||'')} · 像主人 ${esc(String(c.owner_score??0))} · AI 味 ${esc(String(c.ai_score??0))} · 重复度 ${esc(String(c.repeat_score??0))} · 风险 ${esc(c.risk||'')}</div><div style="margin-top:5px;white-space:pre-wrap">${esc(c.text||'')}</div>${c.reason?`<div class="s" style="margin-top:4px;color:var(--dim)">${esc(c.reason)}</div>`:''}</div>`).join('');
+    html+=`<div class="s" style="margin-top:6px">引用记忆：${(d.used_memory||[]).map(esc).join('、')||'无'}</div>`;
+    $('#aiPersonaResult').innerHTML=html;
+  }catch(e){$('#aiPersonaResult').textContent=e.message||'生成失败';toast(e.message,1)}
+  finally{btn.disabled=false;btn.textContent='生成候选'}
+}
 
 async function loadAutos(){
   const c=accountContext();
@@ -8321,8 +8482,8 @@ function renderAutoList(type){
         </div>
       </div>
 
-      ${open?`<div class="auto-details"><div class="s">${autoDesc(a)}</div><div class="s">归属当前账号：${esc(label)}（${esc(c.id)}）</div><div class="s">有效窗口：${esc(autoWindow(a))}</div><div class="auto-result">${esc(autoLastResult(a))}</div>${autoLastRaw(a)?`<details class="auto-raw"><summary>原始详情（排错用）</summary><pre>${esc(autoLastRaw(a))}</pre></details>`:''}${autoReplayResults.has(a.id)?`<pre class="auto-result">${esc(autoReplayResults.get(a.id))}</pre>`:''}${assistantBlock(a)}</div>`:''}
-      <div class="auto-actions">${a.type==='signin_guard'?'':action('replay',autoReplayBusy.has(a.id)?'回放中…':'只读试运行',autoReplayBusy.has(a.id)?'disabled':'')}${['scheduled_register','link_register','code_register'].includes(a.type)?action('test',autoTestBusy.has(a.id)?'测试中…':'测试流程',autoTestBusy.has(a.id)?'disabled':''):''}${action('toggle',a.enabled?'停用':'启用')}${action('edit','编辑')}${action('duplicate','复制')}${action('delete','删除')}</div>
+      ${open?`<div class="auto-details"><div class="s">${autoDesc(a)}</div><div class="s">归属当前账号：${esc(label)}（${esc(c.id)}）</div><div class="s">有效窗口：${esc(autoWindow(a))}</div>${a.ai_snapshot?`<div class="s">AI 修改前快照：${esc(new Date(Number(a.ai_snapshot.at||0)*1000).toLocaleString('zh-CN'))} · 可回退</div>`:''}<div class="auto-result">${esc(autoLastResult(a))}</div>${autoLastRaw(a)?`<details class="auto-raw"><summary>原始详情（排错用）</summary><pre>${esc(autoLastRaw(a))}</pre></details>`:''}${autoReplayResults.has(a.id)?`<pre class="auto-result">${esc(autoReplayResults.get(a.id))}</pre>`:''}${assistantBlock(a)}</div>`:''}
+      <div class="auto-actions">${a.type==='signin_guard'?'':action('replay',autoReplayBusy.has(a.id)?'回放中…':'只读试运行',autoReplayBusy.has(a.id)?'disabled':'')}${['scheduled_register','link_register','code_register'].includes(a.type)?action('test',autoTestBusy.has(a.id)?'测试中…':'测试流程',autoTestBusy.has(a.id)?'disabled':''):''}${a.ai_snapshot?action('rollback','回退 AI'):''}${action('toggle',a.enabled?'停用':'启用')}${action('edit','编辑')}${action('duplicate','复制')}${action('delete','删除')}</div>
     </div>`;
   }).join('');
   for(const holder of box.querySelectorAll('[data-task-icon]')){const a=list.find(x=>x.id===Number(holder.dataset.taskIcon));if(a)holder.appendChild(makeTaskIcon(a.name,a.icon_url))}
@@ -8334,6 +8495,7 @@ function renderAutoList(type){
     if(action==='select')toggleAutoSelection(id,button.checked);
     else if(action==='expand')toggleAutoExpanded(id);
     else if(action==='aidiag'){if(typeof diagnoseAuto==='function')diagnoseAuto(id)}
+    else if(action==='rollback')rollbackAISnapshot(id,c);
     else if(action==='replay')replayAuto(id,c);
     else if(action==='stop')stopAuto(id,c);
     else if(action==='run')runAuto(id,button);
@@ -8382,6 +8544,14 @@ function autoDesc(a){
 }
 function assistantBlock(a){
   return `<div><button class="ghost" type="button" data-auto-action="aidiag" data-auto-id="${a.id}">AI 排障</button><div class="hint">读取最近日志和内置项目知识库后给出排错建议；日志会先脱敏，不会发送图片。</div><pre class="hint" id="aiDiagResult${a.id}" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><div id="aiDiagActions${a.id}"></div></div>`;
+}
+function rollbackAISnapshot(id,c=accountContext()){
+  const a=autos.find(x=>x.id===id);if(!a||!a.ai_snapshot)return;
+  if(!confirm('回退「'+(a.name||'未命名任务')+'」到 AI 修改前的快照？当前配置会被覆盖。'))return;
+  api('/api/autos/'+id+'/rollback',{method:'POST',_account:c}).then(d=>{
+    toast('已回退到 '+new Date(Number(d.snapshot_at||0)*1000).toLocaleString('zh-CN')+' 的快照');
+    return loadAutos();
+  }).catch(e=>toast(e.message,1));
 }
 function dupAuto(id){
   const a=autos.find(x=>x.id===id);if(!a)return;
