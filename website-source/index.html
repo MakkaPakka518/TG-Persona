@@ -90,10 +90,12 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--violet-2);outline-o
   transition:border-color .25s,background .25s;
 }
 .site-header.scrolled{border-color:var(--line);background:rgba(7,7,11,.9)}
-.header-inner{height:68px;display:flex;align-items:center;gap:22px}
+.header-inner{height:68px;display:flex;align-items:center;gap:22px;transform:translateY(-2px)}
 .brand{display:flex;align-items:center;gap:10px;flex:none}
 .brand-mark{width:31px;height:31px;border-radius:9px;box-shadow:0 0 0 1px rgba(255,255,255,.09),0 8px 24px -12px rgba(141,123,255,.75)}
+.brand-lockup{display:flex;flex-direction:column;gap:3px;min-width:0}
 .brand-word{display:flex;align-items:baseline;gap:8px;white-space:nowrap}
+.brand-tagline{font-size:9px;line-height:1.2;color:#6f6a80;letter-spacing:.06em;white-space:nowrap}
 .brand-name{font-size:13.5px;font-weight:700;letter-spacing:.13em}
 .brand-slash{font-size:10px;color:var(--dim);letter-spacing:.08em}
 .brand-sub{font-size:10.5px;color:var(--muted);letter-spacing:.05em}
@@ -700,7 +702,6 @@ a.meta-chip:hover{border-color:rgba(198,187,255,.35);color:#e6e0ff;background:rg
 .footer-inner{display:flex;align-items:center;gap:20px;padding-top:25px;border-top:1px solid var(--line);flex-wrap:wrap}
 .footer-brand{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:600;letter-spacing:.08em}
 .footer-brand .brand-mark{width:22px;height:22px;border-radius:6px}
-.footer-copy{font-size:10px;color:#5d596b}
 .footer-links{display:flex;align-items:center;gap:18px;margin-left:auto;flex-wrap:wrap}
 .footer-links a{font-size:10px;color:#777285;transition:color .2s}
 .footer-links a:hover{color:#ddd7ef}
@@ -806,7 +807,7 @@ a.meta-chip:hover{border-color:rgba(198,187,255,.35);color:#e6e0ff;background:rg
 }
 @media(max-width:560px){
   .container{width:calc(100% - 30px)}
-  .header-inner{height:61px;gap:10px}
+  .header-inner{height:61px;gap:10px;transform:translateY(-2px)}
   .brand-name{font-size:12px}
   .brand-slash,.brand-sub{display:none}
   .header-github{padding:0 9px;font-size:10.5px}
@@ -886,7 +887,6 @@ a.meta-chip:hover{border-color:rgba(198,187,255,.35);color:#e6e0ff;background:rg
   .closing-actions .btn{width:100%}
   .closing-meta{gap:10px;font-size:7.5px}
   .footer-inner{gap:11px}
-  .footer-copy{width:100%;order:3;padding-left:30px}
   .footer-links{margin-left:0;gap:13px}
 }
 @media(max-width:340px){
@@ -924,10 +924,13 @@ a.meta-chip:hover{border-color:rgba(198,187,255,.35);color:#e6e0ff;background:rg
           </g>
         </g>
       </svg>
-      <span class="brand-word">
-        <span class="brand-name">TG PERSONA</span>
-        <span class="brand-slash">/</span>
-        <span class="brand-sub">人形分身</span>
+      <span class="brand-lockup">
+        <span class="brand-word">
+          <span class="brand-name">TG PERSONA</span>
+          <span class="brand-slash">/</span>
+          <span class="brand-sub">人形分身</span>
+        </span>
+        <span class="brand-tagline">用代码，替自己在线。</span>
       </span>
     </a>
 
@@ -1427,7 +1430,6 @@ a.meta-chip:hover{border-color:rgba(198,187,255,.35);color:#e6e0ff;background:rg
       </svg>
       <span>TG PERSONA</span>
     </a>
-    <span class="footer-copy">用代码，替自己在线。</span>
     <div class="footer-links">
       <a href="https://tg.778477.xyz/" target="_blank" rel="noopener noreferrer">在线面板</a>
       <a href="https://github.com/MakkaPakka518/TG-Persona" target="_blank" rel="noopener noreferrer">GitHub</a>

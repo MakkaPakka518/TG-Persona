@@ -1,10 +1,61 @@
-# TG Persona 官网源码（归档）
+# TG Persona 官网源码
 
-这里只保存官网源码，方便后续修改和找回。
+这里只保存官网源码，方便后续修改和找回。官网是纯静态单页，不依赖后端，也不参与面板、任务、签到等运行逻辑。
 
 - `index.html`：单文件官网，CSS / JS 全部内联，无构建步骤。
-- 不被应用加载，不挂到 `web/`，也不参与面板、任务、签到等运行逻辑。
+- `worker.js`：由 `index.html` 生成的 Cloudflare Workers 单文件入口，可直接粘贴部署。
+- `build-worker.mjs`：修改 `index.html` 或 `VERSION` 后，用它重新生成 `worker.js`。
+- 不被应用加载，不挂到 `web/`，也不参与应用运行逻辑。
 - 已加入仓库根目录 `.dockerignore`，不会进入 Docker 镜像。
 - 普通安装仍会随仓库 clone 到服务器，但只是静态文件，安装脚本和应用都不会执行或引用它。
-- 预览：在仓库根目录运行 `python3 -m http.server 8000`，打开 `http://localhost:8000/website-source/index.html`。
 - 版本号运行时读取仓库根目录的 `VERSION`；直接双击 `file://` 打开时会改读 GitHub 上的 `VERSION`。
+
+## 方式一：Cloudflare Workers
+
+适合不想自己维护服务器、直接用一个 `workers.dev` 域名或自定义域名上线的情况。
+
+1. 修改页面后，在 `website-source/` 下重新生成 Worker：
+
+   ```bash
+   node build-worker.mjs
+   ```
+
+2. 部署 `worker.js`，二选一：
+
+   - Cloudflare Dashboard → Workers & Pages → 创建 Worker → 编辑代码，把 `worker.js` 全文粘贴进去 → Deploy。
+   - 或使用 Wrangler：
+
+     ```bash
+     cd website-source
+     npx wrangler deploy worker.js --name tg-persona-site
+     ```
+
+3. 打开 Worker 域名即可。`/` 返回官网 HTML，`/VERSION` 返回当前版本号，页面里的动态版本徽章会自动读取。
+
+`worker.js` 已经把 HTML 内嵌在文件里，部署时不需要再上传其他静态资源；但每次改动 `index.html` 后都要重新执行 `node build-worker.mjs`，否则 Worker 里仍是旧页面。也支持挂到 `/site/` 这类子路径，页面会通过 `./VERSION` 回退读取子路径下的版本号。
+
+## 方式二：VPS / 任意静态站点
+
+适合已经有 Nginx、Caddy 或对象存储，想把 HTML 直接当静态文件托管的情况。
+
+1. 把 `index.html` 和仓库根目录的 `VERSION` 放到同一个站点目录，例如：
+
+   ```text
+   /var/www/tg-persona/
+   ├── index.html
+   └── VERSION
+   ```
+
+2. 用 Nginx / Caddy 指向该目录即可，不需要 Node、Python 或任何构建步骤。
+
+3. 版本徽章优先读取页面上一级的 `../VERSION`，找不到时读取同目录 `./VERSION`，所以把 `VERSION` 和 `index.html` 放在一起最稳。
+
+## 本地预览
+
+在仓库根目录运行：
+
+```bash
+python3 -m http.server 8000
+```
+
+打开 `http://localhost:8000/website-source/index.html`。
