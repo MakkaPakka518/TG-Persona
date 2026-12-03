@@ -6692,9 +6692,13 @@ RL_BLOCK = 600
 CAPTCHA_AFTER = 3    # 连续失败 3 次后开始要求验证码
 
 
+SCRYPT_MAXMEM = 64 * 1024 * 1024
+
+
 def hash_password(pw: str) -> str:
     salt = secrets.token_hex(16)
-    dk = hashlib.scrypt(pw.encode(), salt=salt.encode(), n=2 ** 14, r=8, p=1, dklen=32)
+    dk = hashlib.scrypt(pw.encode(), salt=salt.encode(), n=2 ** 14, r=8, p=1,
+                        dklen=32, maxmem=SCRYPT_MAXMEM)
     return "scrypt$%s$%s" % (salt, dk.hex())
 
 
@@ -6704,7 +6708,8 @@ def verify_password(pw: str) -> bool:
         return False
     try:
         _, salt, want = stored.split("$", 2)
-        dk = hashlib.scrypt(pw.encode(), salt=salt.encode(), n=2 ** 14, r=8, p=1, dklen=32)
+        dk = hashlib.scrypt(pw.encode(), salt=salt.encode(), n=2 ** 14, r=8, p=1,
+                            dklen=32, maxmem=SCRYPT_MAXMEM)
         return hmac.compare_digest(dk.hex(), want)
     except Exception:
         return False
@@ -20081,13 +20086,32 @@ def _desktop_css_href() -> str:
     return "/desktop.css" + (f"?v={version}" if version else "")
 
 
+def _static_asset_version() -> str:
+    """按静态文件内容取短哈希。
+
+    同一 VERSION 内做静默修复时，内容一变 URL 就变，不会被 CDN/浏览器
+    4 小时缓存卡住；不依赖版本号，避免为了刷新缓存被迫升版本。
+    """
+    digest = hashlib.sha256()
+    found = False
+    for rel in ("server.css", "server.js", "vendor/xterm.js",
+                "vendor/addon-fit.js", "vendor/xterm.css"):
+        path = BASE / "web" / "static" / rel
+        try:
+            digest.update(path.read_bytes())
+            found = True
+        except OSError:
+            pass
+    return digest.hexdigest()[:12] if found else _panel_version()
+
+
 def _version_static_assets(html: str) -> str:
-    """给前端静态资源加版本号，绕开 CDN/浏览器对旧 JS/CSS 的强缓存。
+    """给前端静态资源加内容哈希，绕开 CDN/浏览器对旧 JS/CSS 的强缓存。
 
     生产环境经 Cloudflare 时，静态响应会被叠加 4 小时 Browser Cache TTL；
     只改 HTML 而不换 JS URL，会出现新按钮配旧脚本、点击静默无效。
     """
-    version = _panel_version()
+    version = _static_asset_version()
     if not version:
         return html
     for asset in ("server.css", "server.js", "vendor/xterm.js",

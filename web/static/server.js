@@ -729,8 +729,10 @@
       toastSafe(data.resumed ? '安装任务已在运行，已续上进度' : '安装任务已开始，可关闭页面');
     } catch (error) {
       const message = error.message || '安装失败';
-      const wrong = error.status === 403;
-      const text = wrong ? '面板密码错误，请重新输入。' : message;
+      const wrong = error.status === 403 && /密码错误/.test(message);
+      const text = wrong
+        ? '面板密码错误，请重新输入。若确认密码正确，请清空后手动输入，避免浏览器自动填充旧密码。'
+        : message;
       installState(text, 'err');
       if (output) { output.className = 'svc-output err'; output.textContent = text; }
       toastSafe(text, true);

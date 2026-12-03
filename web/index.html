@@ -4561,7 +4561,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <div class="svc-install-box">
               <label for="serverInstallPw" class="svc-install-label">面板密码</label>
               <div class="svc-inline">
-                <input id="serverInstallPw" type="password" autocomplete="current-password" placeholder="安装前再次验证面板密码" onkeydown="if(event.key==='Enter')tgpInstallClick()">
+                <input id="serverInstallPw" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="安装前再次验证面板密码" onkeydown="if(event.key==='Enter')tgpInstallClick()">
                 <button class="btn" type="button" id="serverInstallBtn" onclick="tgpInstallClick()">安装 / 升级 Agent</button>
               </div>
               <div class="hint" id="serverInstallState">只在 systemd + root 的宿主机部署可用；安装会创建 `/opt/tg-persona-agent` 和 `tg-persona-agent.service`。开始后可关闭或刷新页面，进度会自动续上。</div>
