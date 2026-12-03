@@ -1,5 +1,11 @@
 # 更新日志
 
+## 2.6.1 · 2026-12-03
+
+### 修复
+- 修复 Bark 通知图标地址被 Cloudflare Tunnel 回源 Host 覆盖的问题：优先用浏览器 `Origin`/`Referer` 还原用户实际访问的域名，再退回 `X-Forwarded-Host`/`Host`；并禁止 `http://` 请求把已记录的 `https://` 地址顶掉。
+- 没配置 `TRUSTED_PROXIES` 的本机 nginx / cloudflared 也能识别实际域名；只有回环对端才采信这些头，公网直连伪造的 `Origin` 不会生效。
+
 ## 2.6.0 · 2026-12-03
 
 ### 新增

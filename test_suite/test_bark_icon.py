@@ -14,12 +14,19 @@ class BarkIconTests(unittest.IsolatedAsyncioTestCase):
     def tearDown(self):
         self.b['conn'].close()
 
-    def request(self, host='tg.778477.xyz', scheme='http', forwarded_host='', forwarded_proto='', peer='127.0.0.1', path='/'):
+    def request(self, host='tg.778477.xyz', scheme='http', forwarded_host='', forwarded_proto='',
+                peer='127.0.0.1', path='/', origin='', referer='', cf_visitor=''):
         headers = {'host': host}
         if forwarded_host:
             headers['x-forwarded-host'] = forwarded_host
         if forwarded_proto:
             headers['x-forwarded-proto'] = forwarded_proto
+        if origin:
+            headers['origin'] = origin
+        if referer:
+            headers['referer'] = referer
+        if cf_visitor:
+            headers['cf-visitor'] = cf_visitor
         return SimpleNamespace(headers=headers, client=SimpleNamespace(host=peer),
                                scope={'scheme': scheme}, url=SimpleNamespace(path=path))
 
@@ -45,6 +52,28 @@ class BarkIconTests(unittest.IsolatedAsyncioTestCase):
         # 回环对端（本机反代 / cloudflared）即使没配 TRUSTED_PROXIES 也信任转发协议
         self.assertEqual(b['_public_base_from_request'](self.request(forwarded_proto='https')),
                          'https://tg.778477.xyz')
+
+    def test_origin_header_wins_over_rewritten_host(self):
+        b = self.b
+        # Cloudflare Tunnel 回源时 Host 可能是源站主机名，Origin 才是用户实际访问的域名
+        req = self.request(host='luv.778477.xyz:8090', origin='https://tg.778477.xyz')
+        self.assertEqual(b['_public_base_from_request'](req), 'https://tg.778477.xyz')
+        req = self.request(host='luv.778477.xyz:8090', referer='https://tg.778477.xyz/index.html')
+        self.assertEqual(b['_public_base_from_request'](req), 'https://tg.778477.xyz')
+        # 非可信对端不采信 Origin
+        b['_trusted_ip'] = lambda host: False
+        req = self.request(peer='203.0.113.9', origin='https://evil.example')
+        self.assertEqual(b['_public_base_from_request'](req), 'http://tg.778477.xyz')
+
+    def test_cf_visitor_scheme_marks_https(self):
+        req = self.request(host='tg.778477.xyz', cf_visitor='{"scheme":"https"}')
+        self.assertEqual(self.b['_public_base_from_request'](req), 'https://tg.778477.xyz')
+
+    def test_http_request_cannot_downgrade_recorded_https(self):
+        b = self.b
+        b['set_setting']('panel_public_base', 'https://tg.778477.xyz')
+        b['remember_public_base'](self.request(host='luv.778477.xyz:8090'))
+        self.assertEqual(b['get_setting']('panel_public_base'), 'https://tg.778477.xyz')
 
     def test_private_host_is_ignored(self):
         self.assertEqual(self.b['_public_base_from_request'](self.request(host='192.168.1.8:8090')), '')

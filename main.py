@@ -6725,20 +6725,56 @@ def _host_is_public(host):
     return not (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast)
 
 
+def _origin_public_base(request):
+    """从浏览器 Origin/Referer 还原用户实际访问的地址。
+
+    Cloudflare Tunnel 可能在回源时把 Host 改写成源站主机名（如 http://luv...:8090），
+    此时只有浏览器带来的 Origin/Referer 还是用户看到的公网域名。
+    """
+    from urllib.parse import urlsplit
+    for header in ("origin", "referer"):
+        raw = str(request.headers.get(header, "") or "").strip()
+        if not raw or raw.lower() == "null":
+            continue
+        try:
+            parts = urlsplit(raw)
+        except ValueError:
+            continue
+        if (parts.scheme not in ("http", "https") or not parts.hostname
+                or parts.username or parts.password):
+            continue
+        host = _normalize_public_host(parts.netloc)
+        if host and _host_is_public(host):
+            return parts.scheme + "://" + host
+    return ""
+
+
 def _public_base_from_request(request):
     peer = request.client.host if request.client else "?"
     # 本机反代 / Cloudflare Tunnel 都从回环进来；即使没配 TRUSTED_PROXIES，
     # 也只把回环当“显示地址”的可信来源，不影响限速用的 client_ip。
     trusted = _trusted_ip(peer) or peer in ("127.0.0.1", "::1")
+    if trusted:
+        origin = _origin_public_base(request)
+        if origin:
+            return origin
     host = request.headers.get("x-forwarded-host", "").split(",")[0].strip() if trusted else ""
     if not host:
         host = request.headers.get("host", "")
     host = _normalize_public_host(host)
     if not host or not _host_is_public(host):
         return ""
-    scheme = "https" if (request.scope.get("scheme") == "https"
-                         or (trusted and request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower() == "https")) else "http"
-    return scheme + "://" + host
+    forwarded_proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    cf_scheme = ""
+    if trusted:
+        try:
+            cf_scheme = str(json.loads(request.headers.get("cf-visitor", "{}")).get("scheme", "")).lower()
+        except Exception:
+            cf_scheme = ""
+    https = (request.scope.get("scheme") == "https"
+             or (trusted and forwarded_proto == "https")
+             or (trusted and cf_scheme == "https"))
+    return ("https" if https else "http") + "://" + host
 
 
 def remember_public_base(request):
@@ -6748,8 +6784,13 @@ def remember_public_base(request):
         if path != "/" and not path.startswith("/api/"):
             return
         base = _public_base_from_request(request)
+        current = str(get_setting("panel_public_base", "") or "").strip()
         last = getattr(remember_public_base, "_last", "")
-        if not base or base == last or base == str(get_setting("panel_public_base", "") or ""):
+        # 不用 http 覆盖已经记录到的 https，避免源站/健康检查的明文访问把公网域名顶掉。
+        if base.startswith("http://") and current.startswith("https://"):
+            remember_public_base._last = current
+            return
+        if not base or base == last or base == current:
             remember_public_base._last = base or last
             return
         set_setting("panel_public_base", base)

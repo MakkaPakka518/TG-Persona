@@ -31,7 +31,7 @@
 
 ### 3.0 面板公网地址与 Bark 图标
 
-- 后端在每次 `/` 或 `/api/*` 请求时记录 `panel_public_base`：优先可信反代头（回环对端的 `X-Forwarded-Host` / `X-Forwarded-Proto`），否则用 `Host`；只接受合法主机名/IP 和端口。
+- 后端在每次 `/` 或 `/api/*` 请求时记录 `panel_public_base`：优先用可信对端带来的浏览器 `Origin`/`Referer` 还原实际域名（Cloudflare Tunnel 可能把回源 Host 改写成源站主机名），再退回 `X-Forwarded-Host`/`Host`；只接受合法主机名/IP 和端口。`http://` 不会覆盖已记录的 `https://`。
 - Bark 推送的 `icon` 固定为 `<panel_public_base>/icon-192.png`，不写死域名；局域网/回环地址会被忽略，避免覆盖已记录的域名。
 - 该设置是全局的（`panel_` 前缀），所有账号共用同一个面板域名；用户换域名访问后会自动更新。
 
