@@ -987,14 +987,16 @@ def notify_digest_due(now=None):
 def send_notify(title, text=""):
     """失败/成功通知:Bark + TG Bot(可配置),后台异步发送不阻塞主流程
     只负责"发"：任务内部直接调用的关键通知（抢注命中、会话失效等）永远不受
-    设置里的静默时段/每日汇总影响，是否降噪由 notify_event 决定。"""
+    设置里的静默时段/每日汇总影响，是否降噪由 notify_event 决定。
+    返回后台 task，调用方需要确认送达时可以 await；不需要时忽略即可。"""
     bark = str(get_setting("notify_bark", "") or "").strip()
     bt = str(get_setting("notify_bt", "") or "").strip()
     bc = str(get_setting("notify_bc", "") or "").strip()
 
     async def _do():
-        try:
-            if bark:
+        sent = False
+        if bark:
+            try:
                 import urllib.parse
                 url = bark.rstrip("/")
                 if "://" not in url:
@@ -1007,34 +1009,45 @@ def send_notify(title, text=""):
                 if httpx is not None:
                     try:
                         async with httpx.AsyncClient(timeout=8) as c:
-                            await c.post(url + payload, params=params)
+                            response = await c.post(url + payload, params=params)
+                            response.raise_for_status()
                     except Exception:
                         import urllib.request
                         urllib.request.urlopen(url + payload + "?" + urllib.parse.urlencode(params), timeout=8)
                 else:
                     import urllib.request
                     urllib.request.urlopen(url + payload + "?" + urllib.parse.urlencode(params), timeout=8)
-            if bt and bc:
+                sent = True
+            except Exception as e:
+                log.warning("Bark 通知发送失败: %s", e)
+        if bt and bc:
+            try:
+                payload = {"chat_id": bc, "text": f"[TG-Persona] {title}\n{text}"}
                 if httpx is not None:
                     async with httpx.AsyncClient(timeout=10) as c:
-                        await c.post(f"https://api.telegram.org/bot{bt}/sendMessage",
-                                     json={"chat_id": bc, "text": f"[TG-Persona] {title}\n{text}"})
+                        response = await c.post(f"https://api.telegram.org/bot{bt}/sendMessage", json=payload)
+                        response.raise_for_status()
                 else:
                     import urllib.request
-                    import urllib.parse as _up
                     req = urllib.request.Request(
                         f"https://api.telegram.org/bot{bt}/sendMessage",
-                        data=json.dumps({"chat_id": bc, "text": f"[TG-Persona] {title}\n{text}"}).encode(),
+                        data=json.dumps(payload).encode(),
                         headers={"Content-Type": "application/json"},
                     )
                     urllib.request.urlopen(req, timeout=10)
-        except Exception as e:
-            log.warning("通知发送失败: %s", e)
+                sent = True
+            except Exception as e:
+                log.warning("TG 通知发送失败: %s", e)
+        return sent
 
     try:
-        get_runtime().spawn(_do())
+        return get_runtime().spawn(_do())
     except Exception:
-        pass
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return None
+        return loop.create_task(_do())
 
 
 _UPDATE_NOTIFY_INFLIGHT = set()
@@ -1075,8 +1088,18 @@ async def _notify_update_available():
         text = notes[:1800].rstrip()
         if len(notes) > 1800:
             text += "\n…完整日志见更新中心"
-        send_notify(f"🚀 新版本 v{latest}", text)
-        set_setting("notify_update_version", latest)
+        task = send_notify(f"🚀 新版本 v{latest}", text)
+        sent = False
+        if task is not None:
+            try:
+                sent = bool(await task)
+            except Exception as exc:
+                log.warning("等待更新推送结果失败: %s", exc)
+        if sent:
+            set_setting("notify_update_version", latest)
+            log.info("已推送新版本更新通知: v%s", latest)
+        else:
+            log.warning("更新推送未送达，保留待重试")
     finally:
         _UPDATE_NOTIFY_INFLIGHT.discard(latest)
 
@@ -12833,18 +12856,26 @@ async def notify_digest_loop():
 
 
 async def update_watch_loop():
-    """Check GitHub even when nobody opens the panel; push once per version."""
-    await asyncio.sleep(8)
+    """Check main/VERSION even when nobody opens the panel; push once per version.
+
+    The lightweight probe avoids spending GitHub API quota on every minute, so a
+    release is noticed within a minute instead of waiting for the next 10-minute
+    window. Only a newer version triggers the full commit-pinned check.
+    """
+    await asyncio.sleep(5)
     while True:
         try:
             if not updater.snapshot().get("running"):
-                await asyncio.get_running_loop().run_in_executor(None, updater.fetch_latest)
-                await _notify_update_available()
+                latest = await asyncio.get_running_loop().run_in_executor(
+                    None, updater.fetch_latest_version)
+                if updater.is_newer(latest):
+                    await asyncio.get_running_loop().run_in_executor(None, updater.fetch_latest)
+                    await _notify_update_available()
         except asyncio.CancelledError:
             raise
-        except Exception:
-            log.debug("后台检查更新失败，稍后重试", exc_info=True)
-        await asyncio.sleep(600)
+        except Exception as exc:
+            log.warning("后台检查更新失败，稍后重试: %s", exc)
+        await asyncio.sleep(60)
 
 
 def _acquire_instance_lock(timeout=20.0):

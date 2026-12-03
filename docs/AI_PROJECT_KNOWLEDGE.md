@@ -71,11 +71,11 @@
 
 ### 3.5 更新检查、弹窗与历史
 
-- 服务启动后 `update_watch_loop()` 每 600 秒检查一次 GitHub `main`，不依赖用户打开面板；启动约 8 秒后先查一次。
+- 服务启动约 5 秒后先检查一次，之后 `update_watch_loop()` 每 60 秒轻量读取 GitHub `main/VERSION`，不依赖用户打开面板；只有发现新版本才调用 GitHub API 补全提交并推送。
 - `/api/version?check=1` 仍用于面板即时检查，返回 `update_popup_enabled` / `update_push_enabled` 供前端判断。
 - 发现新版本时，面板每次进入都会弹更新日志，直到真正更新；「当前关闭」只关本次，「今日不再显示」按浏览器本地日期隐藏到次日。弹窗主按钮只跳「设置 → 系统更新」，不直接触发更新。
 - `/api/version/changelog` 按最新 commit 拉取远程 `CHANGELOG.md`，返回当前版本到最新版本之间漏掉的条目；`/api/version/history` 只读本地 `CHANGELOG.md`，给更新中心展示最近 10 个版本。
-- Bark / TG 更新推送由 `notify_update_push` 控制，同一版本用 `notify_update_version` 去重，只推一次；`notify_update_popup` 只控制面板弹窗，不影响后台检查或推送。
+- Bark / TG 更新推送由 `notify_update_push` 控制，同一版本用 `notify_update_version` 去重；只有至少一个通道成功送达才落库，失败下一轮自动重试。`notify_update_popup` 只控制面板弹窗，不影响后台检查或推送。
 - 历史版本只做展示，不提供选择旧版本回溯更新。旧代码事务备份不含 `data`，数据库 schema 与依赖不能安全回退。
 
 ## 4. 任务类型总表

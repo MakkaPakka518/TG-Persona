@@ -257,6 +257,16 @@ def _resolve_main():
     return commit, version
 
 
+def fetch_latest_version():
+    """Lightweight background probe: read main/VERSION without spending API quota."""
+    url = f"{RAW_VERSION}?t={int(time.time() * 1000)}"
+    return _valid_version(_http_get(url, timeout=15, limit=4096))
+
+
+def is_newer(version):
+    return _ver_tuple(version) > _ver_tuple(current_version())
+
+
 def fetch_latest():
     commit, latest = _resolve_main()
     with _STATE_LOCK:

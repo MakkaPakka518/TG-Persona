@@ -104,6 +104,16 @@ class UpdaterTest(unittest.TestCase):
         self.assertEqual(u.current_version(), "0.0.0")
         self.assertEqual(u._ver_tuple("1.2.3-beta"), (1, 2, 3))
 
+    def test_light_probe_reads_main_version_without_api(self):
+        with patch.object(u, "_http_get", return_value=b"9.9.9\n") as get:
+            self.assertEqual(u.fetch_latest_version(), "9.9.9")
+        self.assertIn("/main/VERSION?t=", get.call_args.args[0])
+
+    def test_is_newer(self):
+        with patch.object(u, "current_version", return_value="2.8.6"):
+            self.assertTrue(u.is_newer("2.8.7"))
+            self.assertFalse(u.is_newer("2.8.6"))
+
     def test_resolve_main_pins_raw_version(self):
         calls = []
         def get(url, **kwargs):

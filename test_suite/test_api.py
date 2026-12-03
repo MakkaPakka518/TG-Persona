@@ -279,15 +279,70 @@ def probe():
         import asyncio
         notify_store={'notify_update_push':'1','notify_bark':'https://api.day.app/test','notify_update_version':''}
         notified=[]
+        async def fake_send(title,text):
+            notified.append((title,text))
+            return True
         with patch.object(main.updater,'snapshot',return_value={'available':True,'running':False,'latest':'9.9.9','current':'2.8.3','latest_commit':'a'*40}), \
              patch.object(main,'get_setting',side_effect=lambda key,default=None: notify_store.get(key,default)), \
              patch.object(main,'set_setting',side_effect=lambda key,value: notify_store.__setitem__(key,value)), \
              patch.object(main.updater,'latest_changelog_since',return_value=('9.9.9','## 9.9.9\n- test')), \
-             patch.object(main,'send_notify',side_effect=lambda title,text: notified.append((title,text))):
+             patch.object(main,'send_notify',side_effect=fake_send):
             asyncio.run(main._notify_update_available())
             asyncio.run(main._notify_update_available())
         check(len(notified)==1 and '9.9.9' in notified[0][0], '同一版本更新推送只发一次')
         check(notify_store.get('notify_update_version')=='9.9.9', '已推送版本要落库')
+        failed_store={'notify_update_push':'1','notify_bark':'https://api.day.app/test','notify_update_version':''}
+        async def fail_send(title,text):
+            return False
+        with patch.object(main.updater,'snapshot',return_value={'available':True,'running':False,'latest':'9.9.9','current':'2.8.3','latest_commit':'a'*40}), \
+             patch.object(main,'get_setting',side_effect=lambda key,default=None: failed_store.get(key,default)), \
+             patch.object(main,'set_setting',side_effect=lambda key,value: failed_store.__setitem__(key,value)), \
+             patch.object(main.updater,'latest_changelog_since',return_value=('9.9.9','## 9.9.9\n- test')), \
+             patch.object(main,'send_notify',side_effect=fail_send):
+            asyncio.run(main._notify_update_available())
+        check(failed_store.get('notify_update_version')=='', '推送失败不能记为已推送')
+        ticks=[]
+        async def fake_notify():
+            ticks.append('notify')
+        async def fake_sleep(seconds):
+            if seconds == 5:
+                return
+            raise asyncio.CancelledError
+        async def watch_tick():
+            with patch.object(main.updater,'snapshot',return_value={'running':False}), \
+                 patch.object(main.updater,'fetch_latest_version',return_value='9.9.9'), \
+                 patch.object(main.updater,'is_newer',return_value=True), \
+                 patch.object(main.updater,'fetch_latest',return_value='9.9.9'), \
+                 patch.object(main,'_notify_update_available',side_effect=fake_notify), \
+                 patch.object(main.asyncio,'sleep',side_effect=fake_sleep):
+                try:
+                    await main.update_watch_loop()
+                except asyncio.CancelledError:
+                    pass
+        asyncio.run(watch_tick())
+        check(ticks == ['notify'], '后台巡检无需打开面板也能推送新版本')
+        from types import SimpleNamespace
+        class FakeResponse:
+            def raise_for_status(self):
+                return None
+        class FakeClient:
+            def __init__(self, *args, **kwargs):
+                pass
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            async def post(self, *args, **kwargs):
+                return FakeResponse()
+        async def no_runtime_notify():
+            with patch.object(main,'get_setting',side_effect=lambda key,default=None: {'notify_bark':'https://api.day.app/test'}.get(key,default)), \
+                 patch.object(main,'bark_icon_url',return_value=''), \
+                 patch.object(main,'get_runtime',side_effect=RuntimeError('no runtime')), \
+                 patch.object(main,'httpx',SimpleNamespace(AsyncClient=FakeClient)):
+                task=main.send_notify('测试','消息')
+                check(task is not None, '通知要能在无账号上下文时调度')
+                check(await task is True, 'Bark 发送成功要返回 True')
+        asyncio.run(no_runtime_notify())
         guest.close()
         main.conn.close(); client.close();https_client.close()
         print(f'隔离HTTP接口 {assertions} 项通过；无Telegram/线上操作')
