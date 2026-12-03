@@ -985,6 +985,90 @@ def notify_digest_due(now=None):
     return moment.hour * 60 + moment.minute >= target
 
 
+def _bark_target(raw):
+    """把用户填的 Bark 地址拆成 JSON 推送端点 + device_key。
+
+    支持 https://api.day.app/<key>、自建 https://bark.example.com/<key>、
+    以及已经是 /push 的端点。旧实现把整篇更新日志 percent-encode 进请求路径，
+    长日志会触发 HTTP 431；改用 Bark 官方 POST JSON。
+    """
+    import urllib.parse
+    raw = str(raw or "").strip()
+    if not raw:
+        raise ValueError("Bark 地址为空")
+    if "://" not in raw:
+        raw = "https://api.day.app/" + raw.lstrip("/")
+    parsed = urllib.parse.urlsplit(raw)
+    path = parsed.path.rstrip("/")
+    if path.endswith("/push"):
+        return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, path, "", "")), ""
+    prefix, _, key = path.rpartition("/")
+    endpoint_path = (prefix + "/push") if prefix else "/push"
+    endpoint = urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, endpoint_path, "", ""))
+    return endpoint, urllib.parse.unquote(key)
+
+
+async def _send_bark_notify(title, text):
+    bark = str(get_setting("notify_bark", "") or "").strip()
+    if not bark:
+        return True
+    try:
+        endpoint, device_key = _bark_target(bark)
+        payload = {"title": title, "body": str(text or "")[:1500], "group": "TG-Persona"}
+        if device_key:
+            payload["device_key"] = device_key
+        icon = bark_icon_url()
+        if icon:
+            payload["icon"] = icon
+        if httpx is not None:
+            async with httpx.AsyncClient(timeout=8) as client:
+                response = await client.post(endpoint, json=payload)
+                response.raise_for_status()
+                try:
+                    data = response.json()
+                except Exception:
+                    data = None
+                if isinstance(data, dict) and data.get("code") not in (None, 200):
+                    raise RuntimeError("Bark 返回 code=%s" % data.get("code"))
+        else:
+            import urllib.request
+            request = urllib.request.Request(
+                endpoint, data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(request, timeout=8) as response:
+                data = json.loads(response.read(1024 * 1024).decode("utf-8", "replace") or "{}")
+                if isinstance(data, dict) and data.get("code") not in (None, 200):
+                    raise RuntimeError("Bark 返回 code=%s" % data.get("code"))
+        return True
+    except Exception as error:
+        log.warning("Bark 通知发送失败: %s", error)
+        return False
+
+
+async def _send_tg_notify(title, text):
+    bt = str(get_setting("notify_bt", "") or "").strip()
+    bc = str(get_setting("notify_bc", "") or "").strip()
+    if not (bt and bc):
+        return True
+    try:
+        payload = {"chat_id": bc, "text": f"[TG-Persona] {title}\n{text}"}
+        if httpx is not None:
+            async with httpx.AsyncClient(timeout=10) as client:
+                response = await client.post(f"https://api.telegram.org/bot{bt}/sendMessage", json=payload)
+                response.raise_for_status()
+        else:
+            import urllib.request
+            request = urllib.request.Request(
+                f"https://api.telegram.org/bot{bt}/sendMessage",
+                data=json.dumps(payload).encode(),
+                headers={"Content-Type": "application/json"})
+            urllib.request.urlopen(request, timeout=10)
+        return True
+    except Exception as error:
+        log.warning("TG 通知发送失败: %s", error)
+        return False
+
+
 def send_notify(title, text=""):
     """失败/成功通知:Bark + TG Bot(可配置),后台异步发送不阻塞主流程
     只负责"发"：任务内部直接调用的关键通知（抢注命中、会话失效等）永远不受
@@ -995,51 +1079,9 @@ def send_notify(title, text=""):
     bc = str(get_setting("notify_bc", "") or "").strip()
 
     async def _do():
-        sent = False
-        if bark:
-            try:
-                import urllib.parse
-                url = bark.rstrip("/")
-                if "://" not in url:
-                    url = f"https://api.day.app/{url}"
-                payload = "/" + urllib.parse.quote(title) + "/" + urllib.parse.quote(text)
-                params = {"group": "TG-Persona"}
-                icon = bark_icon_url()
-                if icon:
-                    params["icon"] = icon
-                if httpx is not None:
-                    try:
-                        async with httpx.AsyncClient(timeout=8) as c:
-                            response = await c.post(url + payload, params=params)
-                            response.raise_for_status()
-                    except Exception:
-                        import urllib.request
-                        urllib.request.urlopen(url + payload + "?" + urllib.parse.urlencode(params), timeout=8)
-                else:
-                    import urllib.request
-                    urllib.request.urlopen(url + payload + "?" + urllib.parse.urlencode(params), timeout=8)
-                sent = True
-            except Exception as e:
-                log.warning("Bark 通知发送失败: %s", e)
-        if bt and bc:
-            try:
-                payload = {"chat_id": bc, "text": f"[TG-Persona] {title}\n{text}"}
-                if httpx is not None:
-                    async with httpx.AsyncClient(timeout=10) as c:
-                        response = await c.post(f"https://api.telegram.org/bot{bt}/sendMessage", json=payload)
-                        response.raise_for_status()
-                else:
-                    import urllib.request
-                    req = urllib.request.Request(
-                        f"https://api.telegram.org/bot{bt}/sendMessage",
-                        data=json.dumps(payload).encode(),
-                        headers={"Content-Type": "application/json"},
-                    )
-                    urllib.request.urlopen(req, timeout=10)
-                sent = True
-            except Exception as e:
-                log.warning("TG 通知发送失败: %s", e)
-        return sent
+        bark_ok = await _send_bark_notify(title, text) if bark else False
+        tg_ok = await _send_tg_notify(title, text) if (bt and bc) else False
+        return bool(bark_ok or tg_ok)
 
     try:
         return get_runtime().spawn(_do())
@@ -1049,7 +1091,6 @@ def send_notify(title, text=""):
         except RuntimeError:
             return None
         return loop.create_task(_do())
-
 
 _UPDATE_NOTIFY_INFLIGHT = set()
 
@@ -1089,21 +1130,36 @@ async def _notify_update_available():
         text = notes[:1800].rstrip()
         if len(notes) > 1800:
             text += "\n…完整日志见更新中心"
-        task = send_notify(f"🚀 新版本 v{latest}", text)
-        sent = False
-        if task is not None:
-            try:
-                sent = bool(await task)
-            except Exception as exc:
-                log.warning("等待更新推送结果失败: %s", exc)
-        if sent:
+        # Bark 走短正文，避免手机通知过长；TG 仍保留完整日志。
+        bark_text = notes[:700].rstrip()
+        if len(notes) > 700:
+            bark_text += "\n…完整日志见更新中心"
+        title = f"🚀 新版本 v{latest}"
+        # 分通道记账：Bark 失败不会因为 TG 成功就被标记成已推送，
+        # 下一分钟只补发失败的那一个通道，不会重复轰炸 TG。
+        bark_done = (not bark) or str(get_setting("notify_update_bark_version", "")) == latest
+        tg_done = (not (bt and bc)) or str(get_setting("notify_update_tg_version", "")) == latest
+        if bark_done and tg_done:
+            set_setting("notify_update_version", latest)
+            return
+        if not bark_done:
+            if await _send_bark_notify(title, bark_text):
+                set_setting("notify_update_bark_version", latest)
+            else:
+                bark_done = False
+        if not tg_done:
+            if await _send_tg_notify(title, text):
+                set_setting("notify_update_tg_version", latest)
+            else:
+                tg_done = False
+        if bark_done and tg_done:
             set_setting("notify_update_version", latest)
             log.info("已推送新版本更新通知: v%s", latest)
         else:
-            log.warning("更新推送未送达，保留待重试")
+            log.warning("更新推送未完全送达，保留待重试（Bark=%s, TG=%s）",
+                        "ok" if bark_done else "fail", "ok" if tg_done else "fail")
     finally:
         _UPDATE_NOTIFY_INFLIGHT.discard(latest)
-
 
 def notify_event(kind, name, detail="", force=False):
     """kind: success/fail;按设置决定是否推送。

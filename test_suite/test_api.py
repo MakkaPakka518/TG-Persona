@@ -313,7 +313,7 @@ def probe():
              patch.object(main,'get_setting',side_effect=lambda key,default=None: notify_store.get(key,default)), \
              patch.object(main,'set_setting',side_effect=lambda key,value: notify_store.__setitem__(key,value)), \
              patch.object(main.updater,'latest_changelog_since',return_value=('9.9.9','## 9.9.9\n- test')), \
-             patch.object(main,'send_notify',side_effect=fake_send):
+             patch.object(main,'_send_bark_notify',side_effect=fake_send):
             asyncio.run(main._notify_update_available())
             asyncio.run(main._notify_update_available())
         check(len(notified)==1 and '9.9.9' in notified[0][0], '同一版本更新推送只发一次')
@@ -325,9 +325,31 @@ def probe():
              patch.object(main,'get_setting',side_effect=lambda key,default=None: failed_store.get(key,default)), \
              patch.object(main,'set_setting',side_effect=lambda key,value: failed_store.__setitem__(key,value)), \
              patch.object(main.updater,'latest_changelog_since',return_value=('9.9.9','## 9.9.9\n- test')), \
-             patch.object(main,'send_notify',side_effect=fail_send):
+             patch.object(main,'_send_bark_notify',side_effect=fail_send):
             asyncio.run(main._notify_update_available())
         check(failed_store.get('notify_update_version')=='', '推送失败不能记为已推送')
+        endpoint,bark_key=main._bark_target('https://api.day.app/abc123')
+        check(endpoint=='https://api.day.app/push' and bark_key=='abc123', 'Bark 地址要拆成 JSON 推送端点')
+        endpoint,bark_key=main._bark_target('https://bark.example.com/prefix/abc123')
+        check(endpoint=='https://bark.example.com/prefix/push' and bark_key=='abc123', '自建 Bark 前缀要保留')
+        partial={'notify_update_push':'1','notify_bark':'https://api.day.app/test','notify_bt':'bot-token','notify_bc':'chat-id','notify_update_version':''}
+        calls={'bark':0,'tg':0}
+        async def bark_fail(title,text):
+            calls['bark']+=1
+            return False
+        async def tg_ok(title,text):
+            calls['tg']+=1
+            return True
+        with patch.object(main.updater,'snapshot',return_value={'available':True,'running':False,'latest':'9.9.9','current':'2.8.3','latest_commit':'a'*40}), \
+             patch.object(main,'get_setting',side_effect=lambda key,default=None: partial.get(key,default)), \
+             patch.object(main,'set_setting',side_effect=lambda key,value: partial.__setitem__(key,value)), \
+             patch.object(main.updater,'latest_changelog_since',return_value=('9.9.9','## 9.9.9\n- test')), \
+             patch.object(main,'_send_bark_notify',side_effect=bark_fail), \
+             patch.object(main,'_send_tg_notify',side_effect=tg_ok):
+            asyncio.run(main._notify_update_available())
+            asyncio.run(main._notify_update_available())
+        check(calls['tg']==1 and calls['bark']==2, '一个通道失败时只补发失败通道，不重复TG')
+        check(partial.get('notify_update_version')=='' and partial.get('notify_update_tg_version')=='9.9.9', '部分送达不能标记整条完成')
         ticks=[]
         async def fake_notify():
             ticks.append('notify')
@@ -352,6 +374,8 @@ def probe():
         class FakeResponse:
             def raise_for_status(self):
                 return None
+            def json(self):
+                return {'code': 200}
         class FakeClient:
             def __init__(self, *args, **kwargs):
                 pass

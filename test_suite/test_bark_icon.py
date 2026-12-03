@@ -89,10 +89,11 @@ class BarkIconTests(unittest.IsolatedAsyncioTestCase):
     def test_send_notify_source_passes_icon_param(self):
         from pathlib import Path
         source = (Path(__file__).resolve().parents[1] / 'main.py').read_text(encoding='utf-8')
-        block = source[source.index('def send_notify'):source.index('def notify_event')]
+        block = source[source.index('async def _send_bark_notify'):source.index('async def _send_tg_notify')]
         self.assertIn('icon = bark_icon_url()', block)
-        self.assertIn('params["icon"] = icon', block)
-        self.assertIn('params=params', block)
+        self.assertIn('payload["icon"] = icon', block)
+        self.assertIn('json=payload', block)
+        self.assertNotIn('quote(text)', block)
 
 
 if __name__ == '__main__':
