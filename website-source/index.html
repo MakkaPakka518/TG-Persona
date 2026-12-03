@@ -136,9 +136,12 @@ html[data-theme="dark"] .theme-toggle .moon{opacity:1;filter:blur(0)}
 .header-github:hover{border-color:var(--line-strong);color:var(--text);transform:translateY(-1px)}
 .header-github svg{width:15px;height:15px;flex:none;fill:currentColor}
 .menu-btn{
-  display:none;width:38px;height:38px;border:1px solid var(--line);border-radius:10px;
-  background:transparent;align-items:center;justify-content:center;cursor:pointer;
+  display:none;width:32px;height:32px;flex:none;border:1px solid var(--line);border-radius:999px;
+  background:transparent;align-items:center;justify-content:center;cursor:pointer;padding:0;
+  transition:border-color .15s ease,transform .15s ease;
 }
+.menu-btn:hover{border-color:var(--line-strong)}
+.menu-btn:active{transform:scale(.95)}
 .menu-btn span{position:relative;width:15px;height:1px;background:var(--text);transition:transform .2s}
 .menu-btn span::before,.menu-btn span::after{content:"";position:absolute;left:0;width:15px;height:1px;background:var(--text);transition:transform .2s}
 .menu-btn span::before{top:-5px}.menu-btn span::after{top:5px}
