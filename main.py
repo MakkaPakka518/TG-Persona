@@ -19330,6 +19330,42 @@ async def index(request: Request):
         "Vary": "User-Agent, Sec-CH-UA-Mobile"})
 
 
+WEB_ICON_SIZES = (180, 192, 512)
+
+
+@app.get("/apple-touch-icon.png")
+async def apple_touch_icon():
+    """iOS 添加到主屏幕只认 apple-touch-icon，不认内联 favicon。"""
+    return FileResponse(BASE / "web" / "apple-touch-icon.png", media_type="image/png",
+                        headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/icon-{size}.png")
+async def web_icon(size: int):
+    if size not in WEB_ICON_SIZES:
+        raise HTTPException(404, "图标不存在")
+    return FileResponse(BASE / "web" / ("icon-%d.png" % size), media_type="image/png",
+                        headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/manifest.webmanifest")
+async def web_manifest():
+    return JSONResponse({
+        "name": "TG Persona · 人形分身面板",
+        "short_name": "TG Persona",
+        "start_url": "/",
+        "scope": "/",
+        "display": "standalone",
+        "background_color": "#0b211e",
+        "theme_color": "#7c6bff",
+        "icons": [
+            {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"},
+            {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png"},
+        ],
+    }, media_type="application/manifest+json",
+        headers={"Cache-Control": "public, max-age=3600"})
+
+
 @app.get("/desktop.css")
 async def desktop_css():
     """桌面工作台样式单独下发，手机端不加载。"""

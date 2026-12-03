@@ -3194,6 +3194,15 @@ async function test(name,fn){
     assert(html.includes('.page-head h1 svg{'),'标题图标要复用主题描边样式');
     assert(html.includes('.page-head h1{font-size:23px;font-weight:700;letter-spacing:-.3px;display:flex;align-items:center;gap:8px}'),'标题与图标要横排居中对齐');
   });
+  await test('iOS 添加到主屏幕使用项目 logo 而不是字母占位',async()=>{
+    assert(html.includes('rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"'),'要声明 apple-touch-icon');
+    assert(html.includes('rel="manifest" href="/manifest.webmanifest"'),'要声明 Web App manifest');
+    for(const f of ['apple-touch-icon.png','icon-192.png','icon-512.png'])assert(fs.existsSync(path.join(__dirname,'../web',f)),'缺少主屏幕图标 '+f);
+    const main=fs.readFileSync(path.join(__dirname,'../main.py'),'utf8');
+    assert(main.includes('@app.get("/apple-touch-icon.png")'),'apple-touch-icon 要有公开路由');
+    assert(main.includes('@app.get("/manifest.webmanifest")'),'manifest 要有公开路由');
+    assert(main.includes('"src": "/icon-192.png"')&&main.includes('"src": "/icon-512.png"'),'manifest 要列出 192/512 图标');
+  });
   const declared=(fs.readFileSync(__filename,'utf8').match(/^\s*await test\(/gm)||[]).length;
   if(failures.length)throw new Error('前端回归失败 '+failures.length+' 项：'+failures.map(([n])=>n).join('；'));
   if(count!==declared)throw new Error('前端回归只执行了 '+count+' 项，文件里共 '+declared+' 项，有用例被静默跳过');

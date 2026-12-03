@@ -1,5 +1,13 @@
 # 更新日志
 
+## 2.5.3 · 2026-12-03
+
+### 修复
+- 修复 iOS / iPadOS「添加到主屏幕」显示黑色 T 字母占位、不是项目 logo：新增 `apple-touch-icon`（180×180 不透明 PNG）和 Web App manifest（192/512 图标），`/apple-touch-icon.png`、`/icon-{size}.png`、`/manifest.webmanifest` 均免登录访问；iOS 不认内联 SVG favicon，必须用真实 PNG 地址。
+
+### 优化
+- 主屏幕图标改为全出血紫底 + 白色对话卡/纸飞机，避免 iOS 把透明圆角填成黑块；源文件保留 `assets/app-icon.svg`，以后换品牌色可直接重出 180/192/512 三档。
+
 ## 2.5.2 · 2026-12-03
 
 ### 修复
