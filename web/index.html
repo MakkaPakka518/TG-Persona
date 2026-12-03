@@ -667,6 +667,8 @@ body.reorder-active .card.fold>.fold-h{cursor:grabbing}
 .af-links .af-star:hover{color:#e3b341;border-color:rgba(227,179,65,.45)}
 .af-star svg{width:17px;height:17px}
 .af-note{font-size:10px;color:var(--dim);letter-spacing:.4px}
+.af-note a{color:inherit;text-decoration:none;border-bottom:1px dotted var(--dim);transition:color .15s ease,border-color .15s ease}
+.af-note a:hover{color:var(--txt);border-bottom-color:currentColor}
 .pv-ico svg{width:16px;height:16px}
 .pv-actions{position:fixed;top:max(14px,env(safe-area-inset-top));right:14px;z-index:2;display:flex;align-items:center;gap:8px}
 .pv-star:hover{color:#e3b341;border-color:rgba(227,179,65,.45)}
@@ -4651,7 +4653,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       <a class="lg-ico af-star" id="footStar" href="https://github.com/MakkaPakka518/TG-Persona" target="_blank" rel="noopener noreferrer"
          title="在 GitHub 上给 TG Persona 点颗星" aria-label="在 GitHub 上给 TG Persona 点颗星" onclick="starRepoHint()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.6l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8L3.5 9.8l5.9-.9z"/></svg></a>
     </div>
-    <div class="af-note">TG PERSONA · 人形分身</div>
+    <div class="af-note">TG PERSONA · 人形分身 · <a id="footLicense" href="https://github.com/MakkaPakka518/TG-Persona" target="_blank" rel="noopener noreferrer" title="AGPL-3.0 源码">AGPL-3.0 源码</a></div>
   </footer>
 </main>
 

@@ -1910,7 +1910,8 @@ async function test(name,fn){
     const link='href="https://github.com/MakkaPakka518/TG-Persona" target="_blank" rel="noopener noreferrer"';
     assert(html.includes('class="lg-ico lg-star" id="lgStar"'));
     assert(!html.includes('>Star'));
-    assert.strictEqual(html.split(link).length-1,3);
+    // 3 个点星入口 + 页脚 AGPL 源码入口
+    assert.strictEqual(html.split(link).length-1,4);
     assert.strictEqual(html.split('onclick="starRepoHint()"').length-1,3);
     assert(html.includes('function starRepoHint(){')&&html.includes('点右上角 Star 就能点亮'));
     assert(html.includes('.lg-star:hover{color:#e3b341')&&html.includes('.pv-actions{position:fixed'));
@@ -1926,6 +1927,8 @@ async function test(name,fn){
     assert(html.includes('id="footTg" href="https://t.me/MakkaPakkaOvO"'));
     assert(html.includes('id="footGh" href="https://github.com/MakkaPakka518"'));
     assert(html.includes('id="footStar" href="https://github.com/MakkaPakka518/TG-Persona"')&&html.includes('onclick="starRepoHint()"'));
+    assert(html.includes('id="footLicense" href="https://github.com/MakkaPakka518/TG-Persona"')&&html.includes('AGPL-3.0 源码'));
+    assert(html.includes('.af-note a{color:inherit;text-decoration:none;border-bottom:1px dotted var(--dim)'));
     assert(html.includes('.app-foot{display:flex;flex-direction:column;align-items:center'));
     // 内容少的页面页脚也要贴底：main 纵向 flex + 弹性空档
     assert(html.includes('display:flex;flex-direction:column;min-height:calc(100dvh - var(--hdr-h,78px))'));

@@ -36,6 +36,10 @@ assert(readme.includes('CHANGELOG.md'),'README 需要指向 CHANGELOG.md 的链�
 assert(readme.includes(`![version](https://img.shields.io/badge/version-v${version}-blue)`),`README 顶部版本徽章要同步为 v${version}`);
 const badgeCheck=spawnSync('python3',['release_tools/sync_readme_version.py','--check'],{cwd:root,encoding:'utf8'});
 assert.strictEqual(badgeCheck.status,0,badgeCheck.stderr||'README 版本徽章检查失败');
+const licensePath=path.join(root,'LICENSE');
+assert(fs.existsSync(licensePath),'缺少 LICENSE');
+assert(fs.readFileSync(licensePath,'utf8').includes('GNU AFFERO GENERAL PUBLIC LICENSE'),'LICENSE 不是 AGPL-3.0 全文');
+assert(readme.includes('AGPL-3.0')&&readme.includes('LICENSE'),'README 需要说明 AGPL-3.0 许可证并链接 LICENSE');
 
 assert(readme.includes('[一键部署](#deploy)') && readme.includes('[更新日志](CHANGELOG.md)'),'README 顶部需要一行快捷导航');
 const sections=[...readme.matchAll(/^## (.+)$/gm)].map(m=>m[1]);
