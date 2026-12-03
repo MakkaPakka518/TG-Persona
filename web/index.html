@@ -2100,9 +2100,10 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 .tour-k{font-size:11px;color:var(--dim);letter-spacing:.02em}
 .tour-t{font-size:15px;font-weight:650;margin:3px 0 6px}
 .tour-d{font-size:12.5px;color:var(--dim);line-height:1.6}
-.tour-a{display:flex;align-items:center;gap:8px;margin-top:14px}
-.tour-a .grow{flex:1}
-.tour-a button{padding:6px 12px;font-size:12.5px;border-radius:9px}
+.tour-a{display:flex;align-items:center;gap:8px;margin-top:14px;flex-wrap:wrap}
+.tour-a .tour-dots{flex:1 1 100%}
+.tour-a .grow{display:none}
+.tour-a button{flex:1 1 0;min-width:0;min-height:38px;padding:6px 8px;font-size:12.5px;border-radius:9px;white-space:nowrap}
 .tour-dots{display:flex;gap:5px;align-items:center}
 .tour-dots i{width:5px;height:5px;border-radius:3px;background:var(--hair2);display:block}
 .tour-dots i.on{width:14px;background:var(--acc)}
@@ -4308,8 +4309,13 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       <div class="fold sub-fold" id="guideCard">
         <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg>使用引导</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
         <div class="fold-b">
-        <button class="ghost" onclick="restartTour()">重新认识</button>
-        <div class="hint">重新走一遍四步引导：底栏、今日执行、任务健康、日志。全程可以点「跳过」，结束后不再自动弹出。</div>
+        <div class="flex" style="gap:8px;flex-wrap:wrap">
+          <button class="ghost" type="button" onclick="restartTour()">重新认识</button>
+          <button class="ghost" type="button" onclick="restartTour('autos')">新功能</button>
+          <button class="ghost" type="button" onclick="restartTour('theme')">主题与底栏</button>
+          <button class="ghost" type="button" onclick="restartTour('notify')">更新通知</button>
+        </div>
+        <div class="hint">完整引导会带看总览、自动化、群组、关键词、主题色、组件、底部导航、更新通知和历史版本；也可以从「新功能」「主题与底栏」「更新通知」直接进入。只有走完最后一步点「知道了」才算完成；中途关闭、刷新或点「稍后再看」都不算完成，下次进入还会继续。</div>
         </div>
       </div>
       <div class="fold sub-fold" id="notificationCard">
@@ -4325,8 +4331,10 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <div class="uiv-row"><div class="uiv-copy"><b>成功时推送</b><small>单条成功即时提醒</small></div><button type="button" class="uiv-sw" id="sNok" role="switch" aria-checked="false" onclick="uivToggle(this)"></button></div>
             <div class="uiv-row"><div class="uiv-copy"><b>失败时推送</b><small>失败立即提醒，不受汇总影响</small></div><button type="button" class="uiv-sw" id="sNof" role="switch" aria-checked="false" onclick="uivToggle(this)"></button></div>
             <div class="uiv-row"><div class="uiv-copy"><b>每日汇总</b><small>成功只计数，到点汇总推一条</small></div><button type="button" class="uiv-sw" id="sDigest" role="switch" aria-checked="false" onclick="uivToggle(this)"></button></div>
-            <div class="uiv-row"><div class="uiv-copy"><b>更新推送</b><small>发现新版本推 Bark / TG，同一版本只推一次</small></div><button type="button" class="uiv-sw" id="sUpdPush" role="switch" aria-checked="false" onclick="uivToggle(this)"></button></div>
-            <div class="uiv-row"><div class="uiv-copy"><b>更新弹窗</b><small>进入面板时弹出未更新版本的日志</small></div><button type="button" class="uiv-sw" id="sUpdPopup" role="switch" aria-checked="false" onclick="uivToggle(this)"></button></div>
+            <div id="updateNotifySwitches">
+              <div class="uiv-row"><div class="uiv-copy"><b>更新推送</b><small>发现新版本推 Bark / TG，同一版本只推一次</small></div><button type="button" class="uiv-sw" id="sUpdPush" role="switch" aria-checked="false" onclick="uivToggle(this)"></button></div>
+              <div class="uiv-row"><div class="uiv-copy"><b>更新弹窗</b><small>进入面板时弹出未更新版本的日志</small></div><button type="button" class="uiv-sw" id="sUpdPopup" role="switch" aria-checked="false" onclick="uivToggle(this)"></button></div>
+            </div>
             <div class="uiv-row"><div class="uiv-copy"><b>静默时段</b><small>这段时间不推自动化通知</small></div><button type="button" class="uiv-sw" id="sQuiet" role="switch" aria-checked="false" onclick="uivToggle(this)"></button></div>
           </div>
           <div class="flex" style="margin-top:10px">
@@ -15294,19 +15302,78 @@ function kaHudSync(live){
   try{setInterval(tickCountdowns,1000);tickCountdowns()}catch(e){}
 
   /* ---------- 四步引导 ---------- */
-  var TOUR_KEY='tgp_tour_done_v1';
-  var tourIdx=0,tourSteps=[],holeEl=null,cardEl=null,tourRunning=false;
+  // 2.8.5 强制重看：使用新的完成标记，旧用户的 v1 标记不再生效。
+  var TOUR_KEY='tgp_tour_done_v2';
+  var tourIdx=0,tourSteps=[],holeEl=null,cardEl=null,tourRunning=false,tourReturnTab='overview';
 
+  function openSettingsCard(id){
+    var card=document.getElementById(id);
+    if(!card)return;
+    var mobile=window.matchMedia&&window.matchMedia('(max-width:759px)').matches;
+    if(mobile){
+      if(card.closest('#mSettingsDetailBody'))return;
+      var nodes=document.querySelectorAll('[data-mset-target]');
+      for(var n=0;n<nodes.length;n++){
+        var targets=String(nodes[n].getAttribute('data-mset-target')||'').split(',');
+        for(var t=0;t<targets.length;t++){
+          if(targets[t].trim()===id&&typeof openSettingsDetail==='function'){
+            openSettingsDetail(nodes[n]);
+            return;
+          }
+        }
+      }
+      return;
+    }
+    // 桌面端没有设置详情容器，直接展开卡片及所在折叠组即可。
+    var node=card;
+    while(node&&node!==document.body&&node.id!=='tab-settings'){
+      if(node.classList&&node.classList.contains('fold'))node.classList.add('open');
+      node=node.parentElement;
+    }
+    card.classList.add('open');
+  }
+  function prepareStep(step){
+    if(step.tab&&typeof activeTab!=='undefined'&&activeTab!==step.tab&&typeof goTab==='function')goTab(step.tab);
+    if(step.prepare)step.prepare();
+  }
+  function stepTarget(step){
+    var target=document.querySelector(step.sel);
+    if((!target||!target.getClientRects().length)&&step.fallback)target=document.querySelector(step.fallback);
+    return target;
+  }
   function steps(){
     return [
-      {sel:'#t-overview',pos:'top',title:'底栏六个页签',
+      {key:'overview',sel:'#t-overview',tab:'overview',pos:'top',title:'底栏六个页签',
        desc:'总览看全局，自动管任务，群组管监听范围，规则配关键词，日志查执行，设置调主题与账号。'},
-      {sel:'#dashTodaySub',pos:'bottom',title:'今日执行',
+      {key:'today',sel:'#dashTodaySub',tab:'overview',pos:'bottom',title:'今日执行',
        desc:'这一行是成功率和「较昨日」涨跌，下面是成功 / 失败 / 待确认 / 执行中四个数。'},
-      {sel:'#healthBadge',pos:'top',title:'任务健康',
+      {key:'health',sel:'#healthBadge',tab:'overview',pos:'top',title:'任务健康',
        desc:'有任务卡住会在这里亮起。点开能看失败历史，也能直接重试、确认成功或标记失败。'},
-      {sel:'#t-logs',pos:'top',title:'日志',
-       desc:'每条日志点开是一个竖向步骤条，失败链断在第几步一眼就能看到。'}
+      {key:'logs',sel:'#t-logs',tab:'overview',pos:'top',title:'日志',
+       desc:'每条日志点开是一个竖向步骤条，失败链断在第几步一眼就能看到。'},
+
+      {key:'autos',sel:'#autoCats',fallback:'#tab-autos',tab:'autos',pos:'bottom',title:'自动化分类',
+       desc:'签到、抢注、互动、保号、自定义都在这里。先选类型，再添加或查看对应任务。'},
+      {key:'groups',sel:'#groupListCard',tab:'groups',pos:'top',title:'监听群',
+       desc:'只有已监听群里的命中消息才会触发任务；可以搜索、筛选，也可以批量加入。'},
+      {key:'rules',sel:'#tab-rules .rules-head',tab:'rules',pos:'bottom',title:'关键词规则',
+       desc:'命中关键词后回复、执行任务或交给 AI。规则负责「说什么」，群组负责「在哪儿听」。'},
+
+      {key:'theme',sel:'#appearanceCard .theme-color-grid',tab:'settings',pos:'top',title:'主题色',
+       desc:'这里只换面板高亮色，深色 / 浅色模式仍由右上角日夜按钮控制；主题色会同步到所有设备。',
+       prepare:function(){openSettingsCard('appearanceCard');if(typeof setAppearanceTab==='function')setAppearanceTab('theme')}},
+      {key:'component',sel:'#appearanceCard .comp-grid',tab:'settings',pos:'top',title:'右上角组件',
+       desc:'组件决定日夜、账号、退出三件套的皮肤；像素、专注、手绘成套更换，选完立即生效。',
+       prepare:function(){openSettingsCard('appearanceCard');if(typeof setAppearanceTab==='function')setAppearanceTab('component')}},
+      {key:'dock',sel:'#appearanceCard .dock-grid',tab:'settings',pos:'bottom',title:'底部导航',
+       desc:'经典、悬浮、简约、浮岛四种底栏样式；手机上也能直接切换，当前样式会标出来。',
+       prepare:function(){openSettingsCard('appearanceCard');if(typeof setAppearanceTab==='function')setAppearanceTab('component')}},
+      {key:'notify',sel:'#updateNotifySwitches',tab:'settings',pos:'top',title:'更新通知',
+       desc:'「更新推送」管 Bark / TG 提醒，「更新弹窗」管进入面板时的日志弹窗；两者可以分别关闭，互不影响。',
+       prepare:function(){openSettingsCard('notificationCard')}},
+      {key:'update',sel:'#updHistory',tab:'settings',pos:'top',title:'更新与历史版本',
+       desc:'检查更新、立即更新和最近 10 个历史版本都在这里；历史版本只读，不提供回溯更新。',
+       prepare:function(){openSettingsCard('systemUpdateCard')}}
     ];
   }
   function teardown(){
@@ -15314,12 +15381,16 @@ function kaHudSync(live){
     holeEl=null;cardEl=null;tourRunning=false;
   }
   function finish(mark){
+    var back=tourReturnTab;
+    tourReturnTab='overview';
     teardown();
+    try{if(typeof closeSettingsDetail==='function')closeSettingsDetail()}catch(e){}
     if(mark){try{localStorage.setItem(TOUR_KEY,'1')}catch(e){}}
+    if(back&&typeof activeTab!=='undefined'&&activeTab!==back&&typeof goTab==='function')goTab(back);
   }
   function draw(i){
     var step=tourSteps[i];
-    var target=document.querySelector(step.sel);
+    var target=stepTarget(step);
     if(!target||!holeEl||!cardEl)return;
     var r=target.getBoundingClientRect();
     var pad=7;
@@ -15330,7 +15401,7 @@ function kaHudSync(live){
       '<div class="tour-t">'+esc(step.title)+'</div>'+
       '<div class="tour-d">'+esc(step.desc)+'</div>'+
       '<div class="tour-a"><span class="tour-dots">'+dots+'</span><span class="grow"></span>'+
-      '<button type="button" class="ghost tour-skip">跳过</button>'+
+      '<button type="button" class="ghost tour-skip">稍后再看</button>'+
       (i>0?'<button type="button" class="ghost tour-prev">上一步</button>':'')+
       '<button type="button" class="btn tour-next">'+(i===tourSteps.length-1?'知道了':'下一步')+'</button></div>';
     var cw=cardEl.offsetWidth,ch=cardEl.offsetHeight;
@@ -15339,14 +15410,15 @@ function kaHudSync(live){
     var top=(step.pos==='bottom')?(below+ch<window.innerHeight-12?below:Math.max(12,above))
                                   :(above>12?above:Math.min(below,window.innerHeight-ch-12));
     cardEl.style.left=left+'px';cardEl.style.top=Math.max(12,top)+'px';
-    cardEl.querySelector('.tour-skip').onclick=function(){finish(true)};
+    cardEl.querySelector('.tour-skip').onclick=function(){finish(false)};
     cardEl.querySelector('.tour-next').onclick=function(){tourGoto(i+1)};
     var prev=cardEl.querySelector('.tour-prev');
     if(prev)prev.onclick=function(){tourGoto(i-1)};
   }
   function place(i){
     var step=tourSteps[i];
-    var target=document.querySelector(step.sel);
+    try{prepareStep(step)}catch(e){}
+    var target=stepTarget(step);
     if(!target){tourGoto(i+1);return}
     if(!holeEl){holeEl=document.createElement('div');holeEl.className='tour-hole';document.body.appendChild(holeEl)}
     if(!cardEl){cardEl=document.createElement('div');cardEl.className='tour-card';document.body.appendChild(cardEl)}
@@ -15360,20 +15432,24 @@ function kaHudSync(live){
     if(i>=tourSteps.length){finish(true);return}
     tourIdx=i;place(i);
   }
-  window.startTour=function(){
+  window.startTour=function(startKey){
     try{
       teardown();
+      tourReturnTab=(typeof activeTab!=='undefined'&&activeTab)?activeTab:'overview';
       tourSteps=steps().filter(function(step){return !!document.querySelector(step.sel)});
       if(!tourSteps.length)return;
-      tourRunning=true;tourGoto(0);
+      var start=0;
+      if(startKey){for(var i=0;i<tourSteps.length;i++){if(tourSteps[i].key===startKey){start=i;break}}}
+      tourRunning=true;tourGoto(start);
     }catch(e){}
   };
-  window.restartTour=function(){
-    window.pcConfirm({title:'重新认识一遍？',desc:'会用四步引导再带你看一遍底栏、今日执行、任务健康和日志。随时可以点「跳过」。',okText:'开始'})
+  window.restartTour=function(startKey){
+    var topic=startKey==='autos'?'自动化到设置的新功能':startKey==='theme'?'主题、组件与底部导航':startKey==='notify'?'更新通知与更新中心':'完整功能';
+    window.pcConfirm({title:startKey?'从这一段开始？':'重新认识一遍？',desc:'会用「'+topic+'」引导带你看一遍，只有走到最后一步点「知道了」才算完成；中途关闭、刷新或点「稍后再看」下次还会继续。',okText:'开始'})
       .then(function(ok){
         if(!ok)return;
         try{localStorage.removeItem(TOUR_KEY)}catch(e){}
-        setTimeout(function(){window.startTour()},160);
+        setTimeout(function(){window.startTour(startKey)},160);
       });
   };
   window.maybeStartTour=function(){
@@ -15393,7 +15469,7 @@ function kaHudSync(live){
   }
   window.addEventListener('scroll',onTourScroll,{passive:true});
   window.addEventListener('resize',function(){if(tourRunning)place(tourIdx)});
-  window.addEventListener('keydown',function(e){if(tourRunning&&e.key==='Escape')finish(true)});
+  window.addEventListener('keydown',function(e){if(tourRunning&&e.key==='Escape')finish(false)});
 })();
 
 // 移动端设置详情在桌面断点或离页时恢复原位，避免节点留在隐藏容器

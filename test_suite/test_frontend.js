@@ -1976,7 +1976,15 @@ async function test(name,fn){
     assert(html.includes('@keyframes sklsh'));
     assert(html.includes('onclick="restartTour()"'));
     assert(html.includes('window.pcConfirm')&&html.includes('.tour-hole')&&html.includes('float-top'));
-    assert(html.includes('function tickCountdowns')&&html.includes('tgp_tour_done_v1'));
+    assert(html.includes('function prepareStep(step)')&&html.includes('goTab(step.tab)'),'引导每一步要先切到目标页签');
+    assert(html.includes("key:'autos'")&&html.includes("key:'theme'")&&html.includes("key:'notify'"),'引导要覆盖自动化、主题和更新通知');
+    assert(html.includes("split(',')")&&html.includes('openSettingsDetail(nodes[n])'),'多目标设置入口要能展开通知卡片');
+    assert(html.includes('.tour-a button{flex:1 1 0'),'引导底部按钮要等宽');
+    assert(html.includes('function tickCountdowns')&&html.includes('tgp_tour_done_v2'));
+    assert(!html.includes('tgp_tour_done_v1'),'2.8.5 必须让旧引导完成标记失效');
+    assert(html.includes("tour-skip').onclick=function(){finish(false)}"),'跳过不能标记引导完成');
+    assert(html.includes("e.key==='Escape')finish(false)"),'Esc 不能标记引导完成');
+    assert(html.includes("if(i>=tourSteps.length){finish(true);return}"),'只有最后一步才能标记完成');
     assert(html.includes('ctx.moveTo(cx,top)'));
     // uiverse 批次二：滑动分段 / 圆形勾选 / 胶囊提示 / 细进度 / 3D 统计卡
     assert(html.includes('.seg.segx .segx-hl{position:absolute'));
