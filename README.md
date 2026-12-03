@@ -207,6 +207,23 @@ sudo journalctl -u tg-persona -n 50 --no-pager
 > 服务器需能访问 api.github.com、raw.githubusercontent.com、codeload.github.com；检查 main 使用 GitHub API，受其访问限额约束。
 > 备份目录含 manifest 与原文件，恢复方法见下方补充说明。
 
+### 更新提示“独立更新监督器未就绪”
+
+2.4.0–2.4.6 的部分 systemd 部署会缺少更新助手依赖。先手动替换一次 `updater.py`，之后面板更新恢复正常：
+
+```bash
+cd /opt/tg-persona
+sudo cp updater.py updater.py.bak
+sudo curl -fsSL https://raw.githubusercontent.com/MakkaPakka518/TG-Persona/main/updater.py -o updater.py
+sudo systemctl restart tg-persona
+```
+
+Docker 版直接保留数据卷重建容器即可：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/MakkaPakka518/TG-Persona/main/docker/install.sh | sudo env TG_PERSONA_RECREATE=1 bash
+```
+
 ### 更新健康检查超时怎么办
 
 1.46.2 起默认等待 180 秒，并每 15 秒写一次等待进度；低配机器冷启动超过 57 秒不会再被误判。特别慢的机器可设 `TG_PERSONA_HEALTH_TIMEOUT=300`（30–900 秒）。

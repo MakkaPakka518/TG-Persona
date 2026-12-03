@@ -1021,6 +1021,9 @@ def _do_recovery(fd, txdir):
         _atomic_json(txdir / "plan.json", plan)
         _atomic_json(txdir / "environment.json", dict(os.environ))
         shutil.copy2(Path(__file__), txdir / "helper.py")
+        # helper.py 在事务目录里执行，sys.path[0] 是事务目录；只复制 updater.py
+        # 会让它 import diagnostics 失败，表现为“独立更新监督器未就绪”。
+        shutil.copy2(Path(__file__).with_name("diagnostics.py"), txdir / "diagnostics.py")
         for name in ("ready.json", "cancelled.json"):
             (txdir / name).unlink(missing_ok=True)
         _state(phase="recovery_handoff")
@@ -1107,6 +1110,10 @@ def _do_update(fd, force=False):
         _atomic_json(txdir / "plan.json", plan)
         _atomic_json(txdir / "environment.json", dict(os.environ))
         shutil.copy2(Path(__file__), txdir / "helper.py")
+        # helper.py 从 txdir 启动，sys.path[0] 是 txdir 而不是应用根目录；
+        # diagnostics 是本地模块，必须和 helper 一起复制，否则更新助手会在
+        # import 阶段直接退出，表现为“独立更新监督器未就绪”。
+        shutil.copy2(Path(__file__).with_name("diagnostics.py"), txdir / "diagnostics.py")
         _state(phase="handoff")
         _log("备份 manifest 位于 data/" + txdir.name + "/manifest.json")
         _launch_helper(txdir, plan)

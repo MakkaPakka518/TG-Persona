@@ -397,6 +397,7 @@ class UpdaterTest(unittest.TestCase):
         def handoff(txdir, plan):
             self.assert_old()  # no code/pip mutation in the parent
             self.assertEqual((txdir / "helper.py").read_bytes(), Path(u.__file__).read_bytes())
+            self.assertEqual((txdir / "diagnostics.py").read_bytes(), Path(u.diagnostics.__file__).read_bytes())
             self.assertEqual((txdir / "environment.json").stat().st_mode & 0o777, 0o600)
         fd = u._acquire_lock()
         u._state(running=True, ok=None)
