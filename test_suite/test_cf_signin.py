@@ -1669,3 +1669,28 @@ class CfAiSuggestionTests(unittest.TestCase):
         self.assertFalse(cf_signin.ai_suggestion_ok('steps', []))
         self.assertFalse(cf_signin.ai_suggestion_ok('run_at', '8:30'))
         self.assertFalse(cf_signin.ai_suggestion_ok('auto_sign', 'yes'))
+
+
+class FollowReturnWiringTests(unittest.TestCase):
+    """Issue #12：主程序必须把「回机器人」回调真正传给浏览器流程。"""
+
+    def setUp(self):
+        self.source = (Path(__file__).resolve().parents[1] / 'main.py').read_text(encoding='utf-8')
+
+    def test_run_browser_accepts_follow_return(self):
+        import inspect
+        self.assertIn('follow_return', inspect.signature(cf_signin.run_browser).parameters)
+
+    def test_cf_worker_wires_callback_into_run_browser(self):
+        start = self.source.index('async def _cf_run_worker')
+        end = self.source.index('\ndef ', start + 10)
+        block = self.source[start:end]
+        self.assertIn('async def follow_return(return_url)', block)
+        self.assertIn('cf_signin._follow_return_url(runtime.client, target, return_url, emit)', block)
+        self.assertIn('follow_return=follow_return', block)
+
+    def test_missing_callback_still_raises_actionable_error(self):
+        import asyncio
+        with self.assertRaises(RuntimeError) as cm:
+            asyncio.run(cf_signin._step_follow_return_url({}, None, '@bot', lambda *_: None))
+        self.assertIn('回调', str(cm.exception))

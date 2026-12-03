@@ -1,5 +1,6 @@
 """消息时序/延迟回归，只用假消息与假识别器，不读取真实验证码或连接 TG。"""
 import asyncio
+import time
 from datetime import datetime, timezone, timedelta
 from types import SimpleNamespace
 import unittest
@@ -350,6 +351,18 @@ class SigninFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.row(copied)['refresh_buttons'],0)
         for values in ({'command_delay':-1},{'button_delay':121},{'command_delay':float('nan')},{'refresh_buttons':2}):
             with self.subTest(values=values), self.assertRaises(HTTPException): await self.create(**values)
+
+    async def test_tail_task_gets_minimum_budget_instead_of_window_end_timeout(self):
+        # 窗口末尾才轮到执行时，旧逻辑只给剩余几秒，必然 unconfirmed；现在至少给 120 秒跑完
+        aid=await self.create(win_start='08:00',win_end='12:00')
+        async def slow(_):
+            await asyncio.sleep(0.05)
+            return True
+        self.b['run_signin']=slow
+        self.b['_signin_deadline']=lambda *args, **kwargs: time.time()+0.01
+        await self.b['_execute_auto'](aid,manual=False)
+        self.assertEqual(self.row(aid)['last_status'],'success')
+        self.assertEqual(self.row(aid)['last_at'],'2026-10-30')
 
 
 if __name__ == '__main__':

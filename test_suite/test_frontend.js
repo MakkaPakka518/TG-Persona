@@ -3186,6 +3186,14 @@ async function test(name,fn){
     const readme=fs.readFileSync(path.join(__dirname,'../README.md'),'utf8');
     assert(readme.includes('<img src="assets/logo.svg"'),'README 顶部要展示图标');
   });
+  await test('总览标题补上与自动化一致的 SVG 图标',async()=>{
+    const ov=html.slice(html.indexOf('id="tab-overview"'),html.indexOf('id="tab-autos"'));
+    const title=ov.match(/<h1>([\s\S]*?)<\/h1>/);
+    assert(title&&title[1].includes('<svg viewBox="0 0 24 24" aria-hidden="true">'),'总览标题要有 SVG 图标');
+    assert(title&&(title[1].match(/<rect /g)||[]).length===4,'总览图标应为 2×2 仪表盘');
+    assert(html.includes('.page-head h1 svg{'),'标题图标要复用主题描边样式');
+    assert(html.includes('.page-head h1{font-size:23px;font-weight:700;letter-spacing:-.3px;display:flex;align-items:center;gap:8px}'),'标题与图标要横排居中对齐');
+  });
   const declared=(fs.readFileSync(__filename,'utf8').match(/^\s*await test\(/gm)||[]).length;
   if(failures.length)throw new Error('前端回归失败 '+failures.length+' 项：'+failures.map(([n])=>n).join('；'));
   if(count!==declared)throw new Error('前端回归只执行了 '+count+' 项，文件里共 '+declared+' 项，有用例被静默跳过');

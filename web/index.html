@@ -143,7 +143,8 @@ section{display:none}
 section.act{display:block;animation:fade .28s cubic-bezier(.2,.7,.2,1)}
 @keyframes fade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 .page-head{margin:2px 2px 16px}
-.page-head h1{font-size:23px;font-weight:700;letter-spacing:-.3px}
+.page-head h1{font-size:23px;font-weight:700;letter-spacing:-.3px;display:flex;align-items:center;gap:8px}
+.page-head h1 svg{width:22px;height:22px;flex:0 0 auto;fill:none;stroke:var(--acc);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .page-head p{color:var(--sub);font-size:13px;margin-top:3px}
 h2{display:none}
 .sub{display:none}
@@ -968,6 +969,7 @@ label.custom-check input{width:20px;height:20px;flex:none}
   .card{padding:10px;border-radius:13px;margin-bottom:8px}.auto-card{padding:0;margin-bottom:7px}.ctl-div{margin-inline:-10px}
   .fold .fold-h{min-height:26px}.fold>.fold-b{margin-top:11px;padding-top:11px}.sub-fold{padding:10px;margin-bottom:8px;border-radius:10px}
   section>h2{font-size:20px;gap:8px;padding-left:10px;margin-bottom:2px}section>h2 svg{width:18px;height:18px}section>.sub{font-size:11.5px;margin-bottom:11px;padding-left:13px}
+  .page-head h1 svg{width:18px;height:18px}.page-head h1{gap:7px}
   .seg{gap:5px;padding-bottom:6px}.seg button{padding:6px 10px;font-size:12px}
   .auto-cats button{min-height:30px;padding:5px 9px}.log-more{min-height:30px;padding:5px 23px 5px 9px;font-size:11.5px}
   .group-filter button,#gBatchToggle,.group-row .group-btn{min-height:30px}
@@ -2429,7 +2431,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
   <section id="tab-overview" class="act">
     <div class="page-head page-head-with-bot">
       <div class="page-head-copy">
-        <h1>总览</h1>
+        <h1><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></svg>总览</h1>
         <p>账号状态、任务健康与今日执行</p>
       </div>
       <div class="ai-bot-avatar ai-bot-overview" id="overviewBotAvatar" data-ai-bot data-state="sleeping" role="img" aria-label="AI 水群形象：休眠">

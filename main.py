@@ -10594,6 +10594,11 @@ def _reset_auto_schedule(aid, clear_success=False):
     db.commit()
 
 
+# 签到窗口只约束「发起时间」：窗口末尾排队挤在一起时，已发起的任务仍要能跑完，
+# 否则 00:57 这类卡点会直接判 unconfirmed，第二天只能手动补签。
+SIGNIN_MIN_RUN_BUDGET = 120     # 已开跑的任务至少给 120 秒完成时间
+
+
 def _global_signin_window():
     return {"enabled": get_setting("signin_global_enabled", "0") == "1",
             "start": get_setting("signin_global_start", "00:05"),
@@ -10944,9 +10949,10 @@ async def _execute_auto_body(aid, manual=False, trigger_context=None):
                     ok = bool(await run_signin(a))
                 else:
                     remaining = _signin_deadline(a, now_local(), signin_slot) - time.time()
-                    if remaining <= 0:
-                        raise asyncio.TimeoutError("签到窗口已结束")
-                    ok = bool(await asyncio.wait_for(run_signin(a), timeout=remaining))
+                    # 窗口末尾才轮到执行时，不能只给几秒；已发起就按最小预算跑完，
+                    # 否则会在窗口边界被判「执行超过窗口」，只能第二天手动补签。
+                    ok = bool(await asyncio.wait_for(run_signin(a),
+                                                     timeout=max(remaining, SIGNIN_MIN_RUN_BUDGET)))
             elif a["type"] == "keepalive":
                 ok = bool(await run_keepalive(a, "手动" if manual else "定时"))
             elif a["type"] == "scheduled_register":
@@ -15983,6 +15989,12 @@ async def _cf_run_worker(target, target_id, dry, emit, runtime=None):
                         emit("刷新签名地址失败：%s" % type(error).__name__)
                         return ""
 
+                async def follow_return(return_url):
+                    """「回机器人」步骤：用当前登录账号给机器人发 /start 并等签到回执。"""
+                    if runtime.client is None:
+                        raise RuntimeError("Telegram 未登录，无法回机器人")
+                    return await cf_signin._follow_return_url(runtime.client, target, return_url, emit)
+
                 # 上次被服务端判「请求异常」的站，这轮必须先拿到 cf_clearance 才许点
                 prev = (_cf_last() or {}).get(target_id) or {}
                 if "请求异常" in str(prev.get("text") or ""):
@@ -15991,7 +16003,8 @@ async def _cf_run_worker(target, target_id, dry, emit, runtime=None):
                 result = await asyncio.wait_for(
                     cf_signin.run_browser(prepared["url"], target, proxy, emit,
                                            shot_dir=str(CF_SHOTS), state=job,
-                                           refresh_url=refresh_url),
+                                           refresh_url=refresh_url,
+                                           follow_return=follow_return),
                     timeout=CF_RUN_TIMEOUT)
     except asyncio.TimeoutError:
         phase = str(job.get("phase") or "未知")

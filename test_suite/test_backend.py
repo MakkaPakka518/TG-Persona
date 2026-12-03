@@ -101,6 +101,7 @@ def load_backend():
                         'CF_RETRY_GAP', 'CF_MAX_TRIES', 'CF_PREPARE_TIMEOUT', 'CF_RUN_TIMEOUT',
                         'CF_HARD_TIMEOUT', 'CF_QUEUE_WAIT', 'CF_QUEUE', 'CF_SHOT_RE',
                         '_AUTO_COLS', 'RETRY_BASE', 'GLOBAL_SETTING_KEYS', 'SETTING_KEYS', 'DEFAULTS', '_TZ_FALLBACK', '_failure_context', '_LOG_GROUPS',
+                        'SIGNIN_MIN_RUN_BUDGET',
                          'DEFAULT_SIGNIN_IMAGE_PROMPT', 'DEFAULT_AI_FLOCK_PROMPT', 'DEFAULT_REGISTRATION_AI_FLOCK_PROMPT',
                          '_FLOCK_SKILL_DEFAULTS', 'AI_FLOCK_CONTEXT_MESSAGES', 'AI_FLOCK_MESSAGE_CHARS',
                          'AI_FLOCK_CONTEXT_CHARS', 'AI_FLOCK_SKILL_CHARS', 'AI_FLOCK_MAX_TOKENS',
@@ -535,15 +536,15 @@ class BackendBase(unittest.IsolatedAsyncioTestCase):
         self.b['_signin_tick']()
         self.assertNotIn(aid, self.b['_auto_running'])
 
-    async def test_signin_window_timeout_is_failure_not_success(self):
+    async def test_signin_crossing_window_end_still_finishes_with_min_budget(self):
+        # 00:57 这类窗口末尾：旧逻辑按剩余秒数截断，直接判 unconfirmed；现在给最小预算跑完
         aid = await self.create(win_end='09:01')
         self.b['run_signin'] = AsyncMock(return_value=True)
         self.b['_signin_deadline'] = lambda *_: time.time()-1
         await self.execute(aid)
-        self.assertEqual(self.row(aid)['last_at'], '')
-        self.assertEqual(self.row(aid)['last_status'], 'unconfirmed')
-        self.b['run_signin'].assert_not_awaited()
-        self.assertEqual(self.b['conn'].execute("SELECT COUNT(*) FROM hits WHERE ok=0").fetchone()[0], 1)
+        self.assertEqual(self.row(aid)['last_status'], 'success')
+        self.assertEqual(self.row(aid)['last_at'], '2026-10-30')
+        self.b['run_signin'].assert_awaited_once()
 
     async def test_duplicate_update_and_running_conflict(self):
         aid = await self.create(type='keepalive', reply_text='hello', poll_interval=3600)
