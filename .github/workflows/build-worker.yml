@@ -1,0 +1,61 @@
+name: 手动生成 Cloudflare Worker 单文件
+
+# 只读生成：把 index.html 打包进 worker.js，并作为 artifact 提供下载。
+# 不在 workflow 里自动提交，避免碰 main 的分支保护；也不自动部署，部署仍由你在 CF 手动完成。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tg-persona-worker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 拉取仓库
+        uses: actions/checkout@v4
+
+      - name: 准备 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: 生成 worker.js
+        run: node website-source/build-worker.mjs
+
+      - name: 校验 ESM 语法
+        run: |
+          cp website-source/worker.js "$RUNNER_TEMP/worker-check.mjs"
+          node --check "$RUNNER_TEMP/worker-check.mjs"
+
+      - name: 对比仓库内版本
+        run: |
+          if git diff --quiet -- website-source/worker.js; then
+            echo "仓库内 worker.js 已是当前 index.html 生成的最新版本。"
+          else
+            echo "::warning::仓库内 worker.js 与 index.html 生成结果不一致，请下载 artifact 后提交替换。"
+            git diff --stat -- website-source/worker.js
+          fi
+
+      - name: 上传 worker.js
+        uses: actions/upload-artifact@v4
+        with:
+          name: tg-persona-worker
+          path: website-source/worker.js
+          if-no-files-found: error
+
+      - name: 写入运行摘要
+        run: |
+          {
+            echo "### Cloudflare Worker 生成完成"
+            echo
+            echo "- 版本：$(cat VERSION)"
+            echo "- 文件：\`website-source/worker.js\`"
+            echo "- 下载：本页底部 Artifacts → \`tg-persona-worker\`"
+            echo "- 部署：Cloudflare Dashboard 新建 Worker，整段替换 Hello World 后 Deploy"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -32,7 +32,17 @@
 
 3. 打开 Worker 域名即可。`/` 返回官网 HTML，`/VERSION` 返回当前版本号，页面里的动态版本徽章会自动读取。
 
-`worker.js` 已经把 HTML 内嵌在文件里，部署时不需要再上传其他静态资源；但每次改动 `index.html` 后都要重新执行 `node build-worker.mjs`，否则 Worker 里仍是旧页面。也支持挂到 `/site/` 这类子路径，页面会通过 `./VERSION` 回退读取子路径下的版本号。
+`worker.js` 已经把 HTML 内嵌在文件里，部署时不需要再上传其他静态资源；但每次改动 `index.html` 后都要重新生成，否则 Worker 里仍是旧页面。也支持挂到 `/site/` 这类子路径，页面会通过 `./VERSION` 回退读取子路径下的版本号。
+
+### 用 GitHub Actions 生成
+
+不想在本地装 Node 时，可以直接在仓库里手动跑：
+
+1. GitHub → Actions → 左侧「手动生成 Cloudflare Worker 单文件」→ Run workflow。
+2. 运行完成后，在本页底部 Artifacts 下载 `tg-persona-worker.zip`，解压得到 `worker.js`。
+3. 把 `worker.js` 整段粘贴到 Cloudflare Worker，Deploy 即可。
+
+这个 workflow 只读仓库，不会自动提交 `worker.js`，也不会自动部署到 Cloudflare；如果希望仓库里的 `worker.js` 也同步更新，下载后替换并提交即可。运行摘要里也会直接给出下载和部署入口。
 
 ## 方式二：VPS / 任意静态站点
 
