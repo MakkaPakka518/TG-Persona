@@ -78,3 +78,11 @@
   .svc-actions .ghost{flex:1 1 auto}
   .svc-inline .btn{width:100%}
 }
+
+/* 从面板安装宿主 Agent */
+.svc-install-box{margin:12px 0;padding:12px;border:1px solid var(--hair);border-radius:12px;background:var(--panel)}
+.svc-install-label{display:block;margin-bottom:6px;font-size:12px;font-weight:600;color:var(--sub)}
+.svc-install-box .hint{margin:8px 0 0}
+.svc-resource{display:flex;gap:6px 16px;flex-wrap:wrap;margin-top:9px;padding-top:9px;border-top:1px dashed var(--hair);font-size:10.5px;line-height:1.55;color:var(--dim)}
+.svc-resource b{color:var(--sub);font-weight:650}
+.svc-install-box .svc-output{margin-top:9px;max-height:220px}

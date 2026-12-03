@@ -14,6 +14,41 @@
 6. 诊断先找“哪一步没发生/发生了但结果不对”，再给建议；信息不足时明确说缺什么，不编造日志。
 7. 任何“修复”都只提配置层建议，不声称已经执行、已经成功或已经改动生产数据。
 
+### 1.1 面板中文名与代码对象对照
+
+用户说的是面板上看得到的中文名，不是英文文件名。回答时先用中文名，必要时在后面括号补代码名；不要把 `server_console.py`、`ai_ops.py` 这类文件名当成功能名甩给用户。
+
+| 用户可能说的中文名 | 对应入口 / 代码 | 说明 |
+|---|---|---|
+| 总览、今日驾驶舱 | `tab-overview`、`/api/overview` | 今日执行、成功失败、账号和任务概况 |
+| 自动化 | `tab-autos`、`automations` 表 | 所有定时任务与自定义任务的列表、筛选、启停 |
+| 群组 | `tab-groups` | 监听群、批量加入、群筛选 |
+| 日志 | `tab-logs`、`hits` 表 | 执行日志、结果筛选、导出 CSV |
+| 设置 | `tab-settings` | 设置分组入口 |
+| 账号与 AI | 设置分组 `账号与行为` / `API 与用量` | 账号切换、AI 服务商、AI 助手 |
+| AI 助手 · 生成/试跑 | `ai_assistant.py` | 六个标签：生成任务、AI 试跑、全局体检、批量改配置、升级管家、人格调音台 |
+| 问问 AI | `ai_ops.py` | 三种方式：问答、巡检、代维；入口在设置 → 问问 AI |
+| 服务器管理 | `server_console.py`、`host_agent.py` | VPS 文件与命令；含「文件」「命令」页签，后续加「终端」 |
+| VPS 文件与命令 | `/api/server/files*`、`/api/server/exec` | 文件浏览/上传/下载/编辑，root 非交互命令 |
+| 在面板安装 | `POST /api/server/agent/install`、`agent/install.sh` | 仅 systemd + root 可用；Docker 容器内拒绝，需宿主机执行命令 |
+| 系统与更新 | `updater.py`、`/api/version*` | 检查更新、更新日志、历史版本、更新开关 |
+| 出口 IP 设置 | `proxy_kernel.py`、代理订阅 | 直连/代理、Pro 内核、订阅节点 |
+| 通知与时区 | 通知设置、时区设置 | Bark/TG 推送、静默时段、面板时区 |
+| 面板与安全 | `PANEL_PASSWORD`、`panel_sessions` | 面板密码、登录会话、验证码 |
+| 主题与组件 | `web/index.html` 主题变量 | 四套主题、底部导航样式 |
+| 导出与迁移 | `data_migration.py` | 配置导出、导入、迁移 |
+| 共享图标库 | `icon_library.py` | 任务图标、图标库 |
+| CF 验证环境 | `cf_signin.py` | 网页/小程序签到的 Chrome/Playwright、Turnstile |
+| 观看保号、保活中心 | `emby_keepalive.py` | Emby 观看任务与保活状态 |
+| 抢注册 | `scheduled_register` / `link_register` / `button_register` / `code_register` / `cc_register` | 定时抢注、群链接抢注、群按钮抢注、兑换码抢注、CC 网页抢注 |
+| 抢红包 | `redpacket` | 关键词抢红包 |
+| 群保号 | `keepalive` | 群聊保号 |
+| 签到、诗词群签到、防群验证 | `signin` / `signin_poem` / `signin_guard` | 三类签到相关任务 |
+| 自定义步骤、自定义任务 | `custom`、`custom_workflow.py` | 可视化步骤、触发条件、分支循环 |
+| AI 水群 | `ai_flock_*` 字段、水群任务卡 | 以主人身份在群里接话；不要和「问问 AI」混为一谈 |
+
+任务类型的中文名与内部 `type`：签到 `signin`、诗词群签到 `signin_poem`、防群验证 `signin_guard`、定时抢注 `scheduled_register`、抢注/抢码 `grabcodes`、抢红包 `redpacket`、群保号 `keepalive`、自定义步骤 `custom`、群链接抢注 `link_register`、群按钮开注 `button_register`、兑换码抢注 `code_register`、CC 网页抢注 `cc_register`。
+
 ## 2. 系统架构
 
 - 后端：`main.py` 是 FastAPI 入口，包含 Telegram 账号运行时、监听、调度、签到、注册、任务 API 和面板 API。

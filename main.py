@@ -1350,6 +1350,42 @@ def proxy_url(node):
     return "%s://%s%s:%d" % (node["type"], auth, node["host"], int(node["port"]))
 
 
+def ai_egress_choice():
+    return (get_setting("proxy_ai_node", "") or "").strip()
+
+
+def ai_egress_node():
+    """AI API 专用出口：空/direct=本机；follow=当前出口；否则指定节点。
+
+    显式指定但节点已失效时直接报错，不能悄悄回落到本机 IP，否则 NAS/受限网络
+    会以为已经走 AI 出口，实际请求仍从没有 AI 覆盖的 IP 发出。
+    """
+    choice = ai_egress_choice()
+    if not choice or choice == "direct":
+        return None
+    if choice == "follow":
+        return proxy_active_node()
+    node = proxy_node_by_id(choice)
+    if not node:
+        raise ValueError("AI 出口 IP 节点已失效，请到「API 与用量 → AI 出口 IP」重新选择")
+    return node
+
+
+def ai_egress_url():
+    node = ai_egress_node()
+    return proxy_url(node) if node else ""
+
+
+def ai_egress_label():
+    choice = ai_egress_choice()
+    if not choice or choice == "direct":
+        return "本机直连（VPS 出口）"
+    if choice == "follow":
+        return "跟随当前出口 · " + proxy_label()
+    node = proxy_node_by_id(choice)
+    return ("指定节点 · " + proxy_node_label(node)) if node else "节点已失效，请重新选择"
+
+
 # 观看保号只把「Emby 的 httpx 请求」交给自己选的出口；Telegram 仍用当前出口。
 emby_keepalive.set_proxy_resolver(emby_watch_proxy)
 
@@ -1933,7 +1969,9 @@ async def _call_ai_request(cfg, content, max_tokens=512, assistant_mode=False, f
         cfg["_trace"].update(stage="generating", provider_id=cfg.get("id", ""), provider=cfg.get("note", ""),
                               model=cfg["model"], reasoning_effort=reasoning_params.get("reasoning_effort", "default"),
                               max_tokens=max_tokens, input_chars=len(json.dumps(content, ensure_ascii=False)))
-    async with httpx.AsyncClient(timeout=90 if assistant_mode or thinking or feature == "summary" else 30, follow_redirects=False) as client:
+    proxy = ai_egress_url()
+    async with httpx.AsyncClient(timeout=90 if assistant_mode or thinking or feature == "summary" else 30,
+                                 follow_redirects=False, proxy=proxy or None) as client:
         # 单条线路只请求一次，由调用方在所选 API 池内切换备用。
         headers = {"Authorization": "Bearer " + cfg["key"], **_ai_client_headers(cfg)}
         response = await client.post(endpoint, headers=headers, json=payload)
@@ -17371,7 +17409,8 @@ def _proxy_payload():
     return {"nodes": nodes, "active": proxy_active_id(), "active_label": proxy_label(),
             "local_label": "本机 IP（VPS 直连）",
             "per_account": proxy_per_account_on(), "accounts": _proxy_account_rows(),
-            "pro_nodes": pro, "emby_node": emby_choice, "emby_label": proxy_choice_label(emby_choice)}
+            "pro_nodes": pro, "emby_node": emby_choice, "emby_label": proxy_choice_label(emby_choice),
+            "ai_node": ai_egress_choice(), "ai_label": ai_egress_label()}
 
 
 @app.get("/api/proxy")
@@ -17423,14 +17462,15 @@ async def save_proxy_nodes(body: dict):
     active = proxy_active_id()
     if active and active not in seen:
         set_setting("proxy_active", "")
-    emby = (get_setting("proxy_emby_node", "") or "").strip()
-    if emby not in ("", "direct", "follow"):
-        # 保存基础节点时别误清仍然存在的 Pro 选择。
-        if emby.startswith("pro:"):
-            if not any(n["id"] == emby[4:] for n in proxy_pro_nodes()):
-                set_setting("proxy_emby_node", "")
-        elif emby not in seen:
-            set_setting("proxy_emby_node", "")
+    for key in ("proxy_emby_node", "proxy_ai_node"):
+        choice = (get_setting(key, "") or "").strip()
+        if choice not in ("", "direct", "follow"):
+            # 保存基础节点时别误清仍然存在的 Pro 选择。
+            if choice.startswith("pro:"):
+                if not any(n["id"] == choice[4:] for n in proxy_pro_nodes()):
+                    set_setting(key, "")
+            elif choice not in seen:
+                set_setting(key, "")
     return {"ok": True, "nodes": len(nodes), "active": proxy_active_id()}
 
 
@@ -17466,6 +17506,21 @@ async def set_proxy_emby(body: dict):
         set_setting("proxy_emby_node", target)
     return {"ok": True, "emby_node": (get_setting("proxy_emby_node", "") or "").strip(),
             "emby_label": proxy_choice_label(get_setting("proxy_emby_node", ""))}
+
+
+@app.post("/api/proxy/ai")
+async def set_proxy_ai(body: dict):
+    """AI API 专用出口：只影响 AI 请求，不影响 Telegram / Emby / 签到浏览器。"""
+    target = str((body or {}).get("node") or "").strip()
+    if target in ("", "direct"):
+        set_setting("proxy_ai_node", "")
+    elif target == "follow":
+        set_setting("proxy_ai_node", "follow")
+    else:
+        if not proxy_node_by_id(target):
+            raise HTTPException(404, "AI 出口节点不存在或内核未运行")
+        set_setting("proxy_ai_node", target)
+    return {"ok": True, "ai_node": ai_egress_choice(), "ai_label": ai_egress_label()}
 
 
 @app.post("/api/proxy/test")
@@ -17638,9 +17693,10 @@ async def save_proxy_pro_nodes(body: dict):
     active = proxy_active_id()
     if active.startswith("pro:") and active[4:] not in seen:
         set_setting("proxy_active", "")
-    emby = (get_setting("proxy_emby_node", "") or "").strip()
-    if emby.startswith("pro:") and emby[4:] not in seen:
-        set_setting("proxy_emby_node", "")
+    for key in ("proxy_emby_node", "proxy_ai_node"):
+        choice = (get_setting(key, "") or "").strip()
+        if choice.startswith("pro:") and choice[4:] not in seen:
+            set_setting(key, "")
     try:
         proxy_pro_apply()
     except Exception as error:
@@ -19253,9 +19309,19 @@ class _PinnedNetworkBackend:
         return await self.backend.sleep(seconds)
 
 
-async def _fetch_models_pinned(endpoint, key, address):
+async def _fetch_models_pinned(endpoint, key, address, proxy=""):
     import httpcore
     from urllib.parse import urlsplit
+    if proxy:
+        if httpx is None:
+            raise RuntimeError("服务器未安装 httpx，请重新安装项目依赖")
+        async with httpx.AsyncClient(timeout=20, follow_redirects=False, proxy=proxy) as client:
+            response = await client.get(endpoint, headers={"Authorization": "Bearer " + key})
+            if response.status_code >= 400:
+                raise RuntimeError("模型列表请求失败（HTTP %s）" % response.status_code)
+            if len(response.content) > 1024 * 1024:
+                raise RuntimeError("模型列表响应超过 1MiB")
+            return response.content
     parsed = urlsplit(endpoint)
     target = parsed.path or "/"
     if parsed.query:
@@ -19308,7 +19374,9 @@ async def discover_ai_models(body: AIModelsInput):
     except ValueError as error:
         raise HTTPException(400, str(error)) from None
     try:
-        raw = await _fetch_models_pinned(endpoint, key, address)
+        model_proxy = ai_egress_url()
+        raw = await (_fetch_models_pinned(endpoint, key, address, model_proxy) if model_proxy
+                     else _fetch_models_pinned(endpoint, key, address))
         data = json.loads(raw)
         rows = data.get("data") if isinstance(data, dict) else None
         if not isinstance(rows, list):

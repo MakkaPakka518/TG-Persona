@@ -4536,7 +4536,20 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         <div id="serverMissing" class="hidden">
           <div class="svc-missing">
             <b id="serverMissingTitle">尚未检测到宿主 Agent</b>
-            <p>Docker 部署需要在宿主机安装一次 Agent；systemd 部署由 install.sh 自动安装。</p>
+            <p>systemd + root 部署可以直接在面板安装或修复；Docker 容器内不能提权，仍需在宿主机执行下面的命令。</p>
+            <div class="svc-install-box">
+              <label for="serverInstallPw" class="svc-install-label">面板密码</label>
+              <div class="svc-inline">
+                <input id="serverInstallPw" type="password" autocomplete="current-password" placeholder="安装前再次验证面板密码" onkeydown="if(event.key==='Enter')serverInstallAgent()">
+                <button class="btn" type="button" id="serverInstallBtn" onclick="serverInstallAgent()">在面板安装</button>
+              </div>
+              <div class="hint" id="serverInstallState">只在 systemd + root 的宿主机部署可用；安装会创建 `/opt/tg-persona-agent` 和 `tg-persona-agent.service`。</div>
+              <div class="svc-resource">
+                <span><b>磁盘</b>约 35 MB（Agent venv 与依赖，安装临时下载另需约 20 MB）</span>
+                <span><b>内存</b>常驻约 50 MB；每开一个终端会话再增加约 3–8 MB</span>
+              </div>
+              <pre class="svc-output hidden" id="serverInstallOutput"></pre>
+            </div>
             <div class="svc-cmdbox"><code id="serverInstallHint"></code><button class="ghost" type="button" onclick="serverCopyInstall()">复制</button></div>
             <div class="hint" id="serverAgentError"></div>
             <div class="flex" style="margin-top:10px"><button class="ghost" type="button" onclick="loadServerConsole(true)">重新检测</button></div>
@@ -4667,6 +4680,15 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
     <div class="card fold" id="apiHubCard">
       <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M12 3a4 4 0 0 0-4 4v1a4 4 0 0 0-3 6v1a4 4 0 0 0 4 4h6a4 4 0 0 0 4-4v-1a4 4 0 0 0-3-6V7a4 4 0 0 0-4-4zM9 12h6M12 9v6"/></svg>API 与用量</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
+      <div class="fold sub-fold" id="aiProxyFold">
+        <h3 class="fold-h" onclick="foldToggle(this);loadProxy()"><span class="lbl"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.4 4 5.6 4 9s-1.4 6.6-4 9c-2.6-2.4-4-5.6-4-9s1.4-6.6 4-9"/></svg>AI 出口 IP</span><span class="cnt" id="aiProxyBadge">本机直连</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+        <div class="fold-b">
+          <div class="hint">所有 AI API 请求都走这里：AI 水群、问问 AI、AI 助手、签到识别、学习和画像。NAS 或当前 VPS 出口不被 AI 服务接受时，给 AI 单独选一个可用节点；Telegram、Emby 和签到浏览器不受影响。</div>
+          <label for="aiProxyNode">AI 请求出口</label>
+          <select id="aiProxyNode" onchange="saveAIProxy(this.value)"></select>
+          <div class="hint" id="aiProxyHint">默认本机直连（沿用升级前行为）。选「跟随当前出口」会跟上面的全局出口；指定节点则只给 AI 请求使用。</div>
+        </div>
+      </div>
       <div class="fold sub-fold" id="foldAiProviders">
         <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M12 3a4 4 0 0 0-4 4v1a4 4 0 0 0-3 6v1a4 4 0 0 0 4 4h6a4 4 0 0 0 4-4v-1a4 4 0 0 0-3-6V7a4 4 0 0 0-4-4zM9 12h6M12 9v6"/></svg>AI API</span><span class="cnt" id="aiProvidersCount">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
         <div class="fold-b">
@@ -6580,7 +6602,7 @@ function openSettingsDetail(btn){
   if(ids.includes('proxyCard')){loadProxy();loadProxyPro();loadProxySubs()}
   if(ids.includes('cfEnvCard'))loadCfEnv();
   if(ids.includes('acctHubCard'))loadAccounts();
-  if(ids.includes('apiHubCard'))loadAIProviders();
+  if(ids.includes('apiHubCard')){loadAIProviders();loadProxy()}
   if(ids.includes('appearanceCard')){renderThemeColor();renderComponentChoice()}
   if(ids.includes('systemUpdateCard')){loadUpd(false);loadDockerRepair()}
   if(ids.includes('serverConsoleCard')&&typeof loadServerConsole==='function')loadServerConsole();
@@ -13545,6 +13567,41 @@ function embyProxyOptions(d){
   for(const n of (d.pro_nodes||[]))opts.push({id:n.id,label:'指定节点 · '+n.name+' · 127.0.0.1:'+n.port});
   return opts;
 }
+function aiProxyOptions(d){
+  const opts=[{id:'',label:'本机直连（VPS 出口）'},{id:'follow',label:'跟随当前出口 · '+(d.active_label||'本机 IP')}];
+  for(const n of (d.nodes||[]))opts.push({id:n.id,label:'指定节点 · '+(n.name||n.host)+' · '+n.host+':'+n.port});
+  for(const n of (d.pro_nodes||[]))opts.push({id:n.id,label:'指定节点 · '+n.name+' · 127.0.0.1:'+n.port});
+  return opts;
+}
+function renderAIProxy(d){
+  d=d||{};
+  const sel=$('#aiProxyNode'); if(!sel)return;
+  const opts=aiProxyOptions(d),current=String(d.ai_node||'');
+  sel.replaceChildren();
+  for(const o of opts){const el=document.createElement('option');el.value=o.id;el.textContent=o.label;sel.appendChild(el)}
+  if(current&&!opts.some(o=>o.id===current)){
+    const el=document.createElement('option');el.value=current;el.textContent='原选择已失效，请重新选择';sel.appendChild(el);
+  }
+  sel.value=current;
+  const picked=opts.find(o=>o.id===current);
+  let badge='本机直连';
+  if(current==='follow')badge='跟随当前出口';
+  else if(current&&picked){const n=(d.nodes||[]).find(x=>x.id===current)||(d.pro_nodes||[]).find(x=>x.id===current);badge=(n&&n.name)||'指定节点'}
+  else if(current)badge='已失效';
+  if(badge.length>10)badge=badge.slice(0,10)+'…';
+  const b=$('#aiProxyBadge'); if(b)b.textContent=badge;
+  const hint=$('#aiProxyHint');
+  if(hint)hint.textContent=current==='follow'
+    ?'AI 请求跟随当前出口。当前出口不支持 AI 时，请改选一个明确可用的节点。'
+    :(current?'AI 请求固定走这个节点；Telegram、Emby 和签到浏览器仍走各自出口。':'默认本机直连，沿用升级前行为；NAS 出口不被 AI 接受时在这里单独选节点。');
+}
+async function saveAIProxy(value){
+  try{
+    const d=await api('/api/proxy/ai',{method:'POST',body:JSON.stringify({node:value||''})});
+    renderAIProxy(Object.assign({},proxyPayload||{},d));
+    toast('AI 出口已改为 '+(d.ai_label||'本机直连'));
+  }catch(e){toast(e&&e.message?e.message:'保存失败',1)}
+}
 function renderEmbyProxy(d){
   d=d||{};
   const sel=$('#embyProxyNode'); if(!sel)return;
@@ -13578,7 +13635,7 @@ async function saveEmbyProxy(value){
 async function savePerAccount(enabled,list){
   try{
     const d=await api('/api/proxy/per_account',{method:'POST',body:JSON.stringify({enabled:!!enabled,accounts:list||[]})});
-    renderPerAccount(d); renderEmbyProxy(d); proxyNodes=d.nodes||[]; proxyActiveId=d.active||'';settingsProxyData=d;if(typeof updateSettingsHub==='function')updateSettingsHub();
+    renderPerAccount(d); renderEmbyProxy(d); renderAIProxy(d); proxyNodes=d.nodes||[]; proxyActiveId=d.active||'';settingsProxyData=d;if(typeof updateSettingsHub==='function')updateSettingsHub();
     toast(enabled?'已开启：账号按分配走各自出口':'已关闭：全部账号跟随全局出口');
   }catch(e){toast(e&&e.message?e.message:'保存失败',1)}
 }
@@ -13597,6 +13654,7 @@ async function loadProxy(){
     proxyNodes=d.nodes||[]; proxyActiveId=d.active||'';
     renderPerAccount(d);
     renderEmbyProxy(d);
+    renderAIProxy(d);
     $('#pxyNow').textContent=d.active_label||'本机 IP（VPS 直连）';
     box.replaceChildren();
     const mk=(id,name,addr,type)=>{

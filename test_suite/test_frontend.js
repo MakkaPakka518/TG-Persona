@@ -3235,6 +3235,25 @@ async function test(name,fn){
     assert(main.includes('"src": "/icon-180.png"')&&main.includes('"src": "/icon-192.png"')&&main.includes('"src": "/icon-512.png"'),'manifest 要列出 180/192/512 图标');
     assert(main.includes('"id": "/"'),'manifest 要有稳定 id');
   });
+  await test('服务器管理支持面板安装宿主 Agent 并标明资源占用',async()=>{
+    const consolePy=fs.readFileSync(path.join(__dirname,'../server_console.py'),'utf8');
+    const serverJs=fs.readFileSync(path.join(__dirname,'../web/static/server.js'),'utf8');
+    assert(html.includes('id="serverInstallPw"')&&html.includes('serverInstallAgent()'),'缺失 Agent 时要有密码输入和面板安装按钮');
+    assert(html.includes('约 35 MB')&&html.includes('常驻约 50 MB')&&html.includes('3–8 MB'),'要写明磁盘、常驻内存和终端会话增量');
+    assert(serverJs.includes("'/api/server/agent/install'"),'面板安装要调专用接口');
+    assert(consolePy.includes('@router.post("/agent/install")'),'后端要有 Agent 安装接口');
+    assert(consolePy.includes('Path("/.dockerenv")')&&consolePy.includes('os.geteuid() != 0'),'Docker 和非 root 必须拒绝面板安装');
+    assert(fs.existsSync(path.join(__dirname,'../agent/install.sh')),'仓库要带宿主 Agent 安装脚本');
+  });
+  await test('API 与用量支持独立 AI 出口 IP',async()=>{
+    assert(html.includes('id="aiProxyNode"')&&html.includes('saveAIProxy('),'API 与用量要有 AI 出口选择器');
+    assert(html.includes('AI 水群、问问 AI')&&html.includes('NAS'),'说明要覆盖 NAS 和所有 AI 场景');
+    assert(html.includes("'/api/proxy/ai'"),'AI 出口保存要调专用接口');
+    const main=fs.readFileSync(path.join(__dirname,'../main.py'),'utf8');
+    assert(main.includes('@app.post("/api/proxy/ai")')&&main.includes('def ai_egress_url()'),'后端要有 AI 出口设置与解析');
+    assert(main.includes('proxy=proxy or None'),'AI API 请求必须使用独立出口');
+    assert(main.includes('model_proxy = ai_egress_url()')&&main.includes('_fetch_models_pinned(endpoint, key, address, model_proxy)'),'模型发现也要走 AI 出口');
+  });
   await test('规则和任务支持 JSON 模板导出与导入',async()=>{
     const main=fs.readFileSync(path.join(__dirname,'../main.py'),'utf8');
     assert(html.includes('id="templateFile"'),'自动化页要有模板文件选择器');

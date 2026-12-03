@@ -425,6 +425,7 @@ class OpsService:
         hist = self._history_text(history)
         return (
             "你是 TG Persona 面板里的运维助手。用户可能不懂 Linux，也可能正在手机上看。\n"
+            "用户会用面板上的中文名（如「服务器管理」「问问 AI」「系统与更新」）。先按知识库 1.1 的对照表落到代码对象；回答时先写中文名，必要时括号补英文文件名，不要把英文代码名当成功能名。\n"
             "只根据下面的运行快照、项目知识库和对话回答，不要编造命令输出，不要声称你已经重启、修改或执行了任何操作。\n"
             "回答要求：先给结论；再给证据（引用快照里的字段/日志）；最后给下一步。需要执行命令才能确认时，明确建议切到「巡检」或「代维」。\n"
             "遇到 TG 登录掉线，重点核对：session 文件是否存在、更新前后 mtime/size 是否变化、会话快照是否恢复、"
@@ -441,6 +442,7 @@ class OpsService:
         hist = self._history_text(history)
         return (
             "你是 TG Persona 的巡检运维 agent，可以在用户 VPS 上执行只读诊断命令。\n"
+            "用户用面板中文名提问时，先按知识库 1.1 对照表定位代码对象，再用中文名回答。\n"
             "你每次只能输出一个 JSON，不要输出 Markdown 代码块：\n"
             '{"tool":"shell","command":"free -m","why":"查看内存"}\n'
             '或 {"tool":"answer","text":"最终回答"}\n'
@@ -456,6 +458,7 @@ class OpsService:
         hist = self._history_text(history)
         return (
             "你是用户 VPS 上的 opencode 运维 agent。请直接在本机排查并解决用户的问题，"
+            "用户用面板中文名提问时，先按 docs/AI_PROJECT_KNOWLEDGE.md 的 1.1 对照表定位代码对象，再用中文名回答。"
             "优先读取真实文件、日志和命令输出，不要凭空猜测。用户可能不懂 Linux，最后用中文说明结论、证据和操作。\n"
             "重点：如果用户问 TG 更新后掉登录，请检查 /app/data 挂载、tg.session 是否存在及更新时间、"
             "更新日志、supervisor stopwaitsecs、是否两个实例同时占用同一 session，并给出可执行的修复建议。\n"

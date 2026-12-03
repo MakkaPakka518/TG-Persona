@@ -431,6 +431,37 @@
     }
   }
 
+  async function installAgent() {
+    const input = el('serverInstallPw');
+    const button = el('serverInstallBtn');
+    const state = el('serverInstallState');
+    const output = el('serverInstallOutput');
+    const password = input ? input.value : '';
+    if (!password) { toastSafe('请输入面板密码', true); return; }
+    if (button) { button.disabled = true; button.textContent = '安装中…'; }
+    if (state) state.textContent = '正在安装宿主 Agent，通常需要几十秒…';
+    if (output) { output.classList.remove('hidden'); output.className = 'svc-output'; output.textContent = '安装中…'; }
+    try {
+      const data = await request('/api/server/agent/install', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: password })
+      });
+      if (input) input.value = '';
+      if (output) output.textContent = data.output || '安装完成';
+      if (state) state.textContent = '安装完成，正在重新检测…';
+      toastSafe('宿主 Agent 安装完成');
+      S.loaded = false;
+      await loadServerConsole(true);
+    } catch (error) {
+      const message = error.message || '安装失败';
+      if (output) { output.className = 'svc-output err'; output.textContent = message; }
+      if (state) state.textContent = '安装失败：' + message;
+      toastSafe(message, true);
+    } finally {
+      if (button) { button.disabled = false; button.textContent = '在面板安装'; }
+    }
+  }
+
   function copyInstall() {
     const node = el('serverInstallHint');
     const text = node ? node.textContent : '';
@@ -459,6 +490,7 @@
   window.serverSetTab = setTab;
   window.serverQuick = quickCommand;
   window.serverRunCommand = runCommand;
+  window.serverInstallAgent = installAgent;
   window.serverCopyInstall = copyInstall;
   window.serverRefresh = function () { return loadPath(S.path); };
 })();

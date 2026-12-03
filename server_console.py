@@ -55,6 +55,10 @@ class ExecBody(BaseModel):
     cwd: str = "/"
 
 
+class InstallBody(BaseModel):
+    password: str
+
+
 def _hash(value: str) -> str:
     return hashlib.sha256(str(value or "").encode("utf-8")).hexdigest()
 
@@ -270,6 +274,74 @@ async def server_lock(request: Request, response: Response):
     response.delete_cookie(COOKIE_NAME, path="/api/server")
     _audit(request, "lock", {})
     return {"ok": True}
+
+
+@router.post("/agent/install")
+async def install_agent(body: InstallBody, request: Request, response: Response):
+    """从面板内安装/修复宿主 Agent（仅限 root + systemd 的宿主机部署）。"""
+    _check_origin(request)
+    panel_token = request.cookies.get("panel_token", "")
+    if not panel_token:
+        raise HTTPException(401, "未登录面板")
+    _check_unlock_rate(panel_token)
+    main = _panel(request)
+
+    valid = await asyncio.get_running_loop().run_in_executor(
+        None, main.verify_password, str(body.password or ""))
+    if not valid:
+        _record_fail(panel_token)
+        raise HTTPException(403, "面板密码错误")
+
+    if Path("/.dockerenv").exists():
+        raise HTTPException(
+            409,
+            "当前面板运行在 Docker 容器里，容器内无法安装宿主 Agent；"
+            "请在宿主机执行下方安装命令。",
+        )
+    if os.geteuid() != 0:
+        raise HTTPException(409, "当前面板不是 root 运行，无法安装宿主 Agent；请用 root 或 systemd 部署。")
+
+    script = Path(main.BASE) / "agent" / "install.sh"
+    if not script.is_file():
+        raise HTTPException(500, "项目里缺少 agent/install.sh，无法安装")
+
+    env = os.environ.copy()
+    env["TG_PANEL_DATA_DIR"] = str(main.DATA)
+    env.setdefault("TG_AGENT_DIR", "/opt/tg-persona-agent")
+    env.setdefault("TG_AGENT_DATA_DIR", "/var/lib/tg-persona-agent")
+    proc = None
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "bash", str(script), cwd=str(main.BASE), env=env,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+            start_new_session=True,
+        )
+        output, _ = await asyncio.wait_for(proc.communicate(), timeout=180)
+    except asyncio.TimeoutError:
+        if proc is not None:
+            try:
+                os.killpg(proc.pid, 9)
+            except ProcessLookupError:
+                pass
+        _audit(request, "agent_install", {"ok": False, "timeout": True})
+        raise HTTPException(504, "安装超时（180 秒），请查看 systemctl status tg-persona-agent")
+    except OSError as exc:
+        raise HTTPException(500, "启动安装脚本失败：%s" % exc)
+    text = (output or b"").decode("utf-8", "replace")
+    if proc.returncode != 0:
+        _audit(request, "agent_install", {"ok": False, "code": proc.returncode})
+        raise HTTPException(500, "安装失败（退出码 {}）：\n{}".format(
+            proc.returncode, text[-2000:] or "安装脚本没有输出"))
+
+    token = secrets.token_urlsafe(32)
+    _unlock[token] = {"panel": _hash(panel_token), "exp": time.time() + UNLOCK_TTL}
+    response.set_cookie(
+        COOKIE_NAME, token, max_age=UNLOCK_TTL, httponly=True,
+        samesite="lax", secure=_request_secure(request), path="/api/server",
+    )
+    _audit(request, "agent_install", {"ok": True, "code": proc.returncode})
+    return {"ok": True, "output": text[-4000:], "unlocked": True}
 
 
 @router.get("/files", dependencies=[Depends(require_server_access)])

@@ -1,6 +1,7 @@
 """AI/验证码测试：只提取原函数、内存SQLite和假HTTP/OCR，绝不联网。"""
 import asyncio
 import base64
+import json
 from types import SimpleNamespace
 import struct
 import threading
@@ -68,6 +69,18 @@ class AITest(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(result['elapsed_ms'], 0)
 
 
+
+    async def test_ai_request_uses_dedicated_egress_proxy(self):
+        self.b['set_setting']('proxy_nodes', json.dumps([{
+            'id': 'ainode', 'name': 'AI 出口', 'type': 'socks5',
+            'host': '203.0.113.10', 'port': 1080, 'user': '', 'pass': ''}]))
+        self.b['set_setting']('proxy_ai_node', 'ainode')
+        cfg = {'base': 'https://example.invalid/v1', 'key': 'dummy-key', 'model': 'dummy-model'}
+        await self.b['_call_ai_request'](cfg, '连接测试')
+        self.assertEqual(self.client_options.get('proxy'), 'socks5://203.0.113.10:1080')
+        self.b['set_setting']('proxy_ai_node', 'missing-node')
+        with self.assertRaisesRegex(ValueError, 'AI 出口 IP 节点已失效'):
+            await self.b['_call_ai_request'](cfg, '连接测试')
 
     async def test_responses_mode_uses_responses_endpoint_and_parses_output(self):
         self.response_data = {'status': 'completed', 'output': [
