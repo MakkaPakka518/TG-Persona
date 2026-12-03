@@ -93,10 +93,10 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--violet-2);outline-o
 }
 .site-header.scrolled{border-color:var(--line);background:rgba(7,7,11,.9)}
 .header-inner{height:68px;display:flex;align-items:center;gap:22px;transform:translateY(-2px)}
-.brand{display:flex;align-items:center;gap:10px;flex:none}
+.brand{display:flex;align-items:center;gap:10px;flex:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .brand-mark{width:31px;height:31px;border-radius:9px;box-shadow:0 0 0 1px rgba(255,255,255,.09),0 8px 24px -12px rgba(141,123,255,.75)}
 .brand-lockup{--brand-title-h:24px;display:flex;flex-direction:column;gap:3px;min-width:0}
-.brand-title{display:block;width:auto;height:var(--brand-title-h);color:#fff;overflow:visible}
+.brand-title{display:block;width:auto;height:var(--brand-title-h);color:#fff;overflow:visible;pointer-events:none}
 .brand-tagline{margin-left:calc(var(--brand-title-h) * 20 / 104);font-size:9px;line-height:1.2;color:#6f6a80;letter-spacing:.06em;white-space:nowrap}
 .nav{display:flex;align-items:center;gap:28px;margin:0 auto}
 .nav a{font-size:12.5px;color:var(--muted);transition:color .18s}
