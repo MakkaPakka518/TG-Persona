@@ -3,8 +3,8 @@
 这里只保存官网源码，方便后续修改和找回。官网是纯静态单页，不依赖后端，也不参与面板、任务、签到等运行逻辑。
 
 - `index.html`：单文件官网，CSS / JS 全部内联，无构建步骤。
-- `worker.js`：由 `index.html` 生成的 Cloudflare Workers 单文件入口，可直接粘贴部署。
-- `build-worker.mjs`：修改 `index.html` 或 `VERSION` 后，用它重新生成 `worker.js`。
+- `worker.js`：由 `index.html` 生成的 Cloudflare Workers 单文件入口，可直接粘贴部署；`/VERSION` 优先读取 GitHub 最新 `VERSION`（缓存 60 秒），读取失败时回退到生成时版本。
+- `build-worker.mjs`：修改 `index.html` 后，用它重新生成 `worker.js`；`VERSION` 只在生成时写入兜底版本。
 - 不被应用加载，不挂到 `web/`，也不参与应用运行逻辑。
 - 已加入仓库根目录 `.dockerignore`，不会进入 Docker 镜像。
 - 普通安装仍会随仓库 clone 到服务器，但只是静态文件，安装脚本和应用都不会执行或引用它。
@@ -30,9 +30,9 @@
      npx wrangler deploy worker.js --name tg-persona-site
      ```
 
-3. 打开 Worker 域名即可。`/` 返回官网 HTML，`/VERSION` 返回当前版本号，页面里的动态版本徽章会自动读取。
+3. 打开 Worker 域名即可。`/` 返回官网 HTML，`/VERSION` 优先返回 GitHub 上的当前版本号，更新 `VERSION` 后无需重新生成 Worker 即可刷新页面徽章（最多约 1 分钟缓存）。
 
-`worker.js` 已经把 HTML 内嵌在文件里，部署时不需要再上传其他静态资源；但每次改动 `index.html` 后都要重新生成，否则 Worker 里仍是旧页面。也支持挂到 `/site/` 这类子路径，页面会通过 `./VERSION` 回退读取子路径下的版本号。
+`worker.js` 已经把 HTML 内嵌在文件里，部署时不需要再上传其他静态资源；但每次改动 `index.html` 后都要重新生成，否则 Worker 里仍是旧页面。只改 `VERSION` 时不需要重新生成 Worker，`/VERSION` 会动态读取。也支持挂到 `/site/` 这类子路径，页面会通过 `./VERSION` 回退读取子路径下的版本号。
 
 ### 用 GitHub Actions 生成
 

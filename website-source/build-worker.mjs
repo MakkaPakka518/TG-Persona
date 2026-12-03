@@ -13,8 +13,28 @@ const template = `/**
  * 由 build-worker.mjs 从 index.html 生成，请勿直接改这个文件。
  * 部署：在 Cloudflare Dashboard 新建 Worker 后粘贴本文件，或 npx wrangler deploy worker.js
  */
-const VERSION = __VERSION__;
+const FALLBACK_VERSION = __VERSION__;
 const HTML = __HTML__;
+const VERSION_URL = 'https://raw.githubusercontent.com/MakkaPakka518/TG-Persona/main/VERSION';
+const VERSION_RE = /^\\d+\\.\\d+\\.\\d+(?:[-+][A-Za-z0-9.-]+)?$/;
+
+async function readCurrentVersion() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
+  try {
+    const response = await fetch(VERSION_URL, {
+      signal: controller.signal,
+      cf: { cacheTtl: 60, cacheEverything: true }
+    });
+    if (!response.ok) return FALLBACK_VERSION;
+    const version = (await response.text()).trim();
+    return VERSION_RE.test(version) ? version : FALLBACK_VERSION;
+  } catch (err) {
+    return FALLBACK_VERSION;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 const HTML_HEADERS = {
   'content-type': 'text/html; charset=utf-8',
@@ -45,8 +65,10 @@ export default {
 
     // 页面里的版本探测会依次请求 ../VERSION 和 ./VERSION。
     // 同时兼容根路径与 /site/ 这类子路径部署。
+    // 优先读取 GitHub 上的最新 VERSION；失败时回退到构建时版本。
     if (pathname === '/VERSION' || pathname.endsWith('/VERSION')) {
-      return new Response(head ? null : VERSION + '\\n', { headers: TEXT_HEADERS });
+      const version = await readCurrentVersion();
+      return new Response(head ? null : version + '\\n', { headers: TEXT_HEADERS });
     }
 
     if (pathname === '/' || pathname.endsWith('/') || pathname.endsWith('/index.html')) {
