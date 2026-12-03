@@ -15026,6 +15026,197 @@ def _auto_vals(body: AutoIn, extra=None):
     ] + (extra or [])
 
 
+_TEMPLATE_FORMAT = "tg-persona-template"
+_TEMPLATE_VERSION = 1
+_TEMPLATE_MAX_BYTES = 512 * 1024
+_TEMPLATE_ID_KEYS = {"target", "groups", "to", "from", "send_to", "chat_id", "bot"}
+_TEMPLATE_JSON_KEYS = {"custom_steps", "custom_trigger"}
+_CREDENTIAL_TASK_TYPES = {"link_register", "button_register", "code_register", "cc_register"}
+_TEMPLATE_TASK_TYPES = {"signin", "signin_poem", "signin_guard", "scheduled_register", "grabcodes",
+                        "redpacket", "custom", "keepalive", "link_register", "button_register",
+                        "code_register", "cc_register"}
+
+
+def _telegram_id_like(value):
+    return bool(re.fullmatch(r"-?\d{4,}", str(value if value is not None else "").strip()))
+
+
+def _redact_template_json(text, placeholders=False):
+    if not str(text or "").strip():
+        return ""
+    try:
+        parsed = json.loads(text)
+    except (TypeError, ValueError):
+        return ""
+    parsed = _redact_template_value(parsed)
+    if placeholders:
+        _fill_redacted_destinations(parsed)
+    return json.dumps(parsed, ensure_ascii=False, separators=(",", ":"))
+
+
+def _fill_redacted_destinations(value):
+    """自定义步骤的目标被清空后补 target 占位，保证停用任务能先落库。"""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key in ("to", "from", "send_to", "bot") and item == "":
+                value[key] = "target"
+            else:
+                _fill_redacted_destinations(item)
+    elif isinstance(value, list):
+        for item in value:
+            _fill_redacted_destinations(item)
+
+
+def _redact_template_value(value, key=""):
+    """去掉模板里的群 ID、群列表；保留 @用户名、target/source 等占位。"""
+    if isinstance(value, dict):
+        return {k: _redact_template_value(v, k) for k, v in value.items()}
+    if isinstance(value, list):
+        if key == "groups":
+            return []
+        return [_redact_template_value(v, key) for v in value]
+    if isinstance(value, str):
+        if key == "groups":
+            return ""
+        if key in _TEMPLATE_JSON_KEYS:
+            return _redact_template_json(value)
+        if key in _TEMPLATE_ID_KEYS and _telegram_id_like(value):
+            return ""
+    return value
+
+
+def _automation_template(row):
+    data = {column: row[column] for column in _AUTO_COLS.split(",")}
+    clean = _redact_template_value(data)
+    clean["enabled"] = 0
+    for field in ("cc_username", "cc_email", "cc_last_code",
+                  "ai_provider_ids", "ai_flock_provider_ids"):
+        clean[field] = ""
+    needs = set()
+    if str(data.get("groups") or "").strip():
+        needs.add("groups")
+    if _telegram_id_like(data.get("target")):
+        needs.add("target")
+    if data.get("type") == "custom":
+        for field in ("custom_trigger", "custom_steps"):
+            if _redact_template_json(data.get(field)) != str(data.get(field) or ""):
+                needs.add("groups")
+    if any(str(data.get(field) or "").strip() for field in ("cc_username", "cc_email", "cc_last_code")):
+        needs.add("credentials")
+    if data.get("type") in _CREDENTIAL_TASK_TYPES and get_link_credential(row["id"]):
+        needs.add("credentials")
+    if any(str(data.get(field) or "").strip() for field in ("ai_provider_ids", "ai_flock_provider_ids")):
+        needs.add("ai")
+    return {
+        "format": _TEMPLATE_FORMAT,
+        "version": _TEMPLATE_VERSION,
+        "kind": "automation",
+        "name": str(data.get("name") or ""),
+        "created_at": int(time.time()),
+        "needs": sorted(needs),
+        "data": clean,
+    }
+
+
+def _rule_template(row):
+    keys = ("keywords", "regex", "action", "value", "reaction", "groups")
+    data = {key: row[key] for key in keys if key in row.keys()}
+    clean = _redact_template_value(data)
+    clean["enabled"] = 0
+    keywords = str(data.get("keywords") or "").strip()
+    name = (keywords.splitlines()[0][:40] if keywords else "") or f"规则 #{row['id']}"
+    return {
+        "format": _TEMPLATE_FORMAT,
+        "version": _TEMPLATE_VERSION,
+        "kind": "rule",
+        "name": name,
+        "created_at": int(time.time()),
+        "needs": ["groups"] if str(data.get("groups") or "").strip() else [],
+        "data": clean,
+    }
+
+
+@app.get("/api/templates/automation/{aid}")
+async def export_automation_template(aid: int):
+    row = get_account_db().execute("SELECT * FROM automations WHERE id=?", (aid,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "任务不存在")
+    return {"ok": True, "template": _automation_template(row)}
+
+
+@app.get("/api/templates/rule/{rid}")
+async def export_rule_template(rid: int):
+    row = get_account_db().execute("SELECT * FROM rules WHERE id=?", (rid,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "规则不存在")
+    return {"ok": True, "template": _rule_template(row)}
+
+
+class TemplateImportIn(BaseModel):
+    template: dict
+
+
+@app.post("/api/templates/import")
+async def import_template(body: TemplateImportIn):
+    template = body.template
+    if not isinstance(template, dict) or template.get("format") != _TEMPLATE_FORMAT:
+        raise HTTPException(400, "不是 TG Persona 模板文件")
+    if int(template.get("version") or 0) > _TEMPLATE_VERSION:
+        raise HTTPException(400, "模板版本高于当前面板，请先升级")
+    if len(json.dumps(template, ensure_ascii=False).encode("utf-8")) > _TEMPLATE_MAX_BYTES:
+        raise HTTPException(413, "模板文件不能超过 512 KB")
+    kind = template.get("kind")
+    data = template.get("data")
+    if kind not in ("automation", "rule") or not isinstance(data, dict):
+        raise HTTPException(400, "模板缺少 kind 或 data")
+    if kind == "rule":
+        allowed = ("keywords", "regex", "action", "value", "reaction")
+        clean = {key: data.get(key) for key in allowed if key in data}
+        if not str(clean.get("keywords") or "").strip():
+            raise HTTPException(400, "规则模板缺少关键词")
+        clean["groups"] = ""          # 导入后必须重新选群，避免带到原作者的群
+        clean["enabled"] = 0          # 默认停用，确认配置后再启用
+        try:
+            rule = RuleIn(**clean)
+        except ValueError:
+            raise HTTPException(400, "规则模板字段格式不正确") from None
+        result = await create_rule(rule)
+        return {"ok": True, "kind": "rule", "id": result["id"],
+                "name": template.get("name") or clean["keywords"], "needs": ["groups"]}
+    allowed = set(_AUTO_COLS.split(","))
+    clean = {key: value for key, value in data.items() if key in allowed}
+    if not str(clean.get("type") or "").strip():
+        raise HTTPException(400, "任务模板缺少类型")
+    if clean.get("type") not in _TEMPLATE_TASK_TYPES:
+        raise HTTPException(400, "任务模板类型不受支持")
+    clean["enabled"] = 0
+    clean["groups"] = ""
+    for field in ("cc_username", "cc_email", "cc_last_code",
+                  "ai_provider_ids", "ai_flock_provider_ids"):
+        clean[field] = ""
+    if _telegram_id_like(clean.get("target")):
+        clean["target"] = ""
+    for field in ("custom_steps", "custom_trigger"):
+        if str(clean.get(field) or "").strip():
+            clean[field] = _redact_template_json(clean[field], placeholders=True)
+    try:
+        task = AutoIn(**clean)
+    except ValueError:
+        raise HTTPException(400, "任务模板字段格式不正确") from None
+    # 模板导入绕过启用态的类型校验：导入结果一律停用，等用户补群/凭据后再走正常编辑校验。
+    db = get_account_db()
+    cur = db.execute(
+        f"INSERT INTO automations({_AUTO_COLS},created_at) VALUES({','.join('?' * (len(_AUTO_COLS.split(',')) + 1))})",
+        _auto_vals(task, [int(time.time())]),
+    )
+    db.commit()
+    _reset_auto_schedule(cur.lastrowid)
+    result = {"id": cur.lastrowid}
+    needs = ["groups"] if (str(data.get("target") or "").strip() or str(data.get("groups") or "").strip()) else []
+    return {"ok": True, "kind": "automation", "id": result["id"],
+            "name": task.name or template.get("name") or f"任务 #{result['id']}", "needs": needs}
+
+
 @app.get("/api/autos")
 async def list_autos():
     db = get_account_db()
@@ -15202,6 +15393,74 @@ async def save_link_credential(aid: int, body: dict):
     except ValueError as error:
         raise HTTPException(400, str(error)) from None
     return {"ok": True, "set": True}
+
+
+def _hit_detail_retryable(detail_json):
+    """手动停止/中断的记录不参与批量补签，避免把用户的停止操作又跑一遍。"""
+    try:
+        detail = json.loads(detail_json or "{}")
+    except Exception:
+        detail = {}
+    if not isinstance(detail, dict) or detail.get("manual_stop"):
+        return False
+    return str(detail.get("status") or "").strip().lower() not in ("stopped", "interrupted")
+
+
+def _signin_retry_candidates(db, current=None):
+    """今天失败/待确认、且今天还没成功过的签到任务（启用中）。"""
+    current = current or now_local()
+    today = current.strftime("%Y-%m-%d")
+    start = int(current.replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
+    rows = db.execute("SELECT id,name,type,last_at,last_status,last_attempt FROM automations "
+                      "WHERE type IN ('signin','signin_poem') AND enabled=1 ORDER BY id").fetchall()
+    if not rows:
+        return []
+    ids = [int(row["id"]) for row in rows]
+    marks = ",".join("?" * len(ids))
+    hits = db.execute(
+        "SELECT rule_id,ok,detail FROM hits WHERE action='signin' AND ts>=? "
+        f"AND rule_id IN ({marks}) ORDER BY id DESC",
+        [start, *[-aid for aid in ids]]).fetchall()
+    latest, succeeded = {}, set()
+    for hit in hits:
+        aid = -int(hit["rule_id"] or 0)
+        if hit["ok"]:
+            succeeded.add(aid)
+        elif aid not in latest:
+            latest[aid] = hit
+    out = []
+    for row in rows:
+        aid = int(row["id"])
+        if str(row["last_at"] or "") == today or aid in succeeded:
+            continue
+        hit = latest.get(aid)
+        if hit is not None:
+            if _hit_detail_retryable(hit["detail"]):
+                out.append(row)
+            continue
+        # 日志被清理时，用今天是否尝试过 + 最后状态兜底。
+        if int(row["last_attempt"] or 0) >= start and str(row["last_status"] or "") in ("failed", "unconfirmed"):
+            out.append(row)
+    return out
+
+
+@app.post("/api/autos/signin-retry")
+async def retry_failed_signins():
+    """批量补签：重跑今天失败/待确认且尚未成功的签到任务。"""
+    if get_runtime().client is None or get_runtime().tg_state["phase"] != "ready":
+        raise HTTPException(409, "TG 尚未登录")
+    candidates = _signin_retry_candidates(get_account_db())
+    queued, busy = [], []
+    for row in candidates:
+        item = {"id": int(row["id"]), "name": str(row["name"] or "")}
+        if _queue_auto(item["id"], manual=True):
+            queued.append(item)
+        else:
+            busy.append(item)
+    if queued:
+        log.info("批量补签已排队 %s 个任务", len(queued))
+    return {"ok": True, "eligible": len(candidates), "queued": len(queued),
+            "busy": len(busy), "tasks": queued, "busy_tasks": busy}
 
 
 @app.post("/api/autos/{aid}/run")

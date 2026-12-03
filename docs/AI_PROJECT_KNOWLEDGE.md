@@ -48,6 +48,7 @@
 - 失败退避按 60、120、240…秒递增，最高 3600 秒；Telegram `FloodWait` 优先遵守服务器要求。
 - `last_at` 只记录成功时间；失败时间、失败原因、下次重试时间分别存储，失败不会伪装成成功。
 - 签到按“当天 + 时间段槽位”记录成功掩码；一个任务可有两个签到窗口，每个窗口独立判断是否已完成。
+- 批量补签走 `POST /api/autos/signin-retry`：候选只含启用中的 `signin`/`signin_poem`，今天有失败或 `unconfirmed` 记录、且今天没有成功记录；`last_at=今天` 直接跳过。日志缺失时用 `last_attempt>=今天零点` 且 `last_status in (failed,unconfirmed)` 兜底；手动停止/中断不补。排队复用 `_queue_auto(manual=True)`，因此绕过时间窗口和成功掩码。
 - 签到结果判定默认 `result_mode=auto`：除本轮新回复外，还会按 id 重新读取点击过的原消息，比较正文和内联按钮文案；只有相对点击前快照发生变化才算证据。适合成功后不弹窗、不发新消息、只把按钮改成「签到成功」的 bot。`result_mode=reply` 仅看新回复，供旧行为回退。
 - `unconfirmed` 表示“操作发出去了，但没有拿到明确成功/失败证据”，例如等待最终回复超时；这类结果不能当作成功，也不能自动无限重发。
 - `scheduled_register` 成功后通常自动停用；`custom` 的定时触发执行完后也可能自动停用，避免重复执行一次性流程。
@@ -58,6 +59,14 @@
 - `detail` 是结构化证据，常见键：`kind`、`task`、`bot`、`error`、`status`、`reason`、`button`、`clicks`、`note`、`captcha_message_id` 等。
 - AI 排障默认读取最近 60 条当前任务日志，最多允许 200 条；不混入同机器人其它任务、其它账号日志。
 - 日志里的验证码、手机号、长凭据、API Key、图片 data URL 会先脱敏；AI 不应要求用户再贴完整密钥。
+
+### 3.4 规则/任务模板
+
+- 单个规则走 `GET /api/templates/rule/{rid}`，单个任务走 `GET /api/templates/automation/{aid}`；导入统一走 `POST /api/templates/import`，请求体 `{"template": {...}}`。
+- 模板顶层是 `format=tg-persona-template`、`version`、`kind`（`rule`/`automation`）、`name`、`needs`、`data`；导入前校验格式与 512 KB 上限。
+- 导出会清空 `groups`，把 `target`、自定义触发 `groups`、步骤里的 `to/from/send_to/chat_id` 等数字群 ID 置空；保留 `@机器人`、`target/source` 占位。`cc_username/cc_email/cc_last_code`、`ai_provider_ids/ai_flock_provider_ids` 一律清空。
+- 导入始终 `enabled=0` 且强制 `groups=""`；任务目标若为空，先用 `@import` 过保存校验，落库后立即清空。导入方必须重新选群、补凭据后再启用。
+- 模板不复制 `link_cred_<aid>`（全局 settings 里的账号凭据），因为它按任务 ID 存储，不会进入任务行。
 
 ## 4. 任务类型总表
 

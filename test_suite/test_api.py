@@ -116,6 +116,30 @@ def probe():
         check(len(tasks)==1 and tasks[0]['signed_today'] is False, '新任务不误显示今日已签')
         main.conn.execute('UPDATE automations SET last_at=? WHERE id=?',('2000-01-01',tasks[0]['id']));main.conn.commit()
         check(https_client.get('/api/autos').json()['autos'][0]['signed_today'] is False, '旧成功日期不显示今日已签')
+        aid = tasks[0]['id']
+        exported = https_client.get(f'/api/templates/automation/{aid}')
+        check(exported.status_code == 200 and exported.json()['template']['kind'] == 'automation', '任务模板可导出')
+        tpl = exported.json()['template']
+        check(tpl['data']['target'] == '@dummy' and tpl['data']['enabled'] == 0, '导出保留 @机器人并默认停用')
+        imported = https_client.post('/api/templates/import', json={'template': tpl})
+        check(imported.status_code == 200 and imported.json()['kind'] == 'automation', '任务模板可导入')
+        imported_task = main.get_account_db().execute('SELECT * FROM automations WHERE id=?',
+                                                      (imported.json()['id'],)).fetchone()
+        check(imported_task['enabled'] == 0 and imported_task['groups'] == '', '导入任务默认停用且清空群')
+        rule = https_client.post('/api/rules', json={'keywords': '模板测试', 'action': 'reply', 'value': 'ok',
+                                                    'groups': '-1001234567890'})
+        check(rule.status_code == 200, '创建测试规则成功')
+        rule_tpl = https_client.get(f"/api/templates/rule/{rule.json()['id']}").json()['template']
+        check(rule_tpl['data']['groups'] == '', '规则模板移除群 ID')
+        rule_import = https_client.post('/api/templates/import', json={'template': rule_tpl})
+        check(rule_import.status_code == 200 and rule_import.json()['kind'] == 'rule', '规则模板可导入')
+        check(main.get_account_db().execute('SELECT groups FROM rules WHERE id=?',
+                                           (rule_import.json()['id'],)).fetchone()['groups'] == '',
+              '导入规则不继承原群')
+        main.get_account_db().execute('DELETE FROM automations WHERE id=?', (imported.json()['id'],))
+        main.get_account_db().execute('DELETE FROM rules WHERE id IN (?,?)',
+                                      (rule.json()['id'], rule_import.json()['id']))
+        main.get_account_db().commit()
         now_ts = int(time.time())
         for ts, ok in ((now_ts, 1), (now_ts - 86400, 1), (now_ts - 86400, 0)):
             main.conn.execute("INSERT INTO hits(ts,action,ok,detail) VALUES(?,?,?,?)", (ts, 'signin', ok, '{}'))

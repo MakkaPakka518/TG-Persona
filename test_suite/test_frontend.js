@@ -606,6 +606,12 @@ async function test(name,fn){
       if(editing)expected.enabled=0;assert.deepStrictEqual(JSON.parse(request[1].body),expected);
     }
   });
+  await test('签到卡片提供批量补签入口并走专用接口',async()=>{
+    assert(html.includes('onclick="retryFailedSignins()"'));
+    assert(html.includes("api('/api/autos/signin-retry',{method:'POST'"));
+    assert(html.includes('今天已经成功的任务会自动跳过'));
+    assert(html.includes('正在执行的任务不会重复提交'));
+  });
   await test('结果判定模式默认自动并保留仅新回复选择',async()=>{
     editSignin({});assert.strictEqual(element('#sResultMode').value,'auto');
     editSignin({result_mode:'reply'});assert.strictEqual(element('#sResultMode').value,'reply');
@@ -3215,6 +3221,18 @@ async function test(name,fn){
     assert(main.includes('@app.get("/manifest.webmanifest")'),'manifest 要有公开路由');
     assert(main.includes('"src": "/icon-180.png"')&&main.includes('"src": "/icon-192.png"')&&main.includes('"src": "/icon-512.png"'),'manifest 要列出 180/192/512 图标');
     assert(main.includes('"id": "/"'),'manifest 要有稳定 id');
+  });
+  await test('规则和任务支持 JSON 模板导出与导入',async()=>{
+    const main=fs.readFileSync(path.join(__dirname,'../main.py'),'utf8');
+    assert(html.includes('id="templateFile"'),'自动化页要有模板文件选择器');
+    assert(html.includes('导入模板')&&html.includes('模板分享'),'要有模板导入入口和说明');
+    assert(html.includes("action('export','导出')"),'任务卡要有导出按钮');
+    assert(html.includes('exportRuleTemplate('),'规则菜单要有导出模板');
+    assert(html.includes("tpl.format!=='tg-persona-template'"),'导入前要校验模板格式');
+    assert(main.includes('@app.get("/api/templates/automation/{aid}")'),'要有任务模板导出接口');
+    assert(main.includes('@app.get("/api/templates/rule/{rid}")'),'要有规则模板导出接口');
+    assert(main.includes('@app.post("/api/templates/import")'),'要有模板导入接口');
+    assert(main.includes('clean["groups"] = ""')&&main.includes('clean["enabled"] = 0'),'导入必须清空群并默认停用');
   });
   const declared=(fs.readFileSync(__filename,'utf8').match(/^\s*await test\(/gm)||[]).length;
   if(failures.length)throw new Error('前端回归失败 '+failures.length+' 项：'+failures.map(([n])=>n).join('；'));

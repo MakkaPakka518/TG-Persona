@@ -2251,6 +2251,13 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 #tab-rules .rules-kicker{font-size:10px;font-weight:800;letter-spacing:1.4px;color:var(--acc);margin-bottom:2px}
 #tab-rules .rules-title{display:block;border:0;padding:0;margin:0;font-size:31px;line-height:1.05;font-weight:750;letter-spacing:-.035em;color:var(--txt)}
 #tab-rules .rules-sub{display:block;margin:7px 0 0;color:var(--sub);font-size:11.5px;line-height:1.45}
+#tab-rules .rules-head-actions{flex:none;display:flex;align-items:center;gap:6px;margin-top:15px}
+#tab-rules .rules-head-actions .ghost{min-height:40px;margin:0;padding:0 13px;border-radius:999px;font-size:13px;white-space:nowrap}
+.template-bar{display:flex;align-items:center;gap:10px;margin:0 0 12px;padding:10px 12px;border:1px solid var(--hair);border-radius:14px;background:var(--panel);box-shadow:var(--sh)}
+.template-bar .grow{min-width:0;flex:1}
+.template-bar b{display:block;font-size:13px;line-height:1.3;color:var(--txt)}
+.template-bar span{display:block;margin-top:2px;color:var(--sub);font-size:11px;line-height:1.4}
+.template-bar button{flex:none;min-height:38px;margin:0;padding:0 12px;border-radius:12px;font-size:12px;white-space:nowrap}
 #tab-rules .rule-add{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:3px;min-height:40px;margin-top:15px;padding:0 16px;border:1px solid var(--acc);border-radius:999px;background:var(--acc);color:var(--on-acc);font-size:13px;font-weight:700;white-space:nowrap;cursor:pointer;box-shadow:0 10px 22px -12px var(--acc);transition:filter .16s,transform .16s}
 #tab-rules .rule-add svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
 #tab-rules .rule-add:hover{filter:brightness(1.06)}
@@ -2629,6 +2636,11 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
     <div class="mset-kicker m-auto-kicker">AUTOMATION</div>
     <h2><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>自动化</h2>
     <div class="sub">定时签到、定时抢注、抢注监控、抢红包和自定义任务</div>
+    <div class="template-bar">
+      <div class="grow"><b>模板分享</b><span>单个规则或任务导出为 JSON，自动去掉群 ID、凭据和本地 AI 线路；导入后默认停用，重新选群即可。</span></div>
+      <button class="ghost" type="button" onclick="pickTemplateFile()">导入模板</button>
+    </div>
+    <input type="file" id="templateFile" accept="application/json,.json" hidden onchange="importTemplateFile(this)">
     <div class="seg auto-cats" id="autoCats" role="tablist" aria-label="任务类型筛选">
       <button type="button" class="on" data-auto-view="all" onclick="setAutoView('all')">全部</button>
       <button type="button" data-auto-view="signin" onclick="setAutoView('signin')">签到</button>
@@ -3139,7 +3151,11 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <button class="btn" type="button" id="signinGlobalSave" style="margin-top:10px" onclick="saveSigninGlobal()">保存统一时间</button>
           <div class="hint" id="signinGlobalResult" role="status" aria-live="polite"></div>
         </div>
-        <button class="btn addtask" type="button" onclick="openAutoForm('signin')">＋ 添加签到任务</button>
+        <div class="flex" style="gap:8px;margin-top:8px;flex-wrap:wrap">
+          <button class="btn addtask" type="button" onclick="openAutoForm('signin')">＋ 添加签到任务</button>
+          <button class="ghost" type="button" onclick="retryFailedSignins()">重跑今天失败/待确认</button>
+        </div>
+        <div class="hint">只补今天有失败或待确认记录、且今天还没成功过的签到任务；已成功的自动跳过，正在执行的任务不会重复提交。</div>
         <div id="aListSign"></div>
         <div class="empty" id="aEmptySign">暂无签到任务,点上面按钮添加</div>
         <div class="autof" id="af-signin"><div class="autof-card"><div class="autof-head"><b>新增 / 编辑签到任务</b><button class="ghost" type="button" onclick="closeAutoForm('signin')">关闭</button></div><form onsubmit="saveAuto('signin');return false">
@@ -3869,9 +3885,12 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         <h2 class="rules-title">关键词规则</h2>
         <p class="rules-sub" id="ruleSummary">命中即行动 · 暂无规则，点右上角添加</p>
       </div>
-      <button class="rule-add" type="button" onclick="quickAddRule('reply')">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>添加
-      </button>
+      <div class="rules-head-actions">
+        <button class="ghost" type="button" onclick="pickTemplateFile()">导入</button>
+        <button class="rule-add" type="button" onclick="quickAddRule('reply')">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>添加
+        </button>
+      </div>
     </div>
     <div id="rList" class="rule-list"></div>
     <div class="rule-quick">
@@ -7506,6 +7525,17 @@ async function loadAutos(){
   for(const id of openedAutoIds)if(!autos.some(a=>a.id===id))openedAutoIds.delete(id);persistAutoExpanded();
   syncAutoSelection();syncStopAllButton();Object.keys(AUTO_TYPE).forEach(t=>renderAutoList(t));
 }
+async function retryFailedSignins(){
+  if(!confirm('重跑今天所有失败/待确认的签到任务？\n今天已经成功的任务会自动跳过。'))return;
+  const c=accountContext();
+  try{
+    const d=await api('/api/autos/signin-retry',{method:'POST',_account:c});
+    if(!isCurrentAccount(c))return;
+    if(!d.eligible){toast('今天没有需要补签的失败或待确认任务');return}
+    toast('已提交 '+d.queued+' 个补签任务'+(d.busy?('，'+d.busy+' 个正在执行已跳过'):''));
+    await loadAutos();
+  }catch(e){toast('补签失败：'+e.message,1)}
+}
 // ---------- 网页签到 ----------
 var webSignins=[],editingWebId=null,webRunBusy=new Set();
 async function loadWebSignins(){
@@ -8522,7 +8552,7 @@ function renderAutoList(type){
       </div>
 
       ${open?`<div class="auto-details"><div class="s">${autoDesc(a)}</div><div class="s">归属当前账号：${esc(label)}（${esc(c.id)}）</div><div class="s">有效窗口：${esc(autoWindow(a))}</div>${a.ai_snapshot?`<div class="s">AI 修改前快照：${esc(new Date(Number(a.ai_snapshot.at||0)*1000).toLocaleString('zh-CN'))} · 可回退</div>`:''}<div class="auto-result">${esc(autoLastResult(a))}</div>${autoLastRaw(a)?`<details class="auto-raw"><summary>原始详情（排错用）</summary><pre>${esc(autoLastRaw(a))}</pre></details>`:''}${autoReplayResults.has(a.id)?`<pre class="auto-result">${esc(autoReplayResults.get(a.id))}</pre>`:''}${assistantBlock(a)}</div>`:''}
-      <div class="auto-actions">${a.type==='signin_guard'?'':action('replay',autoReplayBusy.has(a.id)?'回放中…':'只读试运行',autoReplayBusy.has(a.id)?'disabled':'')}${['scheduled_register','link_register','code_register'].includes(a.type)?action('test',autoTestBusy.has(a.id)?'测试中…':'测试流程',autoTestBusy.has(a.id)?'disabled':''):''}${a.ai_snapshot?action('rollback','回退 AI'):''}${action('toggle',a.enabled?'停用':'启用')}${action('edit','编辑')}${action('duplicate','复制')}${action('delete','删除')}</div>
+      <div class="auto-actions">${a.type==='signin_guard'?'':action('replay',autoReplayBusy.has(a.id)?'回放中…':'只读试运行',autoReplayBusy.has(a.id)?'disabled':'')}${['scheduled_register','link_register','code_register'].includes(a.type)?action('test',autoTestBusy.has(a.id)?'测试中…':'测试流程',autoTestBusy.has(a.id)?'disabled':''):''}${a.ai_snapshot?action('rollback','回退 AI'):''}${action('toggle',a.enabled?'停用':'启用')}${action('edit','编辑')}${action('duplicate','复制')}${action('export','导出')}${action('delete','删除')}</div>
     </div>`;
   }).join('');
   for(const holder of box.querySelectorAll('[data-task-icon]')){const a=list.find(x=>x.id===Number(holder.dataset.taskIcon));if(a)holder.appendChild(makeTaskIcon(a.name,a.icon_url))}
@@ -8538,7 +8568,7 @@ function renderAutoList(type){
     else if(action==='replay')replayAuto(id,c);
     else if(action==='stop')stopAuto(id,c);
     else if(action==='run')runAuto(id,button);
-    else ({test:testAuto,toggle:toggleAuto,edit:editAutoItem,duplicate:dupAuto,delete:delAuto}[action])?.(id);
+    else ({test:testAuto,toggle:toggleAuto,edit:editAutoItem,duplicate:dupAuto,export:exportAutoTemplate,delete:delAuto}[action])?.(id);
   };
   if(typeof updateAutoHub==='function')updateAutoHub();
 }
@@ -13939,6 +13969,45 @@ function ruleActionIcon(action){
   if(action==='both')return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 9a4 4 0 0 1 4 4v1h2l3 2V6a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v1"/><path d="M3 12a4 4 0 0 1 4-4h7a4 4 0 0 1 4 4v5l3 2H7a4 4 0 0 1-4-4z"/></svg>';
   return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/><path d="M8 9h8M8 13h5"/></svg>';
 }
+function downloadTemplateFile(tpl,prefix){
+  const safe=String(tpl.name||prefix).replace(/[\\/:*?"<>|\s]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40)||prefix;
+  const blob=new Blob([JSON.stringify(tpl,null,2)],{type:'application/json'});
+  const url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download='tg-persona-'+prefix+'-'+safe+'.json';document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+async function exportRuleTemplate(id){
+  const c=accountContext();
+  try{
+    const d=await api('/api/templates/rule/'+id,{_account:c});if(!isCurrentAccount(c))return;
+    downloadTemplateFile(d.template,'rule');
+    toast('规则模板已导出：群 ID 已移除，导入后重新选群即可');
+  }catch(e){toast(e.message,1)}
+}
+async function exportAutoTemplate(id){
+  const c=accountContext();
+  try{
+    const d=await api('/api/templates/automation/'+id,{_account:c});if(!isCurrentAccount(c))return;
+    downloadTemplateFile(d.template,'task');
+    toast('任务模板已导出：群 ID、凭据、本地 AI 线路已移除');
+  }catch(e){toast(e.message,1)}
+}
+function pickTemplateFile(){const el=$('#templateFile');if(!el)return;el.value='';el.click()}
+async function importTemplateFile(input){
+  const file=input.files&&input.files[0];if(!file)return;
+  try{
+    if(file.size>512*1024)throw new Error('模板文件不能超过 512 KB');
+    let tpl;
+    try{tpl=JSON.parse(await file.text())}catch(e){throw new Error('不是有效的 JSON 文件')}
+    if(!tpl||tpl.format!=='tg-persona-template'||!tpl.kind||!tpl.data)throw new Error('不是 TG Persona 模板文件');
+    const c=accountContext();
+    const d=await api('/api/templates/import',{method:'POST',body:JSON.stringify({template:tpl}),_account:c});
+    if(!isCurrentAccount(c))return;
+    await Promise.all([loadAutos(),loadRules()]);
+    goTab(d.kind==='rule'?'rules':'autos');
+    toast('已导入'+(d.kind==='rule'?'规则':'任务')+'「'+(d.name||'未命名')+'」，默认停用；请编辑并重新选择群/凭据后再启用');
+  }catch(e){toast(e.message,1)}finally{input.value=''}
+}
 async function loadRules(){
   const c=accountContext();
   try{
@@ -13969,7 +14038,7 @@ async function loadRules(){
             <button type="button" class="rule-tool" onclick="editRule(${r.id})" aria-label="编辑规则 #${r.id}" title="编辑">${'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>'}</button>
             <details class="rule-menu">
               <summary class="rule-tool" aria-label="更多操作" title="更多">···</summary>
-              <div class="rule-menu-pop"><button type="button" class="danger" onclick="this.closest('details').open=false;delRule(${r.id})">删除规则</button></div>
+              <div class="rule-menu-pop"><button type="button" onclick="this.closest('details').open=false;exportRuleTemplate(${r.id})">导出模板</button><button type="button" class="danger" onclick="this.closest('details').open=false;delRule(${r.id})">删除规则</button></div>
             </details>
           </div>
         </div>
