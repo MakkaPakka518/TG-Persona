@@ -1,11 +1,13 @@
 """Host agent 文件管理与命令执行回归。"""
 import importlib
+import io
 import json
 import os
 import sys
 import tempfile
 import time
 import unittest
+import zipfile
 from pathlib import Path
 from urllib.parse import quote
 
@@ -88,6 +90,72 @@ class HostAgentTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertFalse(target.exists())
         self.assertTrue(any(self.trash.iterdir()))
+
+    def test_trash_restore_and_purge(self):
+        target = self.root / "restore-me.txt"
+        target.write_text("back", encoding="utf-8")
+        self.assertEqual(self.client.post("/v1/fs/delete", json={"paths": [str(target)]}).status_code, 200)
+        trash = self.client.get("/v1/fs/trash").json()["items"]
+        item = next(entry for entry in trash if entry.get("original") == str(target))
+        self.assertTrue(item["name"])
+        restored = self.client.post("/v1/fs/trash/restore", json={"name": item["name"]})
+        self.assertEqual(restored.status_code, 200)
+        self.assertEqual(target.read_text(encoding="utf-8"), "back")
+        self.assertEqual(self.client.post("/v1/fs/trash/restore", json={"name": "missing"}).status_code, 404)
+
+    def test_archive_extract_and_zip_slip(self):
+        source = self.root / "pack"
+        source.mkdir()
+        (source / "a.txt").write_text("A", encoding="utf-8")
+        archived = self.client.post("/v1/fs/archive", json={
+            "paths": [str(source)], "format": "zip", "name": "pack.zip"})
+        self.assertEqual(archived.status_code, 200)
+        with zipfile.ZipFile(io.BytesIO(archived.content)) as zf:
+            self.assertIn("pack/a.txt", zf.namelist())
+        unpack = self.root / "unpack"
+        # 压缩包只存在于响应里，先落盘再解压，避免测试依赖临时文件。
+        (self.root / "pack.zip").write_bytes(archived.content)
+        extracted = self.client.post("/v1/fs/extract", json={"path": str(self.root / "pack.zip"), "dest": str(unpack)})
+        self.assertEqual(extracted.status_code, 200)
+        self.assertEqual((unpack / "pack" / "a.txt").read_text(encoding="utf-8"), "A")
+
+        evil = io.BytesIO()
+        with zipfile.ZipFile(evil, "w") as zf:
+            zf.writestr("../evil.txt", "bad")
+        (self.root / "evil.zip").write_bytes(evil.getvalue())
+        blocked = self.client.post("/v1/fs/extract", json={"path": str(self.root / "evil.zip"), "dest": str(self.root / "evil-out")})
+        self.assertEqual(blocked.status_code, 400)
+        self.assertFalse((self.root.parent / "evil.txt").exists())
+
+    def test_chunk_upload_resume_and_range(self):
+        target = self.root / "chunk.bin"
+        init = self.client.post("/v1/fs/upload/init", json={"path": str(target), "size": 10})
+        self.assertEqual(init.status_code, 200)
+        upload_id = init.json()["upload_id"]
+        first = self.client.put("/v1/fs/upload/chunk", params={"upload_id": upload_id, "offset": 0}, content=b"01234")
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(first.json()["offset"], 5)
+        resumed = self.client.post("/v1/fs/upload/init", json={"path": str(target), "size": 10})
+        self.assertEqual(resumed.json()["offset"], 5)
+        self.assertTrue(resumed.json()["resumed"])
+        second = self.client.put("/v1/fs/upload/chunk", params={"upload_id": upload_id, "offset": 5}, content=b"56789")
+        self.assertEqual(second.status_code, 200)
+        complete = self.client.post("/v1/fs/upload/complete", json={"upload_id": upload_id})
+        self.assertEqual(complete.status_code, 200)
+        self.assertEqual(target.read_bytes(), b"0123456789")
+
+        ranged = self.client.get("/v1/fs/download", params={"path": str(target)}, headers={"Range": "bytes=2-5"})
+        self.assertEqual(ranged.status_code, 206)
+        self.assertEqual(ranged.content, b"2345")
+        self.assertEqual(ranged.headers.get("content-range"), "bytes 2-5/10")
+
+    def test_chmod(self):
+        target = self.root / "mode.txt"
+        target.write_text("x", encoding="utf-8")
+        result = self.client.post("/v1/fs/chmod", json={"path": str(target), "mode": "600"})
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.json()["mode"], "0o600")
+        self.assertEqual(target.stat().st_mode & 0o777, 0o600)
 
     def test_pty_streams_interactive_shell(self):
         with self.client.websocket_connect("/v1/pty?cwd=" + quote(str(self.root))) as ws:

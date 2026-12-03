@@ -47,7 +47,7 @@ _fails: dict = {}
 _install_jobs: dict = {}
 _install_current: dict = {}
 INSTALL_TIMEOUT = 300.0
-AGENT_MIN_VERSION = "1.1.0"
+AGENT_MIN_VERSION = "1.2.0"
 INSTALL_JOB_KEEP = 20
 INSTALL_STEPS = (
     ("precheck", "检查环境"),
@@ -602,9 +602,12 @@ async def server_read(path: str):
 async def server_download(request: Request, path: str):
     client = _client(timeout=None)
     try:
+        agent_headers = _agent_headers()
+        if request.headers.get("range"):
+            agent_headers["range"] = request.headers["range"]
         agent_request = client.build_request(
             "GET", "http://agent/v1/fs/download", params={"path": path},
-            headers=_agent_headers(),
+            headers=agent_headers,
         )
         response = await client.send(agent_request, stream=True)
     except (httpx.ConnectError, FileNotFoundError, OSError) as exc:
@@ -618,7 +621,7 @@ async def server_download(request: Request, path: str):
         raise HTTPException(response.status_code, detail)
 
     headers = {"X-Content-Type-Options": "nosniff"}
-    for name in ("content-disposition", "content-length"):
+    for name in ("content-disposition", "content-length", "content-range", "accept-ranges"):
         value = response.headers.get(name)
         if value:
             headers[name] = value
@@ -691,6 +694,130 @@ async def server_delete(request: Request, body: dict):
     result = await _agent_json("POST", "/v1/fs/delete", json=body)
     _audit(request, "delete", {"paths": body.get("paths", [])[:20],
                                "permanent": bool(body.get("permanent"))})
+    return result
+
+
+@router.get("/files/trash", dependencies=[Depends(require_server_access)])
+async def server_trash(request: Request):
+    result = await _agent_json("GET", "/v1/fs/trash")
+    _audit(request, "trash_list", {"count": len(result.get("items", []))})
+    return result
+
+
+@router.post("/files/trash/restore", dependencies=[Depends(require_server_access)])
+async def server_trash_restore(request: Request, body: dict):
+    result = await _agent_json("POST", "/v1/fs/trash/restore", json=body)
+    _audit(request, "trash_restore", {"name": body.get("name", ""),
+                                      "target": result.get("path", "")})
+    return result
+
+
+@router.post("/files/trash/delete", dependencies=[Depends(require_server_access)])
+async def server_trash_delete(request: Request, body: dict):
+    result = await _agent_json("POST", "/v1/fs/trash/delete", json=body)
+    _audit(request, "trash_delete", {"names": body.get("names", [])[:20],
+                                     "all": bool(body.get("all"))})
+    return result
+
+
+@router.post("/files/archive", dependencies=[Depends(require_server_access)])
+async def server_archive(request: Request, body: dict):
+    """把选中的文件/目录打成 zip 或 tar.gz，流式回传给浏览器。"""
+    client = _client(timeout=None)
+    try:
+        agent_request = client.build_request(
+            "POST", "http://agent/v1/fs/archive",
+            json=body, headers=_agent_headers(),
+        )
+        response = await client.send(agent_request, stream=True)
+    except (httpx.ConnectError, FileNotFoundError, OSError) as exc:
+        await client.aclose()
+        raise HTTPException(503, "宿主 Agent 未安装或未启动：%s" % exc)
+    if response.status_code >= 400:
+        await response.aread()
+        detail = _agent_detail(response)
+        await response.aclose()
+        await client.aclose()
+        raise HTTPException(response.status_code, detail)
+
+    headers = {"X-Content-Type-Options": "nosniff"}
+    for name in ("content-disposition", "content-length"):
+        value = response.headers.get(name)
+        if value:
+            headers[name] = value
+
+    async def cleanup():
+        await response.aclose()
+        await client.aclose()
+
+    _audit(request, "archive", {"paths": body.get("paths", [])[:20],
+                                "format": body.get("format", "zip")})
+    return StreamingResponse(
+        response.aiter_raw(), status_code=response.status_code,
+        media_type=response.headers.get("content-type") or "application/octet-stream",
+        headers=headers, background=BackgroundTask(cleanup),
+    )
+
+
+@router.post("/files/extract", dependencies=[Depends(require_server_access)])
+async def server_extract(request: Request, body: dict):
+    result = await _agent_json("POST", "/v1/fs/extract", json=body)
+    _audit(request, "extract", {"path": body.get("path", ""), "dest": result.get("dest", ""),
+                                "files": result.get("files")})
+    return result
+
+
+@router.post("/files/chmod", dependencies=[Depends(require_server_access)])
+async def server_chmod(request: Request, body: dict):
+    result = await _agent_json("POST", "/v1/fs/chmod", json=body)
+    _audit(request, "chmod", {"path": body.get("path", ""), "mode": result.get("mode")})
+    return result
+
+
+@router.post("/files/upload/init", dependencies=[Depends(require_server_access)])
+async def server_upload_init(request: Request, body: dict):
+    result = await _agent_json("POST", "/v1/fs/upload/init", json=body)
+    _audit(request, "upload_init", {"path": body.get("path", ""), "size": body.get("size"),
+                                    "resumed": result.get("resumed")})
+    return result
+
+
+@router.put("/files/upload/chunk", dependencies=[Depends(require_server_access)])
+async def server_upload_chunk(request: Request, upload_id: str, offset: int):
+    async def body_stream():
+        async for chunk in request.stream():
+            yield chunk
+
+    try:
+        async with _client(timeout=None) as client:
+            response = await client.put(
+                "http://agent/v1/fs/upload/chunk",
+                params={"upload_id": upload_id, "offset": offset},
+                headers=_agent_headers(), content=body_stream(),
+            )
+    except (httpx.ConnectError, FileNotFoundError, OSError) as exc:
+        raise HTTPException(503, "宿主 Agent 未安装或未启动：%s" % exc)
+    if response.status_code >= 400:
+        detail = _agent_detail(response)
+        # 409 带当前偏移，交给前端续传，不重复写。
+        raise HTTPException(response.status_code, detail)
+    _audit(request, "upload_chunk", {"upload_id": upload_id, "offset": offset})
+    return response.json()
+
+
+@router.post("/files/upload/complete", dependencies=[Depends(require_server_access)])
+async def server_upload_complete(request: Request, body: dict):
+    result = await _agent_json("POST", "/v1/fs/upload/complete", json=body)
+    _audit(request, "upload_complete", {"upload_id": body.get("upload_id", ""),
+                                        "path": result.get("path", ""),
+                                        "size": result.get("size")})
+    return result
+
+
+@router.delete("/files/upload/{upload_id}", dependencies=[Depends(require_server_access)])
+async def server_upload_cancel(request: Request, upload_id: str):
+    result = await _agent_json("DELETE", "/v1/fs/upload/%s" % quote(upload_id, safe=""))
+    _audit(request, "upload_cancel", {"upload_id": upload_id})
     return result
 
 

@@ -15,7 +15,10 @@
     entries: [],
     tab: 'files',
     editorPath: '',
-    loadSeq: 0
+    loadSeq: 0,
+    selected: new Set(),
+    trash: [],
+    trashOpen: false
   };
   const T = { term: null, fit: null, ws: null, seq: 0, connected: false, ro: null };
   const I = { job: null, timer: null, seq: 0 };
@@ -131,7 +134,7 @@
         statePill('需升级', 'warn');
         badge('需升级', 'warn');
         if (title) title.textContent = '宿主 Agent 版本过旧';
-        if (desc) desc.textContent = '当前版本 ' + (S.agentVersion || '未知') + '，root 交互式终端需要 ' + (S.agentMinVersion || '1.1.0') + ' 及以上。输入面板密码后点下方按钮原位升级，账号、配置和已有文件不受影响。';
+        if (desc) desc.textContent = '当前版本 ' + (S.agentVersion || '未知') + '，root 交互式终端需要 ' + (S.agentMinVersion || '1.2.0') + ' 及以上。输入面板密码后点下方按钮原位升级，账号、配置和已有文件不受影响。';
         const err = el('serverAgentError');
         if (err) err.textContent = '升级前文件管理仍可用，但终端会返回 403。';
         showPane('missing');
@@ -215,29 +218,159 @@
     return '<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>';
   }
 
+  function isArchiveName(name) {
+    return /\.(zip|tar\.gz|tgz|tar)$/i.test(String(name || ''));
+  }
+
   function renderFiles() {
     const box = el('serverFileList');
     if (!box) return;
     if (!S.entries.length) {
+      S.selected.clear();
       box.innerHTML = '<div class="svc-empty">这个目录是空的</div>';
+      updateSelectionBar();
       return;
     }
+    const existing = new Set(S.entries.map(entry => entry.path));
+    S.selected = new Set([...S.selected].filter(path => existing.has(path)));
     box.innerHTML = S.entries.map(entry => {
       const type = entry.type || 'file';
       const canEdit = type === 'file' && !entry.protected && !entry.readonly;
       const canDelete = !entry.protected && !entry.readonly;
+      const canSelect = !entry.protected && type !== 'link';
+      const checked = S.selected.has(entry.path) ? ' checked' : '';
       const actions = [];
       if (type === 'dir') actions.push('<button class="svc-act" data-path="' + esc(entry.path) + '" data-type="dir" onclick="serverOpenEntry(this)">打开</button>');
       if (type === 'file') actions.push('<button class="svc-act" data-path="' + esc(entry.path) + '" onclick="serverDownload(this.dataset.path)">下载</button>');
       if (canEdit) actions.push('<button class="svc-act" data-path="' + esc(entry.path) + '" onclick="serverEdit(this.dataset.path)">编辑</button>');
+      if (type === 'file' && isArchiveName(entry.name) && !entry.protected && !entry.readonly) {
+        actions.push('<button class="svc-act" data-path="' + esc(entry.path) + '" onclick="serverExtract(this.dataset.path)">解压</button>');
+      }
+      if (!entry.protected && !entry.readonly) {
+        actions.push('<button class="svc-act" data-path="' + esc(entry.path) + '" data-mode="' + esc(entry.mode || '') + '" onclick="serverChmod(this)">权限</button>');
+      }
       actions.push('<button class="svc-act" data-path="' + esc(entry.path) + '" data-name="' + esc(entry.name) + '" onclick="serverRename(this)">重命名</button>');
       if (canDelete) actions.push('<button class="svc-act del" data-path="' + esc(entry.path) + '" data-name="' + esc(entry.name) + '" onclick="serverDelete(this)">删除</button>');
-      const meta = [type === 'dir' ? '目录' : type === 'link' ? '符号链接' : fmtSize(entry.size), fmtTime(entry.mtime), entry.protected ? '受保护' : '', entry.readonly ? '只读' : ''].filter(Boolean).join(' · ');
-      return '<div class="svc-row ' + esc(type) + '">' +
+      const meta = [type === 'dir' ? '目录' : type === 'link' ? '符号链接' : fmtSize(entry.size), fmtTime(entry.mtime), entry.mode || '', entry.protected ? '受保护' : '', entry.readonly ? '只读' : ''].filter(Boolean).join(' · ');
+      return '<div class="svc-row ' + esc(type) + (checked ? ' is-selected' : '') + '">' +
+        '<label class="svc-check"><input type="checkbox" data-path="' + esc(entry.path) + '"' + (canSelect ? '' : ' disabled') + checked + ' onchange="serverToggleSelect(this)"><span></span></label>' +
         '<span class="svc-ico">' + iconFor(type) + '</span>' +
         '<span class="svc-main"><button class="svc-name" data-path="' + esc(entry.path) + '" data-type="' + esc(type) + '" onclick="serverOpenEntry(this)">' + esc(entry.name) + '</button><span class="svc-meta">' + esc(meta) + '</span></span>' +
         '<span class="svc-row-actions">' + actions.join('') + '</span></div>';
     }).join('');
+    updateSelectionBar();
+  }
+
+  function updateSelectionBar() {
+    const bar = el('serverBatchBar');
+    const count = el('serverSelCount');
+    const all = el('serverSelectAll');
+    if (count) count.textContent = '已选 ' + S.selected.size + ' 项';
+    if (bar) bar.classList.toggle('hidden', !S.entries.length);
+    if (all) {
+      const selectable = S.entries.filter(entry => !entry.protected && entry.type !== 'link');
+      all.checked = selectable.length > 0 && selectable.every(entry => S.selected.has(entry.path));
+      all.indeterminate = S.selected.size > 0 && !all.checked;
+    }
+  }
+
+  function toggleSelect(node) {
+    const path = node && node.dataset ? node.dataset.path : '';
+    if (!path) return;
+    if (node.checked) S.selected.add(path); else S.selected.delete(path);
+    const row = node.closest && node.closest('.svc-row');
+    if (row) row.classList.toggle('is-selected', node.checked);
+    updateSelectionBar();
+  }
+
+  function selectAll(checked) {
+    S.selected.clear();
+    if (checked) {
+      S.entries.forEach(entry => {
+        if (!entry.protected && entry.type !== 'link') S.selected.add(entry.path);
+      });
+    }
+    renderFiles();
+  }
+
+  function clearSelection() {
+    S.selected.clear();
+    renderFiles();
+  }
+
+  function renderTrash() {
+    const box = el('serverTrashList');
+    if (!box) return;
+    if (!S.trash.length) {
+      box.innerHTML = '<div class="svc-empty">回收站是空的</div>';
+      return;
+    }
+    box.innerHTML = S.trash.map(item => {
+      const when = item.deleted_at ? fmtTime(item.deleted_at) : '';
+      const original = item.original || '未知原始路径';
+      const label = original.split('/').filter(Boolean).pop() || item.name;
+      return '<div class="svc-row trash">' +
+        '<span class="svc-ico">' + iconFor(item.type === 'dir' ? 'dir' : 'file') + '</span>' +
+        '<span class="svc-main"><span class="svc-name as-text">' + esc(label) + '</span>' +
+        '<span class="svc-meta">' + esc([original, item.type === 'dir' ? '目录' : fmtSize(item.size), when].filter(Boolean).join(' · ')) + '</span></span>' +
+        '<span class="svc-row-actions">' +
+        '<button class="svc-act" data-name="' + esc(item.name) + '" onclick="serverRestore(this.dataset.name)">恢复</button>' +
+        '<button class="svc-act del" data-name="' + esc(item.name) + '" onclick="serverTrashDelete(this.dataset.name)">彻底删除</button>' +
+        '</span></div>';
+    }).join('');
+  }
+
+  async function loadTrash(open) {
+    try {
+      const data = await request('/api/server/files/trash');
+      S.trash = Array.isArray(data.items) ? data.items : [];
+      S.trashOpen = open !== false;
+      const pane = el('serverTrashPane');
+      if (pane) pane.classList.toggle('hidden', !S.trashOpen);
+      renderTrash();
+    } catch (error) {
+      toastSafe(error.message || '读取回收站失败', true);
+    }
+  }
+
+  function toggleTrash() {
+    if (S.trashOpen) {
+      S.trashOpen = false;
+      const pane = el('serverTrashPane');
+      if (pane) pane.classList.add('hidden');
+      return;
+    }
+    loadTrash(true);
+  }
+
+  async function restore(name) {
+    if (!name) return;
+    try {
+      const data = await request('/api/server/files/trash/restore', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: name })
+      });
+      toastSafe('已恢复到 ' + (data.path || '原位置'));
+      await loadTrash(true);
+      await loadPath(S.path);
+    } catch (error) {
+      toastSafe(error.message || '恢复失败', true);
+    }
+  }
+
+  async function trashDelete(name) {
+    const text = name ? '彻底删除这个条目？此操作不可恢复。' : '清空回收站？此操作不可恢复。';
+    if (!window.confirm(text)) return;
+    try {
+      await request('/api/server/files/trash/delete', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(name ? { names: [name] } : { all: true })
+      });
+      toastSafe(name ? '已彻底删除' : '回收站已清空');
+      await loadTrash(true);
+    } catch (error) {
+      toastSafe(error.message || '清理失败', true);
+    }
   }
 
   async function loadPath(path) {
@@ -373,9 +506,115 @@
     }
   }
 
+  function downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename || 'download.bin';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }
+
+  async function archiveSelected(format) {
+    if (!S.selected.size) { toastSafe('先勾选要打包的文件', true); return; }
+    const fmt = format === 'tar.gz' ? 'tar.gz' : 'zip';
+    const base = S.path === '/' ? 'root' : String(S.path).split('/').filter(Boolean).pop();
+    const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const name = base + '-' + stamp + '.' + fmt;
+    try {
+      const response = await fetch('/api/server/files/archive', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paths: [...S.selected], format: fmt, name: name })
+      });
+      if (!response.ok) {
+        let data = {};
+        try { data = await response.json(); } catch (e) {}
+        throw new Error(data.detail || data.error || ('打包失败 ' + response.status));
+      }
+      downloadBlob(await response.blob(), name);
+      toastSafe('打包完成，已开始下载');
+    } catch (error) {
+      toastSafe(error.message || '打包失败', true);
+    }
+  }
+
+  async function deleteSelected() {
+    if (!S.selected.size) return;
+    if (!window.confirm('把选中的 ' + S.selected.size + ' 项移到回收站？')) return;
+    try {
+      const result = await request('/api/server/files/delete', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paths: [...S.selected], permanent: false })
+      });
+      S.selected.clear();
+      toastSafe('已移入回收站 ' + (result.trash ? result.trash.length : '') + ' 项');
+      await loadPath(S.path);
+    } catch (error) {
+      toastSafe(error.message || '批量删除失败', true);
+    }
+  }
+
+  async function extract(path) {
+    if (!path) return;
+    const name = String(path).split('/').filter(Boolean).pop() || 'archive';
+    const folder = name.replace(/\.(zip|tar\.gz|tgz|tar)$/i, '') || 'extracted';
+    const dest = joinPath(S.path, folder);
+    if (!window.confirm('解压到 ' + dest + ' ？已存在同名文件时不会覆盖。')) return;
+    try {
+      const result = await request('/api/server/files/extract', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: path, dest: dest, overwrite: false })
+      });
+      toastSafe('已解压 ' + (result.files || 0) + ' 个文件');
+      await loadPath(S.path);
+    } catch (error) {
+      if (error.status === 409 && window.confirm(error.message + '\n覆盖已有文件后继续？')) {
+        try {
+          const result = await request('/api/server/files/extract', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ path: path, dest: dest, overwrite: true })
+          });
+          toastSafe('已解压 ' + (result.files || 0) + ' 个文件');
+          await loadPath(S.path);
+          return;
+        } catch (again) { toastSafe(again.message || '解压失败', true); return; }
+      }
+      toastSafe(error.message || '解压失败', true);
+    }
+  }
+
+  async function chmod(node) {
+    const path = node && node.dataset ? node.dataset.path : '';
+    const current = node && node.dataset ? node.dataset.mode : '';
+    if (!path) return;
+    const mode = window.prompt('修改权限（八进制，例如 644 / 755）', current || '644');
+    if (!mode) return;
+    try {
+      const data = await request('/api/server/files/chmod', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: path, mode: mode.trim() })
+      });
+      toastSafe('权限已改为 ' + (data.mode || mode));
+      await loadPath(S.path);
+    } catch (error) {
+      toastSafe(error.message || '修改权限失败', true);
+    }
+  }
+
   function pickUpload() {
     const input = el('serverUploadInput');
     if (input) { input.value = ''; input.click(); }
+  }
+
+  function emptyTrash() { return trashDelete(''); }
+
+  function setUploadState(text, kind) {
+    const box = el('serverUploadState');
+    if (!box) return;
+    box.textContent = text || '';
+    box.className = 'svc-upload-state' + (kind ? ' ' + kind : '') + (text ? '' : ' hidden');
   }
 
   async function uploadOne(file, overwrite) {
@@ -389,23 +628,84 @@
     return { response: response, data: data };
   }
 
+  async function uploadChunked(file, overwrite) {
+    const target = joinPath(S.path, file.name);
+    const initResponse = await fetch('/api/server/files/upload/init', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: target, size: file.size, overwrite: !!overwrite })
+    });
+    let init = {};
+    try { init = await initResponse.json(); } catch (e) {}
+    if (!initResponse.ok) {
+      const error = new Error(init.detail || init.error || ('初始化上传失败 ' + initResponse.status));
+      error.status = initResponse.status;
+      throw error;
+    }
+    const uploadId = init.upload_id;
+    let offset = Number(init.offset || 0);
+    const chunkSize = 4 * 1024 * 1024;
+    while (offset < file.size) {
+      const next = Math.min(file.size, offset + chunkSize);
+      const response = await fetch('/api/server/files/upload/chunk?upload_id=' + q(uploadId) + '&offset=' + offset, {
+        method: 'PUT', body: file.slice(offset, next),
+        headers: { 'Content-Type': 'application/octet-stream' }
+      });
+      if (response.status === 409) {
+        // 服务端已有更多分片（页面刷新/重试）：重新对齐后继续，不重复写。
+        const retryResponse = await fetch('/api/server/files/upload/init', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: target, size: file.size, overwrite: !!overwrite })
+        });
+        const retry = await retryResponse.json().catch(() => ({}));
+        if (!retryResponse.ok) throw new Error(retry.detail || '上传任务已失效');
+        offset = Number(retry.offset || 0);
+        continue;
+      }
+      let data = {};
+      try { data = await response.json(); } catch (e) {}
+      if (!response.ok) throw new Error(data.detail || data.error || ('分片上传失败 ' + response.status));
+      offset = Number(data.offset || next);
+      const percent = file.size ? Math.floor(offset * 100 / file.size) : 100;
+      setUploadState('上传 ' + file.name + ' · ' + percent + '%');
+    }
+    const completeResponse = await fetch('/api/server/files/upload/complete', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ upload_id: uploadId })
+    });
+    let complete = {};
+    try { complete = await completeResponse.json(); } catch (e) {}
+    if (!completeResponse.ok) throw new Error(complete.detail || complete.error || ('完成上传失败 ' + completeResponse.status));
+    return complete;
+  }
+
   async function uploadFiles(files) {
     const list = Array.from(files || []);
     if (!list.length) return;
     let ok = 0;
     for (const file of list) {
       try {
-        let result = await uploadOne(file, false);
-        if (result.response.status === 409) {
-          if (!window.confirm('「' + file.name + '」已存在，覆盖？')) continue;
-          result = await uploadOne(file, true);
+        if (file.size > 4 * 1024 * 1024) {
+          try {
+            await uploadChunked(file, false);
+          } catch (error) {
+            if (error.status !== 409) throw error;
+            if (!window.confirm('「' + file.name + '」已存在，覆盖？')) continue;
+            await uploadChunked(file, true);
+          }
+        } else {
+          let result = await uploadOne(file, false);
+          if (result.response.status === 409) {
+            if (!window.confirm('「' + file.name + '」已存在，覆盖？')) continue;
+            result = await uploadOne(file, true);
+          }
+          if (!result.response.ok) throw new Error(result.data.detail || result.data.error || ('上传失败 ' + result.response.status));
         }
-        if (!result.response.ok) throw new Error(result.data.detail || result.data.error || ('上传失败 ' + result.response.status));
         ok++;
       } catch (error) {
         toastSafe(file.name + '：' + (error.message || '上传失败'), true);
       }
     }
+    setUploadState('');
     if (ok) toastSafe('已上传 ' + ok + ' 个文件');
     await loadPath(S.path);
   }
@@ -770,6 +1070,17 @@
   window.serverDelete = remove;
   window.serverUploadPick = pickUpload;
   window.serverUploadFiles = uploadFiles;
+  window.serverToggleSelect = toggleSelect;
+  window.serverSelectAllRows = selectAll;
+  window.serverClearSelection = clearSelection;
+  window.serverDeleteSelected = deleteSelected;
+  window.serverArchiveSelected = archiveSelected;
+  window.serverToggleTrash = toggleTrash;
+  window.serverRestore = restore;
+  window.serverTrashDelete = trashDelete;
+  window.serverTrashEmpty = emptyTrash;
+  window.serverExtract = extract;
+  window.serverChmod = chmod;
   window.serverSetTab = setTab;
   window.serverQuick = quickCommand;
   window.serverRunCommand = runCommand;

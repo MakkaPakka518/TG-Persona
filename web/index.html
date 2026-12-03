@@ -702,6 +702,11 @@ body.reorder-active .card.fold>.fold-h{cursor:grabbing}
 .lg-logo .dot{width:10px;height:10px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 4px var(--acc-soft)}
 .lg-wm{display:inline-flex;align-items:baseline;white-space:nowrap}
 .lg-wm span{display:inline-block;will-change:transform,opacity,filter}
+.brand-wordmark-defs{position:absolute;width:0;height:0;overflow:hidden}
+.brand-wordmark{display:block;width:auto;height:17px;color:var(--txt);overflow:visible;flex:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.logo-title{display:flex;align-items:center;min-height:20px}
+.lg-logo .brand-wordmark,.pv-brand .brand-wordmark{height:24px}
+.pv-brand .brand-wordmark{height:22px}
 @media (prefers-reduced-motion:reduce){.lg-wm span{transform:none!important;opacity:1!important;filter:none!important;text-shadow:none!important}}
 .lg-logo .tagline{font-size:11px;color:var(--dim);font-weight:400;letter-spacing:1px}
 .lg-sub{text-align:center;color:var(--sub);font-size:12.5px;margin:8px 0 22px}
@@ -733,7 +738,7 @@ body.reorder-active .card.fold>.fold-h{cursor:grabbing}
 .pv-login svg{width:14px;height:14px;flex:none}
 @media(max-width:420px){
   .brand-mark-lg{width:46px;height:46px}
-  .pv-brand{font-size:17px}
+  .pv-brand .brand-wordmark{height:19px}
   .pv-slogan{font-size:11.5px;padding:0 8px}
   .pv-note{font-size:9.5px}
   .pv-login{font-size:12.5px;padding:9px 14px}
@@ -1062,7 +1067,7 @@ section.act,.fold.open .fold-b{animation:none}
 
 /* 品牌版本与更新提示 */
 .logo-copy{display:flex;min-width:0;flex-direction:column;line-height:1.12}.logo-title{white-space:nowrap}.logo-copy small{display:block!important;margin-top:4px;color:var(--dim);font-size:9px;font-weight:550;letter-spacing:.055em;white-space:nowrap}.logo #brandUpdate{color:var(--acc);font-weight:750}.logo #brandUpdate.hidden{display:none!important}
-@media(max-width:340px){.logo-copy small{font-size:8px;letter-spacing:0}.logo-title{font-size:10.5px}}
+@media(max-width:340px){.logo-copy small{font-size:8px;letter-spacing:0}.logo-title .brand-wordmark{height:13px}}
 
 /* ===== 顶部减重 / 底部托底（1.29.70） ===== */
 :root{--acc-line:#8fa957}
@@ -2394,6 +2399,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 <script defer src="/static/server.js"></script>
 </head>
 <body>
+<svg class="brand-wordmark-defs" aria-hidden="true" focusable="false"><symbol id="brandWordmark" viewBox="-20 -20 585 104"><title>TG Persona</title><g fill="none" stroke="currentColor" stroke-width="10.5" stroke-linecap="round" stroke-linejoin="round"><path d="M0 6H40M20 6V64"/><path d="M105 14A29 29 0 1 0 111 35H86"/><g transform="translate(340 64) skewX(-7) translate(-340 -64)"><path transform="translate(150 0)" d="M6 64V6H26C37 6 44 13 44 22C44 31 37 38 26 38H6"/><path transform="translate(204 0)" d="M9 45C20 42 36 40 47 36C46 28 38 22 28 22C16 22 8 31 8 42C8 54 17 64 29 64C40 64 48 60 53 52C57 45 60 34 65 28C68 24 74 22 82 24C85 25 87 27 89 30M66 19.5L63 64"/><path transform="translate(300 0)" d="M42 28C38 23 33 22 28 22C19 22 14 26 14 31C14 38 22 39 28 42C35 45 42 47 42 54C42 60 36 64 28 64C21 64 15 62 11 57"/><circle cx="389" cy="43" r="21" opacity=".38"/><circle cx="381" cy="43" r="21"/><path transform="translate(420 0)" d="M8 64V22M8 38C10 27 17 22 27 22C37 22 44 28 44 39V64"/><circle cx="502" cy="43" r="20"/><path d="M522 22V64"/></g></g></symbol></svg>
 <div class="bg-aura" aria-hidden="true"><i class="ba1"></i><i class="ba2"></i><i class="ba3"></i></div>
 
 <!-- 纸油组件的描边滤镜：feTurbulence 噪声 + feDisplacementMap 位移，做出手绘/纸张的抖动边 -->
@@ -2427,7 +2433,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
   <div class="pv-wrap">
     <div class="pv-head">
       <div class="pv-mark"><span class="brand-mark brand-mark-lg" aria-hidden="true"><svg viewBox="0 0 96 96" focusable="false"><rect width="96" height="96" rx="24" class="bm-tile"/><g transform="translate(0 3)"><rect x="12" y="14" width="72" height="50" rx="20" class="bm-card"/><g class="bm-ink"><g fill-opacity=".34" transform="translate(16 0)"><circle cx="40" cy="31" r="7"/><path d="M27 56V52C27 45 33 41 40 41C47 41 53 45 53 52V56Z"/></g><circle cx="40" cy="31" r="7"/><path d="M27 56V52C27 45 33 41 40 41C47 41 53 45 53 52V56Z"/></g><g transform="translate(39 35.6) scale(.55)"><path d="M14 44 L84 16 L64 80 L47 58 Z" class="bm-ink bm-plane"/><path d="M14 44 L84 16 L64 80 L47 58 Z" class="bm-card"/><path d="M47 58L84 16" fill="none" class="bm-crease"/></g></g></svg></span></div>
-      <div class="pv-brand"><span class="pv-dot" id="pvDot"></span><span class="lg-wm" id="pvWm">TG PERSONA</span> <em>人形分身</em></div>
+      <div class="pv-brand"><span class="pv-dot" id="pvDot"></span><span class="lg-wm" id="pvWm"><svg class="brand-wordmark" viewBox="-20 -20 585 104" role="img" aria-label="TG Persona" focusable="false"><use href="#brandWordmark"></use></svg></span> <em>人形分身</em></div>
       <div class="pv-slogan">登录你自己的 Telegram 账号，在群里以你的身份接话、签到、抢注、保号</div>
     </div>
     <div class="pv-win">
@@ -2457,7 +2463,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         </a>
       </div>
       <div class="lg-brand"><span class="brand-mark brand-mark-lg" aria-hidden="true"><svg viewBox="0 0 96 96" focusable="false"><rect width="96" height="96" rx="24" class="bm-tile"/><g transform="translate(0 3)"><rect x="12" y="14" width="72" height="50" rx="20" class="bm-card"/><g class="bm-ink"><g fill-opacity=".34" transform="translate(16 0)"><circle cx="40" cy="31" r="7"/><path d="M27 56V52C27 45 33 41 40 41C47 41 53 45 53 52V56Z"/></g><circle cx="40" cy="31" r="7"/><path d="M27 56V52C27 45 33 41 40 41C47 41 53 45 53 52V56Z"/></g><g transform="translate(39 35.6) scale(.55)"><path d="M14 44 L84 16 L64 80 L47 58 Z" class="bm-ink bm-plane"/><path d="M14 44 L84 16 L64 80 L47 58 Z" class="bm-card"/><path d="M47 58L84 16" fill="none" class="bm-crease"/></g></g></svg></span></div>
-      <div class="lg-logo"><span class="dot" id="lgDot"></span><span class="lg-wm" id="lgWm">TG PERSONA</span> <span style="font-size:11px;color:var(--dim);font-weight:400">人形分身</span></div>
+      <div class="lg-logo"><span class="dot" id="lgDot"></span><span class="lg-wm" id="lgWm"><svg class="brand-wordmark" viewBox="-20 -20 585 104" role="img" aria-label="TG Persona" focusable="false"><use href="#brandWordmark"></use></svg></span> <span style="font-size:11px;color:var(--dim);font-weight:400">人形分身</span></div>
       <div class="lg-sub">输入面板密码进入控制台</div>
       <div id="lgBody"></div>
       <div class="tgerr" id="lgErr"></div>
@@ -2527,7 +2533,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 </div>
 
 <header>
-  <div class="logo"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 96 96" focusable="false"><rect width="96" height="96" rx="24" class="bm-tile"/><g transform="translate(0 3)"><rect x="12" y="14" width="72" height="50" rx="20" class="bm-card"/><g class="bm-ink"><g fill-opacity=".34" transform="translate(16 0)"><circle cx="40" cy="31" r="7"/><path d="M27 56V52C27 45 33 41 40 41C47 41 53 45 53 52V56Z"/></g><circle cx="40" cy="31" r="7"/><path d="M27 56V52C27 45 33 41 40 41C47 41 53 45 53 52V56Z"/></g><g transform="translate(39 35.6) scale(.55)"><path d="M14 44 L84 16 L64 80 L47 58 Z" class="bm-ink bm-plane"/><path d="M14 44 L84 16 L64 80 L47 58 Z" class="bm-card"/><path d="M47 58L84 16" fill="none" class="bm-crease"/></g></g></svg></span><span class="dot" id="dotHead"></span><span class="logo-copy"><span class="logo-title">TG PERSONA</span><small>人形分身 · <span id="brandVersion">v--</span><span id="brandUpdate" class="hidden"> · 有更新</span></small></span></div>
+  <div class="logo"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 96 96" focusable="false"><rect width="96" height="96" rx="24" class="bm-tile"/><g transform="translate(0 3)"><rect x="12" y="14" width="72" height="50" rx="20" class="bm-card"/><g class="bm-ink"><g fill-opacity=".34" transform="translate(16 0)"><circle cx="40" cy="31" r="7"/><path d="M27 56V52C27 45 33 41 40 41C47 41 53 45 53 52V56Z"/></g><circle cx="40" cy="31" r="7"/><path d="M27 56V52C27 45 33 41 40 41C47 41 53 45 53 52V56Z"/></g><g transform="translate(39 35.6) scale(.55)"><path d="M14 44 L84 16 L64 80 L47 58 Z" class="bm-ink bm-plane"/><path d="M14 44 L84 16 L64 80 L47 58 Z" class="bm-card"/><path d="M47 58L84 16" fill="none" class="bm-crease"/></g></g></svg></span><span class="dot" id="dotHead"></span><span class="logo-copy"><span class="logo-title"><svg class="brand-wordmark" viewBox="-20 -20 585 104" role="img" aria-label="TG Persona" focusable="false"><use href="#brandWordmark"></use></svg></span><small>人形分身 · <span id="brandVersion">v--</span><span id="brandUpdate" class="hidden"> · 有更新</span></small></span></div>
   <div class="spacer"></div>
   <div class="hdr-set" id="hdrSet" data-comp="pixel">
   <div class="icon" id="btnTheme" tabindex="0" onclick="hdrThemeTap(event)" onkeydown="hdrThemeKey(event)" role="switch" aria-checked="false" aria-label="切换深色 / 浅色模式" title="切换深色 / 浅色模式">
@@ -4605,11 +4611,31 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
                 <button class="ghost" type="button" onclick="serverRefresh()">刷新</button>
                 <button class="ghost" type="button" onclick="serverUploadPick()">上传</button>
                 <button class="ghost" type="button" onclick="serverNewFolder()">新建文件夹</button>
+                <button class="ghost" type="button" onclick="serverToggleTrash()">回收站</button>
                 <button class="ghost" type="button" onclick="lockServerConsole()">锁定</button>
               </div>
             </div>
             <input type="file" id="serverUploadInput" class="hidden" multiple onchange="serverUploadFiles(this.files)">
+            <div class="svc-batch hidden" id="serverBatchBar">
+              <label class="svc-selectall"><input type="checkbox" id="serverSelectAll" onchange="serverSelectAllRows(this.checked)"> 全选</label>
+              <span class="svc-sel-count" id="serverSelCount">已选 0 项</span>
+              <button class="ghost" type="button" onclick="serverArchiveSelected('zip')">打包 ZIP</button>
+              <button class="ghost" type="button" onclick="serverArchiveSelected('tar.gz')">打包 tar.gz</button>
+              <button class="ghost danger" type="button" onclick="serverDeleteSelected()">移到回收站</button>
+              <button class="ghost" type="button" onclick="serverClearSelection()">取消选择</button>
+            </div>
+            <div class="svc-upload-state hidden" id="serverUploadState"></div>
             <div class="svc-list" id="serverFileList"><div class="svc-empty">展开后读取目录…</div></div>
+            <div class="svc-trash hidden" id="serverTrashPane">
+              <div class="svc-trash-head">
+                <b>回收站</b><span class="hint">删除的文件先放这里，可恢复到原路径</span>
+                <span class="svc-trash-actions">
+                  <button class="ghost danger" type="button" onclick="serverTrashEmpty()">清空回收站</button>
+                  <button class="ghost" type="button" onclick="serverToggleTrash()">关闭</button>
+                </span>
+              </div>
+              <div class="svc-list" id="serverTrashList"><div class="svc-empty">回收站是空的</div></div>
+            </div>
             <div class="svc-editor hidden" id="serverEditor">
               <div class="svc-editor-head"><b id="serverEditorPath"></b><button class="ghost" type="button" onclick="serverCloseEditor()">关闭</button></div>
               <textarea id="serverEditorText" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
@@ -11006,6 +11032,8 @@ function chromaticAssemble(node,dot){
   if(!node)return;
   let chars=[...node.querySelectorAll('span')];
   if(!chars.length){
+    // 字标已换成内联 SVG：没有逐字节点时保留图形，不再清空容器。
+    if(node.querySelector('svg'))return;
     const str=node.textContent;node.textContent='';
     for(const ch of str){const sp=document.createElement('span');sp.textContent=ch===' '?'\u00a0':ch;node.appendChild(sp);}
     chars=[...node.querySelectorAll('span')];

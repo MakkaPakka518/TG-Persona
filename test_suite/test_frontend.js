@@ -1960,9 +1960,10 @@ async function test(name,fn){
     assert(html.includes('.af-spacer{flex:1 1 auto;min-height:44px}'));
     // 登录页项目名：色散拼合动画
     assert(html.includes('<span class="lg-wm" id="lgWm">'));
+    assert(html.includes('id="brandWordmark"') && html.includes('href="#brandWordmark"'));
     assert(html.includes('function chromaticAssemble('));
     assert(html.includes("chromaticAssemble($('#lgWm'),$('#lgDot'))"));
-    assert(html.includes('<span class="lg-wm" id="pvWm">TG PERSONA</span>'));
+    assert(html.includes('<span class="lg-wm" id="pvWm">'));
     assert(html.includes("chromaticAssemble($('#pvWm'),$('#pvDot'))"));
     // uiverse 组件移植：开关发光 / 按钮霓虹 / 聚焦环 / ghost 扫光 / AI 试跑光球
     assert(html.includes('0 0 16px -1px var(--tg-glow)'));
@@ -3283,6 +3284,25 @@ async function test(name,fn){
     assert(consolePy.includes('@router.websocket("/pty")')&&consolePy.includes('main.session_ok(panel_token)'),'PTY 代理必须校验面板会话');
     assert(hostPy.includes('@app.websocket("/v1/pty")')&&hostPy.includes('pty.openpty()')&&hostPy.includes('TIOCSCTTY'),'宿主 Agent 要提供带控制终端的 PTY');
     for(const f of ['xterm.js','addon-fit.js','xterm.css','LICENSE.xterm'])assert(fs.existsSync(path.join(__dirname,'../web/static/vendor',f)),'缺少 vendored 终端资源 '+f);
+  });
+  await test('服务器管理阶段 3：批量、回收站、压缩与分片上传',async()=>{
+    const html=fs.readFileSync(path.join(__dirname,'../web/index.html'),'utf8');
+    const serverJs=fs.readFileSync(path.join(__dirname,'../web/static/server.js'),'utf8');
+    const consolePy=fs.readFileSync(path.join(__dirname,'../server_console.py'),'utf8');
+    const hostPy=fs.readFileSync(path.join(__dirname,'../host_agent.py'),'utf8');
+    assert(html.includes('id="serverBatchBar"')&&html.includes('serverArchiveSelected(\'zip\')'),'文件页要有批量选择与打包入口');
+    assert(html.includes('id="serverTrashPane"')&&serverJs.includes('serverRestore'),'文件页要有回收站恢复入口');
+    assert(serverJs.includes('uploadChunked(')&&serverJs.includes('/api/server/files/upload/init'),'大文件要走分片上传');
+    assert(serverJs.includes("serverArchiveSelected")&&serverJs.includes("serverExtract"),'前端要接打包与解压');
+    for(const route of ['/files/trash','/files/archive','/files/extract','/files/chmod','/files/upload/init']){
+      assert(consolePy.includes('"'+route+'"'),'面板代理缺少 '+route);
+    }
+    for(const route of ['/v1/fs/trash','/v1/fs/archive','/v1/fs/extract','/v1/fs/chmod','/v1/fs/upload/init']){
+      assert(hostPy.includes('"'+route+'"'),'宿主 Agent 缺少 '+route);
+    }
+    assert(hostPy.includes('Content-Range')&&hostPy.includes('status_code=206'),'下载要支持 Range/206');
+    assert(hostPy.includes('_safe_member_name')&&hostPy.includes('路径穿越'),'解压必须防 zip-slip');
+    assert(consolePy.includes('AGENT_MIN_VERSION = "1.2.0"'),'面板最低 Agent 版本要同步');
   });
   await test('API 与用量支持独立 AI 出口 IP',async()=>{
     assert(html.includes('id="aiProxyNode"')&&html.includes('saveAIProxy('),'API 与用量要有 AI 出口选择器');
