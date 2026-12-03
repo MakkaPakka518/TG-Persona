@@ -3169,6 +3169,23 @@ async function test(name,fn){
     assert(call&&call[1]==='/api/autos/7/rollback','回退要调单任务快照接口');
     assert(call[2].method==='POST','回退必须 POST');
   });
+  await test('品牌图标在顶栏和登录页展示并随四套主题换色',async()=>{
+    assert(html.includes('<span class="brand-mark" aria-hidden="true">'),'顶栏左上角要有图标');
+    assert(html.includes('brand-mark brand-mark-lg'),'登录面板要有大图标');
+    const preview=html.slice(html.indexOf('id="previewGate"'),html.indexOf('id="loginGate"'));
+    assert(preview.includes('pv-mark')&&preview.includes('brand-mark'),'未登录展示页要有图标');
+    const header=html.slice(html.indexOf('<header>'),html.indexOf('</header>'));
+    assert(header.includes('brand-mark')&&header.indexOf('brand-mark')<header.indexOf('logo-title'),'图标要在标题左侧');
+    assert(html.includes('rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,'),'浏览器标签页要有内联图标');
+    const tokens=['--brand-tile:#527923','--brand-tile:#7bab46','--brand-tile:#23231f','--brand-tile:#d9d3c1','--brand-tile:#b9771f','--brand-tile:#7c6bff','--brand-tile:#a9631a','--brand-tile:#ffbd66'];
+    for(const t of tokens)assert(html.includes(t),'缺少品牌配色 '+t);
+    assert(html.includes('.brand-mark .bm-tile{fill:var(--brand-tile)}'),'图标底色要跟随主题变量');
+    assert(html.includes('.brand-mark .bm-ink{fill:var(--brand-ink)}'),'图形颜色要跟随主题变量');
+    assert(html.includes('@media(max-width:560px)')&&html.includes('.brand-mark{width:22px;height:22px}'),'手机端图标要缩小');
+    assert(fs.existsSync(path.join(__dirname,'../assets/logo.svg'))&&fs.existsSync(path.join(__dirname,'../assets/logo-amber.svg')),'仓库要有两版 logo');
+    const readme=fs.readFileSync(path.join(__dirname,'../README.md'),'utf8');
+    assert(readme.includes('<img src="assets/logo.svg"'),'README 顶部要展示图标');
+  });
   const declared=(fs.readFileSync(__filename,'utf8').match(/^\s*await test\(/gm)||[]).length;
   if(failures.length)throw new Error('前端回归失败 '+failures.length+' 项：'+failures.map(([n])=>n).join('；'));
   if(count!==declared)throw new Error('前端回归只执行了 '+count+' 项，文件里共 '+declared+' 项，有用例被静默跳过');

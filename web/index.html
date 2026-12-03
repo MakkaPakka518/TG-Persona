@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" id="themeColor" content="#0b211e">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA5NiA5NiIgd2lkdGg9IjUxMiIgaGVpZ2h0PSI1MTIiIHJvbGU9ImltZyIgYXJpYS1sYWJlbD0iVEcgUGVyc29uYSI+CiAgPHRpdGxlPlRHIFBlcnNvbmE8L3RpdGxlPgogIDxyZWN0IHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgcng9IjI0IiBmaWxsPSIjN2M2YmZmIi8+CiAgPGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMCAzKSI+CiAgPHJlY3QgeD0iMTIiIHk9IjE0IiB3aWR0aD0iNzIiIGhlaWdodD0iNTAiIHJ4PSIyMCIgZmlsbD0iI2ZmZmZmZiIvPgogIDxnIGZpbGw9IiM3YzZiZmYiPgogICAgPGcgZmlsbC1vcGFjaXR5PSIwLjM1IiB0cmFuc2Zvcm09InRyYW5zbGF0ZSgxNiAwKSI+CiAgICAgIDxjaXJjbGUgY3g9IjQwIiBjeT0iMzEiIHI9IjciLz4KICAgICAgPHBhdGggZD0iTTI3IDU2VjUyQzI3IDQ1IDMzIDQxIDQwIDQxQzQ3IDQxIDUzIDQ1IDUzIDUyVjU2WiIvPgogICAgPC9nPgogICAgPGNpcmNsZSBjeD0iNDAiIGN5PSIzMSIgcj0iNyIvPgogICAgPHBhdGggZD0iTTI3IDU2VjUyQzI3IDQ1IDMzIDQxIDQwIDQxQzQ3IDQxIDUzIDQ1IDUzIDUyVjU2WiIvPgogIDwvZz4KICA8ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgzOSAzNS42KSBzY2FsZSguNTUpIj4KICAgIDxwYXRoIGQ9Ik0xNCA0NCBMODQgMTYgTDY0IDgwIEw0NyA1OCBaIiBmaWxsPSIjN2M2YmZmIiBzdHJva2U9IiM3YzZiZmYiIHN0cm9rZS13aWR0aD0iMTMiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz4KICAgIDxwYXRoIGQ9Ik0xNCA0NCBMODQgMTYgTDY0IDgwIEw0NyA1OCBaIiBmaWxsPSIjZmZmZmZmIi8+CiAgICA8cGF0aCBkPSJNNDcgNThMODQgMTYiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzdjNmJmZiIgc3Ryb2tlLXdpZHRoPSI1IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KICA8L2c+CiAgPC9nPgo8L3N2Zz4K">
 <script>
 (function(){try{var L=localStorage;if(L.getItem('tgp_theme_v2')!=='1'){var old=L.getItem('tgp_theme_color');if(!old||old==='forest'){L.setItem('tgp_theme_color','daynight');L.setItem('tgp_theme','dark')}L.setItem('tgp_theme_v2','1')}var t=L.getItem('tgp_theme');if(t!=='light'&&t!=='dark')t='dark';var c=L.getItem('tgp_theme_color');var B={forest:['#f3f2e9','#0b211e'],paper:['#f6f4f0','#121210'],capsule:['#f2ecdc','#0a0d1c'],daynight:['#f1efea','#08080c']};if(!B[c])c='daynight';var bg=B[c][t==='light'?0:1];document.documentElement.dataset.theme=t;document.documentElement.dataset.palette=c;document.documentElement.style.colorScheme=t;document.documentElement.style.backgroundColor=bg;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',bg)}catch(e){}})();
 </script>
@@ -79,7 +80,8 @@ header{position:sticky;top:0;z-index:50;display:flex;align-items:center;gap:10px
 .logo .dot.on{background:var(--acc);box-shadow:0 0 0 3px var(--acc-soft);animation:pulse 2s infinite}
 .logo small{color:var(--dim);font-weight:400;font-size:11px;letter-spacing:1.4px}
 .spacer{flex:1}
-@media(max-width:560px){header{gap:6px;padding:10px}.logo{font-size:12px;gap:5px}.logo small{display:none}#accountTop{max-width:112px!important;min-width:0;padding:7px}#btnPanelOut{padding:8px;font-size:11px}#btnTheme{flex-shrink:0}}
+@media(max-width:560px){header{gap:6px;padding:10px}.logo{font-size:12px;gap:5px}.brand-mark{width:22px;height:22px}.logo small{display:none}#accountTop{max-width:112px!important;min-width:0;padding:7px}#btnPanelOut{padding:8px;font-size:11px}#btnTheme{flex-shrink:0}}
+@media(max-width:380px){.logo .dot{display:none}}
 
 /* ---------- 按钮 ---------- */
 button{font-family:inherit}
@@ -707,6 +709,7 @@ body.reorder-active .card.fold>.fold-h{cursor:grabbing}
 .pv-login:active{transform:scale(.96)}
 .pv-login svg{width:14px;height:14px;flex:none}
 @media(max-width:420px){
+  .brand-mark-lg{width:46px;height:46px}
   .pv-brand{font-size:17px}
   .pv-slogan{font-size:11.5px;padding:0 8px}
   .pv-note{font-size:9.5px}
@@ -1300,6 +1303,26 @@ html[data-palette="capsule"]{
 html[data-palette="capsule"][data-theme="light"]{
   --aura-a:rgba(169,99,26,.07);--aura-b:rgba(47,95,150,.035);--aura-c:rgba(210,160,100,.05);
 }
+
+/* ========== 品牌图标：四套主题 × 昼夜 ========== */
+:root{--brand-tile:#527923;--brand-ink:#527923;--brand-card:#fffdf4}
+html[data-theme="dark"]{--brand-tile:#7bab46;--brand-ink:#2f4f16;--brand-card:#f8f9ef}
+html[data-palette="paper"][data-theme="light"]{--brand-tile:#23231f;--brand-ink:#23231f;--brand-card:#fffdf9}
+html[data-palette="paper"][data-theme="dark"]{--brand-tile:#d9d3c1;--brand-ink:#d9d3c1;--brand-card:#1c1c18}
+html[data-palette="daynight"][data-theme="light"]{--brand-tile:#b9771f;--brand-ink:#b9771f;--brand-card:#fffefb}
+html[data-palette="daynight"][data-theme="dark"]{--brand-tile:#7c6bff;--brand-ink:#7c6bff;--brand-card:#ffffff}
+html[data-palette="capsule"][data-theme="light"]{--brand-tile:#a9631a;--brand-ink:#a9631a;--brand-card:#fffdf6}
+html[data-palette="capsule"][data-theme="dark"]{--brand-tile:#ffbd66;--brand-ink:#ffbd66;--brand-card:#141a30}
+.brand-mark{display:inline-flex;flex:none;width:27px;height:27px;filter:drop-shadow(0 3px 8px rgba(0,0,0,.18))}
+.brand-mark svg{display:block;width:100%;height:100%}
+.brand-mark .bm-tile{fill:var(--brand-tile)}
+.brand-mark .bm-card{fill:var(--brand-card)}
+.brand-mark .bm-ink{fill:var(--brand-ink)}
+.brand-mark .bm-plane{stroke:var(--brand-ink);stroke-width:13;stroke-linejoin:round}
+.brand-mark .bm-crease{stroke:var(--brand-ink);stroke-width:5;stroke-linecap:round}
+.brand-mark-lg{width:54px;height:54px;filter:drop-shadow(0 10px 24px rgba(0,0,0,.22))}
+.lg-brand{display:flex;justify-content:center;margin:0 0 14px}
+.pv-mark{display:flex;justify-content:center;margin:0 0 10px}
 
 
 .theme-color-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:10px 0 8px}
@@ -2307,6 +2330,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
   </div>
   <div class="pv-wrap">
     <div class="pv-head">
+      <div class="pv-mark"><span class="brand-mark brand-mark-lg" aria-hidden="true"><svg viewBox="0 0 96 96" focusable="false"><rect width="96" height="96" rx="24" class="bm-tile"/><g transform="translate(0 3)"><rect x="12" y="14" width="72" height="50" rx="20" class="bm-card"/><g class="bm-ink"><g fill-opacity=".34" transform="translate(16 0)"><circle cx="40" cy="31" r="7"/><path d="M27 56V52C27 45 33 41 40 41C47 41 53 45 53 52V56Z"/></g><circle cx="40" cy="31" r="7"/><path d="M27 56V52C27 45 33 41 40 41C47 41 53 45 53 52V56Z"/></g><g transform="translate(39 35.6) scale(.55)"><path d="M14 44 L84 16 L64 80 L47 58 Z" class="bm-ink bm-plane"/><path d="M14 44 L84 16 L64 80 L47 58 Z" class="bm-card"/><path d="M47 58L84 16" fill="none" class="bm-crease"/></g></g></svg></span></div>
       <div class="pv-brand"><span class="pv-dot" id="pvDot"></span><span class="lg-wm" id="pvWm">TG PERSONA</span> <em>人形分身</em></div>
       <div class="pv-slogan">登录你自己的 Telegram 账号，在群里以你的身份接话、签到、抢注、保号</div>
     </div>
@@ -2336,6 +2360,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.6l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8L3.5 9.8l5.9-.9z"/></svg>
         </a>
       </div>
+      <div class="lg-brand"><span class="brand-mark brand-mark-lg" aria-hidden="true"><svg viewBox="0 0 96 96" focusable="false"><rect width="96" height="96" rx="24" class="bm-tile"/><g transform="translate(0 3)"><rect x="12" y="14" width="72" height="50" rx="20" class="bm-card"/><g class="bm-ink"><g fill-opacity=".34" transform="translate(16 0)"><circle cx="40" cy="31" r="7"/><path d="M27 56V52C27 45 33 41 40 41C47 41 53 45 53 52V56Z"/></g><circle cx="40" cy="31" r="7"/><path d="M27 56V52C27 45 33 41 40 41C47 41 53 45 53 52V56Z"/></g><g transform="translate(39 35.6) scale(.55)"><path d="M14 44 L84 16 L64 80 L47 58 Z" class="bm-ink bm-plane"/><path d="M14 44 L84 16 L64 80 L47 58 Z" class="bm-card"/><path d="M47 58L84 16" fill="none" class="bm-crease"/></g></g></svg></span></div>
       <div class="lg-logo"><span class="dot" id="lgDot"></span><span class="lg-wm" id="lgWm">TG PERSONA</span> <span style="font-size:11px;color:var(--dim);font-weight:400">人形分身</span></div>
       <div class="lg-sub">输入面板密码进入控制台</div>
       <div id="lgBody"></div>
@@ -2386,7 +2411,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 </div>
 
 <header>
-  <div class="logo"><span class="dot" id="dotHead"></span><span class="logo-copy"><span class="logo-title">TG PERSONA</span><small>人形分身 · <span id="brandVersion">v--</span><span id="brandUpdate" class="hidden"> · 有更新</span></small></span></div>
+  <div class="logo"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 96 96" focusable="false"><rect width="96" height="96" rx="24" class="bm-tile"/><g transform="translate(0 3)"><rect x="12" y="14" width="72" height="50" rx="20" class="bm-card"/><g class="bm-ink"><g fill-opacity=".34" transform="translate(16 0)"><circle cx="40" cy="31" r="7"/><path d="M27 56V52C27 45 33 41 40 41C47 41 53 45 53 52V56Z"/></g><circle cx="40" cy="31" r="7"/><path d="M27 56V52C27 45 33 41 40 41C47 41 53 45 53 52V56Z"/></g><g transform="translate(39 35.6) scale(.55)"><path d="M14 44 L84 16 L64 80 L47 58 Z" class="bm-ink bm-plane"/><path d="M14 44 L84 16 L64 80 L47 58 Z" class="bm-card"/><path d="M47 58L84 16" fill="none" class="bm-crease"/></g></g></svg></span><span class="dot" id="dotHead"></span><span class="logo-copy"><span class="logo-title">TG PERSONA</span><small>人形分身 · <span id="brandVersion">v--</span><span id="brandUpdate" class="hidden"> · 有更新</span></small></span></div>
   <div class="spacer"></div>
   <div class="hdr-set" id="hdrSet" data-comp="pixel">
   <div class="icon" id="btnTheme" tabindex="0" onclick="hdrThemeTap(event)" onkeydown="hdrThemeKey(event)" role="switch" aria-checked="false" aria-label="切换深色 / 浅色模式" title="切换深色 / 浅色模式">
