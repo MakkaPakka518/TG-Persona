@@ -4,7 +4,7 @@
 
 登录个人 Telegram 账号的自动化分身：AI 水群、关键词自动回复与表情互动，BOT 签到（网页 / Cloudflare 验证 / 小程序 / 诗词）与抢注、抢红包，观看保号与群保号、出口 IP 代理，全部在 Web 面板里配置。
 
-![version](https://img.shields.io/badge/version-v2.5.5-blue) ![python](https://img.shields.io/badge/python-3.11-blue) ![docker](https://img.shields.io/badge/docker-supported-blue) ![license](https://img.shields.io/badge/license-AGPL--3.0-blue)
+![version](https://img.shields.io/badge/version-v2.6.0-blue) ![python](https://img.shields.io/badge/python-3.11-blue) ![docker](https://img.shields.io/badge/docker-supported-blue) ![license](https://img.shields.io/badge/license-AGPL--3.0-blue)
 
 [一键部署](#deploy) · [使用流程](#usage) · [常见问题](#faq) · [许可证](#license) · [更新日志](CHANGELOG.md)
 
@@ -50,6 +50,7 @@
   - **签到**:每天在设定时间窗口内随机时刻执行;命令支持 `|` 多条随机、`{num:N}` `{word:N}` `{alpha:N}` `{uuid}` 随机占位符;可自动点回复按钮、成功/失败关键词判定、积分正则提取、发送失败重试(0-5)、发到群组
     - **按表情找按钮**:有些 bot 按钮文字每次都变(「好运来临」/「命中注定」)但图标不变,填表情(如 🧧)即可稳定命中
     - **连点**:部分 bot 需要连点多次才生效,可设「连点次数 1-20 + 间隔 50-3000ms」,每次点击前重新抓取最新按钮
+    - **结果判定**:默认同时看本轮新回复和原消息被编辑后的正文/按钮文案,专治“签到成功不弹窗、不回复,只把按钮改成签到成功”的 bot;只有内容真的变化才算,未变化的旧按钮不会误判。也可切回“只看新回复”。
     - **诗词群签到**:目标群从监听群下拉选择；诗句直接复用「古诗填空」OCR 签到同一份内置诗库，每次随机抽一联七言（每句 7 字），连同「触发词（如就位）」分三条发送；不用手动填诗；读取机器人回复我们这三条消息的签到结果并提取积分；可选自动领取该回复上的幸运盲盒，只认回复本任务消息的回调按钮，绝不抢别人触发的盲盒；成功后可选自动删除刚发的两句诗词，失败或待确认不删除
   - **抢注监控**:监听群内邀请码/开注消息,自动回复或群内发送注册文本(`{code}` 占位符);**轮询模式**可选:每隔 N 秒主动探测机器人,出现开注关键词立刻注册
   - **定时抢注**:按面板时区设置年月日时分秒,在指定时刻给机器人发送指令,点击指定关键词按钮,收到触发关键词后回复配置内容,再以成功关键词确认结果;任务只执行一次并自动停用

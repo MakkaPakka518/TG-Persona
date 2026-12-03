@@ -235,7 +235,7 @@ def request(peer='198.51.100.1', scheme='http', **headers):
 
 
 def message(mid, text='', out=False, buttons=None, photo=None):
-    return SimpleNamespace(id=mid, raw_text=text, out=out, photo=photo, media=None,
+    return SimpleNamespace(id=mid, raw_text=text, out=out, photo=photo, media=None, buttons=buttons,
                            get_buttons=AsyncMock(return_value=buttons or []))
 
 

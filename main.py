@@ -424,6 +424,7 @@ def db_init(database=None):
         ("icon_url", "TEXT DEFAULT ''"),
         ("result_delay", "REAL DEFAULT 0"),
         ("result_timeout", "INTEGER DEFAULT 30"),
+        ("result_mode", "TEXT DEFAULT 'auto'"),
         ("failure_notified", "TEXT DEFAULT ''"),
         ("last_attempt", "INTEGER DEFAULT 0"),
         ("retry_count", "INTEGER DEFAULT 0"),
@@ -8127,21 +8128,67 @@ def _signin_popup_status(text, task):
 
 
 
-async def _await_signin_result(ent, min_id, success_kw="", fail_kw="", baseline=None, require_success=False, timeout=12):
-    """等待本轮新回复；明确错误优先，验证码提交不能仅因发送成功而成功。"""
+def _signin_message_text(message):
+    """签到判定用的完整文案：消息正文 + 内联按钮文字。"""
+    text = str(getattr(message, "raw_text", "") or "").strip()
+    labels = _message_button_texts(message)
+    if labels:
+        line = "按钮：" + " / ".join(labels)
+        text = text + "\n" + line if text else line
+    return text
+
+
+async def _watch_messages(ent, ids):
+    """按 id 重新取消息，拿点击后被编辑的原文/按钮（不依赖新消息）。"""
+    ids = [int(i) for i in ids if i]
+    if not ids:
+        return []
+    try:
+        fetched = await get_runtime().client.get_messages(ent, ids=ids)
+    except TypeError:
+        return []
+    except Exception:
+        return []
+    if fetched is None:
+        return []
+    if not isinstance(fetched, (list, tuple)):
+        fetched = [fetched]
+    return [m for m in fetched if m is not None]
+
+
+async def _await_signin_result(ent, min_id, success_kw="", fail_kw="", baseline=None, require_success=False,
+                               timeout=12, watch_ids=None, detect_edits=True):
+    """等待签到结果。
+
+    detect_edits=True 时，除了本轮新回复，还检查原消息被编辑后的正文与按钮文案：
+    有些 bot 成功后不弹窗、不发新消息，只把按钮从“签到”改成“签到成功”。
+    只有内容确实变化（相对 baseline）的旧消息才算新证据，未变化的旧按钮不会误判。
+    """
     deadline = time.monotonic() + timeout
     last_text = ""
     polls = 0
+    watch_ids = list(watch_ids or [])
     while time.monotonic() < deadline and polls < max(1, math.ceil(timeout) + 1):
         polls += 1
         try:
-            fresh = [m for m in await get_runtime().client.get_messages(ent, limit=12) if _fresh_reply(m, min_id, baseline)]
-            text = "\n".join(str(getattr(m, "raw_text", "") or "") for m in reversed(fresh)).strip()
+            latest = list(await get_runtime().client.get_messages(ent, limit=12))
+            candidates = {m.id: m for m in latest}
+            if detect_edits:
+                for m in await _watch_messages(ent, [i for i in watch_ids if i not in candidates]):
+                    candidates.setdefault(m.id, m)
+                fresh = [m for m in candidates.values() if _fresh_reply(m, min_id, baseline)]
+            else:
+                fresh = [m for m in candidates.values() if not m.out and m.id > min_id]
+            if detect_edits:
+                text = "\n".join(_signin_message_text(m) for m in reversed(sorted(fresh, key=lambda item: item.id))).strip()
+            else:
+                text = "\n".join(str(getattr(m, "raw_text", "") or "") for m in reversed(fresh)).strip()
             if text:
                 last_text = text
                 # 从最新回复开始判定：旧错误不能压过后来的明确成功。
                 for message in sorted(fresh, key=lambda item: item.id, reverse=True):
-                    current_text = str(getattr(message, "raw_text", "") or "").strip()
+                    current_text = (_signin_message_text(message) if detect_edits
+                                    else str(getattr(message, "raw_text", "") or "").strip())
                     if _signin_failed(current_text, fail_kw):
                         return current_text, "failed"
                     if _signin_succeeded(current_text, success_kw):
@@ -8715,6 +8762,15 @@ def _signin_answer_action(task, mode, has_image=False, has_text=False):
     return "click" if action == "click" else "reply"
 
 
+def _signin_detect_edits(task):
+    """结果判定是否同时看消息编辑/按钮文案；旧任务缺字段时按 auto。"""
+    try:
+        mode = str(task["result_mode"] or "auto")
+    except (KeyError, IndexError, TypeError):
+        mode = "auto"
+    return mode.strip().lower() != "reply"
+
+
 async def run_signin(a):
     """单次签到尝试;重试/成功时间由统一执行器管理,不在协程内无限重发。"""
     if _signin_poem_mode(a):
@@ -8743,6 +8799,7 @@ async def run_signin(a):
     # 可选:点击本轮回复按钮。
     clicked_btn = False
     btn_text_clicked = ""
+    button_message = None
     button_popup = ""
     button_source = "fresh"
     if a["click_btn"]:
@@ -8813,7 +8870,9 @@ async def run_signin(a):
             if type(e).__name__ in ("MessageIdInvalidError", "BotResponseTimeoutError", "QueryIdInvalidError"):
                 await asyncio.sleep(float(a["result_delay"]))
                 response, outcome = await _await_signin_result(ent, result_min_id, a["success_kw"], a["fail_kw"],
-                    baseline=outcome_baseline, require_success=True, timeout=a["result_timeout"])
+                    baseline=outcome_baseline, require_success=True, timeout=a["result_timeout"],
+                    watch_ids=[button_message.id] if button_message is not None else [],
+                    detect_edits=_signin_detect_edits(a))
                 if outcome == "success":
                     add_hit("signin", True, chat_id=target, rule_id=-a["id"], grp_name=a["name"], content=cmd, reply=response,
                             detail={"kind":"signin","task":a["name"],"bot":target,"reply":response,"note":"按钮回调失效，但收到本轮成功确认"})
@@ -8968,8 +9027,11 @@ async def run_signin(a):
     skw = str(a["success_kw"] or "").strip()
     fkw = str(a["fail_kw"] or "").strip()
     ppat = str(a["points_pat"] or "").strip()
+    detect_edits = _signin_detect_edits(a)
     reply_txt, result_status = await _await_signin_result(ent, result_min_id, skw, fkw,
-        baseline=outcome_baseline, require_success=True, timeout=a["result_timeout"])
+        baseline=outcome_baseline, require_success=True, timeout=a["result_timeout"],
+        watch_ids=[button_message.id] if button_message is not None else [],
+        detect_edits=detect_edits)
     fail = result_status == "failed"
     ok = result_status == "success"
     failure_reason = "机器人明确拒绝本次请求：" + reply_txt[:120] if fail else ""
@@ -9460,12 +9522,26 @@ async def _find_latest_buttons(ent, limit=6, min_id=0, baseline=None):
     return None, []
 
 
+def _message_button_texts(message):
+    """取出消息内联键盘的文字，用于识别“只改按钮、不发新消息”的签到结果。"""
+    rows = getattr(message, "buttons", None) or []
+    texts = []
+    for row in rows:
+        items = row if isinstance(row, (list, tuple)) else [row]
+        for button in items:
+            text = str(getattr(button, "text", "") or "").strip()
+            if text:
+                texts.append(text)
+    return texts
+
+
 def _message_signature(message):
     photo = getattr(message, "photo", None)
     document = getattr(message, "document", None)
     return (str(getattr(message, "raw_text", "") or ""),
             getattr(photo, "id", bool(photo)), getattr(document, "id", bool(document)),
-            str(getattr(message, "edit_date", "") or ""))
+            str(getattr(message, "edit_date", "") or ""),
+            tuple(_message_button_texts(message)))
 
 
 async def _message_snapshot(ent):
@@ -14585,6 +14661,7 @@ class AutoIn(BaseModel):
     signin_second_end: str = Field("12:30", max_length=5)
     result_delay: float = Field(0, ge=0, le=120)  # 操作后等待多久开始判定
     result_timeout: int = Field(30, ge=1, le=300) # 轮询最终结果上限（秒）
+    result_mode: str = Field("auto", max_length=16)  # auto=新回复+消息/按钮变化；reply=只看新回复
     success_kw: str = ""          # signin: 成功关键词
     fail_kw: str = ""             # signin: 失败关键词(回复含它判失败)
     points_pat: str = ""          # signin: 积分提取正则
@@ -14657,6 +14734,8 @@ def _valid_auto(body: AutoIn):
         raise HTTPException(400, "弹窗关键词不能超过 1000 字")
     if not math.isfinite(body.result_delay) or not 0 <= body.result_delay <= 120 or not 1 <= body.result_timeout <= 300:
         raise HTTPException(400, "结果判断延迟应为0–120秒，回复等待上限应为1–300秒")
+    if body.result_mode not in ("auto", "reply"):
+        raise HTTPException(400, "结果判定模式只能为自动或仅新回复")
     if body.icon_url:
         from urllib.parse import urlsplit
         try:
@@ -14858,7 +14937,7 @@ def _valid_auto(body: AutoIn):
 
 _AUTO_COLS = ("type,name,target,command,win_start,win_end,click_btn,btn_text,btn_emoji,click_times,click_interval,"
               "success_kw,fail_kw,points_pat,is_chat,retries,signin_captcha,"
-              "groups,keywords,action,reply_text,poll_interval,custom_steps,custom_trigger,chain_retry,cooldown,cooldown_unlimited,success_window_seconds,enabled,command_delay,button_delay,refresh_buttons,button_mode,popup_success_kw,popup_fail_kw,signin_independent,signin_second_enabled,signin_second_start,signin_second_end,icon_url,result_delay,result_timeout,scheduled_at,history_first,"
+              "groups,keywords,action,reply_text,poll_interval,custom_steps,custom_trigger,chain_retry,cooldown,cooldown_unlimited,success_window_seconds,enabled,command_delay,button_delay,refresh_buttons,button_mode,popup_success_kw,popup_fail_kw,signin_independent,signin_second_enabled,signin_second_start,signin_second_end,icon_url,result_delay,result_timeout,result_mode,scheduled_at,history_first,"
               "link_mode,link_limit,link_wait,existing_kw,success_reply_enabled,success_reply_text,success_reply_delay,announcement_kw,announcement_button,ai_provider_ids,signin_recognition_mode,signin_image_prompt,signin_image_action,signin_captcha_source,keep_window,ai_flock_enabled,ai_flock_minutes,ai_flock_prompt,ai_flock_provider_ids,ai_flock_reaction,ai_flock_context_messages,ai_flock_message_chars,ai_flock_skill_chars,ai_flock_max_tokens,ai_flock_knowledge_chars,ai_flock_knowledge_on_demand,cc_username,cc_email,cc_last_code,signin_poem_mode,poem_box_wait,poem_delete_on_success,poem_guard_enabled,poem_guard_bot,poem_guard_btn_text,poem_guard_btn_emoji,poem_guard_wait")
 
 
@@ -14885,7 +14964,7 @@ def _auto_vals(body: AutoIn, extra=None):
         body.enabled, body.command_delay, body.button_delay, body.refresh_buttons, body.button_mode,
         body.popup_success_kw.strip(), body.popup_fail_kw.strip(), body.signin_independent,
         body.signin_second_enabled, body.signin_second_start.strip(), body.signin_second_end.strip(), body.icon_url.strip(),
-        body.result_delay, body.result_timeout, body.scheduled_at.strip(), body.history_first,
+        body.result_delay, body.result_timeout, body.result_mode, body.scheduled_at.strip(), body.history_first,
         body.link_mode, body.link_limit, body.link_wait, body.existing_kw.strip(),
         body.success_reply_enabled, body.success_reply_text.strip(), body.success_reply_delay,
         body.announcement_kw.strip(), body.announcement_button.strip(), body.ai_provider_ids.strip(),

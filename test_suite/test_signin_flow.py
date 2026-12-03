@@ -307,6 +307,58 @@ class SigninFlowTests(unittest.IsolatedAsyncioTestCase):
         _,status=await self.b['_await_signin_result']('entity',103,baseline=baseline,require_success=True)
         self.assertEqual(status,'success')
 
+    async def test_button_edit_without_new_message_marks_task_success(self):
+        # 端到端：点完按钮后 bot 只改原消息按钮、不发新消息，任务应记成功并通知
+        from unittest.mock import Mock
+        menu=photo_message(101,'请选择功能',1)
+        async def click():
+            menu.buttons=[[SimpleNamespace(text='签到成功')]]
+            return None
+        menu.buttons=[[SimpleNamespace(text='签到',click=click)]]
+        menu.get_buttons=AsyncMock(side_effect=lambda: menu.buttons)
+        async def send(_ent,_text): return SimpleNamespace(id=100)
+        self.b['client']=SimpleNamespace(send_message=AsyncMock(side_effect=send),
+                                         get_messages=AsyncMock(return_value=[menu]))
+        self.b['resolve_entity']=AsyncMock(return_value='entity')
+        self.b['send_notify']=self.b['notify_event']=Mock()
+        aid=await self.create(signin_captcha=0,signin_recognition_mode='none',btn_text='签到')
+        with patch.object(asyncio,'sleep',new=AsyncMock()):
+            await self.b['_execute_auto'](aid,manual=True)
+        self.assertEqual(self.row(aid)['last_status'],'success')
+        self.assertTrue(self.b['notify_event'].called)
+
+    async def test_edited_button_text_counts_as_success_without_new_message(self):
+        # bot 不新发消息、也不弹窗，只把原消息按钮从“签到”改成“签到成功”
+        menu=photo_message(95,'请选择功能',1,buttons=[[SimpleNamespace(text='签到')]])
+        baseline={95:self.b['_message_signature'](menu)}
+        menu.buttons=[[SimpleNamespace(text='签到成功')]]
+        self.b['client'].get_messages=AsyncMock(return_value=[menu])
+        text,status=await self.b['_await_signin_result']('entity',100,require_success=True,timeout=0.01,
+                                                         baseline=baseline,watch_ids=[95],detect_edits=True)
+        self.assertEqual(status,'success');self.assertIn('签到成功',text)
+
+    async def test_unchanged_old_button_is_not_success(self):
+        menu=photo_message(95,'请选择功能',1,buttons=[[SimpleNamespace(text='签到成功')]])
+        baseline={95:self.b['_message_signature'](menu)}
+        self.b['client'].get_messages=AsyncMock(return_value=[menu])
+        _,status=await self.b['_await_signin_result']('entity',100,require_success=True,timeout=0.01,
+                                                      baseline=baseline,watch_ids=[95],detect_edits=True)
+        self.assertEqual(status,'unknown')
+
+    async def test_reply_only_mode_ignores_button_edits(self):
+        menu=photo_message(95,'请选择功能',1,buttons=[[SimpleNamespace(text='签到')]])
+        baseline={95:self.b['_message_signature'](menu)}
+        menu.buttons=[[SimpleNamespace(text='签到成功')]]
+        self.b['client'].get_messages=AsyncMock(return_value=[menu])
+        _,status=await self.b['_await_signin_result']('entity',100,require_success=True,timeout=0.01,
+                                                      baseline=baseline,watch_ids=[95],detect_edits=False)
+        self.assertEqual(status,'unknown')
+
+    async def test_button_evidence_text_includes_message_and_buttons(self):
+        menu=photo_message(95,'今日签到',1,buttons=[[SimpleNamespace(text='签到成功')]])
+        text=self.b['_signin_message_text'](menu)
+        self.assertIn('今日签到',text);self.assertIn('按钮：签到成功',text)
+
     async def test_scheduled_failures_notify_once_only_after_retry_budget_exhausted(self):
         aid=await self.create(retries=1,success_kw='永不命中')
         self.b['run_signin']=AsyncMock(return_value=False)
