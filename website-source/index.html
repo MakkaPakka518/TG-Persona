@@ -656,6 +656,24 @@ a.meta-chip:hover{border-color:rgba(198,187,255,.35);color:#e6e0ff;background:rg
 .faq-a p{margin:0;padding:0 35px 23px 40px;color:#8c889b;font-size:11.5px;line-height:1.85;max-width:640px}
 .faq-a code{font-family:var(--mono);font-size:10px;color:#b8adff;background:rgba(141,123,255,.08);padding:1px 4px;border-radius:3px}
 
+
+/* ---------- use boundary ---------- */
+.disclaimer{
+  position:relative;margin-top:36px;padding:23px 25px 23px 27px;
+  display:grid;grid-template-columns:214px minmax(0,1fr);gap:34px;align-items:start;
+  border:1px solid rgba(255,255,255,.075);border-radius:14px;
+  background:linear-gradient(120deg,rgba(141,123,255,.06),rgba(255,255,255,.012));
+}
+.disclaimer::before{
+  content:"";position:absolute;left:0;top:20px;bottom:20px;width:2px;border-radius:2px;
+  background:linear-gradient(180deg,rgba(185,169,255,.8),rgba(141,123,255,.08));
+}
+.disclaimer .kicker{margin-bottom:10px}
+.disclaimer h3{margin:0;font-size:14px;font-weight:600;line-height:1.45;letter-spacing:-.01em;color:#ded9ec}
+.disclaimer-body p{margin:0;color:#8c889d;font-size:11px;line-height:1.85;max-width:720px}
+.disclaimer-body p+p{margin-top:7px}
+.disclaimer-body strong{color:#c8c3d6;font-weight:500}
+
 /* ---------- closing ---------- */
 .closing{padding:112px 0 56px;border-top:1px solid rgba(255,255,255,.065)}
 .closing-panel{
@@ -796,6 +814,9 @@ a.meta-chip:hover{border-color:rgba(198,187,255,.35);color:#e6e0ff;background:rg
   .quick-grid{grid-template-columns:1fr;gap:37px}
   .faq-grid{grid-template-columns:1fr;gap:31px}
   .faq-side{position:static}
+  .disclaimer{grid-template-columns:1fr;gap:14px;padding:20px 18px 20px 21px}
+  .disclaimer h3{font-size:13px}
+  .disclaimer-body p{font-size:10.5px;line-height:1.8}
   .closing-orbit{display:none}
   .closing-panel{padding:50px 32px}
   .demo-head{align-items:flex-start;flex-direction:column;gap:14px;padding:17px 16px}
@@ -1385,6 +1406,18 @@ a.meta-chip:hover{border-color:rgba(198,187,255,.35);color:#e6e0ff;background:rg
           </div>
         </div>
       </div>
+
+      <div class="disclaimer" id="disclaimer" data-reveal>
+        <div>
+          <div class="kicker">USE BOUNDARIES / 使用边界</div>
+          <h3>请先确认你有权这样使用。</h3>
+        </div>
+        <div class="disclaimer-body">
+          <p><strong>TG Persona 按 AGPL-3.0 开源，仅用于个人学习、研究与自用自动化实践。</strong>本项目只提供软件本身，不提供代挂、代签、商业代运营，也不承诺绕过任何平台风控。</p>
+          <p>请勿将本项目用于公益服、他人维护的服务器、共享账号或任何未获授权的环境；在群组、服务器或平台使用前，请先阅读并遵守其服务条款与相关规定。</p>
+          <p>本项目与 Telegram 及任何第三方服务、服务器无隶属或授权关系。因违反上述规定导致的封号、数据丢失、服务中止或纠纷，由使用者自行承担。</p>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -1435,6 +1468,7 @@ a.meta-chip:hover{border-color:rgba(198,187,255,.35);color:#e6e0ff;background:rg
       <a href="https://tg.778477.xyz/" target="_blank" rel="noopener noreferrer">在线面板</a>
       <a href="https://github.com/MakkaPakka518/TG-Persona" target="_blank" rel="noopener noreferrer">GitHub</a>
       <a href="https://github.com/MakkaPakka518/TG-Persona/blob/main/README.md" target="_blank" rel="noopener noreferrer">文档</a>
+      <a href="#disclaimer">使用边界</a>
       <a href="https://github.com/MakkaPakka518/TG-Persona/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">更新日志</a>
       <a href="https://github.com/MakkaPakka518/TG-Persona/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">AGPL-3.0</a>
     </div>
