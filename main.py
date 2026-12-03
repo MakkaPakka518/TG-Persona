@@ -1037,6 +1037,50 @@ def send_notify(title, text=""):
         pass
 
 
+_UPDATE_NOTIFY_INFLIGHT = set()
+
+
+async def _notify_update_available():
+    """Push the latest changelog once per version; panel popup is independent."""
+    snapshot = updater.snapshot()
+    latest = str(snapshot.get("latest") or "").strip()
+    current = str(snapshot.get("current") or updater.current_version()).strip()
+    if not latest or latest == current or not snapshot.get("available") or snapshot.get("running"):
+        return
+    if str(get_setting("notify_update_push", "1")) != "1":
+        return
+    if str(get_setting("notify_update_version", "")) == latest:
+        return
+    bark = str(get_setting("notify_bark", "") or "").strip()
+    bt = str(get_setting("notify_bt", "") or "").strip()
+    bc = str(get_setting("notify_bc", "") or "").strip()
+    if not bark and not (bt and bc):
+        return
+    if latest in _UPDATE_NOTIFY_INFLIGHT:
+        return
+    _UPDATE_NOTIFY_INFLIGHT.add(latest)
+    try:
+        # 双检：面板检查与后台巡检可能同时命中同一个新版本。
+        if str(get_setting("notify_update_version", "")) == latest:
+            return
+        try:
+            _, notes = await asyncio.get_running_loop().run_in_executor(
+                None, updater.latest_changelog_since, current, latest,
+                snapshot.get("latest_commit"))
+        except Exception:
+            log.warning("读取新版本更新日志失败，推送降级为摘要", exc_info=True)
+            notes = ""
+        if not notes:
+            notes = f"新版本 v{latest} 已发布，打开面板的更新中心查看完整日志。"
+        text = notes[:1800].rstrip()
+        if len(notes) > 1800:
+            text += "\n…完整日志见更新中心"
+        send_notify(f"🚀 新版本 v{latest}", text)
+        set_setting("notify_update_version", latest)
+    finally:
+        _UPDATE_NOTIFY_INFLIGHT.discard(latest)
+
+
 def notify_event(kind, name, detail="", force=False):
     """kind: success/fail;按设置决定是否推送。
     force=True 表示任务自己已经配了通知策略（如观看保号的成功/失败都通知、仅失败通知）：
@@ -12788,6 +12832,21 @@ async def notify_digest_loop():
         await asyncio.sleep(60)
 
 
+async def update_watch_loop():
+    """Check GitHub even when nobody opens the panel; push once per version."""
+    await asyncio.sleep(8)
+    while True:
+        try:
+            if not updater.snapshot().get("running"):
+                await asyncio.get_running_loop().run_in_executor(None, updater.fetch_latest)
+                await _notify_update_available()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.debug("后台检查更新失败，稍后重试", exc_info=True)
+        await asyncio.sleep(600)
+
+
 def _acquire_instance_lock(timeout=20.0):
     """Prevent two app instances from sharing one data volume/account sessions.
 
@@ -12919,6 +12978,7 @@ async def lifespan(app):
         feedback_task = asyncio.create_task(_flock_feedback_loop())
         pending_cleanup_task = asyncio.create_task(cleanup_pending_accounts())
         digest_task = asyncio.create_task(notify_digest_loop())
+        update_watch_task = asyncio.create_task(update_watch_loop())
         proxy_task = asyncio.create_task(proxy_pro_watch_loop())
         # CF 签到定时器跟服务一起起：它只看「到点没到点」，不依赖手动登录那次 spawn，
         # 否则重启后自动签到会静默停掉。
@@ -12929,8 +12989,8 @@ async def lifespan(app):
                      locals().get("knowledge_task"), locals().get("friends_task"),
                      locals().get("flock_task"),
                      locals().get("feedback_task"), locals().get("pending_cleanup_task"),
-                     locals().get("digest_task"), locals().get("proxy_task"),
-                     locals().get("cf_task")):
+                     locals().get("digest_task"), locals().get("update_watch_task"),
+                     locals().get("proxy_task"), locals().get("cf_task")):
             try:
                 task.cancel()
             except AttributeError:
@@ -12986,7 +13046,8 @@ async def panel_auth(request: Request, call_next):
             return JSONResponse({"error": "未登录面板"}, status_code=401)
         # These namespaces never select a Telegram profile, regardless of header.
         global_route = (path.startswith(("/api/panel/", "/api/backups", "/api/accounts", "/api/icons", "/api/icon-libraries", "/api/migration"))
-                        or path in ("/api/version", "/api/update", "/api/ai/test", "/api/captcha/test"))
+                        or path.startswith("/api/version")
+                        or path in ("/api/update", "/api/ai/test", "/api/captcha/test"))
         if global_route:
             with use_runtime(account_registry.accounts["default"]):
                 return await call_next(request)
@@ -17136,6 +17197,7 @@ async def delete_rule(rid: int):
 SETTING_KEYS = ["tz", "log_keep_days", "cooldown", "delay", "ignore_bots", "api_id", "api_hash", "theme", "theme_color", "ui_component", "ui_dock", "avatar",
                 "tg_api_mode", "tg_api_id", "tg_api_hash",
                 "notify_bark", "notify_bt", "notify_bc", "notify_on_success", "notify_on_fail",
+                "notify_update_push", "notify_update_popup",
                 "notify_digest", "notify_digest_time", "notify_quiet", "notify_quiet_start", "notify_quiet_end",
                 "proxy_nodes", "proxy_active", "proxy_cf_node",
                 "proxy_pro_kernel", "proxy_pro_nodes", "proxy_subs",
@@ -17155,6 +17217,7 @@ DEFAULTS = {"cooldown": "20", "delay": "1.0 3.0", "ignore_bots": "1", "theme": "
             "auto_backup_caption_password": "0", "auto_backup_last_run": "", "auto_backup_last_error": "",
             "auto_backup_last_file": "",
             "notify_digest": "0", "notify_digest_time": "22:00",
+            "notify_update_push": "1", "notify_update_popup": "1",
             "notify_quiet": "0", "notify_quiet_start": "23:30", "notify_quiet_end": "07:30",
             "proxy_nodes": "[]", "proxy_active": "", "proxy_cf_node": "account",
             "proxy_pro_kernel": "xray", "proxy_pro_nodes": "[]", "proxy_subs": "[]"}
@@ -19934,7 +19997,30 @@ async def get_version(check: int = 0):
             await asyncio.get_running_loop().run_in_executor(None, updater.fetch_latest)
         except Exception as e:
             raise HTTPException(502, f"检查更新失败:{e}")
-    return updater.snapshot()
+    snapshot = updater.snapshot()
+    snapshot["update_popup_enabled"] = str(get_setting("notify_update_popup", "1")) == "1"
+    snapshot["update_push_enabled"] = str(get_setting("notify_update_push", "1")) == "1"
+    if check and snapshot.get("available") and not snapshot.get("running"):
+        asyncio.create_task(_notify_update_available())
+    return snapshot
+
+
+@app.get("/api/version/changelog")
+async def get_version_changelog():
+    """Return the changelog entries the user will get by updating to latest."""
+    try:
+        latest, notes = await asyncio.get_running_loop().run_in_executor(
+            None, updater.latest_changelog_since)
+        return {"current": updater.current_version(), "latest": latest, "changelog": notes}
+    except Exception as e:
+        raise HTTPException(502, f"读取更新日志失败:{e}")
+
+
+@app.get("/api/version/history")
+async def get_version_history(limit: int = 10):
+    """Local update history for the update centre; never calls GitHub."""
+    limit = max(1, min(20, int(limit)))
+    return {"current": updater.current_version(), "items": updater.changelog_history(limit)}
 
 
 class BackupCleanupInput(BaseModel):

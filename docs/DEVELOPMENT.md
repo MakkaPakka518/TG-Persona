@@ -27,6 +27,7 @@ GitHub → Actions →「发布公开版」→ Run workflow，选择 `main`：
 - **手动填写**：接受 `1.2.3` 或 `v1.2.3`，不允许已有标签或版本倒退。
 - 流程先跑隔离回归，再把最终版本写为 `VERSION` 的 `1.2.3`；若文件发生变化，自动提交回 `main`。
 - 从**同一个提交**生成 `v1.2.3` 标签、tar.gz、zip 与 SHA256SUMS，再原子推送 main 和标签，最后创建 Release/上传安装包。
+- 发布说明由 `release_tools/generate_release_notes.py` 生成：取**上一个已发布 tag 到当前 VERSION** 之间的全部 `CHANGELOG.md` 段落；Tag 注解和 GitHub Release 共用 `dist/CHANGELOG.md`，因此不需要每个版本都单独打 tag。
 - 发布过程中 main 被别人推进，流程会拒绝过时快照，不强推，也不会留下半成功的远端标签。
 - 工作流需要仓库内容写权限；若 main 有分支保护，还需允许工作流的版本同步提交，否则会明确失败。
 

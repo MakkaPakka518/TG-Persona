@@ -2308,6 +2308,62 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
   #tab-rules .rule-kw{font-size:11.5px;padding:4px 10px}
   #tab-rules .rule-act-val{font-size:12px}
 }
+
+/* ---------- 更新日志弹窗 & 历史版本 ---------- */
+.un-modal{position:fixed;inset:0;z-index:130;display:none;align-items:center;justify-content:center;padding:18px;
+  background:rgba(0,0,0,.56);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.un-modal.on{display:flex}
+.un-card{width:min(680px,100%);max-height:min(84vh,820px);display:flex;flex-direction:column;background:var(--panel);
+  border:1px solid var(--hair2);border-radius:22px;box-shadow:var(--sh-lg);overflow:hidden;
+  opacity:0;transform:translateY(12px) scale(.985);transition:opacity .18s ease,transform .18s ease}
+.un-modal.on .un-card{opacity:1;transform:none}
+.un-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:20px 20px 10px}
+.un-kicker{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--acc);font-weight:700}
+.un-title{font-size:20px;line-height:1.25;font-weight:750;letter-spacing:-.02em;margin-top:4px}
+.un-x{width:34px;height:34px;flex:0 0 auto;border:1px solid var(--hair);border-radius:50%;background:var(--panel2);
+  color:var(--sub);font-size:20px;line-height:1;cursor:pointer}
+.un-x:hover{color:var(--txt);border-color:var(--hair2)}
+.un-meta{padding:0 20px 12px;color:var(--sub);font-size:12px}
+.un-body{padding:0 20px 18px;overflow:auto;overscroll-behavior:contain;font-size:13px;line-height:1.65}
+.un-h{font-size:16px;font-weight:700;color:var(--txt);margin:16px 0 8px;padding-top:12px;border-top:1px solid var(--hair)}
+.un-h:first-child{margin-top:0;padding-top:0;border-top:0}
+.un-h2{font-size:12px;font-weight:700;color:var(--acc);margin:12px 0 6px}
+.un-li{display:flex;gap:8px;padding:5px 0;color:var(--sub)}
+.un-li i{width:5px;height:5px;flex:0 0 auto;border-radius:50%;background:var(--acc);margin-top:.62em}
+.un-p{padding:3px 0;color:var(--sub);white-space:pre-wrap}
+.un-actions{display:flex;gap:8px;flex-wrap:wrap;padding:14px 20px;border-top:1px solid var(--hair);background:var(--panel)}
+.un-actions .btn,.un-actions .ghost{flex:1;min-width:112px;margin:0}
+.un-actions .btn{flex:1.25}
+.upd-history{margin-top:16px;padding-top:14px;border-top:1px solid var(--hair)}
+.upd-history-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:8px}
+.upd-history-head b{font-size:13px}
+.upd-history-head span{font-size:11px;color:var(--dim)}
+.upd-history-list{display:flex;flex-direction:column;gap:6px}
+.upd-hist{border:1px solid var(--hair);border-radius:12px;background:var(--panel2);overflow:hidden}
+.upd-hist.cur{border-color:var(--acc-soft2);background:var(--acc-soft)}
+.upd-hist-row{display:flex;align-items:center;gap:9px;width:100%;padding:10px 12px;border:0;background:none;
+  color:var(--txt);font-family:inherit;font-size:12.5px;text-align:left;cursor:pointer}
+.upd-hist-v{font-weight:700;font-variant-numeric:tabular-nums;min-width:62px}
+.upd-hist-date{color:var(--dim);font-size:11px}
+.upd-hist-badge{font-size:10px;font-weight:700;color:var(--acc);background:var(--acc-soft2);border-radius:999px;padding:2px 7px}
+.upd-hist-arrow{margin-left:auto;color:var(--dim);transition:transform .15s}
+.upd-hist.open .upd-hist-arrow{transform:rotate(90deg)}
+.upd-hist-body{display:none;padding:0 12px 12px;border-top:1px solid var(--hair)}
+.upd-hist.open .upd-hist-body{display:block}
+.upd-hist-body .un-h{font-size:14px;margin:10px 0 5px;padding-top:8px}
+.upd-hist-body .un-h2{font-size:11px;margin:9px 0 4px}
+.upd-hist-body .un-li{font-size:12px;padding:3px 0}
+@media(max-width:560px){
+  .un-modal{padding:10px;align-items:flex-end}
+  .un-card{max-height:92vh;border-radius:20px 20px 14px 14px}
+  .un-head{padding:18px 16px 8px}
+  .un-meta{padding:0 16px 10px}
+  .un-body{padding:0 16px 14px}
+  .un-actions{padding:12px 16px;padding-bottom:max(12px,env(safe-area-inset-bottom))}
+  .un-actions .btn,.un-actions .ghost{min-width:0;flex:1}
+  .upd-hist-row{gap:7px;padding:9px 10px}
+  .upd-hist-v{min-width:56px}
+}
 </style>
 </head>
 <body>
@@ -2378,6 +2434,26 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       <div class="lg-sub">输入面板密码进入控制台</div>
       <div id="lgBody"></div>
       <div class="tgerr" id="lgErr"></div>
+    </div>
+  </div>
+</div>
+
+<!-- 更新日志弹窗：进入面板发现新版本时展示 -->
+<div id="updateNotes" class="un-modal" aria-hidden="true" onclick="if(event.target===this)closeUpdateNotes()">
+  <div class="un-card" role="dialog" aria-modal="true" aria-labelledby="unTitle">
+    <div class="un-head">
+      <div>
+        <div class="un-kicker">发现新版本</div>
+        <div class="un-title" id="unTitle">本次更新日志</div>
+      </div>
+      <button type="button" class="un-x" aria-label="关闭" onclick="closeUpdateNotes()">×</button>
+    </div>
+    <div class="un-meta" id="unMeta">正在读取版本信息…</div>
+    <div class="un-body" id="unBody">正在读取更新日志…</div>
+    <div class="un-actions">
+      <button type="button" class="ghost" onclick="hideUpdateNotesToday()">今日不再显示</button>
+      <button type="button" class="ghost" onclick="closeUpdateNotes()">关闭</button>
+      <button type="button" class="btn" onclick="goUpdateCenter()">前往更新中心</button>
     </div>
   </div>
 </div>
@@ -4132,6 +4208,10 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <button class="btn" id="updBtn" style="flex:1" onclick="doUpdate()">立即更新</button>
           </div>
           <pre id="updLog" class="hint" style="white-space:pre-wrap;display:none;margin-top:12px;max-height:260px;overflow:auto"></pre>
+          <div class="upd-history" id="updHistory">
+            <div class="upd-history-head"><b>历史版本</b><span>最近 10 次更新</span></div>
+            <div id="updHistoryList" class="upd-history-list">加载中…</div>
+          </div>
           <div id="dockerRepairCard" class="hidden" style="margin-top:16px;padding-top:14px;border-top:1px solid var(--hair)">
             <h4 style="margin:0 0 8px">Docker 环境修复</h4>
             <div class="hint" id="dockerRepairInfo">检测中…</div>
@@ -4245,6 +4325,8 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <div class="uiv-row"><div class="uiv-copy"><b>成功时推送</b><small>单条成功即时提醒</small></div><button type="button" class="uiv-sw" id="sNok" role="switch" aria-checked="false" onclick="uivToggle(this)"></button></div>
             <div class="uiv-row"><div class="uiv-copy"><b>失败时推送</b><small>失败立即提醒，不受汇总影响</small></div><button type="button" class="uiv-sw" id="sNof" role="switch" aria-checked="false" onclick="uivToggle(this)"></button></div>
             <div class="uiv-row"><div class="uiv-copy"><b>每日汇总</b><small>成功只计数，到点汇总推一条</small></div><button type="button" class="uiv-sw" id="sDigest" role="switch" aria-checked="false" onclick="uivToggle(this)"></button></div>
+            <div class="uiv-row"><div class="uiv-copy"><b>更新推送</b><small>发现新版本推 Bark / TG，同一版本只推一次</small></div><button type="button" class="uiv-sw" id="sUpdPush" role="switch" aria-checked="false" onclick="uivToggle(this)"></button></div>
+            <div class="uiv-row"><div class="uiv-copy"><b>更新弹窗</b><small>进入面板时弹出未更新版本的日志</small></div><button type="button" class="uiv-sw" id="sUpdPopup" role="switch" aria-checked="false" onclick="uivToggle(this)"></button></div>
             <div class="uiv-row"><div class="uiv-copy"><b>静默时段</b><small>这段时间不推自动化通知</small></div><button type="button" class="uiv-sw" id="sQuiet" role="switch" aria-checked="false" onclick="uivToggle(this)"></button></div>
           </div>
           <div class="flex" style="margin-top:10px">
@@ -4253,7 +4335,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <div><label>静默结束</label><input type="time" id="sQuietEnd" value="07:30"></div>
           </div>
           <button class="btn" style="margin-top:14px" onclick="saveSettings()">保存设置</button>
-          <div class="hint">配置任一(Bark 或 TG Bot)即可;签到成功/失败、抢注命中、自定义任务结束时按开关推送。汇总与静默默认关闭，开启后才改变推送节奏。任务自己配了通知策略的（如观看保号的成功/失败都通知）按任务设置照常推，抢注命中、会话失效这类任务内直发通知也不受静默和汇总影响。</div>
+          <div class="hint">配置任一(Bark 或 TG Bot)即可;签到成功/失败、抢注命中、自定义任务结束时按开关推送。汇总与静默默认关闭，开启后才改变推送节奏。任务自己配了通知策略的（如观看保号的成功/失败都通知）按任务设置照常推，抢注命中、会话失效这类任务内直发通知也不受静默和汇总影响。更新推送控制新版本 Bark/TG 提醒，更新弹窗只控制进入面板时的日志弹窗；两者互不影响。</div>
         </div>
       </div>
       <div class="fold sub-fold" id="timezoneCard">
@@ -6328,7 +6410,7 @@ function goTab(t){
   if(t==='groups')loadDialogs();
   if(t==='logs'){clearAutofilledLogSearch();loadLogs();loadActivityCenter()}
   if(t==='overview')maybeLoadDashboard(true);
-  if(t==='settings'){renderTgCard();loadUpd(false);loadDockerRepair();loadGithubToken();loadPeople();enhanceNumberFields();loadSettingsHub()}
+  if(t==='settings'){renderTgCard();loadUpd(false);loadUpdateHistory();loadDockerRepair();loadGithubToken();loadPeople();enhanceNumberFields();loadSettingsHub()}
 }
 function foldToggle(el){
   const fold=el.closest('.fold'),open=fold.classList.toggle('open');
@@ -6720,12 +6802,114 @@ function renderUpd(s){
   else if(s.ok===true) line += '，<span style="color:#16a34a">更新成功，服务健康检查已通过</span>';
   else if(s.ok===false) line += '，<span style="color:var(--bad)">更新失败，见下方日志</span>';
   else if(s.latest) line += s.available ? '，<span style="color:var(--accent)">有新版本可更新</span>' : '，已是最新版';
+  if(s.available&&!s.running) line += ' · <a href="javascript:openUpdateNotes()">查看更新日志</a>';
   info.innerHTML=line;
   const logEl=$('#updLog');
   if(s.log && s.log.length){ logEl.style.display='block'; logEl.textContent=s.log.join('\n'); }
   else if(!s.running) logEl.style.display='none';
   $('#updCheck').disabled=s.running;
   $('#updBtn').disabled=s.running;
+}
+function updateNotesDateKey(){
+  const d=new Date();
+  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+}
+function updateNotesHiddenToday(){
+  try{return localStorage.getItem('tgp_update_notes_hide')===updateNotesDateKey()}catch(e){return false}
+}
+function renderUpdateNotesHTML(markdown){
+  const lines=String(markdown||'').replace(/\r/g,'').split('\n');
+  let html='';
+  for(const raw of lines){
+    const line=raw.trim();
+    if(!line||line==='---')continue;
+    if(/^##\s+/.test(line)){
+      html+='<div class="un-h">'+esc(line.replace(/^##\s+/,''))+'</div>';
+    }else if(/^#{3,4}\s+/.test(line)){
+      html+='<div class="un-h2">'+esc(line.replace(/^#{3,4}\s+/,''))+'</div>';
+    }else if(/^[-*]\s+/.test(line)){
+      html+='<div class="un-li"><i></i><span>'+esc(line.replace(/^[-*]\s+/,''))+'</span></div>';
+    }else{
+      html+='<div class="un-p">'+esc(line)+'</div>';
+    }
+  }
+  return html||'<div class="un-p">这一版没有单独的更新日志。</div>';
+}
+let updateNotesLoading=false,updateNotesPrevOverflow='';
+async function openUpdateNotes(){
+  const modal=$('#updateNotes');if(!modal||updateNotesLoading)return;
+  const s=settingsUpdState||{};
+  updateNotesLoading=true;
+  updateNotesPrevOverflow=document.body.style.overflow;
+  document.body.style.overflow='hidden';
+  modal.classList.add('on');modal.setAttribute('aria-hidden','false');
+  const meta=$('#unMeta'),body=$('#unBody');
+  if(meta)meta.textContent='当前 v'+(s.current||'…')+' → 最新 v'+(s.latest||'…');
+  if(body)body.innerHTML='<div class="un-p">正在读取更新日志…</div>';
+  try{
+    const d=await api('/api/version/changelog');
+    if(body)body.innerHTML=renderUpdateNotesHTML(d&&d.changelog);
+    if(meta&&d)meta.textContent='当前 v'+(d.current||s.current||'…')+' → 最新 v'+(d.latest||s.latest||'…');
+  }catch(e){
+    if(body)body.innerHTML='<div class="un-p">更新日志读取失败：'+esc(e.message||'网络错误')+'</div>';
+  }finally{updateNotesLoading=false}
+}
+function closeUpdateNotes(){
+  const modal=$('#updateNotes');if(!modal)return;
+  modal.classList.remove('on');modal.setAttribute('aria-hidden','true');
+  document.body.style.overflow=updateNotesPrevOverflow||'';
+}
+function hideUpdateNotesToday(){
+  try{localStorage.setItem('tgp_update_notes_hide',updateNotesDateKey())}catch(e){}
+  closeUpdateNotes();
+  toast&&toast('今天不再提示更新日志');
+}
+function goUpdateCenter(){
+  closeUpdateNotes();
+  goTab('settings');
+  setTimeout(function(){
+    const card=$('#systemUpdateCard');
+    if(!card)return;
+    try{
+      if(window.matchMedia('(max-width:759px)').matches&&!card.closest('#mSettingsDetailBody')){
+        const entry=document.querySelector('[data-mset-target="systemUpdateCard"]');
+        if(entry)openSettingsDetail(entry);
+      }
+    }catch(e){}
+    card.classList.add('open');
+    const head=card.querySelector('.fold-h');if(head)head.setAttribute('aria-expanded','true');
+    card.scrollIntoView({behavior:'smooth',block:'start'});
+  },180);
+}
+function maybeShowUpdateNotes(s){
+  if(!s||!s.available||s.running)return;
+  if(s.update_popup_enabled===false)return;
+  if(updateNotesHiddenToday())return;
+  openUpdateNotes();
+}
+function renderUpdateHistory(d){
+  const list=$('#updHistoryList');if(!list)return;
+  const items=d&&Array.isArray(d.items)?d.items:[];
+  if(!items.length){list.innerHTML='<div class="hint">暂无历史版本记录</div>';return}
+  list.innerHTML=items.map(function(item){
+    return '<div class="upd-hist'+(item.current?' cur open':'')+'">'
+      +'<button type="button" class="upd-hist-row" onclick="toggleUpdHistory(this)" aria-expanded="'+(item.current?'true':'false')+'">'
+      +'<span class="upd-hist-v">v'+esc(item.version||'')+'</span>'
+      +'<span class="upd-hist-date">'+esc(item.date||'')+'</span>'
+      +(item.current?'<span class="upd-hist-badge">当前</span>':'')
+      +'<span class="upd-hist-arrow">›</span></button>'
+      +'<div class="upd-hist-body">'+renderUpdateNotesHTML(item.body)+'</div></div>';
+  }).join('');
+}
+async function loadUpdateHistory(){
+  const list=$('#updHistoryList');if(!list)return;
+  try{renderUpdateHistory(await api('/api/version/history?limit=10'))}
+  catch(e){list.innerHTML='<div class="hint">历史版本读取失败：'+esc(e.message||'网络错误')+'</div>'}
+}
+function toggleUpdHistory(btn){
+  const item=btn&&btn.closest('.upd-hist');if(!item)return;
+  item.classList.toggle('open');
+  btn.setAttribute('aria-expanded',item.classList.contains('open')?'true':'false');
 }
 async function pollUpd(){
   if(updPolling)return;
@@ -6763,7 +6947,9 @@ async function loadUpd(check){
   }
 }
 async function autoCheckVersion(){
-  try{await loadUpd(true)}catch(e){try{await loadUpd(false)}catch(_){}}
+  let s=null;
+  try{s=await loadUpd(true)}catch(e){try{s=await loadUpd(false)}catch(_){}}
+  maybeShowUpdateNotes(s);
 }
 function resumeUpdateWatch(){
   if(!updatePending())return;
@@ -6773,7 +6959,7 @@ function resumeUpdateWatch(){
 async function checkUpdate(){
   const btn=$('#updCheck'),label=btn?btn.innerHTML:'';
   if(btn){btn.disabled=true;btn.innerHTML=ringHTML(20)+'<span>检查中…</span>'}
-  try{ await loadUpd(true); toast('已检查最新版本'); }
+  try{ const s=await loadUpd(true); maybeShowUpdateNotes(s); toast('已检查最新版本'); }
   catch(e){ toast(e.message,true); }
   finally{ if(btn){btn.disabled=false;btn.innerHTML=label} }
 }
@@ -12898,6 +13084,8 @@ async function loadSettings(){
     uivSet($('#sNok'),s.notify_on_success==='1');
     uivSet($('#sNof'),s.notify_on_fail==='1');
     uivSet($('#sDigest'),s.notify_digest==='1');
+    uivSet($('#sUpdPush'),s.notify_update_push!=='0');
+    uivSet($('#sUpdPopup'),s.notify_update_popup!=='0');
     uivSet($('#sQuiet'),s.notify_quiet==='1');
     if($('#sDigestTime'))$('#sDigestTime').value=s.notify_digest_time||'22:00';
     if($('#sQuietStart'))$('#sQuietStart').value=s.notify_quiet_start||'23:30';
@@ -12933,6 +13121,8 @@ async function saveSettings(){
       notify_on_fail:$('#sNof').classList.contains('on')?'1':'0',
       notify_digest:$('#sDigest').classList.contains('on')?'1':'0',
       notify_digest_time:($('#sDigestTime').value||'22:00').slice(0,5),
+      notify_update_push:$('#sUpdPush').classList.contains('on')?'1':'0',
+      notify_update_popup:$('#sUpdPopup').classList.contains('on')?'1':'0',
       notify_quiet:$('#sQuiet').classList.contains('on')?'1':'0',
       notify_quiet_start:($('#sQuietStart').value||'23:30').slice(0,5),
       notify_quiet_end:($('#sQuietEnd').value||'07:30').slice(0,5),

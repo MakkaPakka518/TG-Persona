@@ -3234,6 +3234,20 @@ async function test(name,fn){
     assert(main.includes('@app.post("/api/templates/import")'),'要有模板导入接口');
     assert(main.includes('clean["groups"] = ""')&&main.includes('clean["enabled"] = 0'),'导入必须清空群并默认停用');
   });
+  await test('更新弹窗支持今日不再显示并跳更新中心',async()=>{
+    assert(html.includes('id="updateNotes"'),'页面要有更新日志弹窗');
+    assert(html.includes('id="sUpdPush"')&&html.includes('id="sUpdPopup"'),'通知设置要有更新推送/弹窗开关');
+    assert(html.includes('id="updHistoryList"'),'更新中心要有历史版本列表');
+    assert(js.includes('function maybeShowUpdateNotes(s)'),'进入面板要能自动弹更新日志');
+    assert(js.includes("localStorage.setItem('tgp_update_notes_hide'"),'今日不再显示要落本机日期');
+    assert(js.includes('function goUpdateCenter()')&&js.includes("goTab('settings')"),'弹窗主按钮要跳更新中心');
+    assert(js.includes("api('/api/version/changelog')")&&js.includes("api('/api/version/history?limit=10')"),'弹窗和历史要读对应接口');
+    const main=fs.readFileSync(path.join(__dirname,'../main.py'),'utf8');
+    const updater=fs.readFileSync(path.join(__dirname,'../updater.py'),'utf8');
+    assert(main.includes('@app.get("/api/version/changelog")')&&main.includes('@app.get("/api/version/history")'),'后端要有日志和历史接口');
+    assert(main.includes('async def update_watch_loop()')&&main.includes('update_watch_task = asyncio.create_task(update_watch_loop())'),'后台要常驻检查更新');
+    assert(updater.includes('def changelog_history(limit=10)')&&updater.includes('def changelog_since('),'历史与跨版本日志要有解析函数');
+  });
   const declared=(fs.readFileSync(__filename,'utf8').match(/^\s*await test\(/gm)||[]).length;
   if(failures.length)throw new Error('前端回归失败 '+failures.length+' 项：'+failures.map(([n])=>n).join('；'));
   if(count!==declared)throw new Error('前端回归只执行了 '+count+' 项，文件里共 '+declared+' 项，有用例被静默跳过');

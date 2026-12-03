@@ -785,6 +785,30 @@ class UpdaterTest(unittest.TestCase):
         self.assertTrue(u.snapshot()["running"])
         self.assert_old()
 
+    def test_changelog_since_only_includes_missed_versions(self):
+        text = ("# 更新日志\n\n"
+                "## 1.0.3 · 2026-12-05\n### 新增\n- C\n\n"
+                "## 1.0.2 · 2026-12-04\n### 修复\n- B\n\n"
+                "## 1.0.1 · 2026-12-03\n### 优化\n- A\n\n"
+                "## 1.0.0 · 2026-12-02\n### 修复\n- old\n")
+        notes = u.changelog_since(text, "1.0.1", "1.0.3")
+        self.assertIn("## 1.0.3", notes)
+        self.assertIn("## 1.0.2", notes)
+        self.assertNotIn("## 1.0.1", notes)
+        self.assertNotIn("old", notes)
+
+    def test_changelog_history_reads_local_and_marks_current(self):
+        (self.base / "CHANGELOG.md").write_text(
+            "# 更新日志\n\n"
+            "## 1.0.2 · 2026-12-04\n### 修复\n- B\n\n"
+            "## 1.0.1 · 2026-12-03\n### 优化\n- A\n\n"
+            "## 1.0.0 · 2026-12-02\n### 新增\n- base\n", encoding="utf-8")
+        items = u.changelog_history(2)
+        self.assertEqual([x["version"] for x in items], ["1.0.2", "1.0.1"])
+        items = u.changelog_history(10)
+        self.assertTrue(items[2]["current"])
+        self.assertFalse(items[0]["current"])
+
     def test_helper_dispatches_recovery_mode(self):
         txdir, tx = self.transaction()
         tx["recovery"] = True

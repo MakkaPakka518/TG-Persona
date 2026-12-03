@@ -25,7 +25,7 @@ def probe():
     from fastapi.testclient import TestClient
     with tempfile.TemporaryDirectory(prefix='tg-api-test-') as tmp:
         base = Path(tmp)
-        for name in ('main.py', 'updater.py', 'diagnostics.py', 'docker_ops.py', 'ai_ops.py', 'VERSION', 'account_runtime.py', 'task_management.py', 'icon_library.py', 'ai_assistant.py', 'ai_control.py', 'data_migration.py', 'custom_workflow.py', 'persona_store.py', 'persona_features.py', 'emby_keepalive.py', 'proxy_kernel.py', 'cf_signin.py', 'knowledge.md'):
+        for name in ('main.py', 'updater.py', 'diagnostics.py', 'docker_ops.py', 'ai_ops.py', 'VERSION', 'CHANGELOG.md', 'account_runtime.py', 'task_management.py', 'icon_library.py', 'ai_assistant.py', 'ai_control.py', 'data_migration.py', 'custom_workflow.py', 'persona_store.py', 'persona_features.py', 'emby_keepalive.py', 'proxy_kernel.py', 'cf_signin.py', 'knowledge.md'):
             (base / name).write_bytes((ROOT / name).read_bytes())
         (base / 'web').mkdir()
         (base / 'web/index.html').write_bytes((ROOT / 'web/index.html').read_bytes())
@@ -74,6 +74,14 @@ def probe():
         check('secure' not in response.headers['set-cookie'].lower(), '不可信XFP不能伪造HTTPS')
         check(client.get('/api/settings').status_code == 200, '有效会话可访问API')
         check(client.get('/api/settings').json().get('ui_dock') == 'float', '默认底部导航为浮岛')
+        check(client.get('/api/settings').json().get('notify_update_popup') == '1', '更新弹窗默认开启')
+        check(client.get('/api/settings').json().get('notify_update_push') == '1', '更新推送默认开启')
+        version = client.get('/api/version').json()
+        check(version.get('update_popup_enabled') is True and version.get('update_push_enabled') is True,
+              '版本接口返回更新开关状态')
+        history = client.get('/api/version/history?limit=10')
+        check(history.status_code == 200 and history.json().get('items'), '更新中心返回本地历史版本')
+        check(history.json()['items'][0]['version'] == main.updater.current_version(), '历史版本首条为当前版本')
         check(client.post('/api/settings',json={'ui_dock':'float'}).status_code == 200, '底部导航可切换为浮岛')
         check(client.get('/api/settings').json().get('ui_dock') == 'float', '底部导航选择已写入设置')
         check(client.post('/api/settings',json={'ui_dock':'bogus'}).status_code == 400, '非法底部导航值被拒绝')
@@ -268,6 +276,18 @@ def probe():
         check(main.get_setting('ai_key')=='replacement-secret-key', '新密钥已写入但只写不读')
         check('replacement-secret-key' not in https_client.get('/api/settings').text, '设置响应不泄露新密钥')
         main.set_setting('ai_key','')
+        import asyncio
+        notify_store={'notify_update_push':'1','notify_bark':'https://api.day.app/test','notify_update_version':''}
+        notified=[]
+        with patch.object(main.updater,'snapshot',return_value={'available':True,'running':False,'latest':'9.9.9','current':'2.8.3','latest_commit':'a'*40}), \
+             patch.object(main,'get_setting',side_effect=lambda key,default=None: notify_store.get(key,default)), \
+             patch.object(main,'set_setting',side_effect=lambda key,value: notify_store.__setitem__(key,value)), \
+             patch.object(main.updater,'latest_changelog_since',return_value=('9.9.9','## 9.9.9\n- test')), \
+             patch.object(main,'send_notify',side_effect=lambda title,text: notified.append((title,text))):
+            asyncio.run(main._notify_update_available())
+            asyncio.run(main._notify_update_available())
+        check(len(notified)==1 and '9.9.9' in notified[0][0], '同一版本更新推送只发一次')
+        check(notify_store.get('notify_update_version')=='9.9.9', '已推送版本要落库')
         guest.close()
         main.conn.close(); client.close();https_client.close()
         print(f'隔离HTTP接口 {assertions} 项通过；无Telegram/线上操作')

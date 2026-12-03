@@ -138,6 +138,91 @@ def current_version():
         return "0.0.0"
 
 
+def changelog_path():
+    return BASE / "CHANGELOG.md"
+
+
+_CHANGELOG_HEAD = re.compile(
+    r"^##\s+v?(\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?)\s*(?:·\s*([0-9]{4}-[0-9]{2}-[0-9]{2}))?\s*$",
+    re.MULTILINE,
+)
+
+
+def parse_changelog(text):
+    """Parse top-level `## x.y.z · date` sections, newest first in file order."""
+    text = str(text or "")
+    matches = list(_CHANGELOG_HEAD.finditer(text))
+    entries = []
+    for index, match in enumerate(matches):
+        start = match.end()
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
+        body = text[start:end]
+        body = body.split("\n<details", 1)[0]
+        body = re.sub(r"<!--.*?-->", "", body, flags=re.DOTALL)
+        body = body.strip()
+        if not body:
+            continue
+        entries.append({
+            "version": match.group(1),
+            "date": match.group(2) or "",
+            "body": body,
+            "markdown": "## %s%s\n\n%s" % (
+                match.group(1), (" · " + match.group(2)) if match.group(2) else "", body),
+        })
+    return entries
+
+
+def changelog_since(text, current, latest, limit=14000):
+    """Return markdown for versions newer than current and no newer than latest."""
+    current_v = _ver_tuple(current)
+    latest_v = _ver_tuple(latest)
+    picked = [entry for entry in parse_changelog(text)
+              if current_v < _ver_tuple(entry["version"]) <= latest_v]
+    if not picked:
+        return ""
+    output = "\n\n".join(entry["markdown"] for entry in picked).strip()
+    if len(output) > limit:
+        output = output[:limit].rstrip() + "\n\n…（日志过长，已截断）"
+    return output
+
+
+def fetch_changelog(commit):
+    """Read CHANGELOG.md at the exact commit used by the update checker."""
+    if not re.fullmatch(r"[0-9a-f]{40}", str(commit or "")):
+        raise RuntimeError("更新日志 commit 无效")
+    url = f"https://raw.githubusercontent.com/{REPO}/{commit}/CHANGELOG.md"
+    return _http_get(url, timeout=20, limit=2 * 1024 * 1024).decode("utf-8")
+
+
+def latest_changelog_since(current=None, latest=None, commit=None, limit=14000):
+    """Fetch the latest commit changelog and cut it down to the versions this user missed."""
+    with _STATE_LOCK:
+        commit = commit or STATE.get("latest_commit")
+        latest = latest or STATE.get("latest")
+    if not commit or not latest:
+        commit, latest = _resolve_main()
+    text = fetch_changelog(commit)
+    return latest, changelog_since(text, current or current_version(), latest, limit=limit)
+
+
+def changelog_history(limit=10):
+    """Local changelog history for the update centre; no network."""
+    try:
+        text = changelog_path().read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return []
+    current = current_version()
+    items = []
+    for entry in parse_changelog(text)[:max(1, min(int(limit), 20))]:
+        items.append({
+            "version": entry["version"],
+            "date": entry["date"],
+            "body": entry["body"],
+            "current": entry["version"] == current,
+        })
+    return items
+
+
 def _ver_tuple(v):
     parts = []
     for x in str(v).split("."):

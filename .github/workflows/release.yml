@@ -38,7 +38,7 @@ jobs:
           python-version: '3.12'
 
       - name: 语法检查（回归测试由本地手动执行）
-        run: python3 -m py_compile main.py updater.py release_tools/release_version.py release_tools/sync_readme_version.py
+        run: python3 -m py_compile main.py updater.py release_tools/release_version.py release_tools/sync_readme_version.py release_tools/generate_release_notes.py
 
       - name: 校验版本与 README 徽章
         id: ver
@@ -66,18 +66,8 @@ jobs:
           SHA: ${{ steps.ver.outputs.sha }}
         run: |
           mkdir -p dist
-          python3 - <<'PY'
-          import os, re, subprocess
-          from pathlib import Path
-          tags = subprocess.check_output(['git', 'tag', '--list'], text=True).splitlines()
-          tags = [t for t in tags if re.fullmatch(r'v\d+\.\d+\.\d+', t)]
-          previous = max(tags, key=lambda t: tuple(map(int, t[1:].split('.'))), default='')
-          target = f'{previous}..{os.environ["SHA"]}' if previous else os.environ['SHA']
-          commits = subprocess.check_output(['git', 'log', target, '--oneline', '--no-decorate'], text=True)
-          notes = '### 变更内容\n\n' + '\n'.join('- ' + line for line in commits.splitlines())
-          notes += '\n\n安装包内 VERSION 与标签一致。面板在线更新仍拉取 main。\n'
-          Path('dist/CHANGELOG.md').write_text(notes, encoding='utf-8')
-          PY
+          # 不是每个内部版本都打 tag；发布日志取上一个 tag 到当前版本之间的全部 CHANGELOG 条目。
+          python3 release_tools/generate_release_notes.py --current "$TAG" --output dist/CHANGELOG.md
           git archive --format=tar --prefix=tg-persona/ "$SHA" | gzip -n > "dist/TG-Persona-$TAG.tar.gz"
           git archive --format=zip --prefix=tg-persona/ -o "dist/TG-Persona-$TAG.zip" "$SHA"
           (cd dist && sha256sum "TG-Persona-$TAG.tar.gz" "TG-Persona-$TAG.zip" > SHA256SUMS.txt)
@@ -90,7 +80,7 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git tag -a "$TAG" "$SHA" -m "TG Persona $TAG"
+          git tag -a "$TAG" "$SHA" -F dist/CHANGELOG.md --cleanup=verbatim
           git push origin "refs/tags/$TAG"
 
       - name: 创建 Release 并上传安装包
