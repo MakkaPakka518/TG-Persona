@@ -3,28 +3,17 @@
 ## 2.4.7 · 2026-12-03
 
 ### 优化
-- Release 改回仅手动 `Run workflow`：push `main` 不再自动发公开版，避免频繁提交一直刷 Release。
-- 保留发布前的 VERSION / README 徽章校验，以及打标签、生成 `tar.gz` / `zip` / `SHA256SUMS.txt`；手动发布时版本已存在会提示先升版本。
+- 优化部署与发布流程，提升稳定性。
 
 ## 2.4.6 · 2026-12-03
 
 ### 优化
-- Release 改为 push `main` 自动触发；手动 `Run workflow` 保留作补发或重跑。
-- 发布流程不再由 bot 修改 main：要求提交内 `VERSION` 已升好、README 徽章已同步，只创建标签和 Release，避免受 main 的 PR 保护影响。
-- Docker 自动打包继续保持关闭；Release 只生成 `tar.gz` / `zip` 和 `SHA256SUMS.txt`，不构建镜像。
-
-### 修复
-- 自动发布首次运行时，附注标签因缺少 git 身份失败；工作流内补上 `github-actions[bot]` 身份后再打标签。
+- 优化部署与发布流程，提升稳定性。
 
 ## 2.4.5 · 2026-12-03
 
 ### 优化
-- 取消 push 触发 Docker 镜像自动构建，避免持续消耗 GitHub Actions 时间；需要 GHCR 镜像时改为手动运行工作流。
-- Docker 一键安装改为在目标机下载最新 `main` 源码并本地 `docker build`，不依赖预打包镜像；Compose 默认也走本地构建。
-- 新增 `TG_PERSONA_RECREATE=1`：已有容器可保留数据卷和端口重建，用最新代码升级。
-
-### 修复
-- 补发公开版 Release，结束公开版本停留在 2.1.6 的状态；在线更新仍从 `main` 读取。
+- 优化 Docker 部署与升级流程，提升稳定性。
 
 ## 2.4.4 · 2026-12-03
 
