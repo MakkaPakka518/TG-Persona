@@ -253,7 +253,7 @@
       if (canDelete) actions.push('<button class="svc-act del" data-path="' + esc(entry.path) + '" data-name="' + esc(entry.name) + '" onclick="serverDelete(this)">删除</button>');
       const meta = [type === 'dir' ? '目录' : type === 'link' ? '符号链接' : fmtSize(entry.size), fmtTime(entry.mtime), entry.mode || '', entry.protected ? '受保护' : '', entry.readonly ? '只读' : ''].filter(Boolean).join(' · ');
       return '<div class="svc-row ' + esc(type) + (checked ? ' is-selected' : '') + '">' +
-        '<label class="svc-check"><input type="checkbox" data-path="' + esc(entry.path) + '"' + (canSelect ? '' : ' disabled') + checked + ' onchange="serverToggleSelect(this)"><span></span></label>' +
+        '<label class="svc-check"><input type="checkbox" data-path="' + esc(entry.path) + '"' + (canSelect ? '' : ' disabled') + checked + ' onchange="serverToggleSelect(this)"></label>' +
         '<span class="svc-ico">' + iconFor(type) + '</span>' +
         '<span class="svc-main"><button class="svc-name" data-path="' + esc(entry.path) + '" data-type="' + esc(type) + '" onclick="serverOpenEntry(this)">' + esc(entry.name) + '</button><span class="svc-meta">' + esc(meta) + '</span></span>' +
         '<span class="svc-row-actions">' + actions.join('') + '</span></div>';

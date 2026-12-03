@@ -111,6 +111,21 @@ def probe():
         check(client.post('/api/server/unlock', json={'password': 'Only-test-password-123'},
                          headers={'host': 'tg.example.com:443', 'origin': 'https://tg.example.com'}).status_code == 200,
               '默认端口差异不影响同源判断')
+        from types import SimpleNamespace
+        import server_console
+        def ws_headers(headers):
+            return SimpleNamespace(headers=headers)
+        check(server_console._ws_origin_ok(ws_headers({
+            'host': 'worker.internal:8090', 'origin': 'https://tg.example.com',
+            'sec-fetch-site': 'same-origin'})), '终端 WebSocket 反代改写 Host 后仍放行同源')
+        check(server_console._ws_origin_ok(ws_headers({
+            'host': 'worker.internal:8090', 'origin': 'https://tg.example.com',
+            'x-forwarded-host': 'tg.example.com'})), '终端 WebSocket 缺少 Sec-Fetch-Site 时可用反代 Host 校验')
+        check(not server_console._ws_origin_ok(ws_headers({
+            'host': 'tg.example.com', 'origin': 'https://evil.example',
+            'sec-fetch-site': 'cross-site'})), '终端 WebSocket 跨站仍拒绝')
+        check(server_console._ws_origin_ok(ws_headers({
+            'host': 'tg.example.com:443', 'origin': 'https://tg.example.com'})), '终端 WebSocket 默认端口差异不影响同源')
         check(client.get('/api/server/status').json().get('unlocked') is True, '解锁状态可读')
         check(client.get('/api/server/files').status_code == 503, 'Agent 未安装时文件接口返回 503')
         check(client.get('/api/proxy').json().get('ai_node') == '', 'AI 出口默认本机直连')

@@ -18,7 +18,7 @@ import secrets
 import time
 from pathlib import Path
 from typing import Optional
-from urllib.parse import quote, urlparse, urlsplit
+from urllib.parse import quote, urlsplit
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, WebSocket
@@ -830,12 +830,24 @@ async def server_exec(request: Request, body: ExecBody):
 
 
 def _ws_origin_ok(websocket: WebSocket) -> bool:
+    """终端 WebSocket 的同源判断，兼容 Cloudflare / 多层反代改写 Host。
+
+    浏览器直连时 Sec-Fetch-Site 最可信；缺少该头时再比较 Origin 与 Host，
+    并允许反代传入的 X-Forwarded-Host。真正的 cross-site 仍然拒绝。
+    """
+    site = websocket.headers.get("sec-fetch-site", "").strip().lower()
+    if site == "same-origin":
+        return True
+    if site == "cross-site":
+        return False
     origin = websocket.headers.get("origin")
-    if origin:
-        host = websocket.headers.get("host", "")
-        if urlparse(origin).netloc != host:
-            return False
-    return websocket.headers.get("sec-fetch-site") != "cross-site"
+    if not origin:
+        return True
+    hosts = [websocket.headers.get("host", "")]
+    forwarded = websocket.headers.get("x-forwarded-host", "").split(",")[0].strip()
+    if forwarded:
+        hosts.append(forwarded)
+    return any(_host_matches_origin(origin, host) for host in hosts if host)
 
 
 async def _ws_error(websocket: WebSocket, message: str, code: int = 1008) -> None:

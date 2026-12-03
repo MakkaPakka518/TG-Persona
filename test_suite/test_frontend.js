@@ -3290,7 +3290,9 @@ async function test(name,fn){
     const serverJs=fs.readFileSync(path.join(__dirname,'../web/static/server.js'),'utf8');
     const consolePy=fs.readFileSync(path.join(__dirname,'../server_console.py'),'utf8');
     const hostPy=fs.readFileSync(path.join(__dirname,'../host_agent.py'),'utf8');
+    const serverCss=fs.readFileSync(path.join(__dirname,'../web/static/server.css'),'utf8');
     assert(html.includes('id="serverBatchBar"')&&html.includes('serverArchiveSelected(\'zip\')'),'文件页要有批量选择与打包入口');
+    assert(!/svc-check[^']*<span/.test(serverJs)&&!serverCss.includes('.svc-check span'),'文件行只能保留全局圆形勾选，不能再叠一个方框');
     assert(html.includes('id="serverTrashPane"')&&serverJs.includes('serverRestore'),'文件页要有回收站恢复入口');
     assert(serverJs.includes('uploadChunked(')&&serverJs.includes('/api/server/files/upload/init'),'大文件要走分片上传');
     assert(serverJs.includes("serverArchiveSelected")&&serverJs.includes("serverExtract"),'前端要接打包与解压');

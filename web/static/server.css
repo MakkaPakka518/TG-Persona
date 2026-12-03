@@ -50,16 +50,10 @@
 .svc-name.as-text{cursor:default}
 .svc-name.as-text:hover{color:var(--txt)}
 .svc-list{border:1px solid var(--hair);border-radius:12px;overflow:hidden;background:var(--panel2)}
-.svc-row{display:grid;grid-template-columns:18px 28px minmax(0,1fr) auto;align-items:center;gap:9px;padding:9px 10px;border-top:1px solid var(--hair);min-height:48px}
+.svc-row{display:grid;grid-template-columns:22px 28px minmax(0,1fr) auto;align-items:center;gap:9px;padding:9px 10px;border-top:1px solid var(--hair);min-height:48px}
 .svc-row.is-selected{background:var(--acc-soft)}
 .svc-row.trash{grid-template-columns:28px minmax(0,1fr) auto}
-.svc-check{display:grid;place-items:center;width:18px;height:28px;cursor:pointer;position:relative}
-.svc-check input{position:absolute;opacity:0;width:1px;height:1px}
-.svc-check span{width:15px;height:15px;display:grid;place-items:center;border:1px solid var(--hair2);border-radius:4px;background:var(--panel);transition:.12s}
-.svc-check input:checked+span{background:var(--acc);border-color:var(--acc)}
-.svc-check input:checked+span::after{content:"";width:4px;height:8px;border:solid #fff;border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg)}
-.svc-check input:focus-visible+span{outline:2px solid var(--acc);outline-offset:2px}
-.svc-check input:disabled+span{opacity:.35}
+.svc-check{display:grid;place-items:center;width:22px;height:28px;cursor:pointer;position:relative}
 .svc-row:first-child{border-top:0}
 .svc-row:hover{background:rgba(255,255,255,.02)}
 .svc-row.dir .svc-ico{color:var(--acc)}
@@ -94,7 +88,7 @@
 .svc-output .svc-exit{display:block;margin-bottom:6px;color:var(--dim)}
 @media(max-width:560px){
   .svc-hero{flex-direction:column;gap:8px}
-  .svc-row{grid-template-columns:18px 26px minmax(0,1fr);gap:8px;padding:9px}
+  .svc-row{grid-template-columns:22px 26px minmax(0,1fr);gap:8px;padding:9px}
   .svc-row.trash{grid-template-columns:26px minmax(0,1fr)}
   .svc-row-actions{grid-column:1/-1;justify-content:flex-end;padding-top:2px}
   .svc-act{font-size:10px;padding:4px 7px;border-color:var(--hair)}
