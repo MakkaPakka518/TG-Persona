@@ -25,12 +25,12 @@
 | 群组 | `tab-groups` | 监听群、批量加入、群筛选 |
 | 日志 | `tab-logs`、`hits` 表 | 执行日志、结果筛选、导出 CSV |
 | 设置 | `tab-settings` | 设置分组入口 |
-| 账号与 AI | 设置分组 `账号与行为` / `API 与用量` | 账号切换、AI 服务商、AI 助手 |
+| 账号AI与工具 | 设置分组 `账号与行为` / `API 与用量` / `不懂就问我` / `服务器管理` | 账号切换、AI 服务商、AI 助手、VPS 管理 |
 | AI 助手 · 生成/试跑 | `ai_assistant.py` | 六个标签：生成任务、AI 试跑、全局体检、批量改配置、升级管家、人格调音台 |
-| 不懂就问我（旧称「问问 AI」） | `ai_ops.py` | 三种方式：问答、巡检、代维；入口在设置 →「账号与 AI」→「不懂就问我」 |
+| 不懂就问我（旧称「问问 AI」） | `ai_ops.py` | 三种方式：问答、巡检、代维；入口在设置 →「账号AI与工具」→「不懂就问我」 |
 | 服务器管理 | `server_console.py`、`host_agent.py` | VPS 文件、命令与 root 交互式终端；含「文件」「命令」「终端」页签 |
 | VPS 文件与命令 | `/api/server/files*`、`/api/server/exec` | 文件浏览/上传/下载/编辑，root 非交互命令 |
-| VPS 终端 | `/api/server/pty`、`/v1/pty` | root 交互式 shell，支持方向键、Tab、Ctrl+C、粘贴、重连；锁定或断线会清理进程；WebSocket 同源校验优先信任 `Sec-Fetch-Site`，兼容 Cloudflare/反代改写 Host |
+| VPS 终端 | `/api/server/pty`、`/v1/pty` | root 交互式 shell，支持方向键、Tab、Ctrl+C、粘贴、重连；锁定或断线会清理进程；手机端提供 Esc、Tab、^C/^D/^L、方向键、Home/End、PgUp/PgDn 快捷键栏；WebSocket 同源校验优先信任 `Sec-Fetch-Site`，兼容 Cloudflare/反代改写 Host |
 | 在面板安装 | `POST /api/server/agent/install`、`GET /api/server/agent/install/status`、`agent/install.sh` | 仅 systemd + root 可用；安装转后台任务，返回步骤/百分比/日志，密码错误明确提示；刷新可续传，面板重启会丢任务状态；面板更新不自动替换宿主 Agent，版本过旧时需重新安装/升级 |
 | 系统与更新 | `updater.py`、`/api/version*` | 检查更新、更新日志、历史版本、更新开关 |
 | 出口 IP 设置 | `proxy_kernel.py`、代理订阅 | 直连/代理、Pro 内核、订阅节点 |
@@ -384,7 +384,7 @@ AI 风格学习的记忆蒸馏默认 1600 Token，截断时用 3 倍预算重试
 
 ### 8.4 不懂就问我（旧称问问 AI）（问答 / 巡检 / 代维）
 
-设置 →「账号与 AI」→「不懂就问我」是面向当前账号的运维对话窗口，不是任务编辑器。三种工作方式按“AI 能接触到的证据/执行面”区分，不是付费套餐：
+设置 →「账号AI与工具」→「不懂就问我」是面向当前账号的运维对话窗口，不是任务编辑器。三种工作方式按“AI 能接触到的证据/执行面”区分，不是付费套餐：
 
 - **问答**：只读取运行快照，不装依赖、不执行命令。服务端自动收集 `/proc` 内存、Swap、磁盘、Docker 挂载、supervisor 状态、更新状态、每个账号的 `tg.session` 元数据、最近任务和脱敏日志，交给当前 AI API 分析。低配 VPS 默认用这个。
 - **巡检**：按需安装 `psutil`（很小），AI 通过受限工具循环执行只读诊断命令，最多 4 步；只允许 `free/df/du/ls/cat/head/tail/grep/journalctl/systemctl status/docker ps/docker logs/docker inspect/ss/ps/vmstat/swapon/sysctl` 等，禁止重启、删除、写文件、安装包和修改配置。每一步命令和输出都会在聊天里展开成证据。
@@ -394,7 +394,7 @@ AI 风格学习的记忆蒸馏默认 1600 Token，截断时用 3 倍预算重试
 
 面板内已写明大致资源占用，回答容量问题时以这里为准：问答复用面板进程，额外内存约 0；巡检 psutil 额外内存 <10MB、磁盘约 2–5MB；代维的面板侧约 0，但 opencode 是独立进程，实测常驻约 500MB 内存、安装包约 205MB，数据目录起步几十 MB，长期使用可达 GB 级（实测 2.3GB），建议至少预留 2GB 内存和 2GB 磁盘。日志轮转上限约 60MB（runtime 30MB + diagnostic 32MB），会话快照按账号数 × session 大小 × 最多 8 份另计。
 
-设置 →「账号与 AI」→「不懂就问我」的配置入口使用原生顶层 `dialog`，背景页面锁定且不可滚动；「配置」里 opencode 连接设置默认折叠，点标题才展开。未安装巡检依赖时点「巡检」会提示先安装 psutil；代维未通过连接测试时点「代维」会提示先测试连接，并自动展开 opencode 配置。`GET /api/ai/ops` 的 `pro.ready` 只反映最近一次成功测试，保存代维配置会重置为 false，需重新测试。
+设置 →「账号AI与工具」→「不懂就问我」的配置入口使用原生顶层 `dialog`，背景页面锁定且不可滚动；「配置」里 opencode 连接设置默认折叠，点标题才展开。未安装巡检依赖时点「巡检」会提示先安装 psutil；代维未通过连接测试时点「代维」会提示先测试连接，并自动展开 opencode 配置。`GET /api/ai/ops` 的 `pro.ready` 只反映最近一次成功测试，保存代维配置会重置为 false，需重新测试。
 
 设置首页会主动刷新入口摘要，不再要求先进入详情再退出：共享图标库摘要显示当前启用图标库的备注（多个用「、」连接，默认 `TFEL`），只请求 `/api/icon-libraries` 配置而不加载图标；「不懂就问我」通过摘要接口读取当前工作方式；服务器管理读取宿主 Agent 状态并显示「未安装 / 需升级 / 异常 / 已锁定 / 已解锁」。打开任务图标选择器时才自动加载已启用图标库的图标，普通浏览设置页不预加载图标。
 

@@ -143,6 +143,12 @@
 #serverTerm .xterm-viewport::-webkit-scrollbar-track{background:transparent}
 #serverTerm .xterm-viewport::-webkit-scrollbar-thumb{background:rgba(255,255,255,.14);border-radius:99px}
 #serverTerm .xterm-viewport::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.24)}
+.svc-term-keys{display:none}
+.svc-key-row{display:flex;align-items:center;gap:5px;min-width:0}
+.svc-key{display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:32px;height:28px;padding:0 7px;border:1px solid rgba(255,255,255,.09);border-radius:7px;background:rgba(255,255,255,.05);color:#aab6c8;font:600 10.5px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:nowrap;cursor:pointer;box-shadow:inset 0 1px 0 rgba(255,255,255,.045),0 1px 0 rgba(0,0,0,.35);transition:background .12s,border-color .12s,color .12s,transform .08s}
+.svc-key:hover{color:#dbe4ef;border-color:rgba(125,211,252,.28);background:rgba(125,211,252,.08)}
+.svc-key:active{transform:translateY(1px);color:#7dd3fc;border-color:rgba(125,211,252,.42);background:rgba(125,211,252,.12);box-shadow:inset 0 1px 3px rgba(0,0,0,.35)}
+.svc-key:focus-visible{outline:none;border-color:#7dd3fc;box-shadow:0 0 0 3px rgba(56,189,248,.14)}
 .svc-term-foot{display:flex;align-items:center;gap:9px;flex:none;min-height:42px;padding:6px 10px;background:linear-gradient(180deg,#12171f,#0e131a);border-top:1px solid rgba(255,255,255,.06)}
 .svc-term-state{display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border:1px solid rgba(255,255,255,.1);border-radius:999px;background:rgba(255,255,255,.035);font-size:10px;font-weight:650;color:#94a0b2;white-space:nowrap}
 .svc-term-state::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.75}
@@ -162,8 +168,13 @@
   .svc-term-window,.svc-term-lights i{animation:none}
   .svc-term-state.ok::before{animation:none}
 }
+@media (hover:none),(max-width:759px){
+  .svc-term-window{height:60vh;min-height:420px}
+  .svc-term-keys{display:flex;flex-direction:column;gap:5px;flex:none;padding:6px 8px;background:linear-gradient(180deg,#0e131a,#0a0e14);border-top:1px solid rgba(255,255,255,.055)}
+}
 @media(max-width:560px){
-  .svc-term-window{height:54vh;min-height:340px}
+  #serverTerm{inset:7px 6px 6px 7px}
+  .svc-term-screen::before{display:none}
   .svc-term-bar{grid-template-columns:46px minmax(0,1fr);height:35px;padding:0 10px}
   .svc-term-badge{display:none}
   .svc-term-title{font-size:10px}

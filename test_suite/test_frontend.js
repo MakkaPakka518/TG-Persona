@@ -2605,9 +2605,12 @@ async function test(name,fn){
   await test('移动端设置按外观账号AI网络系统四组呈现',async()=>{
     const start=html.indexOf('id="mSettingsHub"'),end=html.indexOf('id="mSettingsDetail"',start);
     const hub=html.slice(start,end);
-    for(const label of ['外观','账号与 AI','网络与环境','系统'])assert(hub.includes('>'+label+'<'),'缺少分组 '+label);
+    for(const label of ['外观','账号AI与工具','网络与环境','系统'])assert(hub.includes('>'+label+'<'),'缺少分组 '+label);
     for(const title of ['主题与组件','共享图标库','账号与行为','API 与用量','AI学习拓展','出口 IP 设置','CF 验证环境','系统与更新','导出与迁移','通知与时区','面板与安全','使用与引导'])assert(hub.includes('>'+title+'</b>'),'缺少入口 '+title);
     assert(!hub.includes('学习记忆')&&!hub.includes('AI学习与记忆'),'必须保留 AI学习拓展 原名');
+    const serverPos=hub.indexOf('data-mset-target="serverConsoleCard"');
+    assert(serverPos>hub.indexOf('data-mset-target="opsAiCard"')&&serverPos<hub.indexOf('data-mset-target="learnHubCard"'),'服务器管理应紧挨不懂就问我');
+    assert(serverPos<hub.indexOf('>系统<'),'服务器管理应从系统组移到账号AI与工具组');
   });
   await test('CF 验证环境就绪使用状态标签',async()=>{
     assert(html.includes('.mset-val.ok{')&&html.includes('.mset-val.ok::before'));
@@ -3279,6 +3282,9 @@ async function test(name,fn){
     assert(html.includes('data-svc-tab="term"')&&html.includes('id="serverTerm"'),'服务器管理要有终端页签和容器');
     assert(html.includes('svc-term-window')&&html.includes('svc-term-lights')&&html.includes('id="serverTermScreen"'),'终端要采用 macOS 窗口结构（标题栏、红绿灯、独立屏幕）');
     assert(serverJs.includes('serverTermDims')&&serverJs.includes("background: 'rgba(0,0,0,0)'"),'终端标题栏要显示实时行列数，屏幕背景透明以叠窗口渐变');
+    assert(serverJs.includes('fontSize: compact ? 9 : 13'),'移动端终端要压到 9px，避免列数太少导致长行反复折行');
+    assert(html.includes('svc-term-keys')&&html.includes("serverTermKey('ctrlc')")&&html.includes("serverTermKey('left')"),'移动端终端要提供 Ctrl+C 和方向键等常用键');
+    assert(serverJs.includes("name === 'pgup'")&&serverJs.includes('scrollPages(')&&serverJs.includes('? -1 : 1'),'快捷键栏的 PageUp / PageDown 要滚动本地回显');
     assert(html.includes('/static/vendor/xterm.js')&&html.includes('/static/vendor/addon-fit.js')&&html.includes('/static/vendor/xterm.css'),'终端要引用 vendored xterm 资源');
     assert(html.includes('serverTermReconnect()')&&html.includes('serverTermClear()'),'终端要有重连和清屏按钮');
     assert(serverJs.includes("'/api/server/pty?cwd=%2F'")&&serverJs.includes('new window.Terminal'),'前端要连接面板 PTY 代理并初始化 xterm');

@@ -736,13 +736,14 @@
       termState('终端组件未加载', 'err');
       return false;
     }
+    const compact = !!(window.matchMedia && window.matchMedia('(max-width: 560px)').matches);
     T.term = new window.Terminal({
       cursorBlink: true,
       cursorStyle: 'bar',
       cursorWidth: 2,
       fontFamily: 'SFMono-Regular, SF Mono, Menlo, Monaco, "Cascadia Code", Consolas, monospace',
-      fontSize: window.matchMedia && window.matchMedia('(max-width: 560px)').matches ? 12 : 13,
-      lineHeight: 1.3,
+      fontSize: compact ? 9 : 13,
+      lineHeight: compact ? 1.35 : 1.3,
       scrollback: 2000,
       allowTransparency: true,
       theme: {
@@ -776,6 +777,25 @@
     syncTermDims();
     if (!T.term || !T.ws || T.ws.readyState !== WebSocket.OPEN) return;
     T.ws.send(JSON.stringify({ type: 'resize', cols: T.term.cols, rows: T.term.rows }));
+  }
+
+  function sendTermKey(name) {
+    if (name === 'pgup' || name === 'pgdn') {
+      if (T.term) T.term.scrollPages(name === 'pgup' ? -1 : 1);
+      return;
+    }
+    const seq = {
+      esc: '\x1b', tab: '\t', ctrlc: '\x03', ctrld: '\x04', ctrll: '\x0c',
+      left: '\x1b[D', up: '\x1b[A', down: '\x1b[B', right: '\x1b[C',
+      home: '\x1b[H', end: '\x1b[F'
+    }[name];
+    if (seq == null) return;
+    if (!T.ws || T.ws.readyState !== WebSocket.OPEN) {
+      toastSafe('终端未连接', true);
+      return;
+    }
+    T.ws.send(new TextEncoder().encode(seq));
+    if (T.term) T.term.focus({ preventScroll: true });
   }
 
   function closeTerm() {
@@ -1096,6 +1116,7 @@
   window.serverInstallAgent = installAgent;
   window.serverTermReconnect = reconnectTerm;
   window.serverTermClear = clearTerm;
+  window.serverTermKey = sendTermKey;
   window.serverCopyInstall = copyInstall;
   window.serverRefresh = function () { return loadPath(S.path); };
 })();
