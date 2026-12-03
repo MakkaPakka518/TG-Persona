@@ -996,6 +996,7 @@ label.custom-check input{width:20px;height:20px;flex:none}
   header{padding-inline:6px}.logo{font-size:11px;letter-spacing:.03em}.logo .dot{display:none}#accountTop{max-width:78px!important}.icon{width:34px;height:34px}#accountTop,#btnPanelOut{height:28px}#btnPanelOut{padding-inline:19px 8px}
   main{padding-inline:8px}.card{padding:11px}.ctl-div{margin-inline:-11px}.page-head h1,section>h2{font-size:20px}.quick-row{gap:6px}.qbtn{font-size:11px}.status-pill{font-size:10px}.stat-v{font-size:22px}.tabbar .tb{font-size:9.5px}.tb-ic svg{width:19px;height:19px}
   .auto-top{padding-inline:7px}.auto-top .tag{display:none}.auto-top button{padding-inline:5px}.task-icon{width:26px;height:26px}
+  .auto-cats{gap:3px}.auto-cats button{padding:5px 7px}
   .water-ai-limits{grid-template-columns:minmax(0,1fr)}
   #flockLearningCard .water-ai-toolbar,#flockLearningCard .water-ai-stats{grid-template-columns:minmax(0,1fr)}
 }
@@ -1485,6 +1486,8 @@ html[data-palette="capsule"][data-theme="dark"]{--brand-tile:#ffbd66;--brand-ink
 .mset-ico svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .mset-copy{min-width:0;flex:1;display:flex;align-items:baseline;gap:8px}
 .mset-copy b{font-size:14px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mset-sub{display:block;font-size:11px;color:var(--dim);font-weight:400}
+@media(max-width:360px){.mset-ai-row .mset-copy{display:block}.mset-ai-row .mset-sub{margin-top:2px}}
 .mset-val{font-size:11.5px;color:var(--dim);white-space:nowrap;margin-left:auto;max-width:48%;overflow:hidden;text-overflow:ellipsis}
 .mset-val.ok{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;background:var(--ok-soft);color:var(--ok);font-weight:650}
 .mset-val.ok::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--ok)}
@@ -2682,7 +2685,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
     <div class="card">
       <div class="ctl-row">
         <div>
-          <div class="ctl-t">监听开关</div>
+          <div class="ctl-t"><svg class="ctl-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="1.4"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.5 5.5a9 9 0 0 0 0 13M18.5 5.5a9 9 0 0 1 0 13"/></svg>监听开关</div>
           <div class="ctl-s" id="hPause">运行中</div>
         </div>
         <div class="switch" id="swPause" onclick="togglePause()"></div>
@@ -2720,8 +2723,8 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
     <input type="file" id="templateFile" accept="application/json,.json" hidden onchange="importTemplateFile(this)">
     <div class="seg auto-cats" id="autoCats" role="tablist" aria-label="任务类型筛选">
       <button type="button" class="on" data-auto-view="all" onclick="setAutoView('all')">全部</button>
-      <button type="button" data-auto-view="signin" onclick="setAutoView('signin')">签到</button>
-      <button type="button" data-auto-view="register" onclick="setAutoView('register')">抢注</button>
+      <button type="button" data-auto-view="signin" onclick="setAutoView('signin')">定时签到</button>
+      <button type="button" data-auto-view="register" onclick="setAutoView('register')">抢注册</button>
       <button type="button" data-auto-view="interact" onclick="setAutoView('interact')">互动</button>
       <button type="button" data-auto-view="keepalive" onclick="setAutoView('keepalive')">保号</button>
       <button type="button" data-auto-view="custom" onclick="setAutoView('custom')">自定义</button>
@@ -2729,7 +2732,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
     <div id="mAutoHub" aria-label="自动化分类"></div>
     <div id="mAutoSub">
       <div class="mauto-detail-head"><button class="mauto-back" type="button" onclick="mAutoShowHub()"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>自动化</button></div>
-      <div class="mauto-page-title"><b id="mAutoSubTitle">抢注</b><span id="mAutoSubMeta">6 类 · 0 个任务</span></div>
+      <div class="mauto-page-title"><b id="mAutoSubTitle">抢注册</b><span id="mAutoSubMeta">6 类 · 0 个任务</span></div>
       <div class="mauto-list" id="mAutoSubList"></div>
       <button class="mauto-new" type="button" id="mAutoNewBtn" onclick="mAutoNewTask()">＋ 新建抢注任务</button>
       <div class="hint mauto-note">任务数为 0 的类别会变灰，仍可点进去新建。</div>
@@ -2739,7 +2742,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       <div id="mAutoDetailBody"></div>
     </div>
     <div class="card fold" id="registerHubCard" data-auto-cat="register">
-      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>抢注</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>抢注册</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b" id="registerHubBody">
       <div class="fold sub-fold" id="timedRegisterCard">
         <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2M8 3l-2-2M16 3l2-2"/></svg>群定时抢注</span><span class="cnt" id="aCntTimed">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
@@ -3210,7 +3213,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
     </div>
 
     <div class="card fold" id="signinCard" data-auto-cat="signin">
-      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M9 11l3 3 8-8M21 12a9 9 0 1 1-9-9"/></svg>签到任务</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M9 11l3 3 8-8M21 12a9 9 0 1 1-9-9"/></svg>定时签到</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
         <div class="fold sub-fold" id="botSigninCard">
           <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl">BOT 签到</span><span class="cnt" id="aCntSign">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
@@ -3534,7 +3537,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 
 
     <div class="card fold" id="aiTestCard" data-auto-cat="tool">
-      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M7 21h10M12 17a5 5 0 0 0 5-5V5a2 2 0 0 0-4 0v6M5 12a7 7 0 0 0 7 7 7 7 0 0 0 7-7"/></svg>能力测试</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M7 21h10M12 17a5 5 0 0 0 5-5V5a2 2 0 0 0-4 0v6M5 12a7 7 0 0 0 7 7 7 7 0 0 0 7-7"/></svg>测能力</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
         <div class="seg" id="aiTestSeg">
           <button class="on" type="button" data-ai-test-mode="captcha">验证码识别</button>
@@ -3747,7 +3750,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 
 
     <div class="card fold" id="customCard" data-auto-cat="custom">
-      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>自定义任务</span><span class="cnt" id="aCntCustom">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>自定义</span><span class="cnt" id="aCntCustom">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
         <button class="btn addtask" type="button" onclick="openAutoForm('custom')">＋ 添加自定义任务</button>
         <div id="aListCustom"></div>
@@ -4102,13 +4105,13 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
     <div id="mSettingsHub" aria-label="设置分组">
       <div class="mset-hero"><span class="mset-kicker">SETTINGS</span><h2>设置</h2><p>触发行为与面板安全</p></div>
       <div class="mset-group"><div class="mset-label">外观</div><div class="mset-list">
-        <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="appearanceCard" data-mset-title="主题组件"><span class="mset-ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></svg></span><span class="mset-copy"><b>主题组件</b></span><span class="mset-val" id="msetThemeVal">昼夜·像素</span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="appearanceCard" data-mset-title="主题与组件"><span class="mset-ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></svg></span><span class="mset-copy"><b>主题与组件</b></span><span class="mset-val" id="msetThemeVal">昼夜·像素</span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
         <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="iconLibraryCard" data-mset-title="共享图标库"><span class="mset-ico"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m5 17 4-4 3 3 2-2 5 3"/></svg></span><span class="mset-copy"><b>共享图标库</b></span><span class="mset-val" id="msetIconVal">—</span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
       </div></div>
       <div class="mset-group"><div class="mset-label">账号与 AI</div><div class="mset-list">
         <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="acctHubCard" data-mset-title="账号与行为"><span class="mset-ico"><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></span><span class="mset-copy"><b>账号与行为</b></span><span class="mset-val" id="msetAccountVal">—</span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
         <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="apiHubCard" data-mset-title="API 与用量"><span class="mset-ico"><svg viewBox="0 0 24 24"><path d="M12 3a4 4 0 0 0-4 4v1a4 4 0 0 0-3 6v1a4 4 0 0 0 4 4h6a4 4 0 0 0 4-4v-1a4 4 0 0 0-3-6V7a4 4 0 0 0-4-4zM9 12h6M12 9v6"/></svg></span><span class="mset-copy"><b>API 与用量</b></span><span class="mset-val" id="msetApiVal">—</span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
-        <button class="mset-row" type="button" onclick="openOpsAi()" data-mset-target="opsAiCard" data-mset-title="问问AI"><span class="mset-ico"><svg viewBox="0 0 24 24"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/><path d="M8 9h8M8 13h5"/></svg></span><span class="mset-copy"><b>问问AI</b><span style="display:block;font-size:11px;color:var(--dim);font-weight:400">排障 · 任务优化 · VPS 体检</span></span><span class="mset-val" id="msetOpsVal">问答</span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button class="mset-row mset-ai-row" type="button" onclick="openOpsAi()" data-mset-target="opsAiCard" data-mset-title="问问 AI"><span class="mset-ico"><svg viewBox="0 0 24 24"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/><path d="M8 9h8M8 13h5"/></svg></span><span class="mset-copy"><b>问问 AI</b><span class="mset-sub">排障 · 任务优化 · VPS 体检</span></span><span class="mset-val" id="msetOpsVal">问答</span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
         <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="learnHubCard" data-mset-title="AI学习拓展"><span class="mset-ico"><svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20M4 19.5V5a2 2 0 0 1 2-2h14v14H6.5A2.5 2.5 0 0 0 4 19.5zM8 7h8M8 11h6"/></svg></span><span class="mset-copy"><b>AI学习拓展</b></span><span class="mset-val" id="msetLearnVal"></span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
       </div></div>
       <div class="mset-group"><div class="mset-label">网络与环境</div><div class="mset-list">
@@ -4116,11 +4119,11 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="cfEnvCard" data-mset-title="CF 验证环境"><span class="mset-ico"><svg viewBox="0 0 24 24"><path d="M4 6h16v12H4z"/><path d="M8 10h8M8 14h5"/></svg></span><span class="mset-copy"><b>CF 验证环境</b></span><span class="mset-val" id="msetCfVal">—</span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
       </div></div>
       <div class="mset-group"><div class="mset-label">系统</div><div class="mset-list">
-        <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="systemUpdateCard" data-mset-title="系统更新"><span class="mset-ico"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg></span><span class="mset-copy"><b>系统更新</b></span><span class="mset-val" id="msetUpdVal">—</span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="systemUpdateCard" data-mset-title="系统与更新"><span class="mset-ico"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg></span><span class="mset-copy"><b>系统与更新</b></span><span class="mset-val" id="msetUpdVal">—</span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
         <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="configIoCard,migrationCard" data-mset-title="导出与迁移"><span class="mset-ico"><svg viewBox="0 0 24 24"><path d="M7 4v14m0 0-3-3m3 3 3-3M17 20V6m0 0-3 3m3-3 3 3"/></svg></span><span class="mset-copy"><b>导出与迁移</b></span><span class="mset-val"></span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
         <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="notificationCard,timezoneCard" data-mset-title="通知与时区"><span class="mset-ico"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/></svg></span><span class="mset-copy"><b>通知与时区</b></span><span class="mset-val"></span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
-        <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="panelSecurityCard,loginDeviceCard" data-mset-title="面板安全"><span class="mset-ico"><svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span><span class="mset-copy"><b>面板安全</b></span><span class="mset-val"></span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
-        <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="guideCard" data-mset-title="使用引导"><span class="mset-ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg></span><span class="mset-copy"><b>使用引导</b></span><span class="mset-val"></span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="panelSecurityCard,loginDeviceCard" data-mset-title="面板与安全"><span class="mset-ico"><svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span><span class="mset-copy"><b>面板与安全</b></span><span class="mset-val"></span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="guideCard" data-mset-title="使用与引导"><span class="mset-ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg></span><span class="mset-copy"><b>使用与引导</b></span><span class="mset-val"></span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
       </div></div>
     </div>
     <div id="mSettingsDetail">
@@ -4131,9 +4134,9 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg>系统与设置</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
       <div class="fold sub-fold" id="appearanceCard">
-        <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg>主题组件</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+        <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg>主题与组件</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
         <div class="fold-b">
-          <div class="ap-tabs" role="tablist" aria-label="主题组件分类">
+          <div class="ap-tabs" role="tablist" aria-label="主题与组件分类">
             <button type="button" class="on" role="tab" aria-selected="true" data-ap-tab="theme" onclick="setAppearanceTab('theme')">主题</button>
             <button type="button" role="tab" aria-selected="false" data-ap-tab="component" onclick="setAppearanceTab('component')">组件</button>
           </div>
@@ -4201,7 +4204,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         </div>
       </div>
       <div class="fold sub-fold" id="systemUpdateCard">
-        <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg>系统更新</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+        <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg>系统与更新</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
         <div class="fold-b">
           <div class="hint" id="updInfo">版本信息加载中…</div>
           <div class="flex" style="margin-top:10px">
@@ -4281,7 +4284,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         </div>
       </div>
       <div class="fold sub-fold" id="panelSecurityCard">
-        <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>面板安全</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+        <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>面板与安全</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
         <div class="fold-b">
         <label>修改面板访问密码(至少 8 位)</label>
         <div class="flex">
@@ -4307,7 +4310,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         </div>
       </div>
       <div class="fold sub-fold" id="guideCard">
-        <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg>使用引导</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+        <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg>使用与引导</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
         <div class="fold-b">
         <div class="flex" style="gap:8px;flex-wrap:wrap">
           <button class="ghost" type="button" onclick="restartTour()">重新认识</button>
@@ -4629,7 +4632,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       </div>
     </div>
     <div class="card fold" id="opsAiCard">
-      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/><path d="M8 9h8M8 13h5"/></svg>问问AI</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/><path d="M8 9h8M8 13h5"/></svg>问问 AI</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
         <div class="hint">像 Agent 一样对话：问更新后为什么掉 TG 登录、某个任务为什么失败、VPS 内存/虚拟内存怎么设。问答只读诊断，不装大依赖；巡检按需装 psutil 后可执行只读命令；代维连接你 VPS 上已有的 opencode。</div>
         <div class="ops-res" aria-label="三种工作方式的大致资源占用">
@@ -4638,7 +4641,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <div class="ops-res-row"><b>代维</b><span>面板额外占用约 0；opencode 是独立进程，实测常驻约 500MB 内存，安装包约 205MB。<em>数据目录起步几十 MB，长期对话/快照会持续增长（实测可达 2GB+）；建议至少预留 2GB 内存和 2GB 磁盘。</em></span></div>
         </div>
         <div class="flex" style="margin-top:12px;flex-wrap:wrap">
-          <button class="btn" type="button" onclick="openOpsAi()">打开问问AI</button>
+          <button class="btn" type="button" onclick="openOpsAi()">打开问问 AI</button>
           <button class="ghost" type="button" onclick="exportDiagnostics()">导出诊断日志</button>
           <button class="ghost" type="button" onclick="loadDiagnosticTail()">看最近日志</button>
         </div>
@@ -7430,21 +7433,21 @@ const MAUTO_ICONS={
   guard:'<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
   web:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 13h8M8 17h5"/>'
 };
-const MAUTO_GROUPS=['保号与水群','红包与抢注','AI能力与自定义'];
+const MAUTO_GROUPS=['保号与水群','红包与抢注册','AI能力与自定义'];
 const MAUTO_TOP=[
   {key:'water',cat:'interact',group:'保号与水群',title:'AI 水群',target:'waterAiCard',mode:'card',icon:'water'},
-  {key:'signin',cat:'signin',group:'保号与水群',title:'签到',target:'signinCard',mode:'sub',icon:'signin'},
+  {key:'signin',cat:'signin',group:'保号与水群',title:'定时签到',target:'signinCard',mode:'sub',icon:'signin'},
   {key:'keepalive',cat:'keepalive',group:'保号与水群',title:'群聊保号',target:'keepaliveCard',mode:'card',icon:'keepalive'},
   {key:'emby',cat:'keepalive',group:'保号与水群',title:'观看保号',target:'embyKaCard',mode:'card',icon:'emby'},
-  {key:'redpacket',cat:'interact',group:'红包与抢注',title:'抢红包',target:'redpacketCard',mode:'card',icon:'redpacket'},
-  {key:'register',cat:'register',group:'红包与抢注',title:'抢注',target:'registerHubCard',mode:'sub',icon:'register'},
-  {key:'game',cat:'interact',group:'红包与抢注',title:'群游戏',target:'gameCard',mode:'card',icon:'game'},
-  {key:'custom',cat:'custom',group:'AI能力与自定义',title:'自定义任务',target:'customCard',mode:'card',icon:'custom'},
-  {key:'aitest',cat:'tool',group:'AI能力与自定义',title:'能力测试',target:'aiTestCard',mode:'card',icon:'test'},
+  {key:'redpacket',cat:'interact',group:'红包与抢注册',title:'抢红包',target:'redpacketCard',mode:'card',icon:'redpacket'},
+  {key:'register',cat:'register',group:'红包与抢注册',title:'抢注册',target:'registerHubCard',mode:'sub',icon:'register'},
+  {key:'game',cat:'interact',group:'红包与抢注册',title:'群游戏',target:'gameCard',mode:'card',icon:'game'},
+  {key:'custom',cat:'custom',group:'AI能力与自定义',title:'自定义',target:'customCard',mode:'card',icon:'custom'},
+  {key:'aitest',cat:'tool',group:'AI能力与自定义',title:'测能力',target:'aiTestCard',mode:'card',icon:'test'},
   {key:'assistant',cat:'tool',group:'AI能力与自定义',title:'AI 助手',target:'aiAssistantCard',mode:'card',icon:'tool'}
 ];
 const MAUTO_SUBS={
-  register:{title:'抢注',newLabel:'新建抢注任务',newTarget:'timedRegisterCard',newType:'scheduled_register',items:[
+  register:{title:'抢注册',newLabel:'新建抢注任务',newTarget:'timedRegisterCard',newType:'scheduled_register',items:[
     {target:'timedRegisterCard',title:'群定时抢注',countId:'aCntTimed',icon:'monitor',status:'监听中'},
     {target:'linkRegisterCard',title:'群链接抢注',countId:'aCntLink',icon:'link',status:'监听中'},
     {target:'codeRegisterCard',title:'兑换码抢注',countId:'aCntCodeReg',icon:'code',status:'监听中'},
@@ -7452,7 +7455,7 @@ const MAUTO_SUBS={
     {target:'ccRegisterCard',title:'CC 抢注',countId:'aCntCC',icon:'cc',status:'监听中'},
     {target:'grabMonitorCard',title:'群抢注监控',countId:'aCntGrab',icon:'monitor',status:'监听中'}
   ]},
-  signin:{title:'签到任务',newLabel:'新建签到任务',newTarget:'botSigninCard',newType:'signin',items:[
+  signin:{title:'定时签到',newLabel:'新建签到任务',newTarget:'botSigninCard',newType:'signin',items:[
     {target:'botSigninCard',title:'BOT 签到',countId:'aCntSign',icon:'signin',status:'已启用'},
     {target:'poemSigninCard',title:'群诗词签到',countId:'aCntPoem',icon:'poem',status:'已启用'},
     {target:'guardFold',title:'防群验证',countId:'aCntGuard',icon:'guard',status:'已启用'},
@@ -15485,13 +15488,13 @@ function kaHudSync(live){
   <div class="ops-shell">
     <div class="ops-head">
       <div class="ops-head-copy">
-        <div class="ops-title" id="opsAiTitle">问问AI <span class="ops-badge" id="opsModeBadge">问答</span></div>
+        <div class="ops-title" id="opsAiTitle">问问 AI <span class="ops-badge" id="opsModeBadge">问答</span></div>
         <div class="ops-sub" id="opsHeadSub">只读诊断 · 不安装依赖</div>
       </div>
       <div class="ops-spacer"></div>
       <button class="ops-iconbtn" type="button" title="新对话" aria-label="新对话" onclick="opsNewChat()">＋</button>
       <button class="ops-iconbtn" type="button" title="导出诊断日志" aria-label="导出诊断日志" onclick="exportDiagnostics()">⇩</button>
-      <button class="ops-iconbtn ops-close" type="button" title="关闭" aria-label="关闭问问AI" onclick="closeOpsAi()">×</button>
+      <button class="ops-iconbtn ops-close" type="button" title="关闭" aria-label="关闭问问 AI" onclick="closeOpsAi()">×</button>
     </div>
     <div class="ops-modes">
       <button class="ops-mode on" type="button" data-ops-mode="base" onclick="opsSetMode('base')">问答</button>

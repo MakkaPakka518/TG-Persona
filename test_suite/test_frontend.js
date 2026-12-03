@@ -257,10 +257,10 @@ async function test(name,fn){
     const autos=html.slice(html.indexOf('<section id="tab-autos">'),html.indexOf('<section id="tab-groups">'));
     for(const id of ['mAutoHub','mAutoSub','mAutoSubList','mAutoNewBtn','mAutoDetail','mAutoDetailBody'])assert(autos.includes('id="'+id+'"'));
     assert(autos.includes('class="mauto-back"')&&autos.includes('mAutoShowHub()')&&autos.includes('mAutoNewTask()'));
-    assert(js.includes('const MAUTO_TOP=')&&js.includes("title:'抢注'")&&js.includes("title:'签到'"));
-    for(const group of ['保号与水群','红包与抢注','AI能力与自定义'])assert(js.includes(group),'缺少大类 '+group);
+    assert(js.includes('const MAUTO_TOP=')&&js.includes("title:'抢注册'")&&js.includes("title:'定时签到'")&&js.includes("title:'自定义'")&&js.includes("title:'测能力'"));
+    for(const group of ['保号与水群','红包与抢注册','AI能力与自定义'])assert(js.includes(group),'缺少大类 '+group);
     assert(js.includes('class="mset-row"')&&js.includes('class="mset-label"'),'自动化大类要复用设置页的分组列表样式');
-    assert(js.includes("group:'保号与水群',title:'AI 水群'")&&js.includes("group:'红包与抢注',title:'抢红包'"));
+    assert(js.includes("group:'保号与水群',title:'AI 水群'")&&js.includes("group:'红包与抢注册',title:'抢红包'"));
     for(const fn of ['mAutoOpen','mAutoOpenSub','mAutoShowSub','mAutoShowHub','mAutoOpenCard','mAutoBack','mAutoNewTask','updateAutoHub'])assert(js.includes('function '+fn+'('),'缺少 '+fn);
     assert(js.includes("document.querySelectorAll('#mAutoHub [data-auto-cat]')"),'胶囊筛选要同步过滤分类入口');
     assert(js.includes('if(typeof mAutoApplyFilter===\'function\')mAutoApplyFilter(view)'),'setAutoView 要刷新分类入口');
@@ -301,7 +301,7 @@ async function test(name,fn){
     assert(html.includes("fetch('/api/settings',{headers:{'Accept':'application/json'}}"));
   });
   await test('主题组件：主题/组件两栏，右上角三件套成套切换',async()=>{
-    assert(html.includes('主题组件</span>'));
+    assert(html.includes('主题与组件</span>'));
     assert(html.includes('data-ap-tab="theme"')&&html.includes('data-ap-tab="component"'));
     assert(html.includes('data-ap-pane="theme"')&&html.includes('data-ap-pane="component"'));
     assert(html.includes('data-component-card="pixel"')&&html.includes('data-component-card="focus"')&&html.includes('data-component-card="sketch"'));
@@ -832,7 +832,7 @@ async function test(name,fn){
     assert.strictEqual(element('#updCheck').disabled,false);
   });
   await test('AI API 已移到设置，自动化 AI 测试卡不包含密钥表单',async()=>{
-    const captcha=html.slice(html.indexOf('>能力测试<'),html.indexOf('id="aCntSign"'));
+    const captcha=html.slice(html.indexOf('>测能力<'),html.indexOf('id="aCntSign"'));
     const settings=html.slice(html.indexOf('<section id="tab-settings">'),html.indexOf('</section>',html.indexOf('<section id="tab-settings">')));
     for(const id of ['aiProvidersList','aiProviderAdd','aiProviderNote','aiProviderBase','aiProviderKey','aiProviderModel'])assert(settings.includes('id="'+id+'"'));
     assert(settings.includes('type="password" id="aiProviderKey"'));
@@ -968,7 +968,7 @@ async function test(name,fn){
     assert(element('#captchaTestResult').textContent.includes('使用通道：AI'));
   });
   await test('自动化 AI 测试可切换图片识别、自定义提示词并选择 API',async()=>{
-    assert(html.includes('>能力测试<')&&html.includes('data-ai-test-mode="captcha"')&&html.includes('data-ai-test-mode="image"')&&html.includes('data-ai-test-mode="poem"'));
+    assert(html.includes('>测能力<')&&html.includes('data-ai-test-mode="captcha"')&&html.includes('data-ai-test-mode="image"')&&html.includes('data-ai-test-mode="poem"'));
     context.providerFixture=[{id:'0123456789abcdef',note:'主线路',enabled:true},{id:'aaaaaaaaaaaaaaaa',note:'停用线路',enabled:false}];run("aiProviders=providerFixture;aiTestProviderSel=new Set(['aaaaaaaaaaaaaaaa']);renderAITestProviders()");assert.strictEqual(run('aiTestProviderSel.size'),0);assert(!element('#aiTestProviders').innerHTML.includes('停用线路'));
     selectImage();run("setAITestMode('image');aiTestProviderSel=new Set(['0123456789abcdef'])");element('#aiTestImagePrompt').value='识别并只输出物体名称';let body;
     context.api=async(_p,o)=>{body=JSON.parse(o.body);return {ok:true,text:'苹果',channel:'ai',errors:[],elapsed_ms:12}};
@@ -1969,7 +1969,8 @@ async function test(name,fn){
     assert(html.includes('@media(min-width:901px) and (hover:hover)'));
     assert(html.includes('class="empty empty-wf"'));
     assert(html.includes('canvas.wf-empty'));
-    assert((html.match(/class="ctl-ico"/g)||[]).length===2);
+    assert((html.match(/class="ctl-ico"/g)||[]).length===3);
+    assert(html.includes('class="ctl-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="1.4"')&&html.includes('</svg>监听开关</div>'),'监听开关要有与相邻卡片一致的图标');
     assert(html.includes('.ctl-t .ctl-ico{width:17px;height:17px'));
     assert(html.includes('id="tbLogBadge"'));
     assert(html.includes('class="skl"'));
@@ -2594,7 +2595,7 @@ async function test(name,fn){
     const start=html.indexOf('id="mSettingsHub"'),end=html.indexOf('id="mSettingsDetail"',start);
     const hub=html.slice(start,end);
     for(const label of ['外观','账号与 AI','网络与环境','系统'])assert(hub.includes('>'+label+'<'),'缺少分组 '+label);
-    for(const title of ['主题组件','共享图标库','账号与行为','API 与用量','AI学习拓展','出口 IP 设置','CF 验证环境','系统更新','导出与迁移','通知与时区','面板安全','使用引导'])assert(hub.includes('>'+title+'</b>'),'缺少入口 '+title);
+    for(const title of ['主题与组件','共享图标库','账号与行为','API 与用量','AI学习拓展','出口 IP 设置','CF 验证环境','系统与更新','导出与迁移','通知与时区','面板与安全','使用与引导'])assert(hub.includes('>'+title+'</b>'),'缺少入口 '+title);
     assert(!hub.includes('学习记忆')&&!hub.includes('AI学习与记忆'),'必须保留 AI学习拓展 原名');
   });
   await test('CF 验证环境就绪使用状态标签',async()=>{
@@ -3153,7 +3154,7 @@ async function test(name,fn){
     assert(html.includes('最长 8 份')||html.includes('最多 8 份'),'会话快照要说明上限');
     assert(html.includes('data-ops-mode="plus" onclick="opsSetMode(\'plus\')">巡检')&&html.includes('data-ops-mode="pro" onclick="opsSetMode(\'pro\')">代维'),'用户可见模式名不能叫 Plus/Pro');
     assert(!html.includes('>Plus<')&&!html.includes('>Pro<'),'按钮上不能出现套餐式英文名');
-    assert(html.includes('<dialog class="ops-modal"')&&html.includes('aria-label="关闭问问AI"'),'问问AI要用真正的顶层 dialog 并有关闭按钮');
+    assert(html.includes('<dialog class="ops-modal"')&&html.includes('aria-label="关闭问问 AI"'),'问问AI要用真正的顶层 dialog 并有关闭按钮');
     assert(html.includes('<details class="ops-pro" id="opsProBox">')&&!html.includes('id="opsProBox" open'),'opencode 设置要默认折叠');
     assert(html.includes('showModal()')&&html.includes('ops-lock')&&html.includes('overscroll-behavior:contain'),'弹窗要锁背景并隔离滚动');
     assert(html.includes('巡检依赖未安装')&&html.includes('代维未连接 opencode'),'未装依赖/未连接时点击要给出提示');
