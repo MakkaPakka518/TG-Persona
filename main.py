@@ -12902,12 +12902,14 @@ async def update_watch_loop():
     window. Only a newer version triggers the full commit-pinned check.
     """
     await asyncio.sleep(5)
+    log.info("后台更新巡检已启动")
     while True:
         try:
             if not updater.snapshot().get("running"):
                 latest = await asyncio.get_running_loop().run_in_executor(
                     None, updater.fetch_latest_version)
                 if updater.is_newer(latest):
+                    log.info("后台发现新版本：v%s", latest)
                     await asyncio.get_running_loop().run_in_executor(None, updater.fetch_latest)
                     await _notify_update_available()
         except asyncio.CancelledError:
@@ -13019,8 +13021,12 @@ async def lifespan(app):
             if runtime.health_task is None or runtime.health_task.done():
                 runtime.health_task = runtime.spawn(health_loop())
 
+    update_watch_task = None
     try:
         _reconcile_provider_ids()
+        # 更新巡检不依赖 Telegram 账号恢复。账号恢复可能因为网络/代理卡住，
+        # 不能让它把后台更新检查一起拖死；先起巡检，再去恢复账号。
+        update_watch_task = asyncio.create_task(update_watch_loop())
         try:
             loop = asyncio.get_running_loop()
             await asyncio.wait_for(loop.run_in_executor(None, _startup_proxy_kernel), timeout=20)
@@ -13048,7 +13054,6 @@ async def lifespan(app):
         feedback_task = asyncio.create_task(_flock_feedback_loop())
         pending_cleanup_task = asyncio.create_task(cleanup_pending_accounts())
         digest_task = asyncio.create_task(notify_digest_loop())
-        update_watch_task = asyncio.create_task(update_watch_loop())
         proxy_task = asyncio.create_task(proxy_pro_watch_loop())
         # CF 签到定时器跟服务一起起：它只看「到点没到点」，不依赖手动登录那次 spawn，
         # 否则重启后自动签到会静默停掉。

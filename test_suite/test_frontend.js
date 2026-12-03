@@ -3278,6 +3278,7 @@ async function test(name,fn){
     const updater=fs.readFileSync(path.join(__dirname,'../updater.py'),'utf8');
     assert(main.includes('@app.get("/api/version/changelog")')&&main.includes('@app.get("/api/version/history")'),'后端要有日志和历史接口');
     assert(main.includes('async def update_watch_loop()')&&main.includes('update_watch_task = asyncio.create_task(update_watch_loop())'),'后台要常驻检查更新');
+    assert(main.indexOf('update_watch_task = asyncio.create_task(update_watch_loop())')<main.indexOf('await asyncio.gather(*(restore(runtime)'),'更新巡检不能排在账号恢复后面');
     assert(updater.includes('def changelog_history(limit=10)')&&updater.includes('def changelog_since('),'历史与跨版本日志要有解析函数');
   });
   const declared=(fs.readFileSync(__filename,'utf8').match(/^\s*await test\(/gm)||[]).length;
