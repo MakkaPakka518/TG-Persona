@@ -2,7 +2,7 @@
 
 登录个人 Telegram 账号的自动化分身：AI 水群、关键词自动回复与表情互动，BOT 签到（网页 / Cloudflare 验证 / 小程序 / 诗词）与抢注、抢红包，观看保号与群保号、出口 IP 代理，全部在 Web 面板里配置。
 
-![version](https://img.shields.io/badge/version-v2.4.8-blue) ![python](https://img.shields.io/badge/python-3.11-blue) ![docker](https://img.shields.io/badge/docker-supported-blue) ![license](https://img.shields.io/badge/license-AGPL--3.0-blue)
+![version](https://img.shields.io/badge/version-v2.4.9-blue) ![python](https://img.shields.io/badge/python-3.11-blue) ![docker](https://img.shields.io/badge/docker-supported-blue) ![license](https://img.shields.io/badge/license-AGPL--3.0-blue)
 
 [一键部署](#deploy) · [使用流程](#usage) · [常见问题](#faq) · [许可证](#license) · [更新日志](CHANGELOG.md)
 
@@ -314,9 +314,7 @@ location / {
 - 许可证全文：[LICENSE](LICENSE)
 - 源码仓库：[MakkaPakka518/TG-Persona](https://github.com/MakkaPakka518/TG-Persona)
 
-AGPL-3.0 允许商业使用、修改和分发，但有一个关键条件：**如果你修改了本项目，并把它作为网络服务对外提供，必须向这些网络用户提供修改后的完整对应源码。** 只部署未修改的官方版本时，保留本仓库的源码链接即可。
-
-如果你不想公开自己修改后的服务端代码，就不要使用 AGPL-3.0，改用商业授权或其他许可证。第三方依赖仍遵循各自许可证。
+AGPL-3.0 允许商业使用、修改和分发，但有一个关键条件：部署者修改本项目并把它作为网络服务对外提供时，必须向这些网络用户提供修改后的完整对应源码。未修改的官方版本可直接部署，保留本仓库的源码链接即可。闭源修改版不在 AGPL-3.0 的授权范围内；第三方依赖仍遵循各自许可证。
 
 ---
 
