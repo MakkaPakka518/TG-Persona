@@ -2,7 +2,7 @@
 
 这里只保存官网源码，方便后续修改和找回。官网是纯静态单页，不依赖后端，也不参与面板、任务、签到等运行逻辑。
 
-- `index.html`：单文件官网，CSS / JS 全部内联，无构建步骤。
+- `index.html`：单文件官网，CSS / JS 全部内联，无构建步骤；支持深色 / 浅色主题，默认深色，顶部按钮切换，选择保存在 `localStorage` 的 `tgp-site-theme`。
 - `worker.js`：由 `index.html` 生成的 Cloudflare Workers 单文件入口，可直接粘贴部署；`/VERSION` 优先读取 GitHub 最新 `VERSION`（缓存 60 秒），读取失败时回退到生成时版本。
 - `build-worker.mjs`：修改 `index.html` 后，用它重新生成 `worker.js`；`VERSION` 只在生成时写入兜底版本。
 - 不被应用加载，不挂到 `web/`，也不参与应用运行逻辑。
