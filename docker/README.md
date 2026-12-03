@@ -1,5 +1,7 @@
 # TG Persona · Docker 部署
 
+> 服务器管理需要在宿主机安装一次宿主 Agent（容器不提权）：`curl -fsSL https://raw.githubusercontent.com/MakkaPakka518/TG-Persona/main/agent/install.sh | sudo bash`。默认数据卷为 `tg-persona-data`；自定义卷名时加 `TG_PANEL_DATA_DIR=/var/lib/docker/volumes/<卷名>/_data`。systemd 安装会自动完成，Docker 用户需要手动执行一次。
+
 Docker 版和 systemd 版共用同一套代码，区别只在进程守护、数据目录和更新入口。镜像支持 `linux/amd64` 与 `linux/arm64`。
 
 > **只选一种部署方式。** 已经用 systemd 装过的机器不要再装 Docker 版；两套同时跑会抢端口或重复执行签到、水群。怎么选见主 README 的[「30 秒选型」](../README.md#deploy)。

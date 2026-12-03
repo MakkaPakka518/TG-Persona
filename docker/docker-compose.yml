@@ -15,8 +15,12 @@ services:
       TZ: ${TZ:-Asia/Shanghai}
       PANEL_PASSWORD: ${PANEL_PASSWORD:-}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      TG_AGENT_SOCKET: /run/tg-persona-agent/agent.sock
+      TG_AGENT_TOKEN_FILE: /run/tg-persona-agent/token
     volumes:
       - tg-persona-data:/app/data
+      # 宿主 Agent 由 agent/install.sh 安装；这里只挂 socket 和 token 所在目录。
+      - /run/tg-persona-agent:/run/tg-persona-agent:ro
     shm_size: "1gb"
 
 volumes:

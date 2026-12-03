@@ -1,0 +1,80 @@
+/* 服务器管理：设置页里的文件管理与命令台 */
+#serverConsoleCard .fold-b{padding-top:14px}
+.svc-hero{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:14px}
+.svc-hero b{display:block;font-size:14px;font-weight:650;color:var(--txt)}
+.svc-hero p{margin:4px 0 0;font-size:11.5px;line-height:1.55;color:var(--dim);max-width:46em}
+.svc-state{flex:none;display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border:1px solid var(--hair);border-radius:999px;background:var(--panel2);font-size:10.5px;font-weight:650;color:var(--dim);white-space:nowrap}
+.svc-state::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.7}
+.svc-state.ok{color:var(--ok);border-color:rgba(52,211,153,.28);background:var(--ok-soft)}
+.svc-state.warn{color:var(--warn);border-color:rgba(251,191,36,.28);background:var(--warn-soft)}
+.svc-state.err{color:var(--err);border-color:rgba(251,113,133,.3);background:var(--err-soft)}
+.svc-lock{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--hair);border-radius:14px;background:var(--panel2);margin-bottom:13px}
+.svc-lock-ico{width:38px;height:38px;flex:none;display:grid;place-items:center;border-radius:12px;background:var(--acc-soft);color:var(--acc)}
+.svc-lock-ico svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.svc-lock b{display:block;font-size:13px;color:var(--txt)}
+.svc-lock p{margin:3px 0 0;font-size:11.5px;line-height:1.5;color:var(--dim)}
+.svc-inline{display:flex;align-items:stretch;gap:8px;flex-wrap:wrap}
+.svc-inline input{flex:1 1 180px;min-width:0}
+.svc-inline .btn{flex:none;min-height:40px}
+#serverUnlockHint{margin-top:8px}
+.svc-missing{padding:13px;border:1px dashed var(--hair2);border-radius:14px;background:rgba(255,255,255,.015)}
+.svc-missing b{display:block;font-size:13px;color:var(--txt)}
+.svc-missing p{margin:5px 0 0;font-size:11.5px;line-height:1.6;color:var(--dim)}
+.svc-cmdbox{display:flex;align-items:center;gap:8px;margin-top:10px;padding:9px 10px;border:1px solid var(--hair);border-radius:10px;background:var(--bg);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:10.5px;color:var(--sub);overflow:auto;white-space:nowrap}
+.svc-cmdbox code{font:inherit;color:var(--acc);user-select:all}
+.svc-cmdbox button{flex:none}
+.svc-tabs{display:inline-flex;gap:2px;padding:3px;border:1px solid var(--hair);border-radius:10px;background:var(--panel2);margin-bottom:12px}
+.svc-tab{border:0;background:transparent;color:var(--dim);font:inherit;font-size:12px;font-weight:650;padding:7px 14px;border-radius:8px;cursor:pointer;transition:.15s}
+.svc-tab.on{background:var(--panel);color:var(--acc);box-shadow:0 1px 3px rgba(0,0,0,.15)}
+.svc-toolbar{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:9px}
+.svc-path{display:flex;align-items:center;gap:2px;flex-wrap:wrap;min-height:30px;font-size:12px;color:var(--dim);min-width:0;flex:1 1 240px}
+.svc-crumb{border:0;background:transparent;color:var(--acc);font:inherit;font-size:12px;padding:3px 4px;border-radius:5px;cursor:pointer;max-width:14em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.svc-crumb:hover{background:var(--acc-soft)}
+.svc-crumb.cur{color:var(--txt);font-weight:650;cursor:default}
+.svc-sep{color:var(--dim);opacity:.5;font-size:11px}
+.svc-actions{display:flex;gap:6px;flex-wrap:wrap;flex:none}
+.svc-actions .ghost{min-height:32px;padding:5px 9px;font-size:11.5px}
+.svc-list{border:1px solid var(--hair);border-radius:12px;overflow:hidden;background:var(--panel2)}
+.svc-row{display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:center;gap:9px;padding:9px 10px;border-top:1px solid var(--hair);min-height:48px}
+.svc-row:first-child{border-top:0}
+.svc-row:hover{background:rgba(255,255,255,.02)}
+.svc-row.dir .svc-ico{color:var(--acc)}
+.svc-row.link .svc-ico{color:var(--warn)}
+.svc-ico{width:28px;height:28px;display:grid;place-items:center;border-radius:8px;background:var(--panel);border:1px solid var(--hair);color:var(--sub)}
+.svc-ico svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.svc-main{min-width:0;display:flex;flex-direction:column;gap:2px}
+.svc-name{display:block;width:100%;border:0;background:transparent;color:var(--txt);font:inherit;font-size:12.5px;font-weight:600;text-align:left;padding:0;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.svc-name:hover{color:var(--acc)}
+.svc-meta{font-size:10px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.svc-row-actions{display:flex;align-items:center;gap:4px;flex:none}
+.svc-act{border:1px solid transparent;background:transparent;color:var(--dim);font:inherit;font-size:10.5px;padding:4px 6px;border-radius:6px;cursor:pointer;white-space:nowrap}
+.svc-act:hover{color:var(--acc);background:var(--acc-soft)}
+.svc-act.del:hover{color:var(--err);background:var(--err-soft)}
+.svc-empty{padding:22px 12px;text-align:center;font-size:12px;color:var(--dim)}
+.svc-editor{margin-top:12px;border:1px solid var(--hair);border-radius:12px;background:var(--panel2);overflow:hidden}
+.svc-editor-head{display:flex;align-items:center;gap:8px;padding:9px 11px;border-bottom:1px solid var(--hair);font-size:11.5px;color:var(--sub)}
+.svc-editor-head b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--txt);font-weight:600}
+.svc-editor-head button{margin-left:auto;flex:none}
+.svc-editor textarea{display:block;width:100%;min-height:240px;max-height:52vh;border:0;border-radius:0;background:var(--bg);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;line-height:1.6;resize:vertical}
+.svc-editor-actions{display:flex;justify-content:flex-end;gap:7px;padding:9px 11px;border-top:1px solid var(--hair)}
+.svc-editor-actions .btn,.svc-editor-actions .ghost{min-height:34px;padding:6px 12px;font-size:12px}
+.svc-quick{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:9px}
+.svc-quick button{font-size:11px;padding:5px 9px}
+.svc-cmd-input{width:100%;min-height:76px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;line-height:1.6}
+.svc-cmd-actions{display:flex;align-items:center;justify-content:space-between;gap:9px;margin-top:8px}
+.svc-cmd-actions .hint{margin:0;font-size:10.5px}
+.svc-cmd-actions .btn{min-height:36px;padding:7px 15px;font-size:12px;flex:none}
+.svc-output{margin:10px 0 0;padding:10px;border:1px solid var(--hair);border-radius:10px;background:var(--bg);color:var(--sub);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:10.5px;line-height:1.6;white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:auto;min-height:64px}
+.svc-output.ok{color:var(--txt)}
+.svc-output.err{color:#ffb4c0}
+.svc-output .svc-exit{display:block;margin-bottom:6px;color:var(--dim)}
+@media(max-width:560px){
+  .svc-hero{flex-direction:column;gap:8px}
+  .svc-row{grid-template-columns:26px minmax(0,1fr);gap:8px;padding:9px}
+  .svc-row-actions{grid-column:1/-1;justify-content:flex-end;padding-top:2px}
+  .svc-act{font-size:10px;padding:4px 7px;border-color:var(--hair)}
+  .svc-toolbar{gap:8px}
+  .svc-actions{width:100%}
+  .svc-actions .ghost{flex:1 1 auto}
+  .svc-inline .btn{width:100%}
+}

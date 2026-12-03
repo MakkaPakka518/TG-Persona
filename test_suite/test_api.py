@@ -32,6 +32,8 @@ def probe():
         (base / 'web/desktop.css').write_bytes((ROOT / 'web/desktop.css').read_bytes())
         os.environ['PANEL_PASSWORD'] = 'Only-test-password-123'
         os.environ['TRUSTED_PROXIES'] = ''
+        os.environ['TG_AGENT_SOCKET'] = str(base / 'agent.sock')
+        os.environ['TG_AGENT_TOKEN_FILE'] = ''
         sys.path.insert(0, str(base))
         import main
         logging.getLogger('httpx').setLevel(logging.WARNING)
@@ -76,6 +78,16 @@ def probe():
         check(client.get('/api/settings').json().get('ui_dock') == 'float', '默认底部导航为浮岛')
         check(client.get('/api/settings').json().get('notify_update_popup') == '1', '更新弹窗默认开启')
         check(client.get('/api/settings').json().get('notify_update_push') == '1', '更新推送默认开启')
+        server_status = client.get('/api/server/status')
+        check(server_status.status_code == 200, '服务器管理状态可访问')
+        check(server_status.json().get('agent_installed') is False, '未安装 Agent 时状态明确')
+        check(server_status.json().get('unlocked') is False, '服务器管理默认锁定')
+        check(client.post('/api/server/unlock', json={'password': 'wrong-dummy'}).status_code == 403,
+              '服务器管理错误密码被拒绝')
+        check(client.post('/api/server/unlock', json={'password': 'Only-test-password-123'}).status_code == 200,
+              '服务器管理正确密码可解锁')
+        check(client.get('/api/server/status').json().get('unlocked') is True, '解锁状态可读')
+        check(client.get('/api/server/files').status_code == 503, 'Agent 未安装时文件接口返回 503')
         version = client.get('/api/version').json()
         check(version.get('update_popup_enabled') is True and version.get('update_push_enabled') is True,
               '版本接口返回更新开关状态')

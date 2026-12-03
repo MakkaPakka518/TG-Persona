@@ -87,6 +87,7 @@ import persona_store
 import persona_features
 import emby_keepalive
 import cf_signin
+import server_console
 from custom_workflow import (canonical_steps, canonical_trigger, group_matches, _has_extended_step,
                              parse_steps, parse_trigger, redact as redact_custom,
                              render_template, search_pattern, uses_credentials,
@@ -13058,6 +13059,7 @@ async def lifespan(app):
 
 # ---------------- FastAPI ----------------
 app = FastAPI(title="TG Persona", docs_url=None, redoc_url=None, lifespan=lifespan)
+app.include_router(server_console.router)
 
 
 @app.exception_handler(AccountError)
@@ -13076,7 +13078,7 @@ async def panel_auth(request: Request, call_next):
         if not session_ok(request.cookies.get("panel_token", "")):
             return JSONResponse({"error": "未登录面板"}, status_code=401)
         # These namespaces never select a Telegram profile, regardless of header.
-        global_route = (path.startswith(("/api/panel/", "/api/backups", "/api/accounts", "/api/icons", "/api/icon-libraries", "/api/migration"))
+        global_route = (path.startswith(("/api/panel/", "/api/backups", "/api/accounts", "/api/icons", "/api/icon-libraries", "/api/migration", "/api/server"))
                         or path.startswith("/api/version")
                         or path in ("/api/update", "/api/ai/test", "/api/captcha/test"))
         if global_route:
@@ -20018,6 +20020,19 @@ async def desktop_css():
                         headers={"Cache-Control": "no-cache, must-revalidate"})
 
 
+@app.get("/static/server.css")
+async def server_console_css():
+    return FileResponse(BASE / "web" / "static" / "server.css", media_type="text/css",
+                        headers={"Cache-Control": "no-cache, must-revalidate"})
+
+
+@app.get("/static/server.js")
+async def server_console_js():
+    return FileResponse(BASE / "web" / "static" / "server.js",
+                        media_type="application/javascript",
+                        headers={"Cache-Control": "no-cache, must-revalidate"})
+
+
 # ---------------- 在线更新 ----------------
 @app.get("/api/version")
 async def get_version(check: int = 0):
@@ -21005,6 +21020,23 @@ async def ops_ai_chat(body: OpsChatIn):
         raise HTTPException(422, str(error)) from None
     except RuntimeError as error:
         raise HTTPException(502, str(error)[:1200]) from None
+
+
+@app.post("/api/ai/ops/chat/jobs")
+async def ops_ai_chat_job(body: OpsChatIn):
+    try:
+        return ops_service.start_chat(get_current_account_id(), body.chat_id.strip(),
+                                      body.message, body.mode)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+
+
+@app.get("/api/ai/ops/jobs/{job_id}")
+async def get_ops_job(job_id: str):
+    data = ops_service.get_job(job_id, get_current_account_id())
+    if not data:
+        raise HTTPException(404, "后台任务不存在或不属于当前账号")
+    return {"ok": True, "job": data}
 
 
 @app.post("/api/ai/ops/deps/install")

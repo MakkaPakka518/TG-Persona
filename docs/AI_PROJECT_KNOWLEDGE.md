@@ -354,20 +354,24 @@ AI 风格学习的记忆蒸馏默认 1600 Token，截断时用 3 倍预算重试
 - **巡检**：按需安装 `psutil`（很小），AI 通过受限工具循环执行只读诊断命令，最多 4 步；只允许 `free/df/du/ls/cat/head/tail/grep/journalctl/systemctl status/docker ps/docker logs/docker inspect/ss/ps/vmstat/swapon/sysctl` 等，禁止重启、删除、写文件、安装包和修改配置。每一步命令和输出都会在聊天里展开成证据。
 - **代维**：连接用户 VPS 上已有的 opencode HTTP 服务（默认 `http://127.0.0.1:4096`，Basic Auth），由 opencode 自己读文件、跑命令、排查。面板只做代理，不在本地安装 opencode；地址、用户名、密码、模型和 agent 在「配置」里保存，密码只写不读。
 
+同一 `chat_id` 内保留最近 40 条消息，问答、巡检、代维都会把此前的 user/assistant 消息注入提示词，追问不会丢失上文。聊天请求在服务端以 `ai_ops_jobs` 后台任务执行：`POST /api/ai/ops/chat/jobs` 立即返回 `job_id`，前端轮询 `GET /api/ai/ops/jobs/{job_id}`；离开浏览器、切后台或锁屏不会中断服务端任务，重新打开面板会从最后一次对话的 `job` 字段恢复轮询；如果任务已经失败，会直接显示失败原因。面板进程重启时，遗留的 `running` 任务会标记为 `error`（「面板重启，后台任务已中断，请重新发送」），不会无限等待。
+
 面板内已写明大致资源占用，回答容量问题时以这里为准：问答复用面板进程，额外内存约 0；巡检 psutil 额外内存 <10MB、磁盘约 2–5MB；代维的面板侧约 0，但 opencode 是独立进程，实测常驻约 500MB 内存、安装包约 205MB，数据目录起步几十 MB，长期使用可达 GB 级（实测 2.3GB），建议至少预留 2GB 内存和 2GB 磁盘。日志轮转上限约 60MB（runtime 30MB + diagnostic 32MB），会话快照按账号数 × session 大小 × 最多 8 份另计。
 
 设置 →「账号与 AI」→「问问AI」的配置入口使用原生顶层 `dialog`，背景页面锁定且不可滚动；「配置」里 opencode 连接设置默认折叠，点标题才展开。未安装巡检依赖时点「巡检」会提示先安装 psutil；代维未通过连接测试时点「代维」会提示先测试连接，并自动展开 opencode 配置。`GET /api/ai/ops` 的 `pro.ready` 只反映最近一次成功测试，保存代维配置会重置为 false，需重新测试。
 
-等待回答时，对话尾部会插入带竖条闪烁光标的思考气泡，先显示「正在读取本机状态…」；成功、失败和新对话都会清理，系统开启“减少动态效果”时停止闪烁。输入框在手机键盘收起后再次点击必须能重新聚焦：点击输入框以外的区域会主动释放焦点，输入框自身 `pointerdown` 时若尚未聚焦则兜底 `focus()`。
+等待回答时，对话尾部会插入带竖条闪烁光标的思考气泡，先显示「已提交后台任务，正在读取本机状态…」；轮询期间状态栏显示「后台执行中 · 离开浏览器也会继续」。成功、失败和新对话都会清理，系统开启“减少动态效果”时停止闪烁。输入框在手机键盘收起后再次点击必须能重新聚焦：点击输入框以外的区域会主动释放焦点，输入框自身 `pointerdown` 时若尚未聚焦则兜底 `focus()`。
 
 接口：
 
 - `GET /api/ai/ops`：工作方式、巡检依赖状态、代维配置（密码只回 `password_present`，`pro.ready` 为最近一次连接测试结果）、最近对话。
-- `POST /api/ai/ops/chat`：`{chat_id?, message, mode}`，`mode` 为 `base/plus/pro`（分别对应问答/巡检/代维，兼容旧值），返回 `answer`、`chat_id`、`steps` 和本次快照摘要。
+- `POST /api/ai/ops/chat/jobs`：`{chat_id?, message, mode}`，立即返回 `job_id`、`chat_id`，后台执行同一套问答/巡检/代维流程。
+- `GET /api/ai/ops/jobs/{job_id}`：返回 `job.status`（`running/done/error`）、`answer`、`error` 和 `steps`；任务不属于当前账号时 404。
+- `POST /api/ai/ops/chat`：同步兼容接口，参数同上，返回 `answer`、`chat_id`、`steps` 和本次快照摘要；前端正常路径已改用后台任务。
 - `POST /api/ai/ops/config`：保存默认工作方式和代维配置；空密码表示沿用。
 - `POST /api/ai/ops/deps/install`：后台安装巡检依赖，状态写入 `data/ops-deps.json`。
 - `POST /api/ai/ops/pro/test`：测试 opencode 连接（不创建会话）。
-- 对话落库在根 `config.db` 的 `ai_ops_chats`，按账号隔离，默认保留最近 40 条消息；不写入任务日志。
+- 对话落库在根 `config.db` 的 `ai_ops_chats`，按账号隔离，默认保留最近 40 条消息；后台任务落库在同库的 `ai_ops_jobs`，按账号校验归属；不写入任务日志。
 - `GET /api/diagnostics/tail?lines=200`：最近运行日志 + 结构化事件 + session 元数据。
 - `GET /api/diagnostics/export`：下载诊断 zip，包含 `system.json`、`docker.json`、`runtime.log`、`diagnostic.jsonl`、`sessions.json`、`update-state.json`、`docker-repair.json`；不包含 session 文件本体、数据库、API Key、面板密码或手机号。
 

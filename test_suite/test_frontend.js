@@ -3159,6 +3159,9 @@ async function test(name,fn){
     assert(html.includes('<details class="ops-pro" id="opsProBox">')&&!html.includes('id="opsProBox" open'),'opencode 设置要默认折叠');
     assert(html.includes('showModal()')&&html.includes('ops-lock')&&html.includes('overscroll-behavior:contain'),'弹窗要锁背景并隔离滚动');
     assert(html.includes('巡检依赖未安装')&&html.includes('代维未连接 opencode'),'未装依赖/未连接时点击要给出提示');
+    assert(html.includes("'/api/ai/ops/chat/jobs'")&&html.includes('opsPollJob'),'问问AI要走后台任务并轮询');
+    assert(html.includes('后台执行中 · 离开浏览器也会继续'),'后台执行要有明确状态');
+    assert(html.includes('d.chat.job')&&html.includes("job.status==='error'"),'重开面板要能恢复运行中或失败的任务');
   });
   await test('AI 控制面四个标签、只读默认与直接执行开关都存在',async()=>{
     const card=html.slice(html.indexOf('id="aiAssistantCard"'),html.indexOf('<section id="tab-groups"'));

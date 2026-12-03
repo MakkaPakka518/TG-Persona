@@ -1,0 +1,464 @@
+/* 服务器管理：设置页里的文件管理和 root 命令台 */
+(function () {
+  'use strict';
+
+  const S = {
+    loaded: false,
+    loading: false,
+    unlocked: false,
+    agentInstalled: false,
+    agentError: '',
+    path: '/',
+    entries: [],
+    tab: 'files',
+    editorPath: '',
+    loadSeq: 0
+  };
+
+  function el(id) { return document.getElementById(id); }
+  function esc(value) {
+    if (typeof window.esc === 'function') return window.esc(value);
+    return String(value == null ? '' : value).replace(/[&<>"']/g, c => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+  }
+  function toastSafe(message, error) {
+    if (typeof window.toast === 'function') window.toast(message, error);
+    else if (error) console.error(message);
+  }
+  function fmtSize(bytes) {
+    const n = Number(bytes || 0);
+    if (!n) return '0 B';
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    let i = 0, v = n;
+    while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+    return (v >= 10 || i === 0 ? v.toFixed(0) : v.toFixed(1)) + ' ' + units[i];
+  }
+  function fmtTime(ts) {
+    if (!ts) return '';
+    try { return new Date(Number(ts) * 1000).toLocaleString(); } catch (e) { return ''; }
+  }
+  function joinPath(base, name) {
+    const left = String(base || '/').replace(/\/+$/, '');
+    return (left || '') + '/' + String(name || '').replace(/^\/+/, '');
+  }
+  function q(path) { return encodeURIComponent(String(path || '/')); }
+
+  async function request(path, options) {
+    const opts = Object.assign({}, options || {});
+    const response = await fetch(path, opts);
+    let data = {};
+    try { data = await response.json(); } catch (e) { data = {}; }
+    if (!response.ok) {
+      if (response.status === 401 && typeof window.requireAuth === 'function') window.requireAuth();
+      const detail = data.detail || data.error || ('请求失败 ' + response.status);
+      const error = new Error(String(detail));
+      error.status = response.status;
+      throw error;
+    }
+    return data;
+  }
+
+  function statePill(text, kind) {
+    const node = el('serverStatePill');
+    if (!node) return;
+    node.textContent = text;
+    node.className = 'svc-state' + (kind ? ' ' + kind : '');
+  }
+  function badge(text, kind) {
+    const node = el('serverAgentBadge');
+    if (!node) return;
+    node.textContent = text;
+    node.className = 'cnt' + (kind ? ' ' + kind : '');
+  }
+
+  function showPane(name) {
+    const locked = el('serverLocked');
+    const missing = el('serverMissing');
+    const consoleBox = el('serverConsole');
+    if (!locked || !missing || !consoleBox) return;
+    locked.classList.toggle('hidden', name !== 'locked');
+    missing.classList.toggle('hidden', name !== 'missing');
+    consoleBox.classList.toggle('hidden', name !== 'console');
+  }
+
+  async function loadServerConsole(force) {
+    if (S.loading) return;
+    if (S.loaded && !force) return;
+    S.loading = true;
+    statePill('检测中', '');
+    badge('检测中', '');
+    try {
+      const data = await request('/api/server/status');
+      S.loaded = true;
+      S.agentInstalled = !!data.agent_installed;
+      S.agentError = data.agent_error || '';
+      S.unlocked = !!data.unlocked;
+      const hint = el('serverInstallHint');
+      if (hint && data.install_hint) hint.textContent = data.install_hint;
+      const mobile = el('msetServerVal');
+      if (mobile) mobile.textContent = data.agent_error ? '异常' : data.agent_installed ? (data.unlocked ? '已解锁' : '已锁定') : '未安装';
+      if (!S.agentInstalled) {
+        statePill('未安装', 'err');
+        badge('未安装', '');
+        const title = el('serverMissingTitle');
+        if (title) title.textContent = '尚未检测到宿主 Agent';
+        const err = el('serverAgentError');
+        if (err) err.textContent = '';
+        showPane('missing');
+      } else if (S.agentError) {
+        statePill('连接异常', 'err');
+        badge('异常', '');
+        const title = el('serverMissingTitle');
+        if (title) title.textContent = '宿主 Agent 已安装，但连接失败';
+        const err = el('serverAgentError');
+        if (err) err.textContent = S.agentError;
+        showPane('missing');
+      } else if (!S.unlocked) {
+        statePill('已锁定', 'warn');
+        badge('已锁定', '');
+        showPane('locked');
+        setTimeout(() => { const input = el('serverUnlockPw'); if (input) input.focus({ preventScroll: true }); }, 60);
+      } else {
+        statePill('已解锁', 'ok');
+        badge('在线', 'ok');
+        showPane('console');
+        if (!S.entries.length) await loadPath(S.path);
+      }
+    } catch (error) {
+      statePill('连接失败', 'err');
+      badge('异常', '');
+      const title = el('serverMissingTitle');
+      if (title) title.textContent = '无法连接服务器管理';
+      const err = el('serverAgentError');
+      if (err) err.textContent = error.message || String(error);
+      showPane('missing');
+    } finally {
+      S.loading = false;
+    }
+  }
+
+  async function unlockServerConsole() {
+    const input = el('serverUnlockPw');
+    const button = el('serverUnlockBtn');
+    const password = input ? input.value : '';
+    if (!password) { toastSafe('请输入面板密码', true); return; }
+    if (button) { button.disabled = true; button.textContent = '验证中…'; }
+    try {
+      await request('/api/server/unlock', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: password })
+      });
+      if (input) input.value = '';
+      S.loaded = false;
+      toastSafe('服务器管理已解锁');
+      await loadServerConsole(true);
+    } catch (error) {
+      toastSafe(error.message || '解锁失败', true);
+    } finally {
+      if (button) { button.disabled = false; button.textContent = '解锁'; }
+    }
+  }
+
+  async function lockServerConsole() {
+    try { await request('/api/server/lock', { method: 'POST' }); } catch (e) {}
+    S.unlocked = false;
+    S.entries = [];
+    S.loaded = false;
+    await loadServerConsole(true);
+  }
+
+  function renderPath() {
+    const box = el('serverPathBar');
+    if (!box) return;
+    const parts = String(S.path || '/').split('/').filter(Boolean);
+    let html = '<button type="button" class="svc-crumb' + (parts.length ? '' : ' cur') + '" data-path="/" onclick="serverGoPath(this)">/</button>';
+    let acc = '';
+    parts.forEach((part, index) => {
+      acc += '/' + part;
+      if (index > 0) html += '<span class="svc-sep">/</span>';
+      html += '<button type="button" class="svc-crumb' +
+        (index === parts.length - 1 ? ' cur' : '') + '" data-path="' + esc(acc) +
+        '" onclick="serverGoPath(this)">' + esc(part) + '</button>';
+    });
+    box.innerHTML = html;
+  }
+
+  function iconFor(type) {
+    if (type === 'dir') return '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+    if (type === 'link') return '<svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.1.1l2-2a5 5 0 0 0-7.1-7.1l-1.1 1.1"/><path d="M14 11a5 5 0 0 0-7.1-.1l-2 2A5 5 0 0 0 12 20l1.1-1.1"/></svg>';
+    return '<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>';
+  }
+
+  function renderFiles() {
+    const box = el('serverFileList');
+    if (!box) return;
+    if (!S.entries.length) {
+      box.innerHTML = '<div class="svc-empty">这个目录是空的</div>';
+      return;
+    }
+    box.innerHTML = S.entries.map(entry => {
+      const type = entry.type || 'file';
+      const canEdit = type === 'file' && !entry.protected && !entry.readonly;
+      const canDelete = !entry.protected && !entry.readonly;
+      const actions = [];
+      if (type === 'dir') actions.push('<button class="svc-act" data-path="' + esc(entry.path) + '" data-type="dir" onclick="serverOpenEntry(this)">打开</button>');
+      if (type === 'file') actions.push('<button class="svc-act" data-path="' + esc(entry.path) + '" onclick="serverDownload(this.dataset.path)">下载</button>');
+      if (canEdit) actions.push('<button class="svc-act" data-path="' + esc(entry.path) + '" onclick="serverEdit(this.dataset.path)">编辑</button>');
+      actions.push('<button class="svc-act" data-path="' + esc(entry.path) + '" data-name="' + esc(entry.name) + '" onclick="serverRename(this)">重命名</button>');
+      if (canDelete) actions.push('<button class="svc-act del" data-path="' + esc(entry.path) + '" data-name="' + esc(entry.name) + '" onclick="serverDelete(this)">删除</button>');
+      const meta = [type === 'dir' ? '目录' : type === 'link' ? '符号链接' : fmtSize(entry.size), fmtTime(entry.mtime), entry.protected ? '受保护' : '', entry.readonly ? '只读' : ''].filter(Boolean).join(' · ');
+      return '<div class="svc-row ' + esc(type) + '">' +
+        '<span class="svc-ico">' + iconFor(type) + '</span>' +
+        '<span class="svc-main"><button class="svc-name" data-path="' + esc(entry.path) + '" data-type="' + esc(type) + '" onclick="serverOpenEntry(this)">' + esc(entry.name) + '</button><span class="svc-meta">' + esc(meta) + '</span></span>' +
+        '<span class="svc-row-actions">' + actions.join('') + '</span></div>';
+    }).join('');
+  }
+
+  async function loadPath(path) {
+    const seq = ++S.loadSeq;
+    const box = el('serverFileList');
+    if (box) box.innerHTML = '<div class="svc-empty">读取中…</div>';
+    try {
+      const data = await request('/api/server/files?path=' + q(path));
+      if (seq !== S.loadSeq) return;
+      S.path = data.path || path;
+      S.entries = Array.isArray(data.entries) ? data.entries : [];
+      renderPath();
+      renderFiles();
+    } catch (error) {
+      if (seq !== S.loadSeq) return;
+      if (box) box.innerHTML = '<div class="svc-empty">' + esc(error.message || '读取失败') + '</div>';
+      toastSafe(error.message || '读取目录失败', true);
+    }
+  }
+
+  function goPath(node) {
+    const path = node && node.dataset ? node.dataset.path : '/';
+    if (path) loadPath(path);
+  }
+
+  function openEntry(node) {
+    const path = node && node.dataset ? node.dataset.path : '';
+    const type = node && node.dataset ? node.dataset.type : '';
+    if (!path) return;
+    if (type === 'dir') loadPath(path);
+    else if (type === 'link') toastSafe('符号链接不能直接打开', true);
+    else download(path);
+  }
+
+  function download(path) {
+    window.location.href = '/api/server/files/download?path=' + q(path);
+  }
+
+  async function edit(path) {
+    try {
+      const data = await request('/api/server/files/read?path=' + q(path));
+      S.editorPath = data.path || path;
+      const box = el('serverEditor');
+      const title = el('serverEditorPath');
+      const text = el('serverEditorText');
+      if (title) title.textContent = S.editorPath;
+      if (text) text.value = data.content || '';
+      if (box) { box.classList.remove('hidden'); box.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
+    } catch (error) {
+      toastSafe(error.message || '读取文件失败', true);
+    }
+  }
+
+  function closeEditor() {
+    const box = el('serverEditor');
+    if (box) box.classList.add('hidden');
+    S.editorPath = '';
+  }
+
+  async function saveFile() {
+    if (!S.editorPath) return;
+    const text = el('serverEditorText');
+    const button = el('serverSaveBtn');
+    if (button) { button.disabled = true; button.textContent = '保存中…'; }
+    try {
+      await request('/api/server/files/write?path=' + q(S.editorPath), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+        body: text ? text.value : ''
+      });
+      toastSafe('文件已保存');
+      await loadPath(S.path);
+    } catch (error) {
+      toastSafe(error.message || '保存失败', true);
+    } finally {
+      if (button) { button.disabled = false; button.textContent = '保存'; }
+    }
+  }
+
+  async function newFolder() {
+    const name = window.prompt('新文件夹名称');
+    if (!name) return;
+    const base = S.path;
+    const path = joinPath(base, name.trim());
+    try {
+      await request('/api/server/files/mkdir', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: path })
+      });
+      toastSafe('文件夹已创建');
+      if (S.path === base) await loadPath(base);
+    } catch (error) {
+      toastSafe(error.message || '创建失败', true);
+    }
+  }
+
+  async function rename(node) {
+    const oldPath = node && node.dataset ? node.dataset.path : '';
+    const oldName = node && node.dataset ? node.dataset.name : '';
+    if (!oldPath) return;
+    const name = window.prompt('重命名为', oldName);
+    if (!name || name === oldName) return;
+    const base = S.path;
+    const target = joinPath(base, name.trim());
+    try {
+      await request('/api/server/files/rename', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ source: oldPath, target: target })
+      });
+      toastSafe('已重命名');
+      if (S.path === base) await loadPath(base);
+    } catch (error) {
+      toastSafe(error.message || '重命名失败', true);
+    }
+  }
+
+  async function remove(node) {
+    const path = node && node.dataset ? node.dataset.path : '';
+    const name = node && node.dataset ? node.dataset.name : '';
+    if (!path) return;
+    if (!window.confirm('把「' + name + '」移到回收站？')) return;
+    const base = S.path;
+    try {
+      await request('/api/server/files/delete', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paths: [path], permanent: false })
+      });
+      if (S.editorPath === path || String(S.editorPath || '').startsWith(String(path).replace(/\/+$/, '') + '/')) closeEditor();
+      toastSafe('已移到回收站');
+      if (S.path === base) await loadPath(base);
+    } catch (error) {
+      toastSafe(error.message || '删除失败', true);
+    }
+  }
+
+  function pickUpload() {
+    const input = el('serverUploadInput');
+    if (input) { input.value = ''; input.click(); }
+  }
+
+  async function uploadOne(file, overwrite) {
+    const target = joinPath(S.path, file.name);
+    const response = await fetch('/api/server/files/upload?path=' + q(target) + '&overwrite=' + (overwrite ? 'true' : 'false'), {
+      method: 'PUT', body: file,
+      headers: { 'Content-Type': 'application/octet-stream' }
+    });
+    let data = {};
+    try { data = await response.json(); } catch (e) {}
+    return { response: response, data: data };
+  }
+
+  async function uploadFiles(files) {
+    const list = Array.from(files || []);
+    if (!list.length) return;
+    let ok = 0;
+    for (const file of list) {
+      try {
+        let result = await uploadOne(file, false);
+        if (result.response.status === 409) {
+          if (!window.confirm('「' + file.name + '」已存在，覆盖？')) continue;
+          result = await uploadOne(file, true);
+        }
+        if (!result.response.ok) throw new Error(result.data.detail || result.data.error || ('上传失败 ' + result.response.status));
+        ok++;
+      } catch (error) {
+        toastSafe(file.name + '：' + (error.message || '上传失败'), true);
+      }
+    }
+    if (ok) toastSafe('已上传 ' + ok + ' 个文件');
+    await loadPath(S.path);
+  }
+
+  function setTab(tab) {
+    S.tab = tab;
+    document.querySelectorAll('[data-svc-tab]').forEach(node => {
+      node.classList.toggle('on', node.dataset.svcTab === tab);
+    });
+    const files = el('serverFilesPane');
+    const cmd = el('serverCmdPane');
+    if (files) files.classList.toggle('hidden', tab !== 'files');
+    if (cmd) cmd.classList.toggle('hidden', tab !== 'cmd');
+  }
+
+  function quickCommand(command) {
+    const input = el('serverCmdInput');
+    if (input) input.value = command;
+    runCommand();
+  }
+
+  async function runCommand() {
+    const input = el('serverCmdInput');
+    const output = el('serverCmdOutput');
+    const button = el('serverRunBtn');
+    const command = input ? input.value.trim() : '';
+    if (!command) { toastSafe('请输入命令', true); return; }
+    if (output) { output.className = 'svc-output'; output.textContent = '执行中…'; }
+    if (button) { button.disabled = true; button.textContent = '执行中…'; }
+    try {
+      const data = await request('/api/server/exec', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ command: command, timeout: 30, cwd: '/' })
+      });
+      const parts = [];
+      parts.push('退出码 ' + data.code + ' · 耗时 ' + data.duration + 's' + (data.timed_out ? ' · 已超时终止' : ''));
+      if (data.stdout) parts.push('', data.stdout);
+      if (data.stderr) parts.push('', '[stderr]', data.stderr);
+      if (output) {
+        output.className = 'svc-output ' + ((data.code === 0 && !data.timed_out) ? 'ok' : 'err');
+        output.textContent = parts.join('\n');
+      }
+    } catch (error) {
+      if (output) { output.className = 'svc-output err'; output.textContent = error.message || '执行失败'; }
+    } finally {
+      if (button) { button.disabled = false; button.textContent = '执行'; }
+    }
+  }
+
+  function copyInstall() {
+    const node = el('serverInstallHint');
+    const text = node ? node.textContent : '';
+    if (!text) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => toastSafe('安装命令已复制'), () => toastSafe('复制失败，请手动选择', true));
+    } else {
+      toastSafe('请手动选择命令复制', true);
+    }
+  }
+
+  window.loadServerConsole = loadServerConsole;
+  window.unlockServerConsole = unlockServerConsole;
+  window.lockServerConsole = lockServerConsole;
+  window.serverGoPath = goPath;
+  window.serverOpenEntry = openEntry;
+  window.serverDownload = download;
+  window.serverEdit = edit;
+  window.serverCloseEditor = closeEditor;
+  window.serverSaveFile = saveFile;
+  window.serverNewFolder = newFolder;
+  window.serverRename = rename;
+  window.serverDelete = remove;
+  window.serverUploadPick = pickUpload;
+  window.serverUploadFiles = uploadFiles;
+  window.serverSetTab = setTab;
+  window.serverQuick = quickCommand;
+  window.serverRunCommand = runCommand;
+  window.serverCopyInstall = copyInstall;
+  window.serverRefresh = function () { return loadPath(S.path); };
+})();

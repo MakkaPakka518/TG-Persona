@@ -104,6 +104,66 @@ class OpsServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([m["role"] for m in saved["messages"]], ["user", "assistant"])
         self.assertNotIn("pro_session_id", saved)
 
+    async def test_plus_prompts_include_previous_turns(self):
+        prompts = []
+
+        async def fake(prompt):
+            prompts.append(prompt)
+            return '{"tool":"answer","text":"好的"}'
+
+        self.service.call_ai = fake
+        first = await self.service.chat("acct", "", "第一个问题", "plus")
+        second = await self.service.chat("acct", first["chat_id"], "第二个问题", "plus")
+        self.assertEqual(second["chat_id"], first["chat_id"])
+        self.assertIn("第一个问题", prompts[1])
+        self.assertIn("第二个问题", prompts[1])
+
+    async def test_background_job_returns_then_finishes(self):
+        started = asyncio.Event()
+        release = asyncio.Event()
+
+        async def fake(prompt):
+            started.set()
+            await release.wait()
+            return "后台完成"
+
+        self.service.call_ai = fake
+        result = self.service.start_chat("acct", "", "后台问题", "base")
+        await asyncio.wait_for(started.wait(), timeout=2)
+        running = self.service.get_job(result["job_id"], "acct")
+        self.assertEqual(running["status"], "running")
+        saved = self.service.get_chat(result["chat_id"], "acct")
+        self.assertEqual(saved["messages"][0]["content"], "后台问题")
+        release.set()
+        job = running
+        for _ in range(100):
+            job = self.service.get_job(result["job_id"], "acct")
+            if job["status"] != "running":
+                break
+            await asyncio.sleep(0.01)
+        self.assertEqual(job["status"], "done")
+        self.assertEqual(job["answer"], "后台完成")
+        saved = self.service.get_chat(result["chat_id"], "acct")
+        self.assertEqual([m["role"] for m in saved["messages"]], ["user", "assistant"])
+
+    async def test_background_job_failure_is_persisted(self):
+        async def fake(prompt):
+            raise RuntimeError("模拟上游失败")
+
+        self.service.call_ai = fake
+        result = self.service.start_chat("acct", "", "会失败的问题", "base")
+        job = self.service.get_job(result["job_id"], "acct")
+        for _ in range(100):
+            job = self.service.get_job(result["job_id"], "acct")
+            if job["status"] != "running":
+                break
+            await asyncio.sleep(0.01)
+        self.assertEqual(job["status"], "error")
+        self.assertIn("模拟上游失败", job["error"])
+        saved = self.service.get_chat(result["chat_id"], "acct")
+        self.assertEqual(saved["job"]["status"], "error")
+        self.assertEqual(saved["messages"][0]["content"], "会失败的问题")
+
     async def test_plus_runs_one_readonly_tool_then_answers(self):
         replies = iter([
             '{"tool":"shell","command":"free -m","why":"看内存"}',
