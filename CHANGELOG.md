@@ -1,5 +1,13 @@
 # 更新日志
 
+## 2.5.4 · 2026-12-03
+
+### 修复
+- 继续修复 iOS 26「添加到主屏幕」仍显示字母 T：改用带尺寸的新地址 `apple-touch-icon-180x180.png?v=2`（并补 `apple-touch-icon-precomposed`、`apple-mobile-web-app-title`），强制 iOS 丢弃按域名缓存的“站点无图标”结果；manifest 补 `id` 与 `purpose`，180/192/512 三档齐备。
+
+### 优化
+- 图标路由同时兼容 `/apple-touch-icon.png`、`/apple-touch-icon-180x180.png`、`/apple-touch-icon-precomposed.png`，覆盖不同 iOS 版本的选取习惯。
+
 ## 2.5.3 · 2026-12-03
 
 ### 修复

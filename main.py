@@ -19334,9 +19334,14 @@ WEB_ICON_SIZES = (180, 192, 512)
 
 
 @app.get("/apple-touch-icon.png")
+@app.get("/apple-touch-icon-180x180.png")
+@app.get("/apple-touch-icon-precomposed.png")
 async def apple_touch_icon():
-    """iOS 添加到主屏幕只认 apple-touch-icon，不认内联 favicon。"""
-    return FileResponse(BASE / "web" / "apple-touch-icon.png", media_type="image/png",
+    """iOS 添加到主屏幕只认 apple-touch-icon，不认内联 favicon。
+
+    文件名带尺寸是有意的：iOS 会按域名缓存“没有图标”的结果，换新文件名才能强制重取。
+    """
+    return FileResponse(BASE / "web" / "apple-touch-icon-180x180.png", media_type="image/png",
                         headers={"Cache-Control": "public, max-age=86400"})
 
 
@@ -19351,6 +19356,7 @@ async def web_icon(size: int):
 @app.get("/manifest.webmanifest")
 async def web_manifest():
     return JSONResponse({
+        "id": "/",
         "name": "TG Persona · 人形分身面板",
         "short_name": "TG Persona",
         "start_url": "/",
@@ -19359,8 +19365,9 @@ async def web_manifest():
         "background_color": "#0b211e",
         "theme_color": "#7c6bff",
         "icons": [
-            {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"},
-            {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png"},
+            {"src": "/icon-180.png", "sizes": "180x180", "type": "image/png", "purpose": "any"},
+            {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+            {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
         ],
     }, media_type="application/manifest+json",
         headers={"Cache-Control": "public, max-age=3600"})
