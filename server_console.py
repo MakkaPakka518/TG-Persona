@@ -47,6 +47,7 @@ _fails: dict = {}
 _install_jobs: dict = {}
 _install_current: dict = {}
 INSTALL_TIMEOUT = 300.0
+AGENT_MIN_VERSION = "1.1.0"
 INSTALL_JOB_KEEP = 20
 INSTALL_STEPS = (
     ("precheck", "检查环境"),
@@ -105,6 +106,15 @@ def _agent_headers() -> dict:
     if token:
         headers["x-agent-token"] = token
     return headers
+
+
+def _ws_headers_kwarg(module) -> str:
+    """websockets 14 起把 extra_headers 改名为 additional_headers。"""
+    try:
+        major = int(str(getattr(module, "__version__", "0")).split(".", 1)[0])
+    except (TypeError, ValueError):
+        major = 0
+    return "additional_headers" if major >= 14 else "extra_headers"
 
 
 def _client(timeout: Optional[float] = 60.0) -> httpx.AsyncClient:
@@ -233,6 +243,24 @@ def _audit(request: Request, action: str, detail: dict) -> None:
         log.warning("server audit write failed: %s", exc)
 
 
+def _version_tuple(value: str) -> tuple:
+    parts = []
+    for item in str(value or "").strip().split("."):
+        try:
+            parts.append(int(item))
+        except ValueError:
+            parts.append(0)
+    while len(parts) < 3:
+        parts.append(0)
+    return tuple(parts[:3])
+
+
+def _agent_outdated(agent: Optional[dict]) -> bool:
+    if not isinstance(agent, dict):
+        return False
+    return _version_tuple(str(agent.get("version") or "")) < _version_tuple(AGENT_MIN_VERSION)
+
+
 @router.get("/status")
 async def server_status(request: Request):
     _check_origin(request)
@@ -251,6 +279,9 @@ async def server_status(request: Request):
         "agent_installed": agent_installed,
         "agent": agent,
         "agent_error": error,
+        "agent_version": str((agent or {}).get("version") or ""),
+        "agent_min_version": AGENT_MIN_VERSION,
+        "agent_outdated": bool(agent_installed and not error and _agent_outdated(agent)),
         "unlocked": _unlocked(request),
         "install_hint": INSTALL_HINT,
         "unlock_ttl": UNLOCK_TTL,
@@ -674,9 +705,11 @@ async def server_pty(websocket: WebSocket):
         return
 
     uri = "ws://agent/v1/pty?cwd=" + quote(cwd, safe="")
+    header_kw = _ws_headers_kwarg(websockets)
     try:
         async with websockets.connect(
-                uri, unix=True, path=AGENT_SOCKET, additional_headers=_agent_headers(),
+                uri, unix=True, path=AGENT_SOCKET,
+                **{header_kw: _agent_headers()},
                 max_size=None, open_timeout=10, ping_interval=20, ping_timeout=20) as upstream:
             async def browser_to_agent():
                 while True:

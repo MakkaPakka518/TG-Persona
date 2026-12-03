@@ -9,7 +9,7 @@
   <sub>一个页面让你了解 TG Persona</sub>
 </p>
 
-![version](https://img.shields.io/badge/version-v2.8.13-blue) ![python](https://img.shields.io/badge/python-3.11-blue) ![docker](https://img.shields.io/badge/docker-supported-blue) ![license](https://img.shields.io/badge/license-AGPL--3.0-blue)
+![version](https://img.shields.io/badge/version-v2.8.14-blue) ![python](https://img.shields.io/badge/python-3.11-blue) ![docker](https://img.shields.io/badge/docker-supported-blue) ![license](https://img.shields.io/badge/license-AGPL--3.0-blue)
 
 [一键部署](#deploy) · [使用流程](#usage) · [常见问题](#faq) · [许可证](#license) · [更新日志](CHANGELOG.md)
 
@@ -101,7 +101,7 @@
 - **会话守护**:每分钟检测 TG 状态,临时故障不当作确定登出,异常状态仍继续复查;恢复后自动复位通知状态
 - **在线更新与版本号**:继续拉取 `main`,开始时锁定其提交快照;安全解包、校验、备份、依赖安装、替换、重启和健康检查,失败自动恢复代码/版本并尝试重启旧版;更新状态跨重启保存。会话与数据库不被覆盖;依赖安装可能修改 venv,不承诺依赖自动回滚
 - **多条规则同时命中**:一条消息可以同时触发多条规则(每条各自冷却),不再只执行第一条
-- **服务器管理**:设置 →「服务器管理」可通过宿主 root Agent 浏览 / 上传 / 下载 / 在线编辑整机文件，新建、重命名、移入回收站删除，以 root 执行非交互命令，或打开真正的 root 交互式终端（xterm.js，支持方向键、Tab、Ctrl+C、粘贴、窗口自适应和断线重连）；入口需要再次验证面板密码，30 分钟有效，锁定或关闭页面即断开终端。缺少宿主 Agent 时可输入面板密码直接安装或修复：安装改为后台任务，显示步骤条、百分比和实时日志，密码错误会在安装区明确提示；安装中可关闭或刷新页面，回来会续上进度（面板进程重启除外）。文件根目录为 `/`，`/proc`、`/sys`、`/dev` 只读，TG Persona 数据、Agent 目录和 token 等路径受保护；符号链接路径拒绝访问。
+- **服务器管理**:设置 →「服务器管理」可通过宿主 root Agent 浏览 / 上传 / 下载 / 在线编辑整机文件，新建、重命名、移入回收站删除，以 root 执行非交互命令，或打开真正的 root 交互式终端（xterm.js，支持方向键、Tab、Ctrl+C、粘贴、窗口自适应和断线重连）；入口需要再次验证面板密码，30 分钟有效，锁定或关闭页面即断开终端。缺少宿主 Agent 时可输入面板密码直接安装或修复：安装改为后台任务，显示步骤条、百分比和实时日志，密码错误会在安装区明确提示；安装中可关闭或刷新页面，回来会续上进度（面板进程重启除外）。面板更新不会自动替换宿主 Agent，检测到版本过旧时会提示升级，否则 root 终端会返回 403。文件根目录为 `/`，`/proc`、`/sys`、`/dev` 只读，TG Persona 数据、Agent 目录和 token 等路径受保护；符号链接路径拒绝访问。
 - **运行面板**:总览统计、日志按类型分开(回复/签到/抢注/红包/自定义)、点一行展开完整记录(谁在哪个群发了什么、我回复/点了什么)、暂停/恢复开关、任务复制、面板密码修改
 
 <a id="deploy"></a>

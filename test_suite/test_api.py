@@ -88,6 +88,7 @@ def probe():
         server_status = client.get('/api/server/status')
         check(server_status.status_code == 200, '服务器管理状态可访问')
         check(server_status.json().get('agent_installed') is False, '未安装 Agent 时状态明确')
+        check(server_status.json().get('agent_outdated') is False, '未安装 Agent 时不误报版本过旧')
         check(server_status.json().get('unlocked') is False, '服务器管理默认锁定')
         check(client.post('/api/server/unlock', json={'password': 'wrong-dummy'}).status_code == 403,
               '服务器管理错误密码被拒绝')

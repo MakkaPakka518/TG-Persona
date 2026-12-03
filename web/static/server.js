@@ -8,6 +8,9 @@
     unlocked: false,
     agentInstalled: false,
     agentError: '',
+    agentOutdated: false,
+    agentVersion: '',
+    agentMinVersion: '',
     path: '/',
     entries: [],
     tab: 'files',
@@ -95,17 +98,22 @@
       S.loaded = true;
       S.agentInstalled = !!data.agent_installed;
       S.agentError = data.agent_error || '';
+      S.agentOutdated = !!data.agent_outdated;
+      S.agentVersion = data.agent_version || '';
+      S.agentMinVersion = data.agent_min_version || '';
       S.unlocked = !!data.unlocked;
       const hint = el('serverInstallHint');
       if (hint && data.install_hint) hint.textContent = data.install_hint;
       const mobile = el('msetServerVal');
-      if (mobile) mobile.textContent = data.agent_error ? '异常' : data.agent_installed ? (data.unlocked ? '已解锁' : '已锁定') : '未安装';
+      if (mobile) mobile.textContent = data.agent_error ? '异常' : data.agent_outdated ? '需升级' : data.agent_installed ? (data.unlocked ? '已解锁' : '已锁定') : '未安装';
+      const title = el('serverMissingTitle');
+      const desc = el('serverMissingDesc');
       if (!S.agentInstalled) {
         closeTerm();
         statePill('未安装', 'err');
         badge('未安装', '');
-        const title = el('serverMissingTitle');
         if (title) title.textContent = '尚未检测到宿主 Agent';
+        if (desc) desc.textContent = 'systemd + root 部署可以直接安装或升级 Agent，或修复；Docker 容器内不能提权，仍需在宿主机执行下面的命令。';
         const err = el('serverAgentError');
         if (err) err.textContent = '';
         showPane('missing');
@@ -114,11 +122,20 @@
         closeTerm();
         statePill('连接异常', 'err');
         badge('异常', '');
-        const title = el('serverMissingTitle');
         if (title) title.textContent = '宿主 Agent 已安装，但连接失败';
         const err = el('serverAgentError');
         if (err) err.textContent = S.agentError;
         showPane('missing');
+      } else if (S.agentOutdated) {
+        closeTerm();
+        statePill('需升级', 'warn');
+        badge('需升级', 'warn');
+        if (title) title.textContent = '宿主 Agent 版本过旧';
+        if (desc) desc.textContent = '当前版本 ' + (S.agentVersion || '未知') + '，root 交互式终端需要 ' + (S.agentMinVersion || '1.1.0') + ' 及以上。输入面板密码后点下方按钮原位升级，账号、配置和已有文件不受影响。';
+        const err = el('serverAgentError');
+        if (err) err.textContent = '升级前文件管理仍可用，但终端会返回 403。';
+        showPane('missing');
+        resumeInstall();
       } else if (!S.unlocked) {
         closeTerm();
         statePill('已锁定', 'warn');
@@ -621,7 +638,7 @@
     else installState((job.error || '安装失败') + ' 可修正后重新安装。', 'err');
     if (button) {
       button.disabled = running;
-      button.textContent = running ? '安装中…' : '在面板安装';
+      button.textContent = running ? '安装中…' : '安装 / 升级 Agent';
     }
   }
 
@@ -635,7 +652,7 @@
       if (!data.job) {
         I.job = null;
         const button = el('serverInstallBtn');
-        if (button) { button.disabled = false; button.textContent = '在面板安装'; }
+        if (button) { button.disabled = false; button.textContent = '安装 / 升级 Agent'; }
         installState('安装任务状态已丢失（面板可能重启过），请重新点击安装或重新检测。', 'err');
         return;
       }
@@ -660,9 +677,9 @@
       if (seq !== I.seq) return;
       S.loaded = false;
       try { await loadServerConsole(true); } catch (error) {}
-      if (S.agentInstalled) return;
+      if (S.agentInstalled && !S.agentOutdated) return;
     }
-    if (seq === I.seq) installState('安装已完成，但暂时仍未检测到宿主 Agent；请点“重新检测”，或查看上方完整日志。', 'err');
+    if (seq === I.seq) installState('安装已完成，但宿主 Agent 仍未就绪（未检测到或版本仍旧）；请点“重新检测”，或查看上方完整日志。', 'err');
   }
 
   function startInstallPoll(job) {
@@ -722,7 +739,7 @@
         input.focus();
         try { input.select(); } catch (e) {}
       }
-      if (button) { button.disabled = false; button.textContent = '在面板安装'; }
+      if (button) { button.disabled = false; button.textContent = '安装 / 升级 Agent'; }
     }
   }
 

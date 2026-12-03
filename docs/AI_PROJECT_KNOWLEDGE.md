@@ -31,7 +31,7 @@
 | 服务器管理 | `server_console.py`、`host_agent.py` | VPS 文件、命令与 root 交互式终端；含「文件」「命令」「终端」页签 |
 | VPS 文件与命令 | `/api/server/files*`、`/api/server/exec` | 文件浏览/上传/下载/编辑，root 非交互命令 |
 | VPS 终端 | `/api/server/pty`、`/v1/pty` | root 交互式 shell，支持方向键、Tab、Ctrl+C、粘贴、重连；锁定或断线会清理进程 |
-| 在面板安装 | `POST /api/server/agent/install`、`GET /api/server/agent/install/status`、`agent/install.sh` | 仅 systemd + root 可用；安装转后台任务，返回步骤/百分比/日志，密码错误明确提示；刷新可续传，面板重启会丢任务状态 |
+| 在面板安装 | `POST /api/server/agent/install`、`GET /api/server/agent/install/status`、`agent/install.sh` | 仅 systemd + root 可用；安装转后台任务，返回步骤/百分比/日志，密码错误明确提示；刷新可续传，面板重启会丢任务状态；面板更新不自动替换宿主 Agent，版本过旧时需重新安装/升级 |
 | 系统与更新 | `updater.py`、`/api/version*` | 检查更新、更新日志、历史版本、更新开关 |
 | 出口 IP 设置 | `proxy_kernel.py`、代理订阅 | 直连/代理、Pro 内核、订阅节点 |
 | 通知与时区 | 通知设置、时区设置 | Bark/TG 推送、静默时段、面板时区 |

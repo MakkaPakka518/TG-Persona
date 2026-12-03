@@ -3253,6 +3253,7 @@ async function test(name,fn){
     assert(html.includes('data-install-step="precheck"')&&html.includes('data-install-step="deps"')&&html.includes('data-install-step="done"'),'安装要展示分步进度');
     assert(serverJs.includes("'/api/server/agent/install/status?job_id='")&&serverJs.includes('resumeInstall()'),'刷新或离开页面后要能续上安装进度');
     assert(serverJs.includes('refreshAfterInstall(seq)')&&serverJs.includes('attempt < 6'),'安装成功后要连续重试检测 Agent，避免停在正在重新检测');
+    assert(serverJs.includes('agent_outdated')&&serverJs.includes('宿主 Agent 版本过旧'),'面板要识别旧宿主 Agent 并提示升级，避免终端 403');
     assert(serverJs.includes('面板密码错误，请重新输入')&&serverJs.includes("error.status === 403"),'密码错误要有明确提示');
     assert(consolePy.includes('@router.get("/agent/install/status")')&&consolePy.includes('_run_install_job'),'后端要提供后台安装任务和状态接口');
     assert(installSh.includes('##TGP_STEP|')&&installSh.includes('step deps 42'),'安装脚本要输出分步进度标记');

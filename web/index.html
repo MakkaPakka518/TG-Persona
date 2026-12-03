@@ -4539,12 +4539,12 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         <div id="serverMissing" class="hidden">
           <div class="svc-missing">
             <b id="serverMissingTitle">尚未检测到宿主 Agent</b>
-            <p>systemd + root 部署可以直接在面板安装或修复；Docker 容器内不能提权，仍需在宿主机执行下面的命令。</p>
+            <p id="serverMissingDesc">systemd + root 部署可以直接安装或升级 Agent，或修复；Docker 容器内不能提权，仍需在宿主机执行下面的命令。</p>
             <div class="svc-install-box">
               <label for="serverInstallPw" class="svc-install-label">面板密码</label>
               <div class="svc-inline">
                 <input id="serverInstallPw" type="password" autocomplete="current-password" placeholder="安装前再次验证面板密码" onkeydown="if(event.key==='Enter')serverInstallAgent()">
-                <button class="btn" type="button" id="serverInstallBtn" onclick="serverInstallAgent()">在面板安装</button>
+                <button class="btn" type="button" id="serverInstallBtn" onclick="serverInstallAgent()">安装 / 升级 Agent</button>
               </div>
               <div class="hint" id="serverInstallState">只在 systemd + root 的宿主机部署可用；安装会创建 `/opt/tg-persona-agent` 和 `tg-persona-agent.service`。开始后可关闭或刷新页面，进度会自动续上。</div>
               <div class="svc-install-progress hidden" id="serverInstallProgress" aria-live="polite">

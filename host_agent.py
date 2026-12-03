@@ -30,7 +30,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 ROOT = Path(os.environ.get("TG_AGENT_ROOT", "/")).resolve()
 SOCKET_PATH = os.environ.get("TG_AGENT_SOCKET", "/run/tg-persona-agent/agent.sock")
 TOKEN_FILE = os.environ.get("TG_AGENT_TOKEN_FILE", "/run/tg-persona-agent/token")
