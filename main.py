@@ -999,16 +999,20 @@ def send_notify(title, text=""):
                 if "://" not in url:
                     url = f"https://api.day.app/{url}"
                 payload = "/" + urllib.parse.quote(title) + "/" + urllib.parse.quote(text)
+                params = {"group": "TG-Persona"}
+                icon = bark_icon_url()
+                if icon:
+                    params["icon"] = icon
                 if httpx is not None:
                     try:
                         async with httpx.AsyncClient(timeout=8) as c:
-                            await c.post(url + payload, params={"group": "TG-Persona"})
+                            await c.post(url + payload, params=params)
                     except Exception:
                         import urllib.request
-                        urllib.request.urlopen(url + payload, timeout=8)
+                        urllib.request.urlopen(url + payload + "?" + urllib.parse.urlencode(params), timeout=8)
                 else:
                     import urllib.request
-                    urllib.request.urlopen(url + payload, timeout=8)
+                    urllib.request.urlopen(url + payload + "?" + urllib.parse.urlencode(params), timeout=8)
             if bt and bc:
                 if httpx is not None:
                     async with httpx.AsyncClient(timeout=10) as c:
@@ -6663,6 +6667,99 @@ def request_https(request) -> bool:
         return True
     peer = request.client.host if request.client else "?"
     return _trusted_ip(peer) and request.headers.get("x-forwarded-proto", "").strip().lower() == "https"
+
+
+def _normalize_public_host(value):
+    """校验并规范化 Host / X-Forwarded-Host，拒绝路径、凭据和非法端口。"""
+    host = str(value or "").strip().lower()
+    if not host or len(host) > 255 or any(ch in host for ch in " /\\@?#\r\n\t"):
+        return ""
+    port = ""
+    if host.startswith("["):
+        end = host.find("]")
+        if end < 0 or not host[1:end]:
+            return ""
+        try:
+            ipaddress.IPv6Address(host[1:end])
+        except ValueError:
+            return ""
+        name = "[" + host[1:end] + "]"
+        rest = host[end + 1:]
+        if rest:
+            if not rest.startswith(":"):
+                return ""
+            port = rest[1:]
+    else:
+        if host.count(":") > 1:
+            return ""
+        if ":" in host:
+            name, port = host.rsplit(":", 1)
+        else:
+            name = host
+        if not name or len(name) > 253:
+            return ""
+        if all(part.isdigit() for part in name.split(".")):
+            try:
+                ipaddress.IPv4Address(name)
+            except ValueError:
+                return ""
+        else:
+            for label in name.split("."):
+                if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label):
+                    return ""
+    if port:
+        if not port.isdigit() or not 1 <= int(port) <= 65535:
+            return ""
+        name += ":" + str(int(port))
+    return name
+
+
+def _host_is_public(host):
+    """局域网 / 回环地址生成的 icon 链接 Bark 取不到，不覆盖已记录的域名。"""
+    raw = host.split("]")[0].lstrip("[") if host.startswith("[") else host.rsplit(":", 1)[0] if ":" in host else host
+    try:
+        ip = ipaddress.ip_address(raw)
+    except ValueError:
+        return not raw.endswith(".local") and raw != "localhost"
+    return not (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast)
+
+
+def _public_base_from_request(request):
+    peer = request.client.host if request.client else "?"
+    # 本机反代 / Cloudflare Tunnel 都从回环进来；即使没配 TRUSTED_PROXIES，
+    # 也只把回环当“显示地址”的可信来源，不影响限速用的 client_ip。
+    trusted = _trusted_ip(peer) or peer in ("127.0.0.1", "::1")
+    host = request.headers.get("x-forwarded-host", "").split(",")[0].strip() if trusted else ""
+    if not host:
+        host = request.headers.get("host", "")
+    host = _normalize_public_host(host)
+    if not host or not _host_is_public(host):
+        return ""
+    scheme = "https" if (request.scope.get("scheme") == "https"
+                         or (trusted and request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower() == "https")) else "http"
+    return scheme + "://" + host
+
+
+def remember_public_base(request):
+    """记录面板最近一次被访问的公网地址，供 Bark 通知图标拼绝对 URL。"""
+    try:
+        path = request.url.path
+        if path != "/" and not path.startswith("/api/"):
+            return
+        base = _public_base_from_request(request)
+        last = getattr(remember_public_base, "_last", "")
+        if not base or base == last or base == str(get_setting("panel_public_base", "") or ""):
+            remember_public_base._last = base or last
+            return
+        set_setting("panel_public_base", base)
+        remember_public_base._last = base
+    except Exception:
+        pass
+
+
+def bark_icon_url():
+    base = str(get_setting("panel_public_base", "") or "").strip().rstrip("/")
+    return base + "/icon-192.png" if base.startswith(("http://", "https://")) else ""
 
 
 def set_panel_cookie(response, token, request):
@@ -12699,6 +12796,7 @@ async def account_error_handler(request: Request, error: AccountError):
 
 async def panel_auth(request: Request, call_next):
     """Authenticate against root first; only then select an account context."""
+    remember_public_base(request)
     path = request.url.path
     if path in ("/", "/api/panel/login") or path.startswith("/static/") or path.startswith("/api/panel/captcha"):
         with use_runtime(account_registry.accounts["default"]):
