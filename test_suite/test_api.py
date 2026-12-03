@@ -100,6 +100,17 @@ def probe():
               '服务器管理错误密码被拒绝')
         check(client.post('/api/server/unlock', json={'password': 'Only-test-password-123'}).status_code == 200,
               '服务器管理正确密码可解锁')
+        check(client.post('/api/server/unlock', json={'password': 'Only-test-password-123'},
+                         headers={'host': 'worker.internal:8090', 'origin': 'https://tg.example.com',
+                                  'sec-fetch-site': 'same-origin'}).status_code == 200,
+              '反代改写 Host 后同源请求仍可解锁')
+        check(client.post('/api/server/unlock', json={'password': 'Only-test-password-123'},
+                         headers={'host': 'tg.example.com', 'origin': 'https://evil.example',
+                                  'sec-fetch-site': 'cross-site'}).status_code == 403,
+              '跨站请求仍被拒绝')
+        check(client.post('/api/server/unlock', json={'password': 'Only-test-password-123'},
+                         headers={'host': 'tg.example.com:443', 'origin': 'https://tg.example.com'}).status_code == 200,
+              '默认端口差异不影响同源判断')
         check(client.get('/api/server/status').json().get('unlocked') is True, '解锁状态可读')
         check(client.get('/api/server/files').status_code == 503, 'Agent 未安装时文件接口返回 503')
         check(client.get('/api/proxy').json().get('ai_node') == '', 'AI 出口默认本机直连')

@@ -18,7 +18,7 @@ import secrets
 import time
 from pathlib import Path
 from typing import Optional
-from urllib.parse import quote, urlparse
+from urllib.parse import quote, urlparse, urlsplit
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, WebSocket
@@ -153,15 +153,69 @@ async def _agent_json(method: str, path: str, **kwargs) -> dict:
         raise HTTPException(502, "宿主 Agent 返回了无法解析的数据")
 
 
+def _request_host(request: Request) -> str:
+    """取浏览器实际访问的 Host；反代会话优先用可信代理带来的 X-Forwarded-Host。"""
+    host = request.headers.get("host", "")
+    peer = request.client.host if request.client else ""
+    try:
+        trusted = _panel(request)._trusted_ip(peer) or peer in ("127.0.0.1", "::1")
+    except Exception:
+        trusted = peer in ("127.0.0.1", "::1")
+    if trusted:
+        forwarded = request.headers.get("x-forwarded-host", "").split(",")[0].strip()
+        if forwarded:
+            host = forwarded
+    return host
+
+
+def _host_matches_origin(origin: str, host: str) -> bool:
+    """比较 Origin 与 Host，忽略 80/443 默认端口；Host 可以带端口。"""
+    try:
+        target = urlsplit(str(origin or "").strip())
+        if target.scheme not in ("http", "https") or not target.hostname:
+            return False
+        origin_name = target.hostname.rstrip(".").lower()
+        origin_port = target.port or (443 if target.scheme == "https" else 80)
+    except ValueError:
+        return False
+    raw = str(host or "").split(",")[0].strip().lower()
+    if not raw:
+        return False
+    if raw.startswith("["):
+        end = raw.find("]")
+        if end < 0:
+            return False
+        name = raw[1:end]
+        tail = raw[end + 1:]
+        if tail and not tail.startswith(":"):
+            return False
+        port = tail[1:] if tail else ""
+    else:
+        if raw.count(":") > 1:
+            return False
+        name, _, port = raw.rpartition(":") if ":" in raw else (raw, "", "")
+    name = name.rstrip(".").lower()
+    if not name or name != origin_name:
+        return False
+    if not port:
+        return True
+    if not port.isdigit() or not 1 <= int(port) <= 65535:
+        return False
+    return int(port) == origin_port
+
+
 def _check_origin(request: Request) -> None:
     if request.method in ("GET", "HEAD", "OPTIONS"):
         return
+    # 浏览器明确标记 same-origin 时直接放行：Cloudflare Worker / 多层反代
+    # 可能改写回源的 Host，但浏览器看到的页面与接口仍是同一个 Origin。
+    site = request.headers.get("sec-fetch-site", "").strip().lower()
+    if site == "same-origin":
+        return
+    if site == "cross-site":
+        raise HTTPException(403, "跨站请求已拒绝")
     origin = request.headers.get("origin")
-    if origin:
-        host = request.headers.get("host", "")
-        if urlparse(origin).netloc != host:
-            raise HTTPException(403, "跨站请求已拒绝")
-    if request.headers.get("sec-fetch-site") == "cross-site":
+    if origin and not _host_matches_origin(origin, _request_host(request)):
         raise HTTPException(403, "跨站请求已拒绝")
 
 
