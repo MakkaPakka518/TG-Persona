@@ -12457,6 +12457,25 @@ async def _health_check_once():
     """
     runtime = get_runtime()
     checked_client = runtime.client
+    if checked_client is not None and runtime.tg_state["phase"] in ("ready", "error"):
+        # 更新重启时如果客户端在 Xray 就绪前按直连创建，Telethon 不会自己切回代理。
+        # 代理后来恢复后，主动断开并用当前代理配置重建一次，避免账号一直超时。
+        try:
+            wanted_proxy = tg_proxy(runtime.id)
+        except Exception:
+            wanted_proxy = None
+        if wanted_proxy and not getattr(checked_client, "_proxy", None):
+            log.info("账号 %s 当前是直连，检测到代理已就绪，重新建立代理连接", runtime.id)
+            try:
+                await checked_client.disconnect()
+            except Exception:
+                pass
+            runtime.client = None
+            try:
+                await ensure_client()
+            except Exception as error:  # noqa: BLE001
+                log.debug("账号 %s 切换代理连接失败: %s", runtime.id, str(error)[:120])
+            return
     if checked_client is None:
         # 启动首连失败过的账号在这里补连一次，成功就正常往下走（finish_login 会重启各循环）。
         if runtime.tg_state["phase"] == "error":
@@ -12712,6 +12731,43 @@ async def proxy_pro_watch_loop():
             log.warning("Pro 内核看门狗异常: %s", error)
 
 
+def _startup_proxy_kernel():
+    """在恢复 TG 会话前同步拉起 Pro 内核，避免客户端先按直连创建。
+
+    Docker/面板更新重启时，Xray 和 Telegram 客户端几乎同时启动；如果会话
+    先连，Pro 节点还没监听，Telethon 会把 proxy=None 固化在客户端里，之后
+    Xray 起来也不会自动切回代理，表现为持续超时。
+    """
+    if not proxy_pro_nodes():
+        return False
+    active_pro = proxy_active_id().startswith("pro:")
+    account_pro = proxy_per_account_on() and any(
+        str(node_id).startswith("pro:") for node_id in proxy_account_nodes().values())
+    if not (active_pro or account_pro):
+        return False
+    if proxy_kernel.kernel_status(BASE, detail=False).get("running"):
+        return True
+    if not proxy_kernel.detect_kernels(BASE).get(proxy_pro_kernel()):
+        log.warning("Pro 节点已配置，但本机还没安装 %s，启动时无法预拉起", proxy_pro_kernel())
+        return False
+    status = proxy_pro_apply(force=True)
+    if not status.get("running"):
+        log.warning("启动时拉起 Pro 内核失败：%s", status.get("error") or "未知错误")
+        return False
+    ports = [int(item["port"]) for item in
+             proxy_kernel.kernel_status(BASE, detail=True).get("ports", []) if item.get("port")]
+    deadline = time.monotonic() + 8
+    for port in ports:
+        while time.monotonic() < deadline:
+            try:
+                with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+                    break
+            except OSError:
+                time.sleep(0.15)
+    log.info("启动时已预拉起 Pro 内核：%s", proxy_label())
+    return True
+
+
 async def notify_digest_loop():
     """每分钟检查一次：到点且今天没发过，就把当天结果汇总推一条。"""
     while True:
@@ -12836,6 +12892,13 @@ async def lifespan(app):
 
     try:
         _reconcile_provider_ids()
+        try:
+            loop = asyncio.get_running_loop()
+            await asyncio.wait_for(loop.run_in_executor(None, _startup_proxy_kernel), timeout=20)
+        except asyncio.TimeoutError:
+            log.warning("启动时预拉起 Pro 内核超过 20 秒，先继续恢复账号")
+        except Exception:
+            log.warning("启动时预拉起 Pro 内核失败", exc_info=True)
         await asyncio.gather(*(restore(runtime) for runtime in account_registry.accounts.values()))
         data_migration.finish_startup_restore(BASE)
         _cleanup_migration_stages(startup=True)

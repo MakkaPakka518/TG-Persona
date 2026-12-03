@@ -40,6 +40,7 @@
 - 手动执行和定时执行共用任务锁；同一任务不能并发跑两次。
 - 同一账号的自动化任务按队列/运行时锁协调；停止操作只停当前任务，不等于关闭账号监听。
 - 账号未登录、client 未 ready 时，任务不会真正执行；这种情况下日志通常没有“发送成功”。
+- 更新重启时会先在恢复 TG 会话前拉起 Pro 内核，并等本地 SOCKS 端口可连；如果客户端仍被固化成直连，健康检查检测到 `tg_proxy()` 已可用且客户端 `_proxy` 为空，会断开并按当前代理重新 `ensure_client()`，不需要重登。
 - 所有时间窗口按面板配置时区计算，不是服务器 UTC。窗口是同日半开区间 `[开始, 结束)`，开始必须早于结束，不支持跨日。
 
 ### 3.2 重试与状态
@@ -431,7 +432,8 @@ AI 助手卡片现在有六个标签：生成任务、AI 试跑、全局体检�
 ## 11. 版本、测试与交付
 
 - 版本唯一来源是根目录 `VERSION`；每次改代码同步 `CHANGELOG.md` 顶部条目。
-- 版本规则：修复/优化/小功能升末位；能写进 README 功能详情的整块新能力升中位；不兼容/迁移/重构升首位。
+- 完整版号规则、末位例子和审批流程见 `docs/DEVELOPMENT.md`。
+- **硬约束：未经用户明确同意，只能升末位，不得升中位或首位；同意后在 `CHANGELOG.md` 当前条目加 `<!-- minor-approved -->`。**
 - README 版本徽章用 `release_tools/sync_readme_version.py` 同步，不手改徽章。
 - 后端测试：`PYTHONPATH=.:test_suite .venv/bin/python -m unittest discover -s test_suite -p 'test_*.py' -q`。
 - 前端测试：`node test_suite/test_frontend.js`。

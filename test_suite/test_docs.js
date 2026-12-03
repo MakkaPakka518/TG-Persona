@@ -47,4 +47,13 @@ assert.deepStrictEqual(sections,['界面预览','功能详情','一键部署','�
 assert(!/^## (目录|目录结构|打包发布|版号规则|任务状态|备份清理|反向代理|安全提示|安全说明)/m.test(readme),'README 不应再放目录或开发者/实现细节章节');
 assert(readme.includes('<details>') && readme.includes('反向代理（nginx）'),'反向代理需要折叠在安全章节里');
 assert(readme.includes('docs/DEVELOPMENT.md') && readme.includes('docs/OPERATIONS.md'),'README 需要链接开发与运维文档');
+const development=fs.readFileSync(path.join(root,'docs/DEVELOPMENT.md'),'utf8');
+const agents=fs.readFileSync(path.join(root,'AGENTS.md'),'utf8');
+const knowledge=fs.readFileSync(path.join(root,'docs/AI_PROJECT_KNOWLEDGE.md'),'utf8');
+assert(development.includes('中位 / 首位审批（硬约束）') && development.includes('<!-- minor-approved -->'),'DEVELOPMENT.md 需要保留完整版号审批规则');
+for(const [name,text] of [['AGENTS.md',agents],['AI_PROJECT_KNOWLEDGE.md',knowledge]]){
+  assert(text.includes('见 `docs/DEVELOPMENT.md`'),`${name} 需要指向 docs/DEVELOPMENT.md`);
+  assert(!text.includes('| 改动性质 | 升哪一位 |'),`${name} 不应复制完整版号表`);
+  assert(text.includes('<!-- minor-approved -->'),`${name} 需要写清中位/首位审批硬约束`);
+}
 console.log(`文档检查通过：VERSION ${version}，CHANGELOG 可见 ${all.length} 条 + 折叠 ${archive.length} 条，README 7 个用户章节`);

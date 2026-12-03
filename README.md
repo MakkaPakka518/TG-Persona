@@ -4,7 +4,7 @@
 
 登录个人 Telegram 账号的自动化分身：AI 水群、关键词自动回复与表情互动，BOT 签到（网页 / Cloudflare 验证 / 小程序 / 诗词）与抢注、抢红包，观看保号与群保号、出口 IP 代理，全部在 Web 面板里配置。
 
-![version](https://img.shields.io/badge/version-v2.8.1-blue) ![python](https://img.shields.io/badge/python-3.11-blue) ![docker](https://img.shields.io/badge/docker-supported-blue) ![license](https://img.shields.io/badge/license-AGPL--3.0-blue)
+![version](https://img.shields.io/badge/version-v2.8.2-blue) ![python](https://img.shields.io/badge/python-3.11-blue) ![docker](https://img.shields.io/badge/docker-supported-blue) ![license](https://img.shields.io/badge/license-AGPL--3.0-blue)
 
 [一键部署](#deploy) · [使用流程](#usage) · [常见问题](#faq) · [许可证](#license) · [更新日志](CHANGELOG.md)
 
@@ -135,6 +135,8 @@ curl -fsSL \
 > 已经是 root 用户时，把上面的 `sudo` 去掉即可。**已经用 systemd 装过的，不要再跑本节。**
 
 Docker 版账号会话、数据库、备份、代理内核和面板安装的 Python 依赖都放在持久卷里；面板内更新会通过 supervisord 重启应用。可选依赖仍在「设置 → CF 验证环境」里由用户自己安装。`arm64` 可正常运行，面板会安装 Chrome arm64 版；重建容器后 apt 安装的 Xvfb、字体等系统库需要按 [docker/README.md](docker/README.md) 重新装；数据、Chrome、Playwright 和代理内核会保留。
+
+> 更新重启时会先拉起 Pro 代理内核，再恢复 TG 会话；如果账号仍然先按直连连上，健康检查发现代理就绪后会自动断开重连，不需要重新登录。
 
 ### systemd 一键安装
 
