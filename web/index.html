@@ -4657,17 +4657,24 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           </div>
 
           <div id="serverTermPane" class="hidden">
-            <div class="svc-term-head">
-              <span class="svc-term-state" id="serverTermState">未连接</span>
-              <span class="hint">root 交互终端 · 默认 / · 关闭页面或锁定后断开</span>
-              <span class="svc-term-actions">
-                <button class="ghost" type="button" onclick="serverTermReconnect()">重连</button>
-                <button class="ghost" type="button" onclick="serverTermClear()">清屏</button>
-                <button class="ghost" type="button" onclick="lockServerConsole()">锁定</button>
-              </span>
+            <div class="svc-term-window" id="serverTermWrap">
+              <div class="svc-term-bar">
+                <span class="svc-term-lights" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span class="svc-term-title"><b>root@vps</b><span id="serverTermDims"> — 80×24</span></span>
+                <span class="svc-term-badge" aria-hidden="true">bash</span>
+              </div>
+              <div class="svc-term-screen" id="serverTermScreen"><div id="serverTerm"></div></div>
+              <div class="svc-term-foot">
+                <span class="svc-term-state" id="serverTermState" role="status" aria-live="polite">未连接</span>
+                <span class="hint svc-term-foot-hint">UTF-8 · bash</span>
+                <span class="svc-term-actions">
+                  <button class="ghost" type="button" onclick="serverTermReconnect()">重连</button>
+                  <button class="ghost" type="button" onclick="serverTermClear()">清屏</button>
+                  <button class="ghost" type="button" onclick="lockServerConsole()">锁定</button>
+                </span>
+              </div>
             </div>
-            <div class="svc-term-wrap" id="serverTermWrap"><div id="serverTerm"></div></div>
-            <div class="hint svc-term-tip">支持方向键、Tab、Ctrl+C 和粘贴；手机端可点终端后使用键盘。</div>
+            <div class="hint svc-term-tip">root 终端 · 关闭或锁定后断开 · 支持方向键、Tab、Ctrl+C、粘贴</div>
           </div>
         </div>
       </div>

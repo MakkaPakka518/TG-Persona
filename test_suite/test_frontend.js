@@ -3277,6 +3277,8 @@ async function test(name,fn){
     const consolePy=fs.readFileSync(path.join(__dirname,'../server_console.py'),'utf8');
     const hostPy=fs.readFileSync(path.join(__dirname,'../host_agent.py'),'utf8');
     assert(html.includes('data-svc-tab="term"')&&html.includes('id="serverTerm"'),'服务器管理要有终端页签和容器');
+    assert(html.includes('svc-term-window')&&html.includes('svc-term-lights')&&html.includes('id="serverTermScreen"'),'终端要采用 macOS 窗口结构（标题栏、红绿灯、独立屏幕）');
+    assert(serverJs.includes('serverTermDims')&&serverJs.includes("background: 'rgba(0,0,0,0)'"),'终端标题栏要显示实时行列数，屏幕背景透明以叠窗口渐变');
     assert(html.includes('/static/vendor/xterm.js')&&html.includes('/static/vendor/addon-fit.js')&&html.includes('/static/vendor/xterm.css'),'终端要引用 vendored xterm 资源');
     assert(html.includes('serverTermReconnect()')&&html.includes('serverTermClear()'),'终端要有重连和清屏按钮');
     assert(serverJs.includes("'/api/server/pty?cwd=%2F'")&&serverJs.includes('new window.Terminal'),'前端要连接面板 PTY 代理并初始化 xterm');

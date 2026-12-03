@@ -717,11 +717,17 @@
     node.className = 'svc-term-state' + (kind ? ' ' + kind : '');
   }
 
+  function syncTermDims() {
+    const node = el('serverTermDims');
+    if (!node || !T.term) return;
+    node.textContent = ' — ' + T.term.cols + '×' + T.term.rows;
+  }
+
   function termFit() {
     if (!T.fit) return;
     const wrap = el('serverTermWrap');
     if (!wrap || wrap.clientWidth < 40 || wrap.clientHeight < 40) return;
-    try { T.fit.fit(); } catch (e) {}
+    try { T.fit.fit(); syncTermDims(); } catch (e) {}
   }
 
   function ensureTerm() {
@@ -733,17 +739,18 @@
     T.term = new window.Terminal({
       cursorBlink: true,
       cursorStyle: 'bar',
-      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-      fontSize: 13,
-      lineHeight: 1.25,
+      cursorWidth: 2,
+      fontFamily: 'SFMono-Regular, SF Mono, Menlo, Monaco, "Cascadia Code", Consolas, monospace',
+      fontSize: window.matchMedia && window.matchMedia('(max-width: 560px)').matches ? 12 : 13,
+      lineHeight: 1.3,
       scrollback: 2000,
       allowTransparency: true,
       theme: {
-        background: '#0b0f14', foreground: '#d8dee9', cursor: '#7dd3fc',
-        selectionBackground: '#334155', black: '#1f2937', red: '#fb7185',
-        green: '#34d399', yellow: '#fbbf24', blue: '#60a5fa',
-        magenta: '#c084fc', cyan: '#67e8f9', white: '#e5e7eb',
-        brightBlack: '#64748b', brightRed: '#fda4af', brightGreen: '#6ee7b7',
+        background: 'rgba(0,0,0,0)', foreground: '#dbe4ef', cursor: '#5eead4',
+        cursorAccent: '#080b11', selectionBackground: 'rgba(56,189,248,.28)',
+        black: '#3b4252', red: '#ff6b81', green: '#3ddc97', yellow: '#f7c948',
+        blue: '#61afef', magenta: '#c678dd', cyan: '#56d4dd', white: '#d7dde8',
+        brightBlack: '#6b7688', brightRed: '#ff8fa1', brightGreen: '#6ee7b7',
         brightYellow: '#fde68a', brightBlue: '#93c5fd', brightMagenta: '#d8b4fe',
         brightCyan: '#a5f3fc', brightWhite: '#f8fafc'
       }
@@ -751,6 +758,7 @@
     T.fit = new window.FitAddon.FitAddon();
     T.term.loadAddon(T.fit);
     T.term.open(el('serverTerm'));
+    syncTermDims();
     T.term.onData(data => {
       if (!T.ws || T.ws.readyState !== WebSocket.OPEN) return;
       T.ws.send(new TextEncoder().encode(data));
@@ -758,13 +766,14 @@
     T.term.onResize(() => sendTermResize());
     if (window.ResizeObserver) {
       T.ro = new ResizeObserver(() => termFit());
-      const wrap = el('serverTermWrap');
-      if (wrap) T.ro.observe(wrap);
+      const screen = el('serverTermScreen');
+      if (screen) T.ro.observe(screen);
     }
     return true;
   }
 
   function sendTermResize() {
+    syncTermDims();
     if (!T.term || !T.ws || T.ws.readyState !== WebSocket.OPEN) return;
     T.ws.send(JSON.stringify({ type: 'resize', cols: T.term.cols, rows: T.term.rows }));
   }
