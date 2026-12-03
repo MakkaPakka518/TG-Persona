@@ -5,7 +5,7 @@
 登录个人 Telegram 账号的自动化分身：AI 水群、关键词自动回复与表情互动，BOT 签到（网页 / Cloudflare 验证 / 小程序 / 诗词）与抢注、抢红包，观看保号与群保号、出口 IP 代理，全部在 Web 面板里配置。
 
 <p align="center">
-  <a href="https://tgp.loc.cc/"><img src="assets/website-button.png" width="240" alt="访问 TG Persona 官方网站"></a><br>
+  <a href="https://tgp.loc.cc/"><img src="assets/website-button-v2.png" width="240" alt="访问 TG Persona 官方网站"></a><br>
   <sub>一个页面让你了解 TG Persona</sub>
 </p>
 
