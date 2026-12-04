@@ -1,4 +1,4 @@
-"""观看保号拉流路径：/stream 被 404 时按容器后缀兜底。"""
+"""观看保号拉流路径：优先复刻真实客户端 original.{ext}，失败再退回 Static 直连。"""
 import asyncio
 import os
 import sys
@@ -33,14 +33,16 @@ class _StreamCtx:
 
 
 class _Client:
-    """按 URL 后缀给不同响应，记录请求过的地址。"""
+    """按 URL 后缀给不同响应，记录请求过的地址与请求头。"""
 
     def __init__(self, routes):
         self.routes = routes
         self.urls = []
+        self.request_headers = []
 
     def stream(self, method, url, headers=None):
         self.urls.append(url)
+        self.request_headers.append(dict(headers or {}))
         for suffix, resp in self.routes.items():
             if suffix in url.split("?")[0]:
                 return _StreamCtx(resp)
@@ -53,21 +55,29 @@ def pull(client, **kw):
 
 
 class StreamVariantTests(unittest.TestCase):
-    def test_plain_path_first(self):
-        self.assertEqual(emby_keepalive._stream_variants("42")[0], "/emby/Videos/42/stream")
+    def test_original_path_first(self):
+        self.assertEqual(emby_keepalive._stream_variants("42")[0],
+                         "/emby/videos/42/original.mp4")
 
     def test_container_suffix_from_media_info(self):
         paths = emby_keepalive._stream_variants("42", "mov,mp4,m4a,3gp")
+        self.assertIn("/emby/videos/42/original.mp4", paths)
         self.assertIn("/emby/Videos/42/stream.mp4", paths)
+        self.assertNotIn("/emby/videos/42/original.mkv", paths)
         self.assertNotIn("/emby/Videos/42/stream.mkv", paths)
 
-    def test_unknown_container_falls_back_to_mkv_and_mp4(self):
+    def test_unknown_container_falls_back_to_mp4_and_mkv(self):
         paths = emby_keepalive._stream_variants("42", "")
-        self.assertEqual(paths[1:], ["/emby/Videos/42/stream.mkv", "/emby/Videos/42/stream.mp4"])
+        self.assertEqual(paths[:2], ["/emby/videos/42/original.mp4",
+                                     "/emby/videos/42/original.mkv"])
+        self.assertIn("/emby/Videos/42/stream.mp4", paths)
+        self.assertIn("/emby/Videos/42/stream.mkv", paths)
+        self.assertIn("/emby/Videos/42/stream", paths)
 
     def test_odd_container_is_dropped(self):
         paths = emby_keepalive._stream_variants("42", "not-a-container")
-        self.assertEqual(paths[1], "/emby/Videos/42/stream.mkv")
+        self.assertIn("/emby/videos/42/original.mkv", paths)
+        self.assertNotIn("/emby/videos/42/original.not-a-container", paths)
 
 
 class PullFallbackTests(unittest.TestCase):
@@ -85,11 +95,26 @@ class PullFallbackTests(unittest.TestCase):
         self.assertIn("stream.mkv", client.urls[0])
         self.assertEqual(len(client.urls), 1)
 
+    def test_original_uses_open_range_and_real_query(self):
+        client = _Client({"/original.mkv": _Resp(206, [b"z" * 32])})
+        total, status, path = pull(client, container="mkv", play_session_id="ps-9",
+                                   device_id="dev-1")
+        self.assertEqual((total, status), (32, 206))
+        self.assertEqual(path, "/emby/videos/42/original.mkv")
+        url = client.urls[0]
+        self.assertIn("DeviceId=dev-1", url)
+        self.assertIn("PlaySessionId=ps-9", url)
+        self.assertIn("api_key=tk", url)
+        self.assertIn("X-Emby-Token=tk", url)
+        self.assertNotIn("Static=", url)
+        self.assertEqual(client.request_headers[0]["Range"], "bytes=0-")
+        self.assertNotIn("bytes=0-1023", client.request_headers[0]["Range"])
+
     def test_all_paths_404_returns_last_status(self):
         client = _Client({})
         total, status, path = pull(client, container="avi")
         self.assertEqual((total, status, path), (0, 404, ""))
-        self.assertEqual(len(client.urls), 4)  # /stream 两个 static + .avi 两个 static
+        self.assertEqual(len(client.urls), 3)  # original.avi + stream.avi + stream
 
     def test_redirect_followed_is_reported_as_success(self):
         client = _Client({"/stream.mkv": _Resp(206, [b"z" * 32])})

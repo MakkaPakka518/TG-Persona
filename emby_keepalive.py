@@ -42,18 +42,20 @@ DEVICE_ID_RE = re.compile(r"^[0-9a-zA-Z-]{8,64}$")
 
 BUILTIN_PROFILE = {
     "client": "SenPlayer",
-    "version": "6.2.2",
+    "version": "6.4.1",
     "device": "iPhone",
-    "device_id": "9c4e7a2b-6d8f-4b3a-9e2c-1f5d8a0b7e64",
-    "ua": "SenPlayer/6.2.2 (iPhone; iOS 17.5; Scale/3.00)",
+    # 只做默认占位；账号创建/套用模板时统一走 new_device_id()，不复制任何真实设备号。
+    "device_id": str(uuid.uuid4()),
+    "ua": "SenPlayer/6.4.1",
 }
 
 # 预设身份：与 CF 面板「保活专用 UA」同一套值，可直接套用
+# 模板里的 device_id 留空，套用模板时按账号随机生成，不写入真实设备号。
 BUILTIN_TEMPLATES = [
-    ("senplayer", "SenPlayer", "SenPlayer", "6.2.2", "iPhone", "SenPlayer/6.2.2"),
+    ("senplayer", "SenPlayer", "SenPlayer", "6.4.1", "iPhone", "SenPlayer/6.4.1"),
     ("eplayerx", "EplayerX", "EplayerX", "10.0.22", "iPhone", "EplayerX/10.0.22"),
     ("forward", "Forward", "Forward", "1.3.18", "iPhone", "Forward-Standard/1.3.18"),
-    ("rex", "Rex", "Rex", "1.0.1", "iPhone17,2", "Rex/1.0.1"),
+    ("rex", "Rex", "Rex", "1.2", "iPhone17,2", "Rex-Standard/1.2"),
     ("hills", "Hills", "Hills", "1.6.0", "PD2505", "Hills/1.6.0 (android; 16)"),
     ("yamby", "Yamby", "Yamby", "2.0.0.5", "vivo-V2505A", "Yamby/2.0.0.5(Android)"),
 ]
@@ -406,6 +408,29 @@ def init_schema(db) -> None:
             "VALUES(?,?,?,?,?,?,?,1)",
             (key, name, client, version, device, ua, ""),
         )
+        # 老库里的内置模板也要跟上客户端版本；不覆盖 device_id，保持账号随机设备号。
+        db.execute(
+            "UPDATE emby_templates SET name=?, client=?, version=?, device=?, ua=? "
+            "WHERE key=? AND builtin=1",
+            (name, client, version, device, ua, key),
+        )
+    # 老库若把 SenPlayer 6.2.2 存进了全局默认身份，只迁移这一组旧值；
+    # 用户自定义的其它版本保持不动，device_id 仍保留账号自己的随机值。
+    try:
+        row = db.execute("SELECT value FROM settings WHERE key='emby_ka_config'").fetchone()
+        if row and row["value"]:
+            cfg = json.loads(row["value"])
+            default_profile = cfg.get("default_profile") if isinstance(cfg, dict) else None
+            if isinstance(default_profile, dict) \
+                    and default_profile.get("client") == "SenPlayer" \
+                    and default_profile.get("version") == "6.2.2" \
+                    and str(default_profile.get("ua") or "").startswith("SenPlayer/6.2.2"):
+                default_profile["version"] = "6.4.1"
+                default_profile["ua"] = "SenPlayer/6.4.1"
+                db.execute("UPDATE settings SET value=? WHERE key='emby_ka_config'",
+                           (json.dumps(cfg, ensure_ascii=False),))
+    except Exception:
+        pass
     # 1.29.63：观看保活默认改成成功/失败都通知。只迁移一次，之后显式选的“仅失败”保持。
     try:
         if db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='settings'").fetchone():
@@ -477,23 +502,35 @@ def validate_profile(client: str, version: str, device: str, ua: str, device_id:
     return True, ""
 
 
-def build_headers(profile: dict) -> dict:
-    """所有请求（登录/取片/播放/心跳/停止/清记录）统一走这里，禁止各处手拼"""
+def build_headers(profile: dict, token: str = "", user_id: str = "") -> dict:
+    """所有请求（登录/取片/播放/心跳/停止/清记录）统一走这里，禁止各处手拼。
+
+    登录后按真实客户端补 X-Emby-Token，并把 Token / Emby UserId 放进
+    X-Emby-Authorization；不再发送 x-emby-client/device 这类自定义头。
+    """
     client = profile["client"]
     version = profile["version"]
     device = profile["device"]
     device_id = profile["device_id"]
-    return {
-        "X-Emby-Authorization": 'MediaBrowser Client="%s", Device="%s", DeviceId="%s", Version="%s"'
-                                 % (client, device, device_id, version),
+    auth = []
+    if token:
+        auth.append('Token="%s"' % token)
+    if user_id:
+        auth.append('Emby UserId="%s"' % user_id)
+    auth.extend([
+        'Client="%s"' % client,
+        'Device="%s"' % device,
+        'DeviceId="%s"' % device_id,
+        'Version="%s"' % version,
+    ])
+    headers = {
+        "X-Emby-Authorization": "MediaBrowser " + ", ".join(auth),
         "User-Agent": profile["ua"],
         "Accept": "*/*",
-        "Accept-Language": "en-US,en;q=0.9",
-        "x-emby-client": client,
-        "x-emby-client-version": version,
-        "x-emby-device-name": device,
-        "x-emby-device-id": device_id,
     }
+    if token:
+        headers["X-Emby-Token"] = token
+    return headers
 
 
 def profile_of(account: dict) -> dict:
@@ -1570,6 +1607,8 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
         # 2) 凭据（API Key 优先，其次缓存 token，最后账号密码登录）
         token = str(account.get("api_key") or "").strip()
         user_id = str(account.get("user_id") or "").strip()
+        if token:
+            headers = build_headers(profile, token, user_id)
         if not token:
             token = str(account.get("access_token") or "").strip()
             if token:
@@ -1577,6 +1616,7 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                     r = await _json_call(client, "GET", _with_key(base + "/emby/Users/Me", token), headers)
                     if r["status"] == 401:
                         token = ""
+                        headers = build_headers(profile)
                 except Exception:
                     token = ""
             if not token:
@@ -1591,6 +1631,7 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                 db.execute("UPDATE emby_accounts SET access_token=?, user_id=? WHERE id=?",
                            (token, user_id, account["id"]))
                 db.commit()
+                headers = build_headers(profile, token, user_id)
 
         if not user_id:
             try:
@@ -1600,6 +1641,7 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                     user_id = str(items[0].get("Id") or "")
                     db.execute("UPDATE emby_accounts SET user_id=? WHERE id=?", (user_id, account["id"]))
                     db.commit()
+                    headers = build_headers(profile, token, user_id)
             except Exception:
                 pass
 
@@ -1917,7 +1959,8 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                 candidate_name = candidate.get("name") or ("媒体源 %d" % index)
                 got, status, path = await _pull(
                     client, base, headers, token, state["item_id"],
-                    candidate_id or state["item_id"], 0, gate_limit, candidate_container)
+                    candidate_id or state["item_id"], 0, gate_limit, candidate_container,
+                    play_session_id=play_session, device_id=profile["device_id"])
                 if got > 0:
                     selected = candidate
                     ms_id, container = candidate_id, candidate_container
@@ -1974,13 +2017,14 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                                          seek=bool(options["seek"]))
             state.update(play_sec=play_sec, start_ticks=start_ticks, end_ticks=end_ticks,
                          media_source_id=ms_id, play_session_id=play_session,
+                         play_method="DirectPlay" if "/original." in gate_path else "DirectStream",
                          cap=cap_bytes(size_bytes, bit_rate, play_sec, cap_mb),
                          bytes=gate_bytes, stream_path=gate_path)
             step("正在获取播放地址", True, "%s · 从 %s 开始播放（本次看 %ss）" % (
                 selected.get("name") or "默认媒体源", fmt_pos(start_ticks), play_sec))
 
             buffered = "已缓冲 %.1fMB" % (gate_bytes / 1048576.0)
-            if gate_path and not gate_path.endswith("/stream"):
+            if gate_path and "/stream" in gate_path:
                 buffered += "（该站只放行 %s）" % gate_path.rsplit("/", 1)[-1]
             if len(candidates) > 1 and selected is not candidates[0]:
                 buffered += "，已从首源切换到备用源"
@@ -2033,7 +2077,9 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                     got, status, used = await _pull(
                         client, base, headers, token, state["item_id"], ms_id or state["item_id"],
                         state["bytes"], seg, container,
-                        state.get("stream_path") or "")
+                        state.get("stream_path") or "",
+                        play_session_id=state.get("play_session_id") or "",
+                        device_id=profile["device_id"])
                     if used:
                         state["stream_path"] = used
                     if got > 0:
@@ -2222,7 +2268,7 @@ def _session_body(state: dict, user_id: str, profile: dict, pos_ticks: int) -> d
         "DeviceId": profile["device_id"],
         "Client": profile["client"],
         "Version": profile["version"],
-        "PlayMethod": "DirectStream",
+        "PlayMethod": state.get("play_method") or "DirectPlay",
         "CanSeek": True,
         "IsPaused": False,
         "QueueableMediaTypes": ["Video"],
@@ -2290,6 +2336,8 @@ async def _abort_job(db, job_row, note: str) -> None:
     base = account["base_url"].rstrip("/")
     headers = build_headers(profile)
     token = str(account.get("api_key") or account.get("access_token") or "")
+    if token:
+        headers = build_headers(profile, token, str(account.get("user_id") or ""))
     state = {"item_id": job_row["item_id"], "media_source_id": job_row["media_source_id"],
              "play_session_id": job_row["play_session_id"], "end_ticks": job_row["end_ticks"]}
     body = _session_body(state, account.get("user_id") or "", profile, state["end_ticks"])
@@ -2307,6 +2355,7 @@ async def _abort_job(db, job_row, note: str) -> None:
                 token, account["user_id"], _ok, _detail = await _login(client, base, headers, account)
                 if not token:
                     return
+                headers = build_headers(profile, token, str(account.get("user_id") or ""))
             await _json_call(client, "POST", _with_key(base + "/emby/Sessions/Playing/Stopped", token),
                              dict(headers, **{"Content-Type": "application/json"}), body)
             # 自愈只补 Stopped；保留进度 / 标记看完不在异常恢复里擅自改 UserData
@@ -2445,6 +2494,8 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
     async with httpx.AsyncClient(**client_kwargs) as client:
         token = str(account.get("api_key") or "").strip()
         user_id = str(account.get("user_id") or "").strip()
+        if token:
+            headers = build_headers(profile, token, user_id)
         if not token:
             token = str(account.get("access_token") or "").strip()
             if token:
@@ -2453,6 +2504,7 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
                                          _with_key(base + "/emby/Users/Me", token), headers)
                     if r["status"] == 401:
                         token = ""
+                        headers = build_headers(profile)
                 except Exception:
                     token = ""
             if not token:
@@ -2465,6 +2517,7 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
                 db.execute("UPDATE emby_accounts SET access_token=?, user_id=? WHERE id=?",
                            (token, user_id, account["id"]))
                 db.commit()
+                headers = build_headers(profile, token, user_id)
         if not user_id:
             try:
                 r = await _json_call(client, "GET", _with_key(base + "/emby/Users", token), headers)
@@ -2474,6 +2527,7 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
                     db.execute("UPDATE emby_accounts SET user_id=? WHERE id=?",
                                (user_id, account["id"]))
                     db.commit()
+                    headers = build_headers(profile, token, user_id)
             except Exception:
                 pass
 
@@ -2654,6 +2708,7 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
             db.execute("UPDATE emby_accounts SET access_token=?, user_id=? WHERE id=?",
                        (token, user_id, account["id"]))
             db.commit()
+            headers = build_headers(profile, token, user_id)
             r = await fetch(base_params, token)
         if r["status"] != 200:
             raise ValueError("搜索失败：站点返回 HTTP %s" % r["status"])
@@ -2840,6 +2895,8 @@ async def refresh_next_episode_label(db, account: dict) -> dict:
     async with httpx.AsyncClient(**client_kwargs) as client:
         token = str(account.get("api_key") or "").strip()
         user_id = str(account.get("user_id") or "").strip()
+        if token:
+            headers = build_headers(profile, token, user_id)
         if not token:
             token = str(account.get("access_token") or "").strip()
             if not token:
@@ -2851,6 +2908,7 @@ async def refresh_next_episode_label(db, account: dict) -> dict:
                 db.execute("UPDATE emby_accounts SET access_token=?, user_id=? WHERE id=?",
                            (token, user_id, account["id"]))
                 db.commit()
+                headers = build_headers(profile, token, user_id)
         if not user_id:
             r = await _json_call(client, "GET", _with_key(base + "/emby/Users", token), headers)
             users = r["data"] if isinstance(r["data"], list) else []
@@ -2859,6 +2917,7 @@ async def refresh_next_episode_label(db, account: dict) -> dict:
                 db.execute("UPDATE emby_accounts SET user_id=? WHERE id=?",
                            (user_id, account["id"]))
                 db.commit()
+                headers = build_headers(profile, token, user_id)
         endpoint = (base + "/emby/Users/%s/Items" % quote(user_id, safe="")) \
             if user_id else (base + "/emby/Items")
         rows, start = [], 0
@@ -2961,24 +3020,46 @@ async def _playback_info(client, base: str, headers: dict, token: str, user_id: 
                          item_id: str, profile: dict,
                          media_source_id: str = "") -> Optional[dict]:
     payload = {"UserId": user_id, "DeviceId": profile["device_id"], "MediaSources": [],
-               "AutoOpenLiveStream": False, "StartTimeTicks": 0}
+               "AutoOpenLiveStream": False, "IsPlayback": False,
+               "MaxStreamingBitrate": 500000000, "StartTimeTicks": 0}
     if media_source_id:
         payload["MediaSourceId"] = media_source_id
+    params = {
+        "UserId": user_id,
+        "MaxStreamingBitrate": "500000000",
+        "StartTimeTicks": "0",
+        "AutoOpenLiveStream": "false",
+        "IsPlayback": "false",
+        "reqformat": "json",
+    }
+    if media_source_id:
+        params["MediaSourceId"] = media_source_id
     data = None
     try:
-        r = await _json_call(client, "POST",
-                             _with_key(base + "/emby/Items/%s/PlaybackInfo" % item_id, token),
-                             dict(headers, **{"Content-Type": "application/json"}), payload)
+        r = await _json_call(
+            client, "POST",
+            _with_key(base + "/emby/Items/%s/PlaybackInfo?%s"
+                      % (item_id, urlencode(params)), token),
+            dict(headers, **{"Content-Type": "application/json"}), payload)
         data = r.get("data")
     except Exception:
         data = None
     if not data or not (data.get("MediaSources") or data.get("PlaySessionId")):
         try:
-            query = base + "/emby/Items/%s/PlaybackInfo?UserId=%s&AutoOpenLiveStream=true" % (
-                item_id, user_id)
+            query = {
+                "UserId": user_id,
+                "MaxStreamingBitrate": "500000000",
+                "StartTimeTicks": "0",
+                "AutoOpenLiveStream": "false",
+                "IsPlayback": "false",
+                "reqformat": "json",
+            }
             if media_source_id:
-                query += "&MediaSourceId=" + quote(media_source_id, safe="")
-            r = await _json_call(client, "GET", _with_key(query, token), headers)
+                query["MediaSourceId"] = media_source_id
+            r = await _json_call(
+                client, "GET",
+                _with_key(base + "/emby/Items/%s/PlaybackInfo?%s"
+                          % (item_id, urlencode(query)), token), headers)
             data = r.get("data")
         except Exception:
             data = None
@@ -3009,31 +3090,48 @@ async def _playback_info(client, base: str, headers: dict, token: str, user_id: 
 
 
 CONTAINER_HINTS = ("mp4", "mkv", "avi", "mov", "webm", "ts", "m4v", "flv", "wmv", "mpg", "mpeg")
+CONTAINER_ALIASES = {
+    "matroska": "mkv", "webm": "webm", "mpegts": "ts", "mpeg-ts": "ts",
+    "mpeg4": "mp4", "mpeg-4": "mp4", "m4v": "m4v", "quicktime": "mov",
+}
+CONTAINER_PRIORITY = ("mkv", "mp4", "webm", "avi", "mov", "ts", "m4v", "flv", "wmv", "mpg", "mpeg")
+
+
+def _container_exts(container: str) -> list:
+    """把 Emby 的 Container 列表收敛成真实客户端会用的后缀，mp4 优先于 mov。"""
+    found = []
+    for part in str(container or "").replace(";", ",").split(","):
+        part = part.strip().strip(".").lower()
+        part = CONTAINER_ALIASES.get(part, part)
+        if part in CONTAINER_HINTS and part not in found:
+            found.append(part)
+    ordered = [ext for ext in CONTAINER_PRIORITY if ext in found]
+    return ordered or ["mp4", "mkv"]
 
 
 def _stream_variants(item_id: str, container: str = "") -> list:
-    """候选拉流路径：主路径 + 带容器后缀的兜底路径。
+    """候选取流路径：真实客户端优先 original.{ext}，再退回官方 Static 直连。
 
-    部分 302 反代站对 /emby/Videos/{id}/stream 直接回 404，只放行 /stream.mkv 这类带后缀的
-    地址（后缀由容器决定），所以主路径失败后按容器名再试；容器未知时补 mkv / mp4。
+    Emby 官方取流区分 Static=true（原文件直连）与 Static=false（转码）。
+    真实 Rex / SenPlayer 用的是 /emby/videos/{id}/original.{ext}，这里优先复刻；
+    只有反代不放行 original 时，才退回 /Videos/{id}/stream.{ext}?Static=true，
+    不再先请求 Static=false 触发一次 ffmpeg 500。
     """
-    paths = ["/emby/Videos/%s/stream" % item_id]
-    exts = []
-    for part in str(container or "").replace(";", ",").split(","):
-        part = part.strip().strip(".").lower()
-        if part in CONTAINER_HINTS and part not in exts:
-            exts.append(part)
-    for ext in (exts or ["mkv", "mp4"]):
+    exts = _container_exts(container)
+    paths = ["/emby/videos/%s/original.%s" % (item_id, ext) for ext in exts]
+    for ext in exts:
         paths.append("/emby/Videos/%s/stream.%s" % (item_id, ext))
+    paths.append("/emby/Videos/%s/stream" % item_id)
     return paths
 
 
 async def _pull(client, base: str, headers: dict, token: str, item_id: str, ms_id: str,
-                offset: int, size: int, container: str = "", prefer: str = "") -> Tuple[int, int, str]:
-    """拉一段流（Range 定位），读到量即断；返回 (字节数, 状态码, 命中的路径)
+                offset: int, size: int, container: str = "", prefer: str = "",
+                play_session_id: str = "", device_id: str = "") -> Tuple[int, int, str]:
+    """拉一段流（开放式 Range），读到量即断；返回 (字节数, 状态码, 命中的路径)
 
-    路径顺序：上次命中过的路径 → /stream → /stream.<容器后缀>；每个路径先 Static=false
-    再降级 Static=true。302 由 httpx 的 follow_redirects 自动跟随。
+    真实客户端使用 Range: bytes=N- 的开放式请求；这里不再发 bytes=N-M 的有界区间。
+    302 由 httpx 的 follow_redirects 自动跟随。
     """
     if size <= 0:
         return 0, 0, ""
@@ -3043,26 +3141,37 @@ async def _pull(client, base: str, headers: dict, token: str, item_id: str, ms_i
         variants.insert(0, prefer)
     last_status = 0
     for path in variants:
-        for static in ("false", "true"):
-            url = _with_key(base + path + "?MediaSourceId=%s&Static=%s"
-                            % (ms_id or item_id, static), token)
-            try:
-                async with client.stream("GET", url, headers=dict(headers, **{
-                    "Range": "bytes=%d-%d" % (offset, offset + size - 1),
-                    "Accept": "*/*"})) as resp:
-                    if resp.status_code not in (200, 206):
-                        last_status = resp.status_code
-                        continue
-                    total = 0
-                    async for chunk in resp.aiter_bytes():
-                        total += len(chunk)
-                        if total >= size:
-                            break
-                    if total > 0:
-                        return total, resp.status_code, path
+        params = {}
+        if device_id:
+            params["DeviceId"] = device_id
+        params["MediaSourceId"] = ms_id or item_id
+        if play_session_id:
+            params["PlaySessionId"] = play_session_id
+        if "/original." not in path:
+            params["Static"] = "true"
+        if token:
+            params["api_key"] = token
+            params["X-Emby-Token"] = token
+        url = base + path + "?" + urlencode(params)
+        try:
+            req_headers = dict(headers, **{
+                "Range": "bytes=%d-" % offset,
+                "Accept": "*/*",
+            })
+            async with client.stream("GET", url, headers=req_headers) as resp:
+                if resp.status_code not in (200, 206):
                     last_status = resp.status_code
-            except Exception:
-                continue
+                    continue
+                total = 0
+                async for chunk in resp.aiter_bytes():
+                    total += len(chunk)
+                    if total >= size:
+                        break
+                if total > 0:
+                    return total, resp.status_code, path
+                last_status = resp.status_code
+        except Exception:
+            continue
     return 0, last_status, ""
 
 

@@ -1,5 +1,15 @@
 # 更新日志
 
+## 2.9.1 · 2026-12-04
+
+### 修复
+- 观看保号取流改为真实客户端的 `/emby/videos/{id}/original.{ext}`，使用开放式 `Range: bytes=N-`，并带 `DeviceId`、`MediaSourceId`、`PlaySessionId`、`X-Emby-Token`；不再先请求 `Static=false` 触发 ffmpeg 500，只有反代不放行 `original` 时才退回 `Static=true`。
+- 登录后的请求补齐 `X-Emby-Token` 和 `X-Emby-Authorization` 里的 `Token` / `Emby UserId`，移除 `x-emby-client` 等自定义头；原文件直连会话按 `DirectPlay` 上报。
+- 内置 SenPlayer 模板更新到 `6.4.1`，Rex 模板更新到 `Rex-Standard/1.2`；模板 `device_id` 留空，套用时随机生成，不写入真实设备号。
+
+### 测试
+- 相关观看保号、取流与版本策略 88 项通过；真实 Emby 实测 `PlaybackInfo` 200、`/emby/videos/38/original.mkv` 206。
+
 ## 2.9.0 · 2026-12-04
 
 <!-- minor-approved -->

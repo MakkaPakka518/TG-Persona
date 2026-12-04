@@ -2,6 +2,7 @@
 import asyncio
 import json
 import random
+import re
 import sqlite3
 import time
 import unittest
@@ -129,8 +130,10 @@ class FakeEmby:
             return httpx.Response(200, json={
                 "PlaySessionId": self.play_session,
                 "MediaSources": self.media_sources})
-        if "/Videos/" in path and path.endswith("/stream"):
-            item_id = path.split("/Videos/", 1)[-1].rsplit("/", 1)[0]
+        if ("/Videos/" in path or "/videos/" in path) and \
+                ("/original." in path or path.endswith("/stream")):
+            match = re.search(r"/emby/(?:Videos|videos)/([^/]+)/", path, re.I)
+            item_id = match.group(1) if match else ""
             source_id = request.url.params.get("MediaSourceId") or "ms1"
             if item_id in self.fail_items:
                 return httpx.Response(404)
@@ -170,11 +173,19 @@ class ProfileTests(unittest.TestCase):
                    "device_id": "9c4e7a2b-6d8f-4b3a-9e2c-1f5d8a0b7e64", "ua": "SenPlayer/6.2.2"}
         headers = ka.build_headers(profile)
         self.assertEqual(headers["User-Agent"], "SenPlayer/6.2.2")
+        self.assertTrue(headers["X-Emby-Authorization"].startswith('MediaBrowser Client="SenPlayer"'))
         self.assertIn('Client="SenPlayer"', headers["X-Emby-Authorization"])
         self.assertIn('DeviceId="9c4e7a2b-6d8f-4b3a-9e2c-1f5d8a0b7e64"', headers["X-Emby-Authorization"])
-        self.assertEqual(headers["x-emby-device-id"], profile["device_id"])
-        self.assertEqual(headers["x-emby-client-version"], "6.2.2")
-        self.assertEqual(headers["Accept-Language"], "en-US,en;q=0.9")
+        self.assertNotIn("x-emby-client", headers)
+        self.assertNotIn("x-emby-device-id", headers)
+        self.assertNotIn("X-Emby-Token", headers)
+
+        authed = ka.build_headers(profile, "tok-1", "u1")
+        self.assertEqual(authed["X-Emby-Token"], "tok-1")
+        self.assertTrue(authed["X-Emby-Authorization"].startswith('MediaBrowser Token="tok-1"'))
+        self.assertIn('Token="tok-1"', authed["X-Emby-Authorization"])
+        self.assertIn('Emby UserId="u1"', authed["X-Emby-Authorization"])
+        self.assertIn('Client="SenPlayer"', authed["X-Emby-Authorization"])
 
     def test_validate_profile_rejects_mismatch(self):
         ok, msg = ka.validate_profile("SenPlayer", "6.2.2", "iPhone", "SenPlayer/6.2.2", "abc12345")
@@ -204,7 +215,13 @@ class ProfileTests(unittest.TestCase):
     def test_template_seeded_and_device_fixed(self):
         db = make_db()
         templates = ka.list_templates(db)
-        self.assertTrue(any(t["key"] == "senplayer" and t["builtin"] for t in templates))
+        sen = next(t for t in templates if t["key"] == "senplayer")
+        rex = next(t for t in templates if t["key"] == "rex")
+        self.assertTrue(sen["builtin"])
+        self.assertEqual((sen["version"], sen["ua"]), ("6.4.1", "SenPlayer/6.4.1"))
+        self.assertEqual((rex["version"], rex["ua"]), ("1.2", "Rex-Standard/1.2"))
+        self.assertEqual(sen["device_id"], "")
+        self.assertEqual(rex["device_id"], "")
         first = account_row(db)
         second = account_row(db, name="第二个")
         self.assertTrue(ka.DEVICE_ID_RE.match(first["device_id"]))
@@ -212,6 +229,30 @@ class ProfileTests(unittest.TestCase):
         # 身份绑定后再次执行不再变
         again = ka.profile_of(first)
         self.assertEqual(again["device_id"], first["device_id"])
+
+    def test_builtin_template_refreshes_version_but_keeps_device_id(self):
+        db = make_db()
+        db.execute("UPDATE emby_templates SET version='6.2.2', ua='SenPlayer/6.2.2', "
+                   "device_id='keep-device-1' WHERE key='senplayer'")
+        db.commit()
+        ka.init_schema(db)
+        sen = next(t for t in ka.list_templates(db) if t["key"] == "senplayer")
+        self.assertEqual(sen["version"], "6.4.1")
+        self.assertEqual(sen["ua"], "SenPlayer/6.4.1")
+        self.assertEqual(sen["device_id"], "keep-device-1")
+
+    def test_old_senplayer_default_profile_migrates(self):
+        db = make_db()
+        cfg = {"default_profile": {"client": "SenPlayer", "version": "6.2.2",
+                                   "device": "iPhone", "ua": "SenPlayer/6.2.2",
+                                   "device_id": "keep-device-2"}}
+        db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('emby_ka_config',?)",
+                   (json.dumps(cfg),))
+        db.commit()
+        ka.init_schema(db)
+        merged = ka.get_config(db)["default_profile"]
+        self.assertEqual((merged["version"], merged["ua"]), ("6.4.1", "SenPlayer/6.4.1"))
+        self.assertEqual(merged["device_id"], "keep-device-2")
 
 
 class RhythmTests(unittest.TestCase):
@@ -786,8 +827,10 @@ class SearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Recursive=true", req[2])
         headers = [h for h, x in zip(self.fake.request_headers, self.fake.requests)
                    if x[1] == "/emby/Users/u1/Items"][0]
-        self.assertEqual(headers["user-agent"], "SenPlayer/6.2.2")
-        self.assertEqual(headers["x-emby-client"], "SenPlayer")
+        self.assertEqual(headers["user-agent"], "SenPlayer/6.4.1")
+        self.assertIn('Client="SenPlayer"', headers["x-emby-authorization"])
+        self.assertNotIn("x-emby-client", headers)
+        self.assertIn("x-emby-token", headers)
 
     async def test_episode_name_is_deduped_and_has_group_key(self):
         self.fake = FakeEmby(search_items=[
@@ -985,7 +1028,7 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
                     if path.endswith("/PlaybackInfo")]
         self.assertTrue(any(body.get("MediaSourceId") == "ms2" for body in playback), playback)
         stream_queries = [q for m, p, q in self.fake.requests
-                          if p.endswith("/stream")]
+                          if "/original." in p or p.endswith("/stream")]
         self.assertTrue(any("MediaSourceId=ms2" in q for q in stream_queries), stream_queries)
 
     async def test_forced_item_ignores_quota_already_met(self):
@@ -1012,8 +1055,39 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
         paths = [p for _m, p, _q in self.fake.requests]
         self.assertIn("/emby/Users/u1/Items/i2", paths)
         self.assertIn("/emby/Items/i2/PlaybackInfo", paths)
-        self.assertTrue(any("/Videos/i2/stream" in p for p in paths))
+        self.assertTrue(any("/videos/i2/original." in p for p in paths))
         self.assertNotIn("继续看下一部", [x["name"] for x in result["steps"]])
+
+    async def test_direct_play_uses_real_path_open_range_and_token_headers(self):
+        account = account_row(self.db)
+        result = await self._run(account)
+        self.assertTrue(result["ok"], result["msg"])
+        paths = [p for _m, p, _q in self.fake.requests]
+        stream_paths = [p for p in paths if "/original." in p or p.endswith("/stream")]
+        self.assertTrue(stream_paths, paths)
+        self.assertTrue(stream_paths[0].startswith("/emby/videos/i1/original."), stream_paths)
+        self.assertFalse(any("/Videos/" in p for p in stream_paths), stream_paths)
+
+        stream_queries = [q for _m, p, q in self.fake.requests
+                          if "/original." in p or p.endswith("/stream")]
+        self.assertTrue(stream_queries)
+        self.assertIn("PlaySessionId=ps-1", stream_queries[0])
+        self.assertIn("DeviceId=", stream_queries[0])
+        self.assertIn("X-Emby-Token=tok-new", stream_queries[0])
+        self.assertNotIn("Static=", stream_queries[0])
+
+        stream_headers = [h for h, (_m, p, _q) in zip(self.fake.request_headers, self.fake.requests)
+                          if "/original." in p]
+        self.assertTrue(stream_headers)
+        self.assertEqual(stream_headers[0].get("range"), "bytes=0-")
+        self.assertIn("x-emby-token", stream_headers[0])
+        self.assertIn('Token="tok-new"', stream_headers[0]["x-emby-authorization"])
+        self.assertIn('Emby UserId="u1"', stream_headers[0]["x-emby-authorization"])
+
+        playing = [json.loads(body) for path, body in self.fake.bodies
+                   if path == "/emby/Sessions/Playing"]
+        self.assertTrue(playing)
+        self.assertEqual(playing[0]["PlayMethod"], "DirectPlay")
 
     async def test_happy_path_and_cleanup(self):
         account = account_row(self.db)
@@ -1142,8 +1216,9 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
         mark_headers = [h for h, (_m, p, _q) in zip(self.fake.request_headers, self.fake.requests)
                         if p == "/emby/Users/u1/PlayedItems/i1"]
         self.assertTrue(mark_headers)
-        self.assertEqual(mark_headers[-1]["user-agent"], "SenPlayer/6.2.2")
-        self.assertEqual(mark_headers[-1]["x-emby-client"], "SenPlayer")
+        self.assertEqual(mark_headers[-1]["user-agent"], "SenPlayer/6.4.1")
+        self.assertIn('Client="SenPlayer"', mark_headers[-1]["x-emby-authorization"])
+        self.assertNotIn("x-emby-client", mark_headers[-1])
 
     async def test_keep_leaves_userdata_untouched(self):
         account = account_row(self.db, ending_action="keep")
