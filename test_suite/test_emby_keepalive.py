@@ -567,6 +567,33 @@ class SearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(item["versions"][1]["media_source_id"], "ems1080")
         self.assertEqual(item["versions"][1]["quality"], "1080p")
 
+    async def test_strm_source_name_is_not_used_as_quality(self):
+        self.fake = FakeEmby(search_items=[{
+            "Id": "m9", "Name": "STRM 电影", "Type": "Movie",
+            "ProviderIds": {"Tmdb": "99"},
+            "MediaSources": [{"Id": "strm1", "Name": "STRM 电影 (2026) STRM"}],
+        }])
+        account = account_row(self.db)
+        with patch.object(ka.httpx, "AsyncClient", self.fake.factory):
+            data = await ka.search_items(self.db, account, "STRM")
+        version = data["items"][0]["versions"][0]
+        self.assertEqual(version["quality"], "未知")
+        self.assertNotIn("STRM", version["quality"])
+
+    async def test_strm_source_name_is_not_quality(self):
+        self.fake = FakeEmby(search_items=[{
+            "Id": "m7", "Name": "STRM 电影", "Type": "Movie",
+            "ProviderIds": {"Tmdb": "77"},
+            "MediaSources": [{"Id": "strm1", "Name": "STRM",
+                              "Container": "strm"}],
+        }])
+        account = account_row(self.db)
+        with patch.object(ka.httpx, "AsyncClient", self.fake.factory):
+            data = await ka.search_items(self.db, account, "STRM")
+        item = data["items"][0]
+        self.assertEqual(item["versions"][0]["quality"], "未知")
+        self.assertNotEqual(item["versions"][0]["quality"], "STRM")
+
     async def test_empty_search_term_is_rejected(self):
         account = account_row(self.db)
         with self.assertRaises(ValueError):
@@ -600,6 +627,9 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
         result = await self._run(account, target_item={
             "id": "i2", "name": "指定电影", "media_source_id": "ms2"})
         self.assertTrue(result["ok"], result)
+        playback = [json.loads(body) for path, body in self.fake.bodies
+                    if path.endswith("/PlaybackInfo")]
+        self.assertTrue(any(body.get("MediaSourceId") == "ms2" for body in playback), playback)
         stream_queries = [q for m, p, q in self.fake.requests
                           if p.endswith("/stream")]
         self.assertTrue(any("MediaSourceId=ms2" in q for q in stream_queries), stream_queries)

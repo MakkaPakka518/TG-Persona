@@ -9168,7 +9168,7 @@ function embySearchBitrate(bps){
   return n>0?(n/1000000).toFixed(n>=10*1000000?0:1)+' Mbps':'';
 }
 function embySearchVersionHtml(version,movie){
-  const quality=version.quality||version.name||'默认';
+  const quality=version.quality||'未知';
   const details=[embySearchBytes(version.size),embySearchBitrate(version.bitrate),version.codec?String(version.codec).toUpperCase():'',version.container?String(version.container).toUpperCase():''].filter(Boolean).join(' · ');
   const name=(movie.display_name||movie.name||'')+(quality?' · '+quality:'');
   return `<div class="search-ep search-version"><span class="search-ep-code">${esc(quality)}</span><span class="search-ep-name">${esc(details||'参数未返回')}</span><button type="button" class="ghost" data-search-play="${esc(version.item_id||movie.id)}" data-search-source="${esc(version.media_source_id||'')}" data-search-name="${esc(name)}" onclick="playEmbySearchItem(this)">观看</button></div>`;
@@ -9182,15 +9182,23 @@ function embySearchMovieGroupHtml(group){
     ${overview}<div class="search-eps">${group.versions.map(v=>embySearchVersionHtml(v,group)).join('')}</div>
   </div>`;
 }
-function embySearchEpisodeVersionHtml(version,item){
-  const quality=version.quality||version.name||'默认';
+function embySearchEpisodeVersionHtml(version,item,displayName){
+  const quality=version.quality||'未知';
   const details=[embySearchBytes(version.size),embySearchBitrate(version.bitrate),version.codec?String(version.codec).toUpperCase():'',version.container?String(version.container).toUpperCase():''].filter(Boolean).join(' · ');
-  const name=(item.display_name||item.name||'')+(quality?' · '+quality:'');
+  const name=(displayName||item.display_name||item.name||'')+(quality?' · '+quality:'');
   return `<div class="search-version-row"><span class="search-version-quality">${esc(quality)}</span><span class="search-version-meta">${esc(details||'参数未返回')}</span><button type="button" class="ghost" data-search-play="${esc(version.item_id||item.id)}" data-search-source="${esc(version.media_source_id||'')}" data-search-name="${esc(name)}" onclick="playEmbySearchItem(this)">观看</button></div>`;
 }
-function embySearchEpisodeHtml(item){
+function embySearchEpisodeHtml(item,seriesName){
   const code=item.episode_code||'集';
-  const title=item.episode_title||item.name||code;
+  const series=seriesName||item.series||'';
+  const trim=value=>String(value||'').replace(/^[\s\-·:：|]+|[\s\-·:：|]+$/g,'');
+  let title=item.episode_title||item.name||code;
+  if(series&&title.toLowerCase().startsWith(series.toLowerCase()))title=trim(title.slice(series.length));
+  if(code&&title.toLowerCase().startsWith(code.toLowerCase()))title=trim(title.slice(code.length));
+  if(code&&title.toLowerCase().endsWith(code.toLowerCase()))title=trim(title.slice(0,title.length-code.length));
+  if(series&&title.toLowerCase()===series.toLowerCase())title='';
+  if(!title)title=item.episode>0?('第 '+item.episode+' 集'):code;
+  const playName=series?(series+(code?' '+code:'')+(title?' · '+title:'')):(title||code);
   const versions=Array.isArray(item.versions)&&item.versions.length?item.versions:[{item_id:item.id,media_source_id:'',quality:'默认'}];
   const meta=[item.runtime_sec?kaDurationText(item.runtime_sec):'',item.played?'已看':'未看'].filter(Boolean).join(' · ');
   const extra=meta?`<i style="font-style:normal;color:var(--dim);font-size:10px;margin-left:6px">${esc(meta)}</i>`:'';
@@ -9198,9 +9206,9 @@ function embySearchEpisodeHtml(item){
     const version=versions[0]||{};
     const quality=version.quality&&version.quality!=='默认'?String(version.quality):'';
     const qlabel=quality?`<i style="font-style:normal;color:var(--acc);font-size:10px;margin-left:6px">${esc(quality)}</i>`:'';
-    return `<div class="search-ep"><span class="search-ep-code">${esc(code)}</span><span class="search-ep-name">${esc(title)}${qlabel}${extra}</span><button type="button" class="ghost" data-search-play="${esc(version.item_id||item.id)}" data-search-source="${esc(version.media_source_id||'')}" data-search-name="${esc(item.display_name||item.name||'')}" onclick="playEmbySearchItem(this)">观看</button></div>`;
+    return `<div class="search-ep"><span class="search-ep-code">${esc(code)}</span><span class="search-ep-name">${esc(title)}${qlabel}${extra}</span><button type="button" class="ghost" data-search-play="${esc(version.item_id||item.id)}" data-search-source="${esc(version.media_source_id||'')}" data-search-name="${esc(playName)}" onclick="playEmbySearchItem(this)">观看</button></div>`;
   }
-  return `<div class="search-ep search-ep-multi"><span class="search-ep-code">${esc(code)}</span><div class="search-ep-main"><div class="search-ep-name">${esc(title)}<i style="font-style:normal;color:var(--dim);font-size:10px;margin-left:6px">${versions.length} 个版本</i>${extra}</div><div class="search-ep-versions">${versions.map(v=>embySearchEpisodeVersionHtml(v,item)).join('')}</div></div></div>`;
+  return `<div class="search-ep search-ep-multi"><span class="search-ep-code">${esc(code)}</span><div class="search-ep-main"><div class="search-ep-name">${esc(title)}<i style="font-style:normal;color:var(--dim);font-size:10px;margin-left:6px">${versions.length} 个版本</i>${extra}</div><div class="search-ep-versions">${versions.map(v=>embySearchEpisodeVersionHtml(v,item,playName)).join('')}</div></div></div>`;
 }
 function embySearchGroupHtml(group){
   const versionCount=(group.items||[]).reduce((n,item)=>n+Math.max(1,(item.versions||[]).length),0);
@@ -9208,7 +9216,7 @@ function embySearchGroupHtml(group){
   return `<div class="card auto-card search-group" style="margin-top:8px">
     <div class="auto-top"><div class="grow"><div class="auto-title">${esc(group.name)}</div>
       <div class="s" style="font-size:10px">${esc(meta)}</div></div></div>
-    <div class="search-eps">${group.items.map(embySearchEpisodeHtml).join('')}</div>
+    <div class="search-eps">${group.items.map(item=>embySearchEpisodeHtml(item,group.name)).join('')}</div>
   </div>`;
 }
 function openEmbySearch(id){

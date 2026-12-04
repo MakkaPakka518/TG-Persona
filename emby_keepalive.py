@@ -1331,7 +1331,8 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                  ("指定影片：" if target_id else ("换片：" if seq else "最新入库：")) + state["item"])
             step("正在浏览详情页", True, "《%s》 · 片长 %s" % (state["item"], fmt_pos(runtime_ticks)))
 
-            info = await _playback_info(client, base, headers, token, user_id, state["item_id"], profile)
+            info = await _playback_info(client, base, headers, token, user_id, state["item_id"],
+                                        profile, media_source_id=target_source_id)
             if not info:
                 step("正在获取播放地址", False, "PlaybackInfo POST/GET 均失败")
                 return {"ok": False, "msg": "无法获取播放链接", "reason": "session_failed",
@@ -1867,11 +1868,12 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
             elif height > 0:
                 quality = "%dp" % height
             else:
-                quality = str(source.get("Name") or "默认")
+                # MediaSource.Name 可能是 STRM 或文件名，不是画质；没有视频流高度就如实显示未知。
+                quality = "未知" if source else "默认"
             video_range = str(video.get("VideoRange") or "").upper()
-            if "DOLBY" in video_range or "DV" in video_range:
+            if height > 0 and ("DOLBY" in video_range or "DV" in video_range):
                 quality += " DV"
-            elif video_range in ("HDR", "HDR10", "HDR10+", "HLG"):
+            elif height > 0 and video_range in ("HDR", "HDR10", "HDR10+", "HLG"):
                 quality += " HDR"
             runtime_ticks = _as_int(source.get("RunTimeTicks"))
             return {
@@ -2106,9 +2108,12 @@ async def _pick_item(client, base: str, headers: dict, token: str, user_id: str,
 
 
 async def _playback_info(client, base: str, headers: dict, token: str, user_id: str,
-                         item_id: str, profile: dict) -> Optional[dict]:
+                         item_id: str, profile: dict,
+                         media_source_id: str = "") -> Optional[dict]:
     payload = {"UserId": user_id, "DeviceId": profile["device_id"], "MediaSources": [],
                "AutoOpenLiveStream": False, "StartTimeTicks": 0}
+    if media_source_id:
+        payload["MediaSourceId"] = media_source_id
     data = None
     try:
         r = await _json_call(client, "POST",
@@ -2119,9 +2124,11 @@ async def _playback_info(client, base: str, headers: dict, token: str, user_id: 
         data = None
     if not data or not (data.get("MediaSources") or data.get("PlaySessionId")):
         try:
-            r = await _json_call(client, "GET", _with_key(
-                base + "/emby/Items/%s/PlaybackInfo?UserId=%s&AutoOpenLiveStream=true"
-                % (item_id, user_id), token), headers)
+            query = base + "/emby/Items/%s/PlaybackInfo?UserId=%s&AutoOpenLiveStream=true" % (
+                item_id, user_id)
+            if media_source_id:
+                query += "&MediaSourceId=" + quote(media_source_id, safe="")
+            r = await _json_call(client, "GET", _with_key(query, token), headers)
             data = r.get("data")
         except Exception:
             data = None
