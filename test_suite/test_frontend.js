@@ -1999,6 +1999,19 @@ async function test(name,fn){
     assert(html.includes('function kaHudSync(live)'));
     assert(html.includes('kaHudSync(live);'));
     assert(html.includes("live.mode==='probe'"));
+    // 保活中心自动任务控制台：任务名标题、统一四字步骤、无时间档位和手动控制按钮
+    assert(html.includes('id="kaPlay"'));
+    assert(html.includes('id="kaModalTitle"'));
+    assert(html.includes('function kaPlaySync(live)'));
+    assert(html.includes('kaPlaySync(live);'));
+    ['准备观看','登录账号','连接服务','浏览片库','看详情页','加载播放',
+     '模拟弱网','开始播放','快进播放','断开播放','清理进度','结束任务'].forEach(label=>{
+      assert(html.includes(`['${label}',`), '保活步骤缺少：'+label);
+    });
+    assert(html.includes("title.textContent=running?(live.account||'保活中心'):'保活中心'"));
+    assert(html.includes('class="ka-flow" id="kaFlow"'));
+    assert(!html.includes('快速 · 25 秒'));
+    assert(!html.includes('id="kaLiveTitle"'));
     assert(html.includes('@media(min-width:901px) and (hover:hover)'));
     assert(html.includes('class="empty empty-wf"'));
     assert(html.includes('canvas.wf-empty'));
