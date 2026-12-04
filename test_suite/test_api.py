@@ -185,6 +185,17 @@ def probe():
         main._captcha['testclient'] = ('GH78', time.time())
         check(https_client.post('/api/panel/login', json={'password': 'Another-test-password-456', 'captcha': 'GH78'}).status_code == 200, '退出后可重新登录')
         check(https_client.get('/api/autos').status_code == 200, '自动任务接口可用')
+        png_data = ('data:image/png;base64,'
+                    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=')
+        uploaded = https_client.post('/api/ai/ops/images', json={'data': png_data})
+        check(uploaded.status_code == 200 and uploaded.json()['expires_in'] == 24 * 3600,
+              '问问AI截图上传成功且保留24小时')
+        image_id = uploaded.json()['id']
+        image_get = https_client.get('/api/ai/ops/images/' + image_id)
+        check(image_get.status_code == 200 and image_get.headers['content-type'].startswith('image/png'),
+              '问问AI截图可读回')
+        check(https_client.post('/api/ai/ops/images', json={'data': 'data:image/png;base64,AAAA'}).status_code == 422,
+              '拒绝损坏的问问AI截图')
         result=https_client.post('/api/autos',json={'name':'test-signin','type':'signin','target':'@dummy','command':'/sign','enabled':0})
         check(result.status_code == 200, '创建禁用测试签到任务成功')
         tasks=https_client.get('/api/autos').json()['autos']
@@ -199,6 +210,22 @@ def probe():
         check(https_client.post(f'/api/autos/{aid}/icon', json={'icon_url': 'https://user:pass@example.invalid/x.png'}).status_code == 400, '拒绝带凭据图标')
         check(https_client.post('/api/autos/999999/icon', json={'icon_url': 'https://example.invalid/x.png'}).status_code == 404, '不存在任务不能改图标')
         check(https_client.post(f'/api/autos/{aid}/icon', json={'icon_url': ''}).json()['icon_url'] == '', '图标可恢复首字')
+        snap_task = next(a for a in https_client.get('/api/autos').json()['autos'] if a['id'] == aid)
+        check((snap_task.get('ai_snapshot') or {}).get('source') == '修改图标', '改图标前保存完整快照')
+        rollback = https_client.post(f'/api/autos/{aid}/rollback')
+        check(rollback.status_code == 200, '任务卡可以回退上次修改')
+        check(next(a for a in https_client.get('/api/autos').json()['autos'] if a['id'] == aid)['icon_url'] ==
+              'https://example.invalid/task.png', '回退恢复修改前图标')
+        listed = main._ops_task_tool('list', {'query': 'test-signin'})
+        check(listed.get('ok') and listed.get('count') == 1, '巡检可以按关键词读取任务列表')
+        full = main._ops_task_tool('get', {'id': aid})
+        check(full.get('ok') and full['task'].get('keywords') == '', '巡检可以读取完整任务配置')
+        preview = main._ops_task_tool('preview', {'id': aid, 'fields': {'keywords': 'a,b'}})
+        check(preview.get('ok') and preview.get('changed') == ['keywords'], '巡检先预览任务修改')
+        applied = main._ops_task_tool('apply', {'id': aid, 'fields': {'keywords': 'a,b'}})
+        check(applied.get('ok') and applied.get('snapshot_saved'), '巡检修改保存修改前快照')
+        check(main.get_account_db().execute('SELECT keywords FROM automations WHERE id=?', (aid,)).fetchone()['keywords'] == 'a,b',
+              '巡检修改写入任务配置')
         exported = https_client.get(f'/api/templates/automation/{aid}')
         check(exported.status_code == 200 and exported.json()['template']['kind'] == 'automation', '任务模板可导出')
         tpl = exported.json()['template']
@@ -443,6 +470,28 @@ def probe():
                 check(task is not None, '通知要能在无账号上下文时调度')
                 check(await task is True, 'Bark 发送成功要返回 True')
         asyncio.run(no_runtime_notify())
+        cred_task = https_client.post('/api/autos', json={
+            'name': 'cred-snapshot', 'type': 'link_register', 'target': '@dummy',
+            'command': '/start', 'btn_text': '注册', 'keywords': '注册成功',
+            'success_kw': '欢迎', 'link_limit': 3, 'link_wait': 5, 'enabled': 0})
+        check(cred_task.status_code == 200, '创建凭据任务成功: '+cred_task.text)
+        cred_id = cred_task.json()['id']
+        check(https_client.post(f'/api/autos/{cred_id}/link-credential',
+                                json={'user': 'old-user', 'secret': 'old-secret'}).status_code == 200,
+              '保存旧凭据成功')
+        check(https_client.post(f'/api/autos/{cred_id}/link-credential',
+                                json={'user': 'new-user', 'secret': 'new-secret'}).status_code == 200,
+              '修改凭据成功')
+        cred_snap = next(a for a in https_client.get('/api/autos').json()['autos'] if a['id'] == cred_id)
+        check((cred_snap.get('ai_snapshot') or {}).get('source') == '修改凭据', '凭据修改也保存任务快照')
+        check(https_client.post(f'/api/autos/{cred_id}/rollback').status_code == 200, '凭据修改可回退')
+        old_cred = main.get_link_credential(cred_id)
+        check(old_cred.get('u') == 'old-user' and old_cred.get('s') == 'old-secret', '回退同时恢复旧凭据')
+        check(https_client.delete(f'/api/autos/{cred_id}').status_code == 200, '删除凭据任务成功')
+        check(https_client.post(f'/api/autos/{cred_id}/rollback').status_code == 200, '删除后仍可快速照恢复')
+        restored_cred = main.get_link_credential(cred_id)
+        check(restored_cred.get('u') == 'old-user' and restored_cred.get('s') == 'old-secret',
+              '删除任务回退也恢复凭据')
         guest.close()
         main.conn.close(); client.close();https_client.close()
         print(f'隔离HTTP接口 {assertions} 项通过；无Telegram/线上操作')

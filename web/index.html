@@ -885,7 +885,7 @@ html[data-theme="light"]{
   --header-bg:rgba(243,242,233,.9);--tabbar-bg:linear-gradient(180deg,#e9efd8,#d7e4c2);--tabbar-solid:linear-gradient(180deg,#e9efd8,#d7e4c2);--tabbar-float:linear-gradient(180deg,#ecf1dc,#dae6c7);
   --input-bg:#faf9ef;--gate-glow:rgba(59,124,91,.22);--tabbar-desk:rgba(20,45,40,.88);--tabbar-desk-l:rgba(250,252,240,.92);--tg-track:#dbe4cf;--tg-knob:#ffffff;--tg-glow:rgba(82,121,35,.26);--tg-ink:#1f3b2a;--tg-ring:rgba(82,121,35,.45);
 }
-html{min-width:0;min-height:100%;scroll-behavior:smooth;background:var(--bg)}
+html{min-width:0;min-height:100%;scroll-behavior:auto;background:var(--bg)}
 html,body{overflow-x:hidden;overflow-x:clip}
 body{min-width:0;background:var(--bg);line-height:1.58;-webkit-text-size-adjust:100%}
 body::before{background:radial-gradient(800px 360px at 8% -4%,var(--glow-a),transparent 68%),radial-gradient(700px 340px at 96% 12%,var(--glow-b),transparent 64%)}
@@ -1619,6 +1619,17 @@ html[data-palette="capsule"][data-theme="dark"]{--brand-tile:#ffbd66;--brand-ink
 html[data-theme="dark"] #mAutoHub .mset-val.ok{background:transparent;color:var(--dim);padding:0;font-weight:500}
 html[data-theme="dark"] #mAutoHub .mset-val.ok::before{width:5px;height:5px;background:var(--ok);opacity:.7}
 /* 不懂就问我：原生 dialog 顶层弹窗，背景不可滚动 */
+.series-done-modal{position:fixed;inset:0;z-index:12100;width:min(460px,calc(100vw - 28px));max-width:calc(100vw - 28px);margin:auto;padding:0;border:1px solid var(--hair2);border-radius:20px;background:var(--panel);color:var(--txt);box-shadow:var(--sh-lg);overflow:hidden}
+.series-done-modal::backdrop{background:rgba(4,6,12,.68);backdrop-filter:blur(8px)}
+.series-done-box{padding:22px 20px 18px}
+.series-done-kicker{font-size:11px;font-weight:800;letter-spacing:.12em;color:var(--acc);text-transform:uppercase}
+.series-done-box h3{margin:7px 0 10px;font-size:20px;line-height:1.3}
+.series-done-body{display:flex;flex-direction:column;gap:9px;max-height:46vh;overflow:auto;overscroll-behavior:contain}
+.series-done-item{border:1px solid var(--hair);border-radius:12px;background:var(--panel2);padding:10px 12px;font-size:13px;line-height:1.65}
+.series-done-item b{color:var(--txt)}
+.series-done-note{color:var(--dim);font-size:12px;line-height:1.7;margin:12px 0 0}
+.series-done-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
+@media(max-width:700px){.series-done-modal{width:calc(100vw - 24px);max-width:calc(100vw - 24px);border-radius:18px}.series-done-box{padding:20px 16px 16px}.series-done-actions{flex-direction:column-reverse}.series-done-actions button{width:100%}}
 .ops-modal{position:fixed;inset:0;z-index:12000;width:100%;height:100vh;height:100dvh;max-width:none;max-height:none;margin:0;padding:18px;border:0;background:transparent;color:inherit;overflow:hidden;overscroll-behavior:contain;display:none;align-items:center;justify-content:center}
 .ops-modal[open]{display:flex}
 .ops-modal::backdrop{background:rgba(4,6,12,.62);backdrop-filter:blur(8px)}
@@ -1669,6 +1680,16 @@ html.ops-lock,html.ops-lock body{overflow:hidden!important;overscroll-behavior:n
 .ops-steps{border:1px solid var(--hair);border-radius:10px;background:var(--panel);padding:8px 10px;font-size:11px;color:var(--sub);width:100%}
 .ops-steps summary{cursor:pointer;color:var(--dim)}
 .ops-steps pre{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--sub);max-height:220px;overflow:auto}
+.ops-attachments{display:flex;flex-wrap:wrap;gap:8px;padding:0 0 8px}
+.ops-attachment{position:relative;width:64px;height:64px;border:1px solid var(--hair2);border-radius:9px;overflow:hidden;background:var(--panel2)}
+.ops-attachment img{width:100%;height:100%;object-fit:cover;display:block}
+.ops-attachment button{position:absolute;right:2px;top:2px;width:19px;height:19px;border:0;border-radius:50%;background:rgba(0,0,0,.62);color:#fff;font-size:13px;line-height:19px;padding:0;cursor:pointer}
+.ops-attachment .ops-uploading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.45);color:#fff;font-size:10px}
+.ops-bubble .ops-msg-images{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 7px}
+.ops-bubble .ops-msg-images:last-child{margin-bottom:0}
+.ops-bubble .ops-msg-images img{max-width:min(240px,72vw);max-height:220px;border-radius:9px;display:block;cursor:zoom-in;background:var(--panel2)}
+.ops-attach-btn{flex:none;border:1px solid var(--hair2);background:transparent;color:var(--sub);border-radius:9px;padding:8px 10px;cursor:pointer;font-size:12px}
+.ops-attach-btn:hover{color:var(--txt);background:var(--panel2)}
 .ops-compose{padding:10px 14px 14px;border-top:1px solid var(--hair);background:var(--panel)}
 .ops-compose textarea{width:100%;min-height:46px;max-height:150px;resize:vertical;border:1px solid var(--hair2);border-radius:12px;background:var(--panel2);color:var(--txt);padding:11px 12px;font:inherit;line-height:1.5;outline:none}
 .ops-compose textarea:focus{border-color:var(--acc)}
@@ -3819,6 +3840,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             </select>
             <div id="eSeriesPick" style="display:none;margin-top:8px">
               <div class="hint" id="eSeriesPickText" style="margin-top:0">未选择剧集</div>
+              <div class="hint" id="eSeriesNext" style="margin-top:2px;display:none"></div>
               <button class="ghost" type="button" onclick="openEmbySeriesPicker()">搜索并选择剧集</button>
               <input type="hidden" id="eSeriesId" value="">
               <input type="hidden" id="eSeriesName" value="">
@@ -3926,6 +3948,12 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         <div style="flex:1"><label for="kaConc">并发</label><input type="number" id="kaConc" min="1" max="3" value="1"></div>
         <div style="flex:1"><label for="kaRetry">失败重试（小时）</label><input type="number" id="kaRetry" min="0.5" max="48" step="0.5" value="4"></div>
       </div>
+      <div class="flex" style="gap:8px;margin-top:8px;flex-wrap:wrap">
+        <div style="flex:1;min-width:130px"><label for="kaWindowOn">总时间范围</label><select id="kaWindowOn"><option value="0">不限时间</option><option value="1">只在时间段内</option></select></div>
+        <div style="flex:1;min-width:110px"><label for="kaWindowStart">开始</label><input type="time" id="kaWindowStart" value="01:00"></div>
+        <div style="flex:1;min-width:110px"><label for="kaWindowEnd">结束</label><input type="time" id="kaWindowEnd" value="06:00"></div>
+      </div>
+      <div class="hint">开启后只在这个时间段内自动保号，适合和人工观看错开，避免同一账号同时播放被服务端判定多端。支持跨午夜，例如 01:00–06:00；手动「立即观看 / 只测连通」不受限制。</div>
       <div class="hint">拉流上限和观看时长都在每个任务自己身上设置，这里只管同时跑几个、失败多久重试。</div>
       <div class="flex" style="gap:8px;margin-top:10px;flex-wrap:wrap">
         <button class="btn" type="button" onclick="saveKaSettings()">保存设置</button>
@@ -6791,7 +6819,7 @@ function foldToggle(el){
   el.setAttribute('aria-expanded',open?'true':'false');
 }
 // ---------- 移动端设置分组入口 ----------
-let mSetDetailState=[], settingsProxyData=null;
+let mSetDetailState=[], settingsReturnY=0, settingsProxyData=null;
 function msetSetText(id,text){
   const el=document.getElementById(id);
   if(el)el.textContent=text;
@@ -6882,7 +6910,8 @@ function openSettingsDetail(btn){
   const ids=String(btn&&btn.dataset?btn.dataset.msetTarget:'')||'';
   const nodes=ids.split(',').map(id=>document.getElementById(id.trim())).filter(Boolean);
   if(!nodes.length)return;
-  closeSettingsDetail();
+  closeSettingsDetail(true);
+  settingsReturnY=window.scrollY||0;
   const body=document.getElementById('mSettingsDetailBody');
   mSetDetailState=nodes.map(el=>{
     const ph=document.createComment('mset-placeholder');
@@ -6908,7 +6937,7 @@ function openSettingsDetail(btn){
   if(ids.includes('iconLibraryCard'))loadIconLibraries();
   window.scrollTo(0,0);
 }
-function closeSettingsDetail(){
+function closeSettingsDetail(noRestore){
   if(!mSetDetailState.length){document.getElementById('tab-settings').classList.remove('m-set-detail');return}
   for(const item of mSetDetailState){
     if(item.ph.parentNode)item.ph.parentNode.insertBefore(item.el,item.ph);
@@ -6920,6 +6949,7 @@ function closeSettingsDetail(){
   mSetDetailState=[];
   document.getElementById('mSettingsDetailBody').replaceChildren();
   document.getElementById('tab-settings').classList.remove('m-set-detail');
+  if(!noRestore&&settingsReturnY){const y=settingsReturnY;settingsReturnY=0;requestAnimationFrame(()=>{try{window.scrollTo(0,y)}catch(e){}})}
 }
 try{const smq=window.matchMedia('(max-width:759px)');smq.addEventListener?smq.addEventListener('change',e=>{if(!e.matches)closeSettingsDetail()}):smq.addListener(e=>{if(!e.matches)closeSettingsDetail()})}catch(e){}
 
@@ -7923,7 +7953,9 @@ const MAUTO_SUBS={
     {target:'webSigninCard',title:'WEB 签到（账号密码站）',countId:'aCntWeb',icon:'web',status:'已启用'}
   ]}
 };
-let mAutoState={cat:'',detail:null};
+let mAutoState={cat:'',detail:null,hubY:0,subY:0};
+function mAutoRemember(slot){if(window.innerWidth>759)return;mAutoState[slot]=window.scrollY||0}
+function mAutoRestoreY(slot){const y=Number(mAutoState[slot]||0);if(!y)return;requestAnimationFrame(()=>{try{window.scrollTo(0,y)}catch(e){}})}
 function mAutoNum(id){const el=document.getElementById(id);return el?Number(String(el.textContent||'').replace(/[^0-9-]/g,''))||0:0}
 function mAutoSum(ids){return ids.reduce((n,id)=>n+mAutoNum(id),0)}
 function mAutoEnabled(type){try{return (autos||[]).some(a=>a.type===type&&a.enabled)}catch(e){return false}}
@@ -7971,9 +8003,11 @@ function mAutoHubRow(item){
 }
 function renderAutoHub(){
   const hub=document.getElementById('mAutoHub');if(!hub)return;
+  const pageY=window.scrollY;
   hub.innerHTML=MAUTO_GROUPS.map(label=>`<div class="mset-group"><div class="mset-label">${label}</div><div class="mset-list">`+MAUTO_TOP.filter(item=>item.group===label).map(mAutoHubRow).join('')+'</div></div>').join('');
   mAutoApplyFilter(readUiPref('tgp_auto_view','all'));
   if(mAutoState.cat)mAutoFillSub(mAutoState.cat);
+  if(pageY)window.scrollTo(0,pageY);
 }
 function mAutoApplyFilter(view){
   view=view||readUiPref('tgp_auto_view','all');
@@ -7996,11 +8030,14 @@ function mAutoFillSub(key){
   document.getElementById('mAutoSubMeta').textContent=cfg.items.length+' 类 · '+total+' 个任务';
   const btn=document.getElementById('mAutoNewBtn');btn.textContent='＋ '+cfg.newLabel;btn.dataset.mautoKey=key;
 }
-function mAutoShowHub(){
+function mAutoShowHub(back){
   mAutoRestoreDetail();mAutoState.cat='';mAutoSetPage('hub');
+  if(back)mAutoRestoreY('hubY');else window.scrollTo(0,0);
 }
-function mAutoShowSub(key){
-  mAutoRestoreDetail();mAutoState.cat=key;mAutoFillSub(key);mAutoSetPage('sub');window.scrollTo(0,0);
+function mAutoShowSub(key,back){
+  if(!back)mAutoRemember('hubY');
+  mAutoRestoreDetail();mAutoState.cat=key;mAutoFillSub(key);mAutoSetPage('sub');
+  if(back)mAutoRestoreY('subY');else window.scrollTo(0,0);
 }
 function mAutoOpen(btn){
   const item=MAUTO_TOP.find(x=>x.key===btn.dataset.mautoKey);if(!item)return;
@@ -8008,6 +8045,7 @@ function mAutoOpen(btn){
 }
 function mAutoOpenSub(btn){mAutoOpenCard(btn.dataset.mautoTarget,btn.dataset.mautoTitle,mAutoState.cat)}
 function mAutoOpenCard(target,title,catKey){
+  mAutoRemember(catKey?'subY':'hubY');
   mAutoRestoreDetail();
   const el=document.getElementById(target);if(!el)return;
   const body=document.getElementById('mAutoDetailBody');
@@ -8035,8 +8073,8 @@ function mAutoRestoreDetail(){
   mAutoState.detail=null;
 }
 function mAutoBack(){
-  if(mAutoState.detail){mAutoRestoreDetail();if(mAutoState.cat)mAutoShowSub(mAutoState.cat);else mAutoSetPage('hub')}
-  else mAutoShowHub();
+  if(mAutoState.detail){mAutoRestoreDetail();if(mAutoState.cat)mAutoShowSub(mAutoState.cat,true);else{mAutoSetPage('hub');mAutoRestoreY('hubY')}}
+  else mAutoShowHub(true);
 }
 function mAutoNewTask(){
   const key=document.getElementById('mAutoNewBtn').dataset.mautoKey;const cfg=MAUTO_SUBS[key];if(!cfg)return;
@@ -8202,6 +8240,7 @@ async function loadWebSignins(){
 }
 function renderWebSignins(){
   const box=$('#aListWeb');if(!box)return;
+  const pageY=window.scrollY;
   $('#aCntWeb').textContent=webSignins.length;if(typeof updateAutoHub==='function')updateAutoHub();
   $('#aEmptyWeb').style.display=webSignins.length?'none':'block';
   box.innerHTML=webSignins.map(w=>`<div class="card auto-card">
@@ -8227,6 +8266,7 @@ function renderWebSignins(){
     else if(action==='edit')openWebForm(id);
     else if(action==='delete')delWebSignin(id);
   };
+  if(pageY)window.scrollTo(0,pageY);
 }
 function openWebForm(id){
   const w=id?webSignins.find(x=>x.id===id):null;
@@ -8892,7 +8932,7 @@ async function installCfEnv(target){
   }catch(e){toast(e.message||'安装失败',1)}
 }
 // ---------- 观看保号 ----------
-var embyAccounts=[],embyTemplates=[],embyEditingId=null,kaCenterTimer=null,embyAiCache={},embyAiSuggestions={};
+var embyAccounts=[],embyTemplates=[],embyEditingId=null,kaCenterTimer=null,embyAiCache={},embyAiSuggestions={},embySeriesDoneShown=false;
 var embySearchAccountId=null,embySearchSeq=0,embySearchBusy=false,embySearchMode='play';
 var kaIntro=null,kaIntroSeq=0,kaPreviewStep=-1,kaOutro=null,kaOutroSeq=0,kaSeenRun=null;
 var kaPendingAccount='',kaPendingAt=0;
@@ -8962,10 +9002,27 @@ function embyDurationText(a){
   return `按拉流上限换算观看时长 · 近 ${win} 天累计 ${watched.toFixed(1)} 分钟`;
 }
 function embyWatchText(a){
+  if(a&&a.series_done_at)return '上次指定剧《'+(a.series_done_name||'未命名')+'》已看完，已切回最新入库 · 请重新指定剧集或更改模式';
   const mode=a&&a.watch_mode||'latest';
   if(mode==='continue')return '下一次观看：继续观看最近播放记录';
-  if(mode==='series')return '下一次观看：指定剧集《'+(a.watch_series_name||a.watch_series_id||'未选择')+'》';
+  if(mode==='series')return '下一次观看：指定剧集《'+(a.watch_series_name||a.watch_series_id||'未选择')+'》'+(a.watch_next_episode_label?' · '+a.watch_next_episode_label:'');
   return '下一次观看：最新入库';
+}
+function closeEmbySeriesDone(){
+  const d=$('#embySeriesDoneModal');if(d&&d.open)d.close();
+}
+function editEmbyFromSeriesDone(){
+  const done=(embyAccounts||[]).find(a=>a.series_done_at);
+  closeEmbySeriesDone();
+  if(done)openEmbyForm(done.id);
+}
+function maybeShowEmbySeriesDone(){
+  const done=(embyAccounts||[]).filter(a=>a.series_done_at);
+  const dlg=$('#embySeriesDoneModal'),body=$('#embySeriesDoneBody');
+  if(!done.length||!dlg||!body||embySeriesDoneShown)return;
+  embySeriesDoneShown=true;
+  body.innerHTML=done.map(a=>`<div class="series-done-item"><b>${esc(a.name)}</b><br>《${esc(a.series_done_name||'未命名')}》最后一集已播放完成，没有下一集。任务已自动切回「最新入库」。</div>`).join('');
+  if(typeof dlg.showModal==='function'&&!dlg.open)dlg.showModal();
 }
 function renderEmbyAccounts(){
   const box=$('#embyKaList');if(!box)return;
@@ -9011,6 +9068,7 @@ function renderEmbyAccounts(){
     else if(action==='delete')delEmbyAccount(id);
   };
   box.querySelectorAll('[data-ai-chat]').forEach(aiChatRefresh);
+  maybeShowEmbySeriesDone();
 }
 function embyAiHtml(id){
   const data=embyAiSuggestions[String(id)]||{analysis:'',suggestions:[],chat_id:''};
@@ -9074,6 +9132,8 @@ function openEmbyForm(id){
   $('#eWatchMode').value=a?(a.watch_mode||'latest'):'latest';
   $('#eSeriesId').value=a?(a.watch_series_id||''):'';
   $('#eSeriesName').value=a?(a.watch_series_name||''):'';
+  const seriesNext=$('#eSeriesNext');
+  if(seriesNext){seriesNext.dataset.label=a?(a.watch_next_episode_label||'从第一集开始'):'从第一集开始';seriesNext.textContent='下一次：'+seriesNext.dataset.label}
   $('#eInterval').value=a?a.interval_days:3;
   $('#eCap').value=a?Number(a.stream_cap_mb||400):400;
   const dur=(a&&a.duration)||{};
@@ -9095,8 +9155,9 @@ function openEmbyForm(id){
 function closeEmbyForm(){$('#embyForm').classList.remove('show');embyEditingId=null}
 function eWatchModeSync(){
   const mode=$('#eWatchMode')?$('#eWatchMode').value:'latest';
-  const pick=$('#eSeriesPick'),text=$('#eSeriesPickText'),hint=$('#eWatchHint');
+  const pick=$('#eSeriesPick'),text=$('#eSeriesPickText'),hint=$('#eWatchHint'),next=$('#eSeriesNext');
   if(pick)pick.style.display=mode==='series'?'block':'none';
+  if(next){next.style.display=mode==='series'?'block':'none';if(mode==='series'&&!next.textContent)next.textContent='下一次：'+(next.dataset.label||'从第一集开始')}
   const name=($('#eSeriesName')&&$('#eSeriesName').value||'').trim();
   if(text)text.textContent=name?('已选剧集：'+name):'未选择剧集，先保存账号后搜索选择';
   const ending=$('#eEnding');
@@ -9171,9 +9232,15 @@ async function saveEmbyAccount(){
   if(body.watch_mode==='series'&&!body.watch_series_id){toast('请先搜索并选择一部剧',1);return}
   const wasEditing=!!embyEditingId;
   try{
-    if(embyEditingId)await api('/api/emby/accounts/'+embyEditingId,{method:'PUT',body:JSON.stringify(body)});
-    else await api('/api/emby/accounts',{method:'POST',body:JSON.stringify(body)});
-    closeEmbyForm();toast(wasEditing?'已更新':'已添加');await loadEmbyAccounts();
+    const saved=embyEditingId
+      ?await api('/api/emby/accounts/'+embyEditingId,{method:'PUT',body:JSON.stringify(body)})
+      :await api('/api/emby/accounts',{method:'POST',body:JSON.stringify(body)});
+    let nextLabel='';
+    const accountId=embyEditingId||(saved&&saved.account&&saved.account.id);
+    if(body.watch_mode==='series'&&accountId){
+      try{const next=await api('/api/emby/accounts/'+accountId+'/next-episode',{method:'POST'});nextLabel=(next&&next.label)||''}catch(e){}
+    }
+    closeEmbyForm();toast((wasEditing?'已更新':'已添加')+(nextLabel?' · 下一次 '+nextLabel:''));await loadEmbyAccounts();
   }catch(e){toast(e.message||'保存失败',1)}
 }
 async function toggleEmbyAccount(id){
@@ -9320,6 +9387,8 @@ function pickEmbySeries(btn){
   $('#eWatchMode').value='series';
   $('#eSeriesId').value=id;
   $('#eSeriesName').value=name||id;
+  const seriesNext=$('#eSeriesNext');
+  if(seriesNext){seriesNext.dataset.label='从第一集开始';seriesNext.textContent='下一次：从第一集开始'}
   eWatchModeSync();
   closeEmbySearch();
   toast('已选择《'+(name||id)+'》，保存后生效');
@@ -9394,7 +9463,8 @@ async function runEmbyAccount(id,probe,btn,target){
       const account=(embyAccounts||[]).find(x=>String(x.id)===String(id))||{};
       kaPendingAccount=account.name||'当前任务';kaPendingAt=Date.now();
       openKaCenter();
-      introItem=targetName||await kaLastItem(id);
+      // 预演阶段不猜片名：只有用户明确指定影片时才提前显示，否则等后台真实回传。
+      introItem=targetName;
       const go=await kaPlayIntro(account.name||'当前任务',introItem,account);
       if(!go){kaPendingAccount='';kaPendingAt=0;if(st)st.done('已取消');return}
       kaBridge(account.name||'当前任务',introItem,account);
@@ -9532,8 +9602,8 @@ function kaOutroRender(t){
 var KA_FLOW = [
   ['准备观看', ['准备观看出口','准备开始','准备观看']],
   ['登录账号', ['正在验证账号','登录账号','验证账号']],
-  ['连接服务', ['正在打开媒体库','连接服务']],
-  ['浏览片库', ['正在加载媒体库','浏览片库','继续看下一部']],
+  ['连接服务', ['正在打开媒体库','连接服务','打开资源库']],
+  ['浏览片库', ['正在加载媒体库','浏览片库','正在打开剧集','继续看下一部']],
   ['看详情页', ['正在浏览详情页','看详情页']],
   ['加载播放', ['正在获取播放地址','视频加载中','加载播放']],
   ['模拟弱网', ['起播缓冲','网络卡顿','模拟弱网']],
@@ -9603,9 +9673,9 @@ function kaNowText(live){
   if(idx<0)return live.current?('当前：'+live.current):'正在准备…';
   if(idx===0)return '正在准备观看环境';
   if(idx===1)return '正在登录账号';
-  if(idx===2)return '正在连接服务';
-  if(idx===3)return '选择播放哪部剧';
-  if(idx===4)return item?('正在查看：'+item):'正在查看剧集详情';
+  if(idx===2)return '正在打开资源库';
+  if(idx===3)return '正在打开剧集';
+  if(idx===4)return item?('正在查看剧集：'+item):'正在打开剧集详情';
   if(idx>=5&&idx<=8)return item?('正在播放：'+item):'正在播放：等待选片';
   if(idx===9)return '正在断开播放';
   if(idx===10)return '正在'+kaEndingLabel(live.ending_action);
@@ -9718,13 +9788,18 @@ async function refreshKaCenter(){
   $('#kaQueue').onclick=e=>{const b=e.target.closest('[data-ka-cancel]');if(b)cancelKaJob(Number(b.dataset.kaCancel))};
   if(document.activeElement!==$('#kaConc'))$('#kaConc').value=cfg.concurrency||1;
   if(document.activeElement!==$('#kaRetry'))$('#kaRetry').value=cfg.retry_hours||4;
+  if(document.activeElement!==$('#kaWindowOn'))$('#kaWindowOn').value=cfg.window_enabled?'1':'0';
+  if(document.activeElement!==$('#kaWindowStart'))$('#kaWindowStart').value=cfg.window_start||'01:00';
+  if(document.activeElement!==$('#kaWindowEnd'))$('#kaWindowEnd').value=cfg.window_end||'06:00';
 }
 async function cancelKaJob(id){
   try{await api('/api/emby/keepalive/cancel/'+id,{method:'POST'});toast('已取消');await refreshKaCenter()}
   catch(e){toast(e.message||'取消失败',1)}
 }
 async function saveKaSettings(){
-  const body={concurrency:Number($('#kaConc').value)||1,retry_hours:Number($('#kaRetry').value)||4};
+  const body={concurrency:Number($('#kaConc').value)||1,retry_hours:Number($('#kaRetry').value)||4,
+    window_enabled:Number($('#kaWindowOn').value)||0,window_start:$('#kaWindowStart').value||'01:00',
+    window_end:$('#kaWindowEnd').value||'06:00'};
   try{await api('/api/emby/keepalive/settings',{method:'PUT',body:JSON.stringify(body)});toast('设置已保存');await refreshKaCenter()}
   catch(e){toast(e.message||'保存失败',1)}
 }
@@ -9737,6 +9812,7 @@ async function loadKaHistory(){
   }catch(e){$('#kaHistory').innerHTML='<div class="hint">读取失败</div>'}
 }
 function renderAutoList(type){
+  const pageY=window.scrollY;
   const [suffix]=AUTO_MAP[type],list=autos.filter(a=>a.type===type&&Number.isSafeInteger(a.id)),box=$('#aList'+suffix),c=accountContext();
   $('#aCnt'+suffix).textContent=list.length;$('#aEmpty'+suffix).style.display=list.length?'none':'block';
   const label=accounts.find(a=>a.id===c.id)?.label||c.id;
@@ -9755,8 +9831,8 @@ function renderAutoList(type){
         </div>
       </div>
 
-      ${open?`<div class="auto-details"><div class="s">${autoDesc(a)}</div><div class="s">归属当前账号：${esc(label)}（${esc(c.id)}）</div><div class="s">有效窗口：${esc(autoWindow(a))}</div>${a.ai_snapshot?`<div class="s">AI 修改前快照：${esc(new Date(Number(a.ai_snapshot.at||0)*1000).toLocaleString('zh-CN'))} · 可回退</div>`:''}<div class="auto-result">${esc(autoLastResult(a))}</div>${autoLastRaw(a)?`<details class="auto-raw"><summary>原始详情（排错用）</summary><pre>${esc(autoLastRaw(a))}</pre></details>`:''}${autoReplayResults.has(a.id)?`<pre class="auto-result">${esc(autoReplayResults.get(a.id))}</pre>`:''}${assistantBlock(a)}</div>`:''}
-      <div class="auto-actions">${a.type==='signin_guard'?'':action('replay',autoReplayBusy.has(a.id)?'回放中…':'只读试运行',autoReplayBusy.has(a.id)?'disabled':'')}${['scheduled_register','link_register','code_register'].includes(a.type)?action('test',autoTestBusy.has(a.id)?'测试中…':'测试流程',autoTestBusy.has(a.id)?'disabled':''):''}${a.ai_snapshot?action('rollback','回退 AI'):''}${action('toggle',a.enabled?'停用':'启用')}${action('edit','编辑')}${action('duplicate','复制')}${action('export','导出')}${action('delete','删除')}</div>
+      ${open?`<div class="auto-details"><div class="s">${autoDesc(a)}</div><div class="s">归属当前账号：${esc(label)}（${esc(c.id)}）</div><div class="s">有效窗口：${esc(autoWindow(a))}</div>${a.ai_snapshot?`<div class="s">上次修改前快照：${esc(new Date(Number(a.ai_snapshot.at||0)*1000).toLocaleString('zh-CN'))}${a.ai_snapshot.source?' · '+esc(a.ai_snapshot.source):''} · 可回退</div>`:''}<div class="auto-result">${esc(autoLastResult(a))}</div>${autoLastRaw(a)?`<details class="auto-raw"><summary>原始详情（排错用）</summary><pre>${esc(autoLastRaw(a))}</pre></details>`:''}${autoReplayResults.has(a.id)?`<pre class="auto-result">${esc(autoReplayResults.get(a.id))}</pre>`:''}${assistantBlock(a)}</div>`:''}
+      <div class="auto-actions">${a.type==='signin_guard'?'':action('replay',autoReplayBusy.has(a.id)?'回放中…':'只读试运行',autoReplayBusy.has(a.id)?'disabled':'')}${['scheduled_register','link_register','code_register'].includes(a.type)?action('test',autoTestBusy.has(a.id)?'测试中…':'测试流程',autoTestBusy.has(a.id)?'disabled':''):''}${a.ai_snapshot?action('rollback','回退上次修改'):''}${action('toggle',a.enabled?'停用':'启用')}${action('edit','编辑')}${action('duplicate','复制')}${action('export','导出')}${action('delete','删除')}</div>
     </div>`;
   }).join('');
   for(const holder of box.querySelectorAll('[data-task-icon]')){const a=list.find(x=>x.id===Number(holder.dataset.taskIcon));if(a)holder.appendChild(makeTaskIcon(a.name,a.icon_url))}
@@ -9775,6 +9851,7 @@ function renderAutoList(type){
     else ({test:testAuto,toggle:toggleAuto,edit:editAutoItem,duplicate:dupAuto,export:exportAutoTemplate,delete:delAuto}[action])?.(id);
   };
   if(typeof updateAutoHub==='function')updateAutoHub();
+  if(pageY)window.scrollTo(0,pageY);
 }
 function autoCanRun(a){
   if(['signin','signin_poem','keepalive'].includes(a.type))return true;
@@ -9820,9 +9897,9 @@ function assistantBlock(a){
 }
 function rollbackAISnapshot(id,c=accountContext()){
   const a=autos.find(x=>x.id===id);if(!a||!a.ai_snapshot)return;
-  if(!confirm('回退「'+(a.name||'未命名任务')+'」到 AI 修改前的快照？当前配置会被覆盖。'))return;
+  if(!confirm('回退「'+(a.name||'未命名任务')+'」到上次修改前的快照？当前配置会被覆盖。'))return;
   api('/api/autos/'+id+'/rollback',{method:'POST',_account:c}).then(d=>{
-    toast('已回退到 '+new Date(Number(d.snapshot_at||0)*1000).toLocaleString('zh-CN')+' 的快照');
+    toast('已回退到 '+new Date(Number(d.snapshot_at||0)*1000).toLocaleString('zh-CN')+' 的上次修改前快照');
     return loadAutos();
   }).catch(e=>toast(e.message,1));
 }
@@ -13905,6 +13982,7 @@ function dashRelative(ts){
 function setDashClass(el,kind){if(el)el.className='tag'+(kind?' '+kind:'')}
 function renderDashboard(){
   const d=dashboardData;if(!d)return;
+  const pageY=window.scrollY;
   const today=d.today||{},health=d.health||{},ai=d.ai||{};
   $('#dashOk').textContent=dashNum(today.success);
   $('#dashFail').textContent=dashNum(today.failed);
@@ -13988,6 +14066,7 @@ function renderDashboard(){
     backupEl.className='sys-v warn';
   }
   try{if(window.maybeStartTour)window.maybeStartTour()}catch(e){}
+  if(pageY)window.scrollTo(0,pageY);
 }
 function healthTimeline(item){
   const history=Array.isArray(item.history)?item.history:[];
@@ -16561,7 +16640,7 @@ function kaHudSync(live){
       <span class="ops-mode-note" id="opsModeNote">只读诊断</span>
     </div>
     <div class="ops-tools" id="opsTools">
-      <div class="hint" id="opsPlusHint">巡检：按需安装 psutil（约 2–5MB 磁盘、额外内存 &lt;10MB），AI 可执行只读诊断命令（free / df / tail / journalctl / docker logs 等）。问答不装依赖，额外内存约 0。</div>
+      <div class="hint" id="opsPlusHint">巡检：按需安装 psutil（约 2–5MB 磁盘、额外内存 &lt;10MB）。AI 可读取完整任务配置，并在你明确确认后修改；修改前自动保存完整快照，可从任务卡回退。shell 仍然只读（free / df / tail / journalctl / docker logs 等）。</div>
       <div class="ops-tool-row"><button class="ghost" type="button" onclick="opsInstallPlus()">安装/检查巡检依赖</button><span class="hint" id="opsPlusState"></span></div>
       <details class="ops-pro" id="opsProBox">
         <summary><span>代维 opencode 连接设置</span><span class="ops-pro-state" id="opsProBadge">未连接</span></summary>
@@ -16580,8 +16659,11 @@ function kaHudSync(live){
     </div>
     <div class="ops-msgs" id="opsMessages"></div>
     <div class="ops-compose">
-      <textarea id="opsInput" rows="2" maxlength="12000" placeholder="例如：更新后为什么 TG 账号掉登录了？帮我看看某任务哪里有问题；4G 内存 Swap 设多少？" onkeydown="opsKey(event)"></textarea>
+      <div class="ops-attachments" id="opsAttachments" hidden></div>
+      <textarea id="opsInput" rows="2" maxlength="12000" placeholder="发送消息，寻求AI帮助" oninput="window.opsInputChanged&&opsInputChanged()" onkeydown="opsKey(event)"></textarea>
+      <input type="file" id="opsImageInput" accept="image/png,image/jpeg,image/webp" multiple hidden onchange="opsPickImages(event)">
       <div class="ops-compose-bar">
+        <button class="ops-attach-btn" type="button" id="opsAttachBtn" title="发送截图，图片仅保留 24 小时" onclick="document.getElementById('opsImageInput').click()">＋ 图片</button>
         <span class="ops-status" id="opsStatus">Enter 发送 · Shift+Enter 换行</span>
         <button class="ops-send ghost" type="button" id="opsNewBtn" onclick="opsNewChat()">新对话</button>
         <button class="ops-send" type="button" id="opsSendBtn" onclick="opsSend()">发送</button>
@@ -16589,13 +16671,25 @@ function kaHudSync(live){
     </div>
   </div>
 </dialog>
+<dialog class="series-done-modal" id="embySeriesDoneModal" aria-labelledby="embySeriesDoneTitle">
+  <div class="series-done-box">
+    <div class="series-done-kicker">观看保号 · 指定剧完结</div>
+    <h3 id="embySeriesDoneTitle">指定剧集已经看完</h3>
+    <div class="series-done-body" id="embySeriesDoneBody"></div>
+    <p class="series-done-note">任务已自动切回「最新入库」。这条提醒会在每次打开面板时出现，直到你指定新的剧集或更改观看模式。</p>
+    <div class="series-done-actions">
+      <button type="button" class="ghost" onclick="closeEmbySeriesDone()">知道了</button>
+      <button type="button" class="btn" onclick="editEmbyFromSeriesDone()">去指定新剧集</button>
+    </div>
+  </div>
+</dialog>
 <script>
 (function(){
-  const S={open:false,chatId:'',mode:'base',messages:[],config:null,busy:false,started:false,lastFocus:null,jobId:'',pollSeq:0};
+  const S={open:false,chatId:'',mode:'base',messages:[],config:null,busy:false,started:false,lastFocus:null,jobId:'',pollSeq:0,pendingImages:[],uploading:0};
   const $=id=>document.getElementById(id);
   function esc(t){return String(t==null?'':t)}
   function badge(mode){return mode==='pro'?'代维':mode==='plus'?'巡检':'问答'}
-  function note(mode){return mode==='pro'?'交给 opencode':mode==='plus'?'只读命令':"只读诊断"}
+  function note(mode){return mode==='pro'?'交给 opencode':mode==='plus'?'读配置 · 受控修改':"只读诊断"}
   function setStatus(t){const el=$('opsStatus');if(el)el.textContent=t||''}
   function scroll(){const el=$('opsMessages');if(el)el.scrollTop=el.scrollHeight}
   function wait(ms){return new Promise(r=>setTimeout(r,ms))}
@@ -16608,11 +16702,24 @@ function kaHudSync(live){
         .map(x=>'<button class="ops-chip" type="button" onclick="opsUseExample(this)">'+x+'</button>').join('')+
       '</div></div>';
   }
-  function addMsg(role,content,meta,steps){
+  function addMsg(role,content,meta,steps,images){
     if(!$('opsMessages'))return;
     if(!S.messages.length && $('opsMessages').querySelector('.ops-empty'))$('opsMessages').innerHTML='';
     const wrap=document.createElement('div');wrap.className='ops-msg '+role;
-    const b=document.createElement('div');b.className='ops-bubble';b.textContent=esc(content);
+    const b=document.createElement('div');b.className='ops-bubble';
+    if(images&&images.length){
+      const grid=document.createElement('div');grid.className='ops-msg-images';
+      for(const raw of images){
+        const id=typeof raw==='string'?raw:(raw&&raw.id)||'';
+        if(!id)continue;
+        const img=document.createElement('img');img.loading='lazy';img.alt='发送的截图';
+        img.src=String(id).startsWith('data:')?id:('/api/ai/ops/images/'+encodeURIComponent(id));
+        img.onclick=function(){window.open(img.src,'_blank','noopener')};
+        grid.appendChild(img);
+      }
+      if(grid.children.length)b.appendChild(grid);
+    }
+    if(content){const text=document.createElement('div');text.textContent=esc(content);b.appendChild(text)}
     wrap.appendChild(b);
     if(steps&&steps.length){
       const d=document.createElement('details');d.className='ops-steps';
@@ -16636,7 +16743,7 @@ function kaHudSync(live){
     if(!$('opsMessages'))return;
     if(!S.messages.length){renderEmpty();return}
     $('opsMessages').innerHTML='';
-    S.messages.forEach(m=>addMsg(m.role==='user'?'user':'assistant',m.content||'',m.mode?badge(m.mode)+' · ':''));
+    S.messages.forEach(m=>addMsg(m.role==='user'?'user':'assistant',m.content||'',m.mode?badge(m.mode)+' · ':'',null,m.images));
   }
   async function loadConfig(){
     try{
@@ -16667,6 +16774,7 @@ function kaHudSync(live){
     try{
       const d=await api('/api/ai/ops/chats/'+encodeURIComponent(id));
       S.chatId=d.chat.id;S.mode=d.chat.mode||S.mode;S.messages=d.chat.messages||[];
+      S.pendingImages=[];renderOpsAttachments();
       opsSetMode(S.mode,true);renderMessages();
       const job=d.chat.job;
       if(job&&job.status==='running'){
@@ -16727,7 +16835,7 @@ function kaHudSync(live){
     S.mode=mode;
     document.querySelectorAll('[data-ops-mode]').forEach(b=>b.classList.toggle('on',b.dataset.opsMode===mode));
     if($('opsModeBadge'))$('opsModeBadge').textContent=badge(mode);
-    if($('opsHeadSub'))$('opsHeadSub').textContent={base:'只读诊断 · 不装依赖 · 额外内存≈0',plus:'只读命令 · psutil <10MB',pro:'交给 opencode · 独立进程约 500MB'}[mode];
+    if($('opsHeadSub'))$('opsHeadSub').textContent={base:'只读诊断 · 不装依赖 · 额外内存≈0',plus:'读配置 · 受控改配置 · 修改前快照',pro:'交给 opencode · 独立进程约 500MB'}[mode];
     if($('opsModeNote'))$('opsModeNote').textContent=note(mode);
     if($('msetOpsVal'))$('msetOpsVal').textContent=badge(mode);
     if(!quiet)saveMode(mode);
@@ -16748,7 +16856,7 @@ function kaHudSync(live){
     const i=$('opsInput');if(!i)return;i.value=btn.textContent;i.focus();
   };
   window.opsNewChat=function(){
-    stopPoll();S.chatId='';S.messages=[];S.busy=false;hideTyping();renderEmpty();setStatus('新对话');const i=$('opsInput');if(i)i.focus();
+    stopPoll();S.chatId='';S.messages=[];S.busy=false;S.pendingImages=[];S.uploading=0;hideTyping();renderEmpty();renderOpsAttachments();setStatus('新对话');const i=$('opsInput');if(i)i.focus();
   };
   window.opsKey=function(e){
     if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();opsSend()}
@@ -16781,16 +16889,72 @@ function kaHudSync(live){
       return;
     }
   }
+  function renderOpsAttachments(){
+    const box=$('opsAttachments');if(!box)return;
+    const list=S.pendingImages||[];
+    box.hidden=!list.length;
+    box.innerHTML='';
+    list.forEach((item,index)=>{
+      const cell=document.createElement('div');cell.className='ops-attachment';
+      const img=document.createElement('img');img.src=item.preview||item.url||('/api/ai/ops/images/'+encodeURIComponent(item.id||''));img.alt='待发送图片';
+      cell.appendChild(img);
+      const del=document.createElement('button');del.type='button';del.textContent='×';del.title='移除图片';
+      del.onclick=function(){S.pendingImages.splice(index,1);renderOpsAttachments();syncOpsSend()};
+      cell.appendChild(del);
+      if(item.uploading){const mask=document.createElement('div');mask.className='ops-uploading';mask.textContent='上传中';cell.appendChild(mask)}
+      box.appendChild(cell);
+    });
+    syncOpsSend();
+  }
+  function syncOpsSend(){
+    const input=$('opsInput');const hasText=!!(input&&input.value.trim());
+    const hasImages=!!(S.pendingImages&&S.pendingImages.length);
+    const ready=!S.busy&&!S.uploading&&(hasText||hasImages);
+    if($('opsSendBtn'))$('opsSendBtn').disabled=!ready;
+    if(hasImages&&!S.busy)setStatus('图片仅保留 24 小时 · Enter 发送');
+  }
+  window.opsInputChanged=function(){syncOpsSend()};
+  async function readFile(file){
+    return await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||''));reader.onerror=()=>reject(new Error('读取图片失败'));reader.readAsDataURL(file)});
+  }
+  window.opsPickImages=async function(event){
+    const input=event&&event.target;const files=Array.from((input&&input.files)||[]);if(input)input.value='';
+    if(!files.length)return;
+    if(S.busy)return;
+    for(const file of files){
+      if((S.pendingImages||[]).length>=4){toast&&toast('一次最多发送 4 张图片',1);break}
+      if(!/^image\/(png|jpeg|webp)$/i.test(file.type)){toast&&toast('只支持 PNG、JPG、WebP 图片',1);continue}
+      if(file.size>6*1024*1024){toast&&toast('单张图片不能超过 6 MB',1);continue}
+      S.uploading++;
+      let dataUrl='';
+      try{
+        dataUrl=await readFile(file);
+        const item={id:'',url:'',preview:dataUrl,uploading:true};
+        S.pendingImages.push(item);renderOpsAttachments();
+        const d=await api('/api/ai/ops/images',{method:'POST',body:JSON.stringify({data:dataUrl,chat_id:S.chatId})});
+        item.id=d.id;item.url=d.url;item.uploading=false;
+      }catch(e){
+        if(dataUrl){const idx=S.pendingImages.findIndex(x=>x.preview===dataUrl);if(idx>=0)S.pendingImages.splice(idx,1)}
+        toast&&toast('图片上传失败：'+(e.message||e),1);
+      }finally{
+        S.uploading=Math.max(0,S.uploading-1);renderOpsAttachments();
+      }
+    }
+  };
   window.opsSend=async function(){
     if(S.busy)return;
+    if(S.uploading){setStatus('图片还在上传，稍等一下…');return}
     const input=$('opsInput');const text=(input&&input.value||'').trim();
-    if(!text)return;
-    S.busy=true;S.jobId='';S.pollSeq++;if(input)input.value='';if($('opsSendBtn'))$('opsSendBtn').disabled=true;
-    addMsg('user',text,'');S.messages.push({role:'user',content:text});
+    const pending=(S.pendingImages||[]).filter(x=>x.id);
+    const images=pending.map(x=>x.id);
+    if(!text&&!images.length)return;
+    S.busy=true;S.jobId='';S.pollSeq++;S.pendingImages=[];S.uploading=0;
+    if(input)input.value='';renderOpsAttachments();syncOpsSend();
+    addMsg('user',text,'',null,pending);S.messages.push({role:'user',content:text,images});
     showTyping('已提交后台任务，正在读取本机状态…');
     setStatus('已提交，后台执行中 · 可以离开浏览器');
     try{
-      const d=await api('/api/ai/ops/chat/jobs',{method:'POST',body:JSON.stringify({chat_id:S.chatId,message:text,mode:S.mode})});
+      const d=await api('/api/ai/ops/chat/jobs',{method:'POST',body:JSON.stringify({chat_id:S.chatId,message:text,mode:S.mode,images:images})});
       S.chatId=d.chat_id||S.chatId;S.jobId=d.job_id||'';
       if(!S.jobId)throw new Error('服务端没有返回后台任务');
       setStatus('后台执行中 · 离开浏览器也会继续');
@@ -16801,11 +16965,13 @@ function kaHudSync(live){
       await wait(800);
       const recovered=await opsResumeLatest();
       if(!recovered){
+        S.pendingImages=pending;
+        renderOpsAttachments();
         addMsg('assistant','请求失败：'+(e.message||e),'');
         setStatus('失败：'+(e.message||e));
       }
     }finally{
-      if($('opsSendBtn'))$('opsSendBtn').disabled=false;
+      S.busy=false;syncOpsSend();
     }
   };
   window.opsSavePro=async function(){

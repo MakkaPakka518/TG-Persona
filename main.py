@@ -15589,11 +15589,19 @@ class AutoIconIn(BaseModel):
 async def update_auto_icon(aid: int, body: AutoIconIn):
     value = body.icon_url.strip()
     _valid_icon_url(value)
-    row = get_account_db().execute("SELECT id FROM automations WHERE id=?", (aid,)).fetchone()
+    row = get_account_db().execute("SELECT * FROM automations WHERE id=?", (aid,)).fetchone()
     if row is None:
         raise HTTPException(404, "任务不存在")
-    get_account_db().execute("UPDATE automations SET icon_url=? WHERE id=?", (value, aid))
-    get_account_db().commit()
+    if aid in get_runtime().auto_tasks:
+        raise HTTPException(409, "任务正在执行，请完成后再修改")
+    current = dict(row)
+    try:
+        get_account_db().execute("UPDATE automations SET icon_url=? WHERE id=?", (value, aid))
+        _save_ai_snapshot(aid, current, "修改图标", commit=False)
+        get_account_db().commit()
+    except Exception:
+        get_account_db().rollback()
+        raise
     return {"ok": True, "icon_url": value}
 
 
@@ -15610,11 +15618,17 @@ async def update_auto(aid: int, body: AutoIn):
             and not get_link_credential(aid)):
         raise HTTPException(400, "任务引用了凭据变量，请先保存用户名和安全码")
     cols = _AUTO_COLS.split(",")
-    get_account_db().execute(
-        f"UPDATE automations SET {','.join(c + '=?' for c in cols)} WHERE id=?",
-        _auto_vals(body, [aid]),
-    )
-    get_account_db().commit()
+    current = dict(previous)
+    try:
+        get_account_db().execute(
+            f"UPDATE automations SET {','.join(c + '=?' for c in cols)} WHERE id=?",
+            _auto_vals(body, [aid]),
+        )
+        _save_ai_snapshot(aid, current, "手动编辑", commit=False)
+        get_account_db().commit()
+    except Exception:
+        get_account_db().rollback()
+        raise
     changed = any(previous[key] != value for key, value in (
         ("type", body.type), ("target", body.target.strip()), ("command", body.command.strip()),
         ("reply_text", body.reply_text.strip()),
@@ -15664,8 +15678,14 @@ async def toggle_auto(aid: int):
             raise HTTPException(400, "请先设置有效的定时抢注执行时间") from None
         if scheduled <= now_local():
             raise HTTPException(400, "执行时间已过，请编辑任务后再启用")
-    get_account_db().execute("UPDATE automations SET enabled=? WHERE id=?", (v, aid))
-    get_account_db().commit()
+    current = dict(r)
+    try:
+        get_account_db().execute("UPDATE automations SET enabled=? WHERE id=?", (v, aid))
+        _save_ai_snapshot(aid, current, "启用/停用", commit=False)
+        get_account_db().commit()
+    except Exception:
+        get_account_db().rollback()
+        raise
     _reset_auto_schedule(aid)
     return {"ok": True, "enabled": v}
 
@@ -15693,12 +15713,21 @@ async def duplicate_auto(aid: int):
 async def delete_auto(aid: int):
     if aid in get_runtime().auto_tasks:
         raise HTTPException(409, "任务正在执行,请完成后再删除")
+    row = get_account_db().execute("SELECT * FROM automations WHERE id=?", (aid,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "任务不存在")
     _forget_auto_schedule(aid)
-    get_account_db().execute("DELETE FROM automations WHERE id=?", (aid,))
-    get_account_db().execute("DELETE FROM registration_events WHERE task_id=?", (aid,))
-    get_account_db().execute("DELETE FROM guard_clicks WHERE task_id=?", (aid,))
-    get_account_db().execute("DELETE FROM ai_flock_sessions WHERE source_task_id=?", (aid,))
-    get_account_db().commit()
+    current = dict(row)
+    try:
+        _save_ai_snapshot(aid, current, "删除任务", commit=False)
+        get_account_db().execute("DELETE FROM automations WHERE id=?", (aid,))
+        get_account_db().execute("DELETE FROM registration_events WHERE task_id=?", (aid,))
+        get_account_db().execute("DELETE FROM guard_clicks WHERE task_id=?", (aid,))
+        get_account_db().execute("DELETE FROM ai_flock_sessions WHERE source_task_id=?", (aid,))
+        get_account_db().commit()
+    except Exception:
+        get_account_db().rollback()
+        raise
     _delete_link_credential(aid)
     return {"ok": True}
 
@@ -15713,6 +15742,7 @@ async def save_link_credential(aid: int, body: dict):
     if len(user) > 256 or len(secret) > 256:
         raise HTTPException(400, "用户名或安全码过长")
     try:
+        _save_ai_snapshot(aid, dict(row), "修改凭据")
         set_link_credential(aid, user, secret)
     except ValueError as error:
         raise HTTPException(400, str(error)) from None
@@ -16102,6 +16132,18 @@ async def emby_account_search(account_id: int, q: str = "", limit: int = 20):
         raise HTTPException(404, "账号不存在")
     try:
         return {"ok": True, **await emby_keepalive.search_items(db, account, q, limit)}
+    except ValueError as error:
+        raise _emby_error(error)
+
+
+@app.post("/api/emby/accounts/{account_id}/next-episode")
+async def emby_account_next_episode(account_id: int):
+    db = _emby_db()
+    account = emby_keepalive.get_account(db, account_id)
+    if not account:
+        raise HTTPException(404, "账号不存在")
+    try:
+        return await emby_keepalive.refresh_next_episode_label(db, account)
     except ValueError as error:
         raise _emby_error(error)
 
@@ -17357,8 +17399,14 @@ async def resolve_anomaly(aid: int, body: dict):
     if action == "disable":
         if active:
             await _stop_auto_task(aid)
-        db.execute("UPDATE automations SET enabled=0,next_run_at=0,last_status='stopped' WHERE id=?", (aid,))
-        db.commit()
+        current = dict(row)
+        try:
+            db.execute("UPDATE automations SET enabled=0,next_run_at=0,last_status='stopped' WHERE id=?", (aid,))
+            _save_ai_snapshot(aid, current, "健康中心停用", commit=False)
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
         _maybe_notify_global_signin_summary()
         return {"ok": True, "action": action}
     today = now_local().strftime("%Y-%m-%d")
@@ -19261,33 +19309,39 @@ def _reconcile_provider_ids(valid_ids=None):
             elif not original and not valid_ids and row["enabled"]:
                 db.execute("UPDATE ai_flock_jobs SET enabled=0 WHERE rowid=?", (row["_rid"],))
                 runtime_changed += 1
-        for row in db.execute("SELECT rowid AS _rid,ai_flock_provider_ids,ai_flock_enabled FROM automations").fetchall():
+        for row in db.execute("SELECT rowid AS _rid,* FROM automations").fetchall():
             original = _csv(row["ai_flock_provider_ids"])
             filtered = [item for item in original if item in valid_ids]
             if original and not filtered:
+                _save_ai_snapshot(row["_rid"], dict(row), "AI API 清理", commit=False, db=db)
                 db.execute("UPDATE automations SET ai_flock_provider_ids='',ai_flock_enabled=0 WHERE rowid=?",
                            (row["_rid"],))
                 runtime_changed += 1
             elif filtered != original:
+                _save_ai_snapshot(row["_rid"], dict(row), "AI API 清理", commit=False, db=db)
                 db.execute("UPDATE automations SET ai_flock_provider_ids=? WHERE rowid=?",
                            (",".join(filtered), row["_rid"]))
                 runtime_changed += 1
             elif not original and not valid_ids and row["ai_flock_enabled"]:
+                _save_ai_snapshot(row["_rid"], dict(row), "AI API 清理", commit=False, db=db)
                 db.execute("UPDATE automations SET ai_flock_enabled=0 WHERE rowid=?", (row["_rid"],))
                 runtime_changed += 1
-        for row in db.execute("SELECT rowid AS _rid,ai_provider_ids,signin_recognition_mode,signin_captcha "
-                              "FROM automations WHERE type IN ('signin','signin_poem')").fetchall():
+        for row in db.execute("SELECT rowid AS _rid,* FROM automations "
+                              "WHERE type IN ('signin','signin_poem')").fetchall():
             original = _csv(row["ai_provider_ids"])
             filtered = [item for item in original if item in valid_ids]
             if original and not filtered:
+                _save_ai_snapshot(row["_rid"], dict(row), "AI API 清理", commit=False, db=db)
                 db.execute("UPDATE automations SET ai_provider_ids='',signin_recognition_mode='none',signin_captcha=0 "
                            "WHERE rowid=?", (row["_rid"],))
                 runtime_changed += 1
             elif filtered != original:
+                _save_ai_snapshot(row["_rid"], dict(row), "AI API 清理", commit=False, db=db)
                 db.execute("UPDATE automations SET ai_provider_ids=? WHERE rowid=?",
                            (",".join(filtered), row["_rid"]))
                 runtime_changed += 1
             elif not original and not valid_ids and _signin_recognition_mode(row) != "none":
+                _save_ai_snapshot(row["_rid"], dict(row), "AI API 清理", commit=False, db=db)
                 db.execute("UPDATE automations SET signin_recognition_mode='none',signin_captcha=0 WHERE rowid=?",
                            (row["_rid"],))
                 runtime_changed += 1
@@ -21256,6 +21310,7 @@ app.include_router(build_task_router(
     invalidate_cache, _reset_auto_schedule, get_running_task_ids,
     account_info=lambda: {"id": get_current_account_id(), "label": get_current_account_label()},
     reconcile_groups=_reconcile_group_configuration,
+    save_snapshot=lambda aid, row, source: _save_ai_snapshot(aid, row, source, commit=False),
 ))
 
 
@@ -21327,6 +21382,94 @@ async def _ops_call_ai(prompt):
     return ai_redact(str(raw or ""), secrets_list, None)
 
 
+
+
+def _ops_task_payload(row):
+    cols = _AUTO_COLS.split(",")
+    return {col: row[col] for col in cols if col in row.keys()}
+
+
+def _ops_task_tool(action, payload):
+    """巡检读取/修改任务配置的唯一结构化入口。
+
+    读取不脱敏任务字段，方便 AI 解释用户自己的配置；写入只走
+    `_ai_update_task_with_snapshot`，失败与快照写入在同一个事务里回滚。
+    """
+    db = get_account_db()
+    payload = payload or {}
+    try:
+        if action == "list":
+            query = str(payload.get("query") or "").strip()
+            like = "%" + query.replace("%", "\\%").replace("_", "\\_") + "%"
+            rows = db.execute(
+                "SELECT id,name,type,enabled,target,groups,keywords,last_at,last_status "
+                "FROM automations WHERE ?='' OR name LIKE ? ESCAPE '\\' OR target LIKE ? ESCAPE '\\' "
+                "OR keywords LIKE ? ESCAPE '\\' OR CAST(id AS TEXT)=? "
+                "ORDER BY id DESC LIMIT 80",
+                (query, like, like, like, query)).fetchall()
+            items = []
+            for row in rows:
+                item = dict(row)
+                item["type_label"] = _dashboard_type_label(item.get("type"))
+                items.append(item)
+            return {"ok": True, "count": len(items), "items": items,
+                    "hint": "需要完整字段时用 task_get，不要凭摘要猜。"}
+        if action == "get":
+            aid = int(payload.get("id") or 0)
+            row = db.execute("SELECT * FROM automations WHERE id=?", (aid,)).fetchone()
+            if row is None:
+                return {"ok": False, "error": "任务 #%s 不存在" % aid}
+            task = _ops_task_payload(row)
+            task["id"] = aid
+            task["type_label"] = _dashboard_type_label(task.get("type"))
+            task["link_credential_set"] = bool(get_link_credential(aid).get("u"))
+            snap = db.execute(
+                "SELECT created_at,source FROM ai_config_snapshots WHERE task_id=?", (aid,)).fetchone()
+            if snap:
+                task["snapshot"] = {"at": int(snap["created_at"] or 0), "source": snap["source"] or ""}
+            return {"ok": True, "task": task}
+        if action in ("preview", "apply"):
+            aid = int(payload.get("id") or 0)
+            fields = payload.get("fields") if isinstance(payload.get("fields"), dict) else {}
+            cols = _AUTO_COLS.split(",")
+            unknown = sorted(set(fields) - set(cols))
+            if unknown:
+                return {"ok": False, "error": "这些字段不允许修改：" + "、".join(unknown)}
+            row = db.execute("SELECT * FROM automations WHERE id=?", (aid,)).fetchone()
+            if row is None:
+                return {"ok": False, "error": "任务 #%s 不存在" % aid}
+            current = _ops_task_payload(row)
+            data = dict(current)
+            data.update(fields)
+            body = AutoIn(**data)
+            _valid_auto(body)
+            after = dict(zip(cols, _auto_vals(body)))
+            changed = [key for key in cols if current.get(key) != after.get(key)]
+            diff = [{"field": key, "before": current.get(key), "after": after.get(key)}
+                    for key in changed]
+            if action == "preview":
+                return {"ok": True, "task_id": aid, "name": after.get("name") or "",
+                        "changed": changed, "diff": diff,
+                        "message": "已生成预案，尚未写入；需要用户确认后才能应用。"}
+            if not changed:
+                return {"ok": True, "task_id": aid, "changed": [], "snapshot_saved": False,
+                        "message": "配置没有变化，不需要写库。"}
+            before, model = _ai_update_task_with_snapshot(aid, fields, "巡检修改")
+            final = dict(zip(cols, _auto_vals(model)))
+            final_changed = [key for key in cols if before.get(key) != final.get(key)]
+            return {"ok": True, "task_id": aid, "name": final.get("name") or "",
+                    "changed": final_changed, "snapshot_saved": True,
+                    "snapshot_source": "巡检修改",
+                    "message": "已修改并保存修改前完整快照，可在任务卡点「回退」。"}
+        return {"ok": False, "error": "未知任务工具动作：" + str(action)}
+    except HTTPException as error:
+        detail = error.detail
+        if isinstance(detail, dict):
+            detail = detail.get("message") or json.dumps(detail, ensure_ascii=False)
+        return {"ok": False, "error": str(detail)[:800]}
+    except Exception as error:
+        return {"ok": False, "error": str(error)[:800]}
+
 ops_service = ai_ops.OpsService(
     BASE, DATA, conn, _ops_call_ai, BASE / "docs" / "AI_PROJECT_KNOWLEDGE.md",
     lambda: [r for r in account_registry.accounts.values() if not r.closing],
@@ -21337,13 +21480,20 @@ ops_service = ai_ops.OpsService(
         "(SELECT content FROM hits h WHERE h.rule_id=-a.id ORDER BY h.id DESC LIMIT 1) AS last_result "
         "FROM automations a ORDER BY a.id DESC LIMIT 60").fetchall()],
     root_get_setting, root_set_setting,
+    task_tools=_ops_task_tool,
 )
 
 
 class OpsChatIn(BaseModel):
     chat_id: str = Field(default="", max_length=128)
-    message: str = Field(..., min_length=1, max_length=12000)
+    message: str = Field(default="", max_length=12000)
     mode: str = Field(default="base", max_length=16)
+    images: List[str] = Field(default_factory=list, max_length=4)
+
+
+class OpsImageIn(BaseModel):
+    data: str = Field(..., min_length=32, max_length=ai_ops.MAX_IMAGE_BYTES * 4 // 3 + 4096)
+    chat_id: str = Field(default="", max_length=128)
 
 
 class OpsConfigIn(BaseModel):
@@ -21378,11 +21528,35 @@ async def save_ops_ai_config(body: OpsConfigIn):
         raise HTTPException(422, str(error)) from None
 
 
+@app.post("/api/ai/ops/images")
+async def upload_ops_image(body: OpsImageIn):
+    try:
+        return await _to_thread(ops_service.save_image, body.data,
+                                get_current_account_id(), body.chat_id.strip())
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+
+
+@app.get("/api/ai/ops/images/{image_id}")
+async def get_ops_image(image_id: str):
+    current = get_current_account_id()
+    row = ops_service.db.execute(
+        "SELECT account_id FROM ai_ops_images WHERE id=?", (image_id,)).fetchone()
+    if row is None or row["account_id"] != current:
+        raise HTTPException(404, "图片不存在或已过期")
+    path = ops_service.image_path(image_id)
+    if path is None:
+        raise HTTPException(404, "图片已过期")
+    media = "image/png" if image_id.endswith(".png") else ("image/jpeg" if image_id.endswith(".jpg") else "image/webp")
+    return FileResponse(path, media_type=media,
+                        headers={"Cache-Control": "private, max-age=3600"})
+
+
 @app.post("/api/ai/ops/chat")
 async def ops_ai_chat(body: OpsChatIn):
     try:
         result = await ops_service.chat(get_current_account_id(), body.chat_id.strip(),
-                                       body.message, body.mode)
+                                       body.message, body.mode, images=body.images)
         return result
     except ValueError as error:
         raise HTTPException(422, str(error)) from None
@@ -21394,7 +21568,7 @@ async def ops_ai_chat(body: OpsChatIn):
 async def ops_ai_chat_job(body: OpsChatIn):
     try:
         return ops_service.start_chat(get_current_account_id(), body.chat_id.strip(),
-                                      body.message, body.mode)
+                                      body.message, body.mode, images=body.images)
     except ValueError as error:
         raise HTTPException(422, str(error)) from None
 
@@ -21641,14 +21815,27 @@ async def ai_control_bulk_preview(body: AIBulkInput):
             "changes": changes, "warnings": warnings, "task_count": len(tasks)}
 
 
-def _save_ai_snapshot(task_id, row, source, commit=True):
-    """严格规定：AI 改任务前必须先落完整快照；每个任务只保留最近一次。"""
-    db = get_account_db()
+def _save_ai_snapshot(task_id, row, source, commit=True, db=None):
+    """严格规定：任何任务配置修改前都必须落完整快照；每个任务只保留最近一次。"""
+    db = db or get_account_db()
+    before = dict(row)
+    # 凭据不在 automations 表里，但同属任务配置；回退时要一起恢复。
+    credential = {}
+    try:
+        saved = db.execute("SELECT value FROM settings WHERE key=?",
+                           ("link_cred_%s" % int(task_id),)).fetchone()
+        if saved and saved["value"]:
+            value = json.loads(saved["value"])
+            if isinstance(value, dict):
+                credential = {"u": str(value.get("u") or ""), "s": str(value.get("s") or "")}
+    except Exception:
+        credential = {}
+    before["_link_credential"] = credential
     db.execute(
         "INSERT INTO ai_config_snapshots(task_id,created_at,source,before_json) VALUES(?,?,?,?) "
         "ON CONFLICT(task_id) DO UPDATE SET created_at=excluded.created_at,source=excluded.source,"
         "before_json=excluded.before_json",
-        (int(task_id), int(time.time()), str(source or "AI 修改"), json.dumps(dict(row), ensure_ascii=False)))
+        (int(task_id), int(time.time()), str(source or "AI 修改"), json.dumps(before, ensure_ascii=False)))
     if commit:
         db.commit()
 
@@ -21693,13 +21880,11 @@ def _clear_ai_snapshot(task_id, commit=True):
 
 @app.post("/api/autos/{aid}/rollback")
 async def rollback_ai_config(aid: int):
-    """回退该任务最近一次 AI 修改前的快照。"""
+    """回退该任务最近一次修改前的快照；已删除的任务也能恢复。"""
     row = get_account_db().execute("SELECT * FROM automations WHERE id=?", (aid,)).fetchone()
-    if row is None:
-        raise HTTPException(404, "任务不存在")
     snap = get_account_db().execute("SELECT * FROM ai_config_snapshots WHERE task_id=?", (aid,)).fetchone()
     if snap is None:
-        raise HTTPException(404, "这个任务没有可回退的 AI 快照")
+        raise HTTPException(404, "这个任务没有可回退的修改快照")
     if aid in get_runtime().auto_tasks:
         raise HTTPException(409, "任务正在执行，请完成后再回退")
     try:
@@ -21712,11 +21897,33 @@ async def rollback_ai_config(aid: int):
     missing = [col for col in cols if col not in before]
     if missing:
         raise HTTPException(422, "快照字段不完整，无法回退")
-    get_account_db().execute(
-        "UPDATE automations SET " + ",".join(col + "=?" for col in cols) + " WHERE id=?",
-        ([before.get(col) for col in cols] + [aid]))
+    had_credential = "_link_credential" in before
+    saved_credential = before.pop("_link_credential", None)
+    if row is None:
+        get_account_db().execute(
+            "INSERT INTO automations(id," + _AUTO_COLS + ",created_at) VALUES(" +
+            ",".join("?" * (len(cols) + 2)) + ")",
+            [aid, *[before.get(col) for col in cols],
+             int(before.get("created_at") or time.time())])
+    else:
+        get_account_db().execute(
+            "UPDATE automations SET " + ",".join(col + "=?" for col in cols) + " WHERE id=?",
+            ([before.get(col) for col in cols] + [aid]))
     get_account_db().execute("DELETE FROM ai_config_snapshots WHERE task_id=?", (aid,))
     get_account_db().commit()
+    if had_credential:
+        credential = saved_credential if isinstance(saved_credential, dict) else {}
+        user = str(credential.get("u") or "").strip()
+        secret = str(credential.get("s") or "").strip()
+        key = "link_cred_%s" % int(aid)
+        db = get_account_db()
+        if user and secret:
+            value = json.dumps({"u": user, "s": secret}, ensure_ascii=False)
+            db.execute("INSERT INTO settings(key,value) VALUES(?,?) "
+                       "ON CONFLICT(key) DO UPDATE SET value=?", (key, value, value))
+        else:
+            db.execute("DELETE FROM settings WHERE key=?", (key,))
+        db.commit()
     _reset_auto_schedule(aid)
     return {"ok": True, "restored": aid, "snapshot_at": int(snap["created_at"] or 0)}
 

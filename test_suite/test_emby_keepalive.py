@@ -5,6 +5,7 @@ import random
 import sqlite3
 import time
 import unittest
+from datetime import datetime
 from unittest.mock import patch, AsyncMock, Mock
 
 import httpx
@@ -582,6 +583,23 @@ class WatchModeTests(unittest.IsolatedAsyncioTestCase):
         playing = self._playing(fake)
         self.assertEqual(playing[0]["ItemId"], "e1")
         self.assertEqual(playing[0]["PositionTicks"], 0)
+        self.assertIn("第1集", result["watch_next_episode_label"])
+        ka._finish(self.db, "test", account, 0, result, ka.get_config(self.db), lambda *a: None)
+        self.assertIn("第1集", ka.get_account(self.db, account["id"])["watch_next_episode_label"])
+
+    async def test_preview_next_episode_reads_playback_and_persists(self):
+        e1 = episode_row("e1", 1, 1, played=True, percent=100,
+                         last_played="2026-12-01T10:00:00Z")
+        e2 = episode_row("e2", 1, 2)
+        fake = FakeEmby(series_items=[e1, e2])
+        account = account_row(self.db, watch_mode="series", watch_series_id="s1",
+                              watch_series_name="示例长剧", ending_action="mark")
+        with patch.object(ka.httpx, "AsyncClient", fake.factory):
+            out = await ka.refresh_next_episode_label(self.db, account)
+        self.assertTrue(out["ok"], out)
+        self.assertIn("第2集", out["label"])
+        self.assertEqual(ka.get_account(self.db, account["id"])["watch_next_episode_label"],
+                         out["label"])
 
     async def test_series_mark_advances_to_next_episode(self):
         e1 = episode_row("e1", 1, 1, played=True, percent=100,
@@ -595,6 +613,7 @@ class WatchModeTests(unittest.IsolatedAsyncioTestCase):
         result = await self._run(account, fake)
         self.assertTrue(result["ok"], result)
         self.assertEqual(self._playing(fake)[0]["ItemId"], "e2")
+        self.assertIn("第2集", result["watch_next_episode_label"])
 
     async def test_series_keeps_watching_until_requested_duration(self):
         e1 = episode_row("e1", 1, 1)
@@ -610,6 +629,48 @@ class WatchModeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([body["ItemId"] for body in playing], ["e1", "e2"])
         self.assertGreaterEqual(result["play_sec"], 850)
         self.assertLessEqual(result["play_sec"], 900)
+
+    async def test_series_finishes_reverts_to_latest_and_notifies(self):
+        e1 = episode_row("e1", 1, 1, played=True, percent=100,
+                         last_played="2026-12-01T10:00:00Z")
+        e2 = episode_row("e2", 1, 2, played=True, percent=100,
+                         last_played="2026-12-02T10:00:00Z")
+        fake = FakeEmby(series_items=[e1, e2])
+        account = account_row(self.db, watch_mode="series", watch_series_id="s1",
+                              watch_series_name="示例长剧", ending_action="mark",
+                              duration_mode="range", dur_min_sec=120, dur_max_sec=120,
+                              stream_cap_mb=1024)
+        result = await self._run(account, fake)
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(result["series_finished"], result)
+        calls = []
+        ka._finish(self.db, "test", account, 0, result, ka.get_config(self.db),
+                   lambda kind, name, detail="": calls.append((kind, name, detail)))
+        row = ka.get_account(self.db, account["id"])
+        self.assertEqual(row["watch_mode"], "latest")
+        self.assertEqual(row["watch_series_id"], "")
+        self.assertEqual(row["series_done_name"], "示例长剧")
+        self.assertGreater(row["series_done_at"], 0)
+        self.assertEqual(len(calls), 1, calls)
+        self.assertIn("最后一集", calls[0][2])
+        self.assertIn("最新入库", calls[0][2])
+        self.assertEqual(row["watch_next_episode_label"], "")
+
+    async def test_changing_watch_mode_or_series_clears_finished_reminder(self):
+        account = account_row(self.db, watch_mode="latest")
+        self.db.execute("UPDATE emby_accounts SET series_done_at=?, series_done_name=? WHERE id=?",
+                        (123, "旧剧", account["id"]))
+        self.db.commit()
+        ka.update_account(self.db, account["id"], {"watch_mode": "continue"})
+        self.assertEqual(ka.get_account(self.db, account["id"])["series_done_at"], 0)
+        self.db.execute("UPDATE emby_accounts SET series_done_at=?, series_done_name=? WHERE id=?",
+                        (123, "旧剧", account["id"]))
+        self.db.commit()
+        ka.update_account(self.db, account["id"], {
+            "watch_mode": "series", "watch_series_id": "s2", "watch_series_name": "新剧"})
+        row = ka.get_account(self.db, account["id"])
+        self.assertEqual(row["series_done_at"], 0)
+        self.assertEqual(row["series_done_name"], "")
 
     async def test_series_tries_next_episode_after_all_versions_fail(self):
         e1 = episode_row("e1", 1, 1)
@@ -632,6 +693,58 @@ class WatchModeTests(unittest.IsolatedAsyncioTestCase):
         names = [s["name"] for s in result["steps"]]
         self.assertIn("切换媒体源", names)
         self.assertIn("换下一集", names)
+
+
+class WatchWindowTests(unittest.IsolatedAsyncioTestCase):
+    """总时间范围：只影响自动任务，支持跨午夜，范围外不启动。"""
+
+    def setUp(self):
+        self.db = make_db()
+
+    def test_window_supports_normal_and_overnight_ranges(self):
+        night = {"window_enabled": 1, "window_start": "01:00", "window_end": "06:00"}
+        day = {"window_enabled": 1, "window_start": "09:00", "window_end": "17:00"}
+        at = lambda h, m=0: datetime(2026, 12, 4, h, m).timestamp()
+        self.assertTrue(ka.in_watch_window(night, at(1, 0)))
+        self.assertTrue(ka.in_watch_window(night, at(5, 59)))
+        self.assertFalse(ka.in_watch_window(night, at(6, 0)))
+        self.assertFalse(ka.in_watch_window(night, at(7, 0)))
+        self.assertTrue(ka.in_watch_window(day, at(9, 30)))
+        self.assertFalse(ka.in_watch_window(day, at(8, 59)))
+        self.assertFalse(ka.in_watch_window(day, at(17, 0)))
+        self.assertTrue(ka.in_watch_window({"window_enabled": 0}, at(12, 0)))
+
+    def test_save_config_rejects_same_window_edges(self):
+        with self.assertRaises(ValueError):
+            ka.save_config(self.db, {"window_enabled": 1, "window_start": "01:00",
+                                     "window_end": "01:00"})
+        cfg = ka.save_config(self.db, {"window_enabled": 1, "window_start": "1:00",
+                                       "window_end": "6:00"})
+        self.assertEqual((cfg["window_start"], cfg["window_end"]), ("01:00", "06:00"))
+
+    async def test_tick_outside_window_delays_auto_schedule(self):
+        account = account_row(self.db)
+        ts = int(datetime(2026, 12, 4, 7, 0).timestamp())
+        self.db.execute("UPDATE emby_accounts SET next_run_at=? WHERE id=?", (ts - 10, account["id"]))
+        self.db.commit()
+        ka.save_config(self.db, {"window_enabled": 1, "window_start": "01:00", "window_end": "06:00"})
+        with patch.object(ka, "_now", return_value=ts):
+            await ka.tick(self.db, "test-window")
+        row = ka.get_account(self.db, account["id"])
+        self.assertGreater(row["next_run_at"], ts)
+        jobs = self.db.execute("SELECT * FROM emby_jobs WHERE account_id=?", (account["id"],)).fetchall()
+        self.assertEqual(len(jobs), 0)
+
+    async def test_advance_outside_window_keeps_auto_job_waiting(self):
+        account = account_row(self.db)
+        ka.enqueue(self.db, account["id"], "auto")
+        ka.save_config(self.db, {"window_enabled": 1, "window_start": "01:00", "window_end": "06:00"})
+        ts = int(datetime(2026, 12, 4, 7, 0).timestamp())
+        with patch.object(ka, "_now", return_value=ts):
+            await ka.advance(self.db, "test-window-advance")
+        row = self.db.execute("SELECT status FROM emby_jobs WHERE account_id=?",
+                              (account["id"],)).fetchone()
+        self.assertEqual(row["status"], "waiting")
 
 
 class PlaybackInfoTests(unittest.IsolatedAsyncioTestCase):

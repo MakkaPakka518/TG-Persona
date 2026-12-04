@@ -2029,7 +2029,7 @@ async function test(name,fn){
     assert(html.includes("已观看 ${watched} / 本次任务 ${plan}"));
     assert(html.includes("if(!live.running&&!kaIntro&&!kaOutro&&!kaPendingAccount&&sched.length)kaScheduleSync(sched[0]);"));
     assert(html.includes("开始执行 '+embyFmt(a.next_run_at)"));
-    assert(html.includes("if(idx===3)return '选择播放哪部剧'"),'浏览片库时顶部要显示选择播放哪部剧');
+    assert(html.includes("if(idx===3)return '正在打开剧集'"),'浏览片库时顶部显示通用打开剧集文案');
     assert(html.includes("if(idx>=5&&idx<=8)return item?('正在播放：'+item)"),'加载播放后才显示正在播放');
     assert(!html.includes('快速 · 25 秒'));
     assert(html.includes('id="eWeakNet"')&&html.includes('id="eSeek"')&&html.includes('id="eEnding"'));
@@ -2118,10 +2118,10 @@ async function test(name,fn){
     assert(html.includes("dur_min_sec:Math.max(1,Number($('#eDurMin').value)||3)*60"));
     assert(html.includes("quota_days:Math.max(1,Number($('#eQuotaDays').value)||14)"));
     assert(html.includes('拉流上限是这个任务自己的'),'账号表单要说明上限按任务设置');
-    // 全局设置只留并发和重试，不再有拉流上限 / 观看时长
+    // 全局设置只留并发、重试和总时间范围，不再有拉流上限 / 观看时长
     assert(!html.includes('id="kaCapCfg"'),'全局不应再有默认拉流上限');
     assert(!html.includes('id="kaDurMode"'),'全局不应再有观看时长设置');
-    assert(html.includes("const body={concurrency:Number($('#kaConc').value)||1,retry_hours:Number($('#kaRetry').value)||4}"));
+    assert(html.includes("const body={concurrency:Number($('#kaConc').value)||1,retry_hours:Number($('#kaRetry').value)||4,"));
     assert(html.includes("return cap+'MB';"),'卡片直接显示任务自己的上限');
   });
   await test('观看保号支持搜索指定影片并手动观看',async()=>{
@@ -3301,6 +3301,17 @@ async function test(name,fn){
     assert(html.includes("'/api/ai/ops/chat/jobs'")&&html.includes('opsPollJob'),'问问AI要走后台任务并轮询');
     assert(html.includes('后台执行中 · 离开浏览器也会继续'),'后台执行要有明确状态');
     assert(html.includes('d.chat.job')&&html.includes("job.status==='error'"),'重开面板要能恢复运行中或失败的任务');
+    assert(html.includes('placeholder="发送消息，寻求AI帮助"'),'输入框使用新的简短占位文案');
+    assert(html.includes('把问题直接丢给我'),'空窗口预设文案保持不动');
+    assert(html.includes('id="opsImageInput"')&&html.includes('id="opsAttachments"'),'问问AI要有图片选择与待发送预览');
+    assert(html.includes('图片仅保留 24 小时'),'图片保留期限要可见');
+    assert(html.includes("'/api/ai/ops/images'")&&html.includes('/api/ai/ops/images/'),'图片要上传并在消息里读回');
+    assert(html.includes('images:images'),'发送图片要带上图片 id');
+  });
+  await test('网页滚动不再平滑跳位并保留列表阅读位置',async()=>{
+    assert(html.includes('scroll-behavior:auto'),'全局平滑滚动会让截图和程序滚动停在上一段');
+    assert(js.includes('const pageY=window.scrollY'),'列表重绘前要记录阅读位置');
+    assert(js.includes('if(pageY)window.scrollTo(0,pageY)'),'列表重绘后要恢复阅读位置');
   });
   await test('AI 控制面四个标签、只读默认与直接执行开关都存在',async()=>{
     const card=html.slice(html.indexOf('id="aiAssistantCard"'),html.indexOf('<section id="tab-groups"'));
@@ -3327,8 +3338,8 @@ async function test(name,fn){
     app.snapTask={id:7,type:'signin',name:'快照任务',target:'@dummy',command:'/sign',win_start:'08:00',win_end:'12:00',enabled:1,ai_snapshot:{at:1796093876,source:'AI 批量改配置'}};
     ex('autos=[snapTask];openedAutoIds=new Set([7]);renderAutoList("signin")');
     const markup=q('#aListSign').innerHTML;
-    assert(markup.includes('回退 AI'),'任务卡要有回退按钮');
-    assert(markup.includes('AI 修改前快照'),'展开详情要显示快照时间');
+    assert(markup.includes('回退上次修改'),'任务卡要有回退按钮');
+    assert(markup.includes('上次修改前快照'),'展开详情要显示快照时间');
     app.api=async(...args)=>{fullCalls.push(['api',...args]);return {snapshot_at:1796093876}};
     app.loadAutos=async()=>{};
     ex('confirm=()=>true');
@@ -3503,6 +3514,16 @@ async function test(name,fn){
     assert(backend.includes('"ParentId": series_id')&&backend.includes('ordered_episodes('),'指定剧要按 ParentId 取完整剧集并排序');
     assert(backend.includes('item_can_resume(')&&backend.includes('next_episode_of(')&&backend.includes('build_series_plan('),'后端要有续播/下一集/指定剧游标');
     assert(backend.includes('当前集所有版本都播不了，尝试下一集'),'全版本失败要换下一集');
+    assert(backend.includes('series_done_at')&&backend.includes('_finish_finished_series'),'指定剧完结要落库并回退最新入库');
+    assert(backend.includes('任务已自动切回「最新入库」'),'完结通知要说明已切回最新入库');
+    assert(html.includes('id="embySeriesDoneModal"')&&html.includes('embySeriesDoneShown'),'完结提醒每次开面板都要强提醒且本次可关闭');
+    assert(html.includes('上次指定剧')&&html.includes('已看完，已切回最新入库'),'账号卡也要保留完结提醒');
+    assert(html.includes('watch_next_episode_label')&&html.includes('id="eSeriesNext"'),'指定剧任务卡和详情要显示准备看第几集');
+    assert(!html.includes('introItem=targetName||await kaLastItem(id)'),'预演不能用上一次的旧片名');
+    assert(html.includes('正在打开资源库')&&html.includes('正在打开剧集'),'预演固定文案要改成打开资源库和打开剧集');
+    assert(html.includes('id="kaWindowOn"')&&html.includes('id="kaWindowStart"')&&html.includes('id="kaWindowEnd"'),'保活中心要有总时间范围');
+    assert(html.includes("window_enabled:Number")&&html.includes("window_start:$('#kaWindowStart').value"),'总时间范围要随设置保存');
+    assert(backend.includes('def in_watch_window(')&&backend.includes('def next_window_start('),'后端要按总时间范围判断并推迟排期');
   });
   const declared=(fs.readFileSync(__filename,'utf8').match(/^\s*await test\(/gm)||[]).length;
   if(failures.length)throw new Error('前端回归失败 '+failures.length+' 项：'+failures.map(([n])=>n).join('；'));

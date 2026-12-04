@@ -20,6 +20,7 @@ import re
 import sqlite3
 import time
 import uuid
+from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import quote, urlencode
 
@@ -63,6 +64,9 @@ DEFAULT_CONFIG = {
     "concurrency": 1,
     "retry_hours": 4,
     "notify_mode": "all",           # all | fail | off
+    "window_enabled": 0,            # 总时间范围开关：0 不限 / 1 只在时段内自动保号
+    "window_start": "01:00",
+    "window_end": "06:00",
     "default_profile": dict(BUILTIN_PROFILE),
 }
 ACCOUNT_DEFAULTS = {
@@ -107,6 +111,9 @@ CREATE TABLE IF NOT EXISTS emby_accounts (
     watch_mode TEXT NOT NULL DEFAULT 'latest',
     watch_series_id TEXT NOT NULL DEFAULT '',
     watch_series_name TEXT NOT NULL DEFAULT '',
+    watch_next_episode_label TEXT NOT NULL DEFAULT '',
+    series_done_at INTEGER NOT NULL DEFAULT 0,
+    series_done_name TEXT NOT NULL DEFAULT '',
     next_weak_net INTEGER NOT NULL DEFAULT 1, next_seek INTEGER NOT NULL DEFAULT 1,
     next_ending_action TEXT NOT NULL DEFAULT 'clean',
     next_run_at INTEGER NOT NULL DEFAULT 0, retry_at INTEGER NOT NULL DEFAULT 0,
@@ -183,6 +190,9 @@ _ACCOUNT_WATCH_COLS = (
     ("watch_mode", "TEXT NOT NULL DEFAULT 'latest'"),
     ("watch_series_id", "TEXT NOT NULL DEFAULT ''"),
     ("watch_series_name", "TEXT NOT NULL DEFAULT ''"),
+    ("watch_next_episode_label", "TEXT NOT NULL DEFAULT ''"),
+    ("series_done_at", "INTEGER NOT NULL DEFAULT 0"),
+    ("series_done_name", "TEXT NOT NULL DEFAULT ''"),
 )
 
 
@@ -647,6 +657,17 @@ def fmt_pos(ticks) -> str:
 
 
 # ---------------------------------------------------------------- 配置
+def normalize_hhmm(value, default="00:00") -> str:
+    text = str(value or "").strip()
+    match = re.match(r"^(\d{1,2}):(\d{2})$", text)
+    if not match:
+        return default
+    hour, minute = int(match.group(1)), int(match.group(2))
+    if hour > 23 or minute > 59:
+        return default
+    return "%02d:%02d" % (hour, minute)
+
+
 def get_config(db) -> dict:
     cfg = dict(DEFAULT_CONFIG)
     try:
@@ -669,7 +690,42 @@ def get_config(db) -> dict:
     cfg["retry_hours"] = max(0.5, min(48, _as_float(cfg.get("retry_hours"), 4)))
     if cfg.get("notify_mode") not in ("all", "fail", "off"):
         cfg["notify_mode"] = "all"
+    cfg["window_enabled"] = 1 if _as_int(cfg.get("window_enabled"), 0) else 0
+    cfg["window_start"] = normalize_hhmm(cfg.get("window_start"), "01:00")
+    cfg["window_end"] = normalize_hhmm(cfg.get("window_end"), "06:00")
     return cfg
+
+
+def _window_minutes(cfg: dict):
+    start = normalize_hhmm(cfg.get("window_start"), "01:00")
+    end = normalize_hhmm(cfg.get("window_end"), "06:00")
+    sh, sm = (int(part) for part in start.split(":"))
+    eh, em = (int(part) for part in end.split(":"))
+    return sh * 60 + sm, eh * 60 + em
+
+
+def in_watch_window(cfg: dict, ts: Optional[int] = None) -> bool:
+    """总时间范围内才自动保号；支持跨午夜。未启用时永远为真。"""
+    if not _as_int((cfg or {}).get("window_enabled"), 0):
+        return True
+    start, end = _window_minutes(cfg or {})
+    now = datetime.fromtimestamp(ts if ts is not None else _now())
+    cur = now.hour * 60 + now.minute
+    if start == end:
+        return False
+    if start < end:
+        return start <= cur < end
+    return cur >= start or cur < end
+
+
+def next_window_start(cfg: dict, ts: Optional[int] = None) -> int:
+    """下一次总时间范围开始的时间戳；用于把范围外的到期任务推迟。"""
+    start, _ = _window_minutes(cfg or {})
+    now = datetime.fromtimestamp(ts if ts is not None else _now())
+    target = now.replace(hour=start // 60, minute=start % 60, second=0, microsecond=0)
+    if now >= target:
+        target = target + timedelta(days=1)
+    return int(target.timestamp())
 
 
 def account_duration(account: dict) -> dict:
@@ -711,6 +767,14 @@ def save_config(db, patch: dict) -> dict:
         cfg["retry_hours"] = max(0.5, min(48, _as_float(patch.get("retry_hours"), 4)))
     if "notify_mode" in patch and patch.get("notify_mode") in ("all", "fail", "off"):
         cfg["notify_mode"] = patch["notify_mode"]
+    if "window_enabled" in patch:
+        cfg["window_enabled"] = 1 if _as_int(patch.get("window_enabled"), 0) else 0
+    if "window_start" in patch:
+        cfg["window_start"] = normalize_hhmm(patch.get("window_start"), "01:00")
+    if "window_end" in patch:
+        cfg["window_end"] = normalize_hhmm(patch.get("window_end"), "06:00")
+    if cfg.get("window_enabled") and cfg["window_start"] == cfg["window_end"]:
+        raise ValueError("总时间范围的开始和结束不能相同")
     if isinstance(patch.get("default_profile"), dict):
         p = patch["default_profile"]
         ok, msg = validate_profile(p.get("client", ""), p.get("version", ""),
@@ -825,6 +889,9 @@ def list_accounts(db) -> List[dict]:
         data["watch_mode"] = normalize_watch_mode(data.get("watch_mode"))
         data["watch_series_id"] = str(data.get("watch_series_id") or "")[:120]
         data["watch_series_name"] = str(data.get("watch_series_name") or "")[:160]
+        data["watch_next_episode_label"] = str(data.get("watch_next_episode_label") or "")[:160]
+        data["series_done_at"] = _as_int(data.get("series_done_at"))
+        data["series_done_name"] = str(data.get("series_done_name") or "")[:160]
         if data["watch_mode"] == "series" and data["ending_action"] == "clean":
             data["ending_action"] = "keep"
         data["next_weak_net"] = 1 if _as_int(data.get("next_weak_net"), 1) else 0
@@ -902,6 +969,10 @@ def create_account(db, payload: dict) -> dict:
          now if payload.get("enabled") not in (0, False, "0") else 0, now),
     )
     db.commit()
+    if watch_mode == "series":
+        db.execute("UPDATE emby_accounts SET watch_next_episode_label='从第一集开始' WHERE id=?",
+                   (cur.lastrowid,))
+        db.commit()
     refresh_next_options(db, int(cur.lastrowid))
     return public_account(db.execute("SELECT * FROM emby_accounts WHERE id=?", (cur.lastrowid,)).fetchone())
 
@@ -942,6 +1013,15 @@ def update_account(db, account_id: int, payload: dict) -> dict:
         changes["watch_series_name"] = str(payload.get("watch_series_name") or "").strip()[:160]
     if watch_mode == "series" and not watch_series_id:
         raise ValueError("指定剧集模式需要先选择一部剧")
+    old_mode = normalize_watch_mode(row["watch_mode"])
+    old_series = str(row["watch_series_id"] or "").strip()
+    if watch_mode != old_mode or watch_series_id != old_series:
+        changes["series_done_at"] = 0
+        changes["series_done_name"] = ""
+        if watch_mode != "series":
+            changes["watch_next_episode_label"] = ""
+        else:
+            changes["watch_next_episode_label"] = "从第一集开始"
     if "name" in payload:
         name = str(payload.get("name") or "").strip()[:60]
         if not name:
@@ -1134,6 +1214,20 @@ async def cleanup_zombies(db) -> int:
 async def tick(db, key: str, notify=None) -> None:
     """到期入队 + 僵尸清理；真正的启动在 advance()"""
     await cleanup_zombies(db)
+    cfg = get_config(db)
+    if not in_watch_window(cfg):
+        # 范围外不启动自动任务；把到期的排期推到下一个窗口开始，避免每 20 秒空转。
+        start = next_window_start(cfg)
+        now = _now()
+        for account in due_accounts(db):
+            if account.get("retry_at") or account.get("circuit_until"):
+                continue
+            db.execute("UPDATE emby_accounts SET next_run_at=? WHERE id=? AND enabled=1 "
+                       "AND (next_run_at=0 OR next_run_at<?)",
+                       (start, account["id"], now))
+        db.commit()
+        await advance(db, key, notify)
+        return
     for account in due_accounts(db):
         try:
             enqueue(db, account["id"], "auto")
@@ -1154,7 +1248,12 @@ async def advance(db, key: str, notify=None) -> None:
             if len(running) >= limit:
                 return
             busy = {r["account_id"] for r in running}
-            row = db.execute("SELECT * FROM emby_jobs WHERE status='waiting' ORDER BY id").fetchall()
+            if not in_watch_window(cfg):
+                # 总时间范围外只允许用户手动点「立即观看 / 只测连通」，自动任务继续排队。
+                row = db.execute("SELECT * FROM emby_jobs WHERE status='waiting' "
+                                 "AND kind!='auto' ORDER BY id").fetchall()
+            else:
+                row = db.execute("SELECT * FROM emby_jobs WHERE status='waiting' ORDER BY id").fetchall()
             picked = None
             for item in row:
                 if item["account_id"] not in busy:
@@ -1237,12 +1336,46 @@ async def _run_job(db, key: str, job_id: int, notify=None) -> None:
                   bytes=0, job_id=0, started_at=0, mode="")
 
 
+def _finish_finished_series(db, account: dict, series_id: str, series_name: str,
+                            notify=None) -> bool:
+    """指定剧已播到最后一集：只回退一次，把任务切回最新入库并发完结提醒。"""
+    row = db.execute("SELECT * FROM emby_accounts WHERE id=?", (account["id"],)).fetchone()
+    if not row or normalize_watch_mode(row["watch_mode"]) != "series":
+        return False
+    if str(row["watch_series_id"] or "") != str(series_id or ""):
+        return False
+    if _as_int(row["series_done_at"]):
+        return False
+    name = str(series_name or row["watch_series_name"] or row["watch_series_id"] or "指定剧集")[:160]
+    now = _now()
+    cur = db.execute(
+        "UPDATE emby_accounts SET watch_mode='latest', watch_series_id='', watch_series_name='', "
+        "series_done_at=?, series_done_name=? WHERE id=? AND watch_mode='series' "
+        "AND watch_series_id=? AND series_done_at=0",
+        (now, name, account["id"], str(series_id or "")))
+    db.commit()
+    if not cur.rowcount:
+        return False
+    if notify:
+        try:
+            notify("success", "🎬 观看保号 · %s" % row["name"],
+                   "指定剧集《%s》已看到最后一集，没有下一集了。任务已自动切回「最新入库」，"
+                   "请到面板指定新剧集或更改观看模式。" % name)
+        except Exception:
+            log.warning("指定剧集完结通知发送失败", exc_info=True)
+    return True
+
+
 def _finish(db, key: str, account: dict, job_id: int, result: dict, cfg: dict,
             notify, probe: bool = False) -> None:
     now = _now()
     ok = bool(result.get("ok"))
     msg = str(result.get("msg") or "")[:300]
     steps = result.get("steps") or []
+    series_finished = bool(result.get("series_finished"))
+    if series_finished:
+        steps.append({"name": "指定剧集已看完", "ok": True,
+                      "detail": "最后一集没有下一集，任务将切回最新入库"})
     db.execute("INSERT INTO emby_runs(account_id,ok,msg,item,play_sec,bytes,steps_json,finished_at) "
                "VALUES(?,?,?,?,?,?,?,?)",
                (account["id"], 1 if ok else 0, msg, str(result.get("item") or "")[:120],
@@ -1269,13 +1402,21 @@ def _finish(db, key: str, account: dict, job_id: int, result: dict, cfg: dict,
                     retry_at, fail_count, circuit_until, circuit_until or account.get("next_run_at") or 0,
                     account["id"]))
     db.execute("DELETE FROM emby_jobs WHERE id=?", (job_id,))
+    if "watch_next_episode_label" in result:
+        db.execute("UPDATE emby_accounts SET watch_next_episode_label=? WHERE id=?",
+                   (str(result.get("watch_next_episode_label") or "")[:160], account["id"]))
     db.commit()
     if not probe:
         refresh_next_options(db, account["id"])
 
+    series_notified = False
+    if series_finished and not probe:
+        series_notified = _finish_finished_series(
+            db, account, str(result.get("series_id") or ""),
+            str(result.get("series_finished_name") or ""), notify)
     mode = account.get("notify_mode") or cfg.get("notify_mode")
     should_notify = mode == "all" or (mode == "fail" and not ok)
-    if notify and should_notify and mode != "off":
+    if notify and should_notify and mode != "off" and not series_notified:
         try:
             notify("success" if ok else "fail", "观看保号 · %s" % account["name"], msg)
         except Exception:
@@ -1336,6 +1477,23 @@ def next_episode_of(episodes: list, item_id: str) -> Optional[dict]:
     return None
 
 
+def episode_label(item: Optional[dict]) -> str:
+    """把一集压成“第 N 集 · 标题”，让任务卡不用展开也能知道下一集。"""
+    if not item:
+        return ""
+    season = _as_int(item.get("ParentIndexNumber"))
+    number = _as_int(item.get("IndexNumber"))
+    name = str(item.get("Name") or "").strip()
+    bits = []
+    if number:
+        bits.append(("第 %d 季第 %d 集" % (season, number)) if season > 1 else ("第 %d 集" % number))
+    elif season:
+        bits.append("第 %d 季" % season)
+    if name:
+        bits.append(name)
+    return " · ".join(bits)[:160]
+
+
 def latest_played_episode(episodes: list) -> Optional[dict]:
     """按 LastPlayedDate 找最近播过的一集；没有日期时退回播放位置最大的一集。"""
     best = None
@@ -1364,7 +1522,10 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
     state = {"item": "", "play_sec": 0, "bytes": 0, "start_ticks": 0, "end_ticks": 0,
              "item_id": "", "media_source_id": "", "play_session_id": "", "cap": 0,
              "task_total_sec": 0, "task_target_sec": 0, "task_watched_before": 0,
-             "last_selection": None, "watch_mode": watch_mode}
+             "last_selection": None, "watch_mode": watch_mode,
+             "series_id": str(account.get("watch_series_id") or ""),
+             "series_last_id": "", "series_finished": False,
+             "series_finished_name": ""}
     _set_live(key, weak_net_on=bool(options["weak_net"]), seek_on=bool(options["seek"]),
               ending_action=options["ending"], plan_sec=0, watched_sec=0,
               task_started_at=_now())
@@ -1614,19 +1775,37 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
             episodes = await fetch_series_episodes(series_id)
             if not episodes:
                 return []
+            state["series_episodes"] = episodes
+            last_episode = episodes[-1]
+            state["series_last_id"] = str(last_episode.get("Id") or "")
             last = latest_played_episode(episodes)
             start_at = episodes[0]
             if last is not None:
+                last_id = str(last.get("Id") or "")
+                last_state = item_watch_state(last)
+                at_final = last_id == state["series_last_id"]
+                if at_final and (last_state["played"] or last_state["percent"] >= CONTINUE_PERCENT):
+                    state["series_finished"] = True
+                    state["series_finished_name"] = str(
+                        account.get("watch_series_name") or last_episode.get("Name") or "")[:160]
+                    step("指定剧集已看完", True, "最后一集已播放完成，任务将切回最新入库")
+                    return []
                 if item_can_resume(last):
                     start_at = last
                 else:
-                    nxt = next_episode_of(episodes, str(last.get("Id") or ""))
-                    # 已到最后一集时回到第一集重新巡演，保证指定剧任务不会永久停摆。
+                    nxt = next_episode_of(episodes, last_id)
+                    if nxt is None and at_final:
+                        state["series_finished"] = True
+                        state["series_finished_name"] = str(
+                            account.get("watch_series_name") or last_episode.get("Name") or "")[:160]
+                        step("指定剧集已看完", True, "最后一集之后没有下一集，任务将切回最新入库")
+                        return []
                     start_at = nxt or episodes[0]
+            state["series_next_episode_label"] = episode_label(start_at)
             plan = []
             start_index = episodes.index(start_at) if start_at in episodes else 0
-            for offset in range(min(WATCH_MAX_ITEMS, len(episodes))):
-                episode = episodes[(start_index + offset) % len(episodes)]
+            for offset in range(min(WATCH_MAX_ITEMS, len(episodes) - start_index)):
+                episode = episodes[start_index + offset]
                 if offset and item_watch_state(episode)["played"]:
                     continue
                 resume_here = item_can_resume(episode) and \
@@ -1965,6 +2144,15 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                 stop_reason = reason
                 break
             failed_attempts = 0
+            if watch_mode == "series" and one.get("ok"):
+                state["series_last_watched_id"] = str(state.get("item_id") or "")
+                state["series_last_watched_label"] = str(one.get("item") or "")
+                state["series_last_watched_ended"] = bool(one.get("ended"))
+            if watch_mode == "series" and one.get("ended") and \
+                    str(state.get("item_id") or "") == str(state.get("series_last_id") or ""):
+                state["series_finished"] = True
+                state["series_finished_name"] = str(
+                    account.get("watch_series_name") or one.get("item") or "")[:160]
             if not one.get("ended"):
                 break
             if duration_mode != "quota" and state.get("task_target_sec") and \
@@ -1978,10 +2166,22 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
             return {"ok": False, "msg": "任务已被取消（会话已收尾）", "steps": steps,
                     "reason": "cancelled", "item": item_label,
                     "play_sec": total_play, "bytes": total_bytes}
+        if total_play <= 0 and state.get("series_finished"):
+            return {"ok": True, "msg": "指定剧集已看完，没有下一集，任务已切回最新入库",
+                    "steps": steps, "reason": "", "item": item_label,
+                    "play_sec": 0, "bytes": total_bytes,
+                    "series_finished": True,
+                    "series_finished_name": str(state.get("series_finished_name") or "")[:160],
+                    "series_id": str(state.get("series_id") or ""),
+                    "watch_next_episode_label": ""}
         if total_play <= 0:
             return {"ok": False, "msg": "本次未能建立观看会话", "steps": steps,
                     "reason": stop_reason or "session_failed", "item": item_label,
-                    "play_sec": 0, "bytes": total_bytes}
+                    "play_sec": 0, "bytes": total_bytes,
+                    "series_finished": bool(state.get("series_finished")),
+                    "series_finished_name": str(state.get("series_finished_name") or "")[:160],
+                    "series_id": str(state.get("series_id") or ""),
+                    "watch_next_episode_label": str(state.get("series_next_episode_label") or "")}
 
         msg = "观看完成（%ss，%d 部，拉流 %.1fMB）" % (
             total_play, len(done_items), total_bytes / 1048576.0)
@@ -1991,8 +2191,26 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                 quota["days"], watched / 60.0, quota["target_sec"] // 60)
             step("观看时长任务", True, "%d 天累计 %.1f/%d 分钟" % (
                 quota["days"], watched / 60.0, quota["target_sec"] // 60))
+        next_label = ""
+        if watch_mode == "series" and not state.get("series_finished"):
+            episodes = state.get("series_episodes") or []
+            watched_id = str(state.get("series_last_watched_id") or "")
+            if watched_id and episodes:
+                if not state.get("series_last_watched_ended"):
+                    next_label = str(state.get("series_last_watched_label") or "")
+                else:
+                    nxt = next_episode_of(episodes, watched_id)
+                    next_label = episode_label(nxt) if nxt else "本剧已到最后一集"
+            elif state.get("series_next_episode_label"):
+                next_label = str(state["series_next_episode_label"])
+        if state.get("series_finished"):
+            msg += "；指定剧集已看完，任务已切回最新入库"
         return {"ok": True, "msg": msg, "steps": steps, "reason": "",
-                "item": item_label, "play_sec": total_play, "bytes": total_bytes}
+                "item": item_label, "play_sec": total_play, "bytes": total_bytes,
+                "series_finished": bool(state.get("series_finished")),
+                "series_finished_name": str(state.get("series_finished_name") or "")[:160],
+                "series_id": str(state.get("series_id") or ""),
+                "watch_next_episode_label": next_label}
 
 
 def _session_body(state: dict, user_id: str, profile: dict, pos_ticks: int) -> dict:
@@ -2594,6 +2812,99 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
         for sid in order:
             meta[sid] = await series_meta(sid, counts[sid])
         return {"items": items, "total": len(items), "query": query, "series_meta": meta}
+
+
+async def refresh_next_episode_label(db, account: dict) -> dict:
+    """按当前播放记录即时算下一次看哪一集，并写回账号供任务卡直接展示。"""
+    series_id = str(account.get("watch_series_id") or "").strip()
+    if normalize_watch_mode(account.get("watch_mode")) != "series" or not series_id:
+        db.execute("UPDATE emby_accounts SET watch_next_episode_label='' WHERE id=?",
+                   (account["id"],))
+        db.commit()
+        return {"ok": True, "label": "", "finished": False}
+    if httpx is None:
+        raise ValueError("缺少 httpx 依赖")
+    profile = profile_of(account)
+    base = str(account.get("base_url") or "").rstrip("/")
+    if not base:
+        raise ValueError("账号未配置站点地址")
+    headers = build_headers(profile)
+    try:
+        proxy = watch_proxy_for(account)
+    except ValueError as error:
+        raise ValueError(str(error)) from None
+    client_kwargs = {"timeout": httpx.Timeout(10.0, read=30.0),
+                     "follow_redirects": True, "trust_env": False}
+    if proxy:
+        client_kwargs["proxy"] = proxy
+    async with httpx.AsyncClient(**client_kwargs) as client:
+        token = str(account.get("api_key") or "").strip()
+        user_id = str(account.get("user_id") or "").strip()
+        if not token:
+            token = str(account.get("access_token") or "").strip()
+            if not token:
+                if not account.get("username"):
+                    raise ValueError("未配置 API Key 或账号密码")
+                token, user_id, ok, detail = await _login(client, base, headers, account)
+                if not ok:
+                    raise ValueError("账号登录失败：%s" % detail)
+                db.execute("UPDATE emby_accounts SET access_token=?, user_id=? WHERE id=?",
+                           (token, user_id, account["id"]))
+                db.commit()
+        if not user_id:
+            r = await _json_call(client, "GET", _with_key(base + "/emby/Users", token), headers)
+            users = r["data"] if isinstance(r["data"], list) else []
+            if users:
+                user_id = str(users[0].get("Id") or "")
+                db.execute("UPDATE emby_accounts SET user_id=? WHERE id=?",
+                           (user_id, account["id"]))
+                db.commit()
+        endpoint = (base + "/emby/Users/%s/Items" % quote(user_id, safe="")) \
+            if user_id else (base + "/emby/Items")
+        rows, start = [], 0
+        while start < 3000:
+            params = {"ParentId": series_id, "Recursive": "true",
+                      "IncludeItemTypes": "Episode", "EnableUserData": "true",
+                      "Fields": "RunTimeTicks,ParentIndexNumber,IndexNumber,SeriesId,SeriesName",
+                      "SortBy": "ParentIndexNumber,IndexNumber,SortName",
+                      "SortOrder": "Ascending", "StartIndex": start, "Limit": 24}
+            r = await _json_call(client, "GET", _with_key(endpoint + "?" + urlencode(params), token),
+                                 headers)
+            if r["status"] != 200 or not isinstance(r["data"], dict):
+                raise ValueError("读取剧集失败（HTTP %s）" % r["status"])
+            items = r["data"].get("Items") or []
+            rows.extend(item for item in items if isinstance(item, dict))
+            total = _as_int(r["data"].get("TotalRecordCount"), len(rows))
+            start += len(items)
+            if not items or start >= total:
+                break
+    episodes = ordered_episodes(rows)
+    if not episodes:
+        raise ValueError("这部剧还没有可读取的集")
+    last = latest_played_episode(episodes)
+    final_id = str(episodes[-1].get("Id") or "")
+    start_at = episodes[0]
+    finished = False
+    if last is not None:
+        last_id = str(last.get("Id") or "")
+        watch = item_watch_state(last)
+        at_final = last_id == final_id
+        if at_final and (watch["played"] or watch["percent"] >= CONTINUE_PERCENT):
+            finished = True
+        elif item_can_resume(last):
+            start_at = last
+        else:
+            nxt = next_episode_of(episodes, last_id)
+            if nxt is None and at_final:
+                finished = True
+            else:
+                start_at = nxt or episodes[0]
+    label = "本剧已到最后一集" if finished else episode_label(start_at)
+    db.execute("UPDATE emby_accounts SET watch_next_episode_label=? WHERE id=?",
+               (label, account["id"]))
+    db.commit()
+    return {"ok": True, "label": label, "finished": finished,
+            "episode_id": "" if finished else str(start_at.get("Id") or "")}
 
 
 async def _get_item(client, base: str, headers: dict, token: str,

@@ -44,7 +44,8 @@ class SnapshotTests(unittest.TestCase):
         self.conn.executescript(
             "CREATE TABLE automations(id INTEGER PRIMARY KEY AUTOINCREMENT," + fields + ");"
             "CREATE TABLE ai_config_snapshots(task_id INTEGER PRIMARY KEY,created_at INTEGER NOT NULL DEFAULT 0,"
-            "source TEXT NOT NULL DEFAULT '',before_json TEXT NOT NULL DEFAULT '{}');")
+            "source TEXT NOT NULL DEFAULT '',before_json TEXT NOT NULL DEFAULT '{}');"
+            "CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT);")
         base = Auto(name="测试任务", target="@example_bot", command="/start")
         values = FIXTURE["_auto_vals"](base)
         self.conn.execute("INSERT INTO automations(" + COLS + ") VALUES(" + ",".join("?" for _ in values) + ")", values)

@@ -27,7 +27,7 @@
 | 设置 | `tab-settings` | 设置分组入口 |
 | 账号AI与工具 | 设置分组 `账号与行为` / `API 与用量` / `不懂就问我` / `服务器管理` | 账号切换、AI 服务商、AI 助手、VPS 管理 |
 | AI 助手 · 生成/试跑 | `ai_assistant.py` | 六个标签：生成任务、AI 试跑、全局体检、批量改配置、升级管家、人格调音台 |
-| 不懂就问我（旧称「问问 AI」） | `ai_ops.py` | 三种方式：问答、巡检、代维；入口在设置 →「账号AI与工具」→「不懂就问我」 |
+| 不懂就问我（旧称「问问 AI」） | `ai_ops.py` | 三种方式：问答、巡检、代维；巡检可读完整任务配置，并在用户确认后受控修改；入口在设置 →「账号AI与工具」→「不懂就问我」 |
 | 服务器管理 | `server_console.py`、`host_agent.py` | VPS 文件、命令与 root 交互式终端；含「文件」「命令」「终端」页签 |
 | VPS 文件与命令 | `/api/server/files*`、`/api/server/exec` | 文件浏览/上传/下载/编辑，root 非交互命令 |
 | VPS 终端 | `/api/server/pty`、`/v1/pty` | root 交互式 shell，支持方向键、Tab、Ctrl+C、粘贴、重连；锁定或断线会清理进程；手机端提供 Esc、Tab、Ctrl 组合键、nano 保存/退出、倒 T 形方向键、Home/End、PgUp/PgDn 快捷键栏，按键为 3D 键帽样式（Uiverse good-dingo-46，含渐变侧壁、底部高光与按压回弹）；终端窗口、屏幕、状态栏和键帽都跟随面板 `--panel` / `--acc` 主题变量，xterm 前景、光标和选区随浅色/深色及调色板切换，深色主题键帽固定为深色键面配浅色字；WebSocket 同源校验优先信任 `Sec-Fetch-Site`，兼容 Cloudflare/反代改写 Host |
@@ -66,11 +66,14 @@
 - 指定影片手动观看：账号卡「搜索观看」调用 `GET /api/emby/accounts/{id}/search?q=...`，后端使用 Emby 官方 `GET /Users/{UserId}/Items`，参数 `SearchTerm`、`Recursive=true`、`IncludeItemTypes=Movie,Episode`、`MediaTypes=Video`、`Limit`、`Fields=RunTimeTicks,ProductionYear,Overview,ProviderIds,Path,MediaSources,AlternateMediaSources`。直接搜索未命中单集时，会再用 `IncludeItemTypes=Series` 找剧，并按 `ParentId` 分页展开完整选集；混合搜索的 `Limit` 只限制第一轮结果，不限制单部剧的集数（24 集/页，单剧分页上限 3000 集）；搜索结果按 Emby 元数据聚合：单集按 Emby 的 `SeriesId` 聚合成剧集卡（没有 `SeriesId` 就不聚合，不按剧名猜），前端用 4 列「第N集」网格选择，集号支持三位数；剧集海报从 Emby `Items/{SeriesId}/Images/Primary` 取，状态和总集数取 `Status` / `RecursiveItemCount`，随 `series_meta` 返回；单集行使用 `episode_code` / `episode_title`，避免 `Name` 已包含剧名和 SxxExx 时重复拼接；电影按 `ProviderIds`（`movie_key`）聚合成电影卡；电影和单集的版本都来自 `MediaSources` + `AlternateMediaSources`（非管理员批量接口只返回默认源），每行带画质、大小、码率、编码、容器；画质只取 `MediaStream.Height`，`MediaSource.Name` 只是源名称；STRM 源（Container / Path / Name 可识别）直接过滤，其他没有视频流高度的源显示「未知」。选中版本时 `target_media_source_id` 随队列落库，PlaybackInfo 请求按官方 `MediaSourceId` 指定版本并锁定对应 MediaSource。没有 ProviderIds 时不按片名猜同一部电影。搜索与后续播放统一复用 `build_headers(profile)`。
 - 指定影片执行：任务入队时写入 `emby_jobs.target_item_id` / `target_item_name`，与播放会话使用的 `item_id` / `item_name` 分离；`_run_job` 只在手动任务把 target 传给 `run_keepalive`，后者按 ID 取条目并只播这一部，不参与 quota 自动换片；已达标时也允许手动指定观看。异常自愈只依据实际会话字段，不会误清指定影片记录。
 - 下一次观看来源：`emby_accounts.watch_mode` 取 `latest`、`continue`、`series`，默认 `latest`（原「最新入库」逻辑）；`continue` / `series` 另存 `watch_series_id` / `watch_series_name`。老库由 `_ensure_account_watch_cols()` 在 `init_schema()` 自动补列，老账号迁移为 `latest`，不改变原任务行为。`latest` 仍走 `GET /emby/Items?SortBy=DateCreated`；`continue` 与 `series` 都必须只用 Emby 官方用户库接口：播放历史用 `GET /emby/Users/{UserId}/Items` 的 `Filters=IsResumable` 和 `Filters=IsPlayed`，`SortBy=DatePlayed`、`SortOrder=Descending`，合并后按 `UserData.LastPlayedDate` 倒序；剧集分集用同一接口带 `ParentId={SeriesId}`、`Recursive=true`、`IncludeItemTypes=Episode`、`EnableUserData=true`，24 集/页，单剧上限 3000 集，`ordered_episodes()` 按季/集排序并排除有常规季时的第 0 季特别篇。
-- 续播状态机：`continue` 取最近一条历史，`PlayedPercentage < 70` 且未标记看完时按 `UserData.PlaybackPositionTicks` 续看；达到 70% 或已看完时，若是剧集就往后找未看完的下一集，没有下一集或本身是电影就继续下一条历史；全部历史都不可用才回退 `_pick_item()` 的原随机逻辑。`series` 读完整剧集列表，找 `LastPlayedDate` 最新的一集：未看完从保存位置续播，已看完取下一集，最后一集后回到第一集重新巡演，首轮无记录从第一集开始。指定剧模式只允许 `mark` / `keep`，后端会把 `clean` 强制改为 `keep` 并清掉 `clean_userdata`，`random` 也只在 `mark` / `keep` 中随机；运行中的 `_stop()` 和异常自愈同样不会清指定剧进度。`continue` 仍可选择 `clean`，清理后下一次没有历史会回退随机。
+- 续播状态机：`continue` 取最近一条历史，`PlayedPercentage < 70` 且未标记看完时按 `UserData.PlaybackPositionTicks` 续看；达到 70% 或已看完时，若是剧集就往后找未看完的下一集，没有下一集或本身是电影就继续下一条历史；全部历史都不可用才回退 `_pick_item()` 的原随机逻辑。`series` 读完整剧集列表，找 `LastPlayedDate` 最新的一集：未看完从保存位置续播，已看完取下一集；最后一集已看完时标记 `series_finished` 并返回空计划，不再回到第一集巡演，由 `_finish_finished_series()` 回退 `latest` 并通知。首轮无记录从第一集开始。指定剧模式只允许 `mark` / `keep`，后端会把 `clean` 强制改为 `keep` 并清掉 `clean_userdata`，`random` 也只在 `mark` / `keep` 中随机；运行中的 `_stop()` 和异常自愈同样不会清指定剧进度。`continue` 仍可选择 `clean`，清理后下一次没有历史会回退随机。
 - 观看时长与失败换集：`continue` / `series` 首次按“期望任务时长”设定 `task_target_sec`，单集片长不够时任务会继续下一集补足，不会被单集片长截断；`latest` 仍按单集片长截断，保持原进度条行为。`watch_one()` 会先遍历当前条目的所有 `MediaSources` 逐个尝试；当前集全部版本都失败时，`continue` / `series` 才换下一集，最多连续跳过 2 集。续播使用 Emby 保存的起播位置，新集/第一集从 0 开始，心跳进度仍按 `build_plan()` 推进。
+- 指定剧完结与下一次集数：`emby_accounts` 新增 `watch_next_episode_label`，由 `episode_label()` 生成「第 N 季第 M 集 · 标题」，选剧/换剧时先写「从第一集开始」，保存后前端调用 `POST /api/emby/accounts/{id}/next-episode`，由 `refresh_next_episode_label()` 即时读取分集与 `UserData`、写回真实续看集；每次任务结束再由 `_finish()` 写回下一次预计集数；看完最后一集或切回非 `series` 模式时清空。`series_done_at` / `series_done_name` 记录已完结提醒，`update_account()` 在观看模式或剧集变化时清空。完结时 `run_keepalive()` 返回 `series_finished=True`，`_finish_finished_series()` 只在首次完结时把账号改回 `latest`，并通过 `notify` 发送一次「🎬 观看保号 · 账号名」通知；前端 `maybeShowEmbySeriesDone()` 每次页面加载弹一次，账号卡 `embyWatchText()` 持续显示提醒。
+- 观看总时间范围：全局配置 `settings.key='emby_ka_config'` 新增 `window_enabled`、`window_start`（默认 `01:00`）、`window_end`（默认 `06:00`），`normalize_hhmm()` 校验格式且起止不能相同。`in_watch_window()` 支持跨午夜，`next_window_start()` 计算下一个窗口；`tick()` 在范围外把到期自动账号的 `next_run_at` 推到下个窗口开始，`advance()` 只处理 `kind!='auto'`，因此手动任务和连通测试不受总窗口限制。
+- 预演文案：`runEmbyAccount()` 不再用 `kaLastItem()` 猜上一次片名；未指定影片时 `introItem=''`，`kaNowText()` 连接阶段显示「正在打开资源库」、浏览阶段显示「正在打开剧集」，详情阶段拿到真实条目后才显示「正在查看剧集：…」。
 - 观看任务可选动作：`emby_accounts.weak_net_mode` / `seek_mode` 取 `on`、`random`、`off`，`ending_action` 取 `clean`、`mark`、`keep`、`random`。`next_weak_net` / `next_seek` / `next_ending_action` 保存排期下一次实际会执行的结果，排期列表和保活中心直接展示这组值；任务结束后由 `_finish` 重掷（连通测试 `probe` 不重掷）。`clean_userdata` 只作为旧客户端兼容字段，新代码以 `ending_action` 为准。保活中心启动阶段也会读取任务关闭项，关闭的「模拟弱网」「拉进度条」从启动开始即显示 ×；运行中再按 `live` 的实际命中和结尾动作刷新。保留 10 秒启动预演走步骤，但预演不推进度条；预演结束后提交任务并接续步骤，进度从真实起播后开始计算。保活中心 `progress` 只按 `watched_sec / plan_sec` 计算，准备阶段保持 0；步骤完成度只通过 `kaFlow` 状态展示，不能用步骤数量推百分比。
 - 观看结尾请求：`clean` 用 `POST /Users/{UserId}/Items/{ItemId}/UserData` 重置播放状态、播放次数和续播进度；`mark` 用 Emby 官方 `POST /Users/{UserId}/PlayedItems/{ItemId}`；`keep` 只停止会话，不写 UserData。所有请求复用 `build_headers(profile)` 的 UA、Client、Device、Version、DeviceId，禁止另拼请求头。
-- AI：`ai_assistant.py` 只做两件事：生成任务草稿、根据脱敏日志做排障建议；不直接写库、不发 Telegram、不上传图片。`ai_ops.py` 提供「不懂就问我」（旧称「问问 AI」）的问答/巡检/代维三种工作方式：问答只读快照，巡检只执行只读命令，代维代理本机 opencode；三者都不自动改任务或凭据。
+- AI：`ai_assistant.py` 只做两件事：生成任务草稿、根据脱敏日志做排障建议；不直接写库、不发 Telegram、不上传图片。`ai_ops.py` 提供「不懂就问我」（旧称「问问 AI」）的问答/巡检/代维三种工作方式：问答只读快照，巡检可执行只读命令、读取完整任务配置，并在用户明确确认后受控修改配置，代维代理本机 opencode；除巡检的两阶段确认修改外，不会自动改任务或凭据。
 
 ## 3. 全局执行模型
 
@@ -397,10 +400,10 @@ AI 风格学习的记忆蒸馏默认 1600 Token，截断时用 3 倍预算重试
 设置 →「账号AI与工具」→「不懂就问我」是面向当前账号的运维对话窗口，不是任务编辑器。三种工作方式按“AI 能接触到的证据/执行面”区分，不是付费套餐：
 
 - **问答**：只读取运行快照，不装依赖、不执行命令。服务端自动收集 `/proc` 内存、Swap、磁盘、Docker 挂载、supervisor 状态、更新状态、每个账号的 `tg.session` 元数据、最近任务和脱敏日志，交给当前 AI API 分析。低配 VPS 默认用这个。
-- **巡检**：按需安装 `psutil`（很小），AI 通过受限工具循环执行只读诊断命令，最多 4 步；只允许 `free/df/du/ls/cat/head/tail/grep/journalctl/systemctl status/docker ps/docker logs/docker inspect/ss/ps/vmstat/swapon/sysctl` 等，禁止重启、删除、写文件、安装包和修改配置。每一步命令和输出都会在聊天里展开成证据。
-- **代维**：连接用户 VPS 上已有的 opencode HTTP 服务（默认 `http://127.0.0.1:4096`，Basic Auth），由 opencode 自己读文件、跑命令、排查。面板只做代理，不在本地安装 opencode；地址、用户名、密码、模型和 agent 在「配置」里保存，密码只写不读。
+- **巡检**：按需安装 `psutil`（很小），AI 通过受限工具循环执行只读诊断命令，最多 6 步。shell 仍只允许 `free/df/du/ls/cat/head/tail/grep/journalctl/systemctl status/docker ps/docker logs/docker inspect/ss/ps/vmstat/swapon/sysctl` 等，禁止重启、删除、写文件、安装包。巡检另有一条结构化任务通道：`tasks` 按关键词列任务摘要，`task_get` 读取完整字段（含关键词、命令、回复文本、步骤、触发条件等）；`task_update` 只生成待确认预案，用户明确回复「确认」后 `task_apply` 才写库，且统一走修改前完整快照。每一步工具和结果都会在聊天里展开成证据。
+- **代维**：连接用户 VPS 上已有的 opencode HTTP 服务（默认 `http://127.0.0.1:4096`，Basic Auth），由 opencode 自己读文件、跑命令、排查。面板只做代理，不在本地安装 opencode；地址、用户名、密码、模型和 agent 在「配置」里保存，密码只写不读。代维暂不接收图片。
 
-同一 `chat_id` 内保留最近 40 条消息，问答、巡检、代维都会把此前的 user/assistant 消息注入提示词，追问不会丢失上文。聊天请求在服务端以 `ai_ops_jobs` 后台任务执行：`POST /api/ai/ops/chat/jobs` 立即返回 `job_id`，前端轮询 `GET /api/ai/ops/jobs/{job_id}`；离开浏览器、切后台或锁屏不会中断服务端任务，重新打开面板会从最后一次对话的 `job` 字段恢复轮询；如果任务已经失败，会直接显示失败原因。面板进程重启时，遗留的 `running` 任务会标记为 `error`（「面板重启，后台任务已中断，请重新发送」），不会无限等待。
+同一 `chat_id` 内保留最近 40 条消息，问答、巡检、代维都会把此前的 user/assistant 消息注入提示词，追问不会丢失上文。输入框可发送最多 4 张 PNG/JPG/WebP 截图，单张不超过 6MB；图片存入 `data/ops-images/`，只保留 24 小时，后台每小时清理过期文件，读取对话时也会过滤过期图片。空窗口的快捷示例保持不变，输入框占位文案是「发送消息，寻求AI帮助」。聊天请求在服务端以 `ai_ops_jobs` 后台任务执行：`POST /api/ai/ops/chat/jobs` 立即返回 `job_id`，前端轮询 `GET /api/ai/ops/jobs/{job_id}`；离开浏览器、切后台或锁屏不会中断服务端任务，重新打开面板会从最后一次对话的 `job` 字段恢复轮询；如果任务已经失败，会直接显示失败原因。面板进程重启时，遗留的 `running` 任务会标记为 `error`（「面板重启，后台任务已中断，请重新发送」），不会无限等待。
 
 面板内已写明大致资源占用，回答容量问题时以这里为准：问答复用面板进程，额外内存约 0；巡检 psutil 额外内存 <10MB、磁盘约 2–5MB；代维的面板侧约 0，但 opencode 是独立进程，实测常驻约 500MB 内存、安装包约 205MB，数据目录起步几十 MB，长期使用可达 GB 级（实测 2.3GB），建议至少预留 2GB 内存和 2GB 磁盘。日志轮转上限约 60MB（runtime 30MB + diagnostic 32MB），会话快照按账号数 × session 大小 × 最多 8 份另计。
 
@@ -416,13 +419,15 @@ AI 风格学习的记忆蒸馏默认 1600 Token，截断时用 3 倍预算重试
 
 - `GET /api/ai/ops`：工作方式、巡检依赖状态、代维配置（密码只回 `password_present`，`pro.ready` 为最近一次连接测试结果）、最近对话。
 - `GET /api/ai/ops/summary`：只返回当前 `mode`（`base/plus/pro`）和巡检/代维就绪标记，供设置首页摘要使用，不加载对话和示例。
-- `POST /api/ai/ops/chat/jobs`：`{chat_id?, message, mode}`，立即返回 `job_id`、`chat_id`，后台执行同一套问答/巡检/代维流程。
+- `POST /api/ai/ops/chat/jobs`：`{chat_id?, message, mode, images?}`，`images` 是最多 4 个已上传图片 id；立即返回 `job_id`、`chat_id`，后台执行同一套问答/巡检/代维流程。
 - `GET /api/ai/ops/jobs/{job_id}`：返回 `job.status`（`running/done/error`）、`answer`、`error` 和 `steps`；任务不属于当前账号时 404。
 - `POST /api/ai/ops/chat`：同步兼容接口，参数同上，返回 `answer`、`chat_id`、`steps` 和本次快照摘要；前端正常路径已改用后台任务。
+- `POST /api/ai/ops/images`：`{data: dataURL, chat_id?}` 保存一张截图，返回 `id/url/expires_in`；只接受 PNG/JPG/WebP，单张不超过 6MB。
+- `GET /api/ai/ops/images/{id}`：当前账号读回未过期截图；不属于当前账号或已过期返回 404。
 - `POST /api/ai/ops/config`：保存默认工作方式和代维配置；空密码表示沿用。
 - `POST /api/ai/ops/deps/install`：后台安装巡检依赖，状态写入 `data/ops-deps.json`。
 - `POST /api/ai/ops/pro/test`：测试 opencode 连接（不创建会话）。
-- 对话落库在根 `config.db` 的 `ai_ops_chats`，按账号隔离，默认保留最近 40 条消息；后台任务落库在同库的 `ai_ops_jobs`，按账号校验归属；不写入任务日志。
+- 对话落库在根 `config.db` 的 `ai_ops_chats`，按账号隔离，默认保留最近 40 条消息；后台任务落库在同库的 `ai_ops_jobs`，按账号校验归属；图片元数据在同库 `ai_ops_images`，待确认修改在同库 `ai_ops_pending`；不写入任务日志。
 - `GET /api/diagnostics/tail?lines=200`：最近运行日志 + 结构化事件 + session 元数据。
 - `GET /api/diagnostics/export`：下载诊断 zip，包含 `system.json`、`docker.json`、`runtime.log`、`diagnostic.jsonl`、`sessions.json`、`update-state.json`、`docker-repair.json`；不包含 session 文件本体、数据库、API Key、面板密码或手机号。
 
@@ -461,8 +466,9 @@ AI 助手卡片现在有六个标签：生成任务、AI 试跑、全局体检�
 - `POST /api/ai/bulk-preview` 只生成变更计划，不写库；`POST /api/ai/bulk-apply` 必须带 `confirm=true`，否则 400。
 - 字段白名单直接复用 `TYPE_SUGGESTIONS` 和 `valid_suggestion()`；只允许改任务级配置字段和 `name`。绝对不碰 `type`、`target`、`enabled`、`groups`、`custom_steps`、`custom_trigger`、`ai_flock_prompt` 和任何凭据。
 - 应用前必须用 `_valid_auto` 重新校验；运行中的任务跳过，返回 409 类错误。
-- **严格规定：任何 AI 写任务配置都必须先保存该任务修改前的完整快照**。统一走 `_ai_update_task_with_snapshot()`：先校验，再在同一事务里写 `ai_config_snapshots` 和 `automations`；快照写入失败、更新失败或提交失败都整体回滚，绝不允许“改了但没快照”。
-- 每个任务只保留最近一次 AI 修改前的快照；任务卡在有快照时显示「回退 AI」按钮，调 `POST /api/autos/{aid}/rollback` 恢复完整旧配置。批量应用还额外提供会话内 `undo_token`，可整批撤销。
+- **严格规定：任何任务配置修改前都必须保存该任务修改前的完整快照**。AI 修改统一走 `_ai_update_task_with_snapshot()`：先校验，再在同一事务里写 `ai_config_snapshots` 和 `automations`；快照写入失败、更新失败或提交失败都整体回滚。常规编辑、图标、启停、删除、健康中心停用、批量修改/删除、覆盖导入替换，以及删除 AI API 后对任务字段的级联清理，也都先写快照。
+- 每个任务只保留最近一次修改前的快照；任务卡在有快照时显示「上次修改前快照」和「回退上次修改」按钮，调 `POST /api/autos/{aid}/rollback` 恢复完整旧配置。已删除任务的快照仍保留，调用同一接口可把任务连同原 id 恢复。批量应用还额外提供会话内 `undo_token`，可整批撤销。
+- 运行状态字段（`last_status/next_run_at/retry_count/last_attempt` 等）属于执行状态而非用户配置，不写配置快照。独立凭据 `link_cred_*` 属于任务配置，写入同一账号库的 `before_json._link_credential`，回退任务时一并恢复；快照只在本机账号库内保存，不通过接口返回前端，也不随任务模板导出。
 - 前端默认不勾「生成后直接执行」；用户必须自己点「应用变更」或主动勾选直接执行。AI 不会在后台自动改配置。
 
 ### 9.3 升级 / 事故管家

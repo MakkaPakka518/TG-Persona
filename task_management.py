@@ -238,7 +238,7 @@ def _fingerprint(data):
 
 def build_task_router(get_db, auto_model, validate_auto, auto_values, auto_columns,
                       invalidate_cache, reset_schedule, running_ids, account_info=None,
-                      reconcile_groups=None) -> APIRouter:
+                      reconcile_groups=None, save_snapshot=None) -> APIRouter:
     router = APIRouter()
 
     def columns():
@@ -324,6 +324,7 @@ def build_task_router(get_db, auto_model, validate_auto, auto_values, auto_colum
                 _bad("enable/disable/delete 不接受 patch")
             patch = {}
         updated, skipped, candidates = [], list(skipped_by_type), []
+        full_by_id = {row["id"]: row for row in rows}
         for row in rows:
             if body.action == "enable" and row["type"] == "custom":
                 try:
@@ -355,6 +356,9 @@ def build_task_router(get_db, auto_model, validate_auto, auto_values, auto_colum
                 with _transaction(db):
                     unlocked(body.ids)
                     for aid, changes in candidates:
+                        if callable(save_snapshot):
+                            save_snapshot(aid, dict(full_by_id.get(aid) or {}),
+                                          "批量删除" if body.action == "delete" else "批量修改")
                         if body.action == "delete":
                             db.execute("DELETE FROM automations WHERE id=?", (aid,))
                             db.execute("DELETE FROM settings WHERE key=?", ("link_cred_" + str(aid),))
@@ -513,6 +517,9 @@ def build_task_router(get_db, auto_model, validate_auto, auto_values, auto_colum
                 with _transaction(db):
                     if body.mode == "replace":
                         unlocked(set(running_ids()) | {r["id"] for r in old})
+                        if callable(save_snapshot):
+                            for old_row in old:
+                                save_snapshot(old_row["id"], dict(old_row), "导入替换")
                         db.execute("DELETE FROM automations")
                         db.execute("DELETE FROM registration_events")
                         db.execute("DELETE FROM ai_flock_sessions")

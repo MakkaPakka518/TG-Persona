@@ -164,6 +164,87 @@ class OpsServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(saved["job"]["status"], "error")
         self.assertEqual(saved["messages"][0]["content"], "会失败的问题")
 
+    def test_parse_tool_supports_nested_fields(self):
+        tool = ai_ops.OpsService._parse_tool(
+            '准备修改：{"tool":"task_update","id":7,"fields":{"keywords":"a,b","enabled":1}}')
+        self.assertEqual(tool["tool"], "task_update")
+        self.assertEqual(tool["fields"]["keywords"], "a,b")
+
+    async def test_plus_task_update_waits_for_confirmation(self):
+        calls = []
+
+        def tools(action, payload):
+            calls.append((action, payload))
+            if action == "preview":
+                return {"ok": True, "task_id": 7, "name": "测试任务",
+                        "changed": ["keywords"], "diff": [{"field": "keywords", "before": "a", "after": "a,b"}]}
+            if action == "apply":
+                return {"ok": True, "task_id": 7, "changed": ["keywords"], "snapshot_saved": True}
+            raise AssertionError(action)
+
+        self.service.task_tools = tools
+        replies = iter([
+            '{"tool":"task_update","id":7,"fields":{"keywords":"a,b"},"why":"用户明确要求"}',
+            '{"tool":"answer","text":"已生成修改预案，请确认"}',
+        ])
+
+        async def fake(prompt):
+            return next(replies)
+
+        self.service.call_ai = fake
+        first = await self.service.chat("acct", "", "把关键词改成 a,b", "plus")
+        self.assertIn("请确认", first["answer"])
+        pending = self.service.db.execute(
+            "SELECT * FROM ai_ops_pending WHERE chat_id=?", (first["chat_id"],)).fetchone()
+        self.assertIsNotNone(pending)
+        self.assertEqual([item[0] for item in calls], ["preview"])
+
+        token = pending["token"]
+        replies = iter([
+            '{"tool":"task_apply","token":"%s"}' % token,
+            '{"tool":"answer","text":"已修改，快照已保存"}',
+        ])
+
+        seen_prompts = []
+
+        async def fake2(prompt):
+            seen_prompts.append(prompt)
+            return next(replies)
+
+        self.service.call_ai = fake2
+        second = await self.service.chat("acct", first["chat_id"], "确认", "plus")
+        self.assertIn("快照已保存", second["answer"])
+        self.assertEqual([item[0] for item in calls], ["preview", "apply"])
+        self.assertIn(token, seen_prompts[0])
+        self.assertIsNone(self.service.db.execute(
+            "SELECT * FROM ai_ops_pending WHERE chat_id=?", (first["chat_id"],)).fetchone())
+
+    async def test_image_upload_is_used_and_expires(self):
+        png = ("data:image/png;base64,"
+               "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=")
+        saved = self.service.save_image(png, "acct")
+        self.assertTrue(self.service.image_path(saved["id"]))
+        seen = {}
+
+        async def fake(content):
+            seen["content"] = content
+            return "看到截图了"
+
+        self.service.call_ai = fake
+        result = await self.service.chat("acct", "", "", "base", images=[saved["id"]])
+        self.assertEqual(result["answer"], "看到截图了")
+        self.assertIsInstance(seen["content"], list)
+        self.assertEqual(seen["content"][1]["type"], "image_url")
+        chat = self.service.get_chat(result["chat_id"], "acct")
+        self.assertEqual(chat["messages"][0]["images"], [saved["id"]])
+        self.service.db.execute("UPDATE ai_ops_images SET created_at=? WHERE id=?",
+                                (0, saved["id"]))
+        self.service.db.commit()
+        self.service._cleanup_images(force=True)
+        self.assertFalse(self.service.image_path(saved["id"]))
+        chat = self.service.get_chat(result["chat_id"], "acct")
+        self.assertNotIn("images", chat["messages"][0])
+
     async def test_plus_runs_one_readonly_tool_then_answers(self):
         replies = iter([
             '{"tool":"shell","command":"free -m","why":"看内存"}',
