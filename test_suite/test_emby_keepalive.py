@@ -97,6 +97,9 @@ class FakeEmby:
             return httpx.Response(404, json={"path": path})
         if path == "/emby/Items":
             return httpx.Response(200, json={"Items": self.items})
+        if "/Images/Primary" in path:
+            return httpx.Response(200, content=b"\xff\xd8\xff\xe0fake",
+                                  headers={"Content-Type": "image/jpeg"})
         if path.endswith("/PlaybackInfo"):
             return httpx.Response(200, json={
                 "PlaySessionId": self.play_session,
@@ -503,6 +506,8 @@ class SearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data["items"][0]["display_name"], "示例长剧 S01E01 · 第一集")
         self.assertTrue(any("ParentId=s1" in q for _, p, q in self.fake.requests
                             if p == "/emby/Users/u1/Items"))
+        self.assertEqual(data["series_meta"]["s1"]["episode_count"], 1)
+        self.assertTrue(data["series_meta"]["s1"]["poster"].startswith("data:image/jpeg;base64,"))
 
     async def test_movie_versions_come_from_media_sources(self):
         self.fake = FakeEmby(search_items=[{

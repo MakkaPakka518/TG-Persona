@@ -2129,7 +2129,7 @@ async function test(name,fn){
     assert(html.includes("else if(action==='search')openEmbySearch(id);"));
     assert(html.includes('function openEmbySearch(id)')&&html.includes('function closeEmbySearch()'));
     assert(html.includes('function searchEmbyItems()')&&html.includes('function playEmbySearchItem(btn)'));
-    assert(html.includes("'/search?q='+encodeURIComponent(q)+'&limit=20'"));
+    assert(html.includes("'/search?q='+encodeURIComponent(q)+'&limit=100'"));
     assert(html.includes('function runEmbyAccount(id,probe,btn,target)'));
     assert(html.includes("item_id:target&&target.item_id?target.item_id:''"));
     assert(js.includes('async def search_items(')&&js.includes('SearchTerm'));
@@ -2152,12 +2152,15 @@ async function test(name,fn){
     assert.strictEqual(groups[0].items.length,2);
     assert.strictEqual(groups[1].type,'movie');
     assert.strictEqual(groups[1].versions.length,2,'同一 ProviderId 的不同电影条目应合成多个版本');
-    const rendered=vm.runInContext('embySearchGroupHtml(embySearchGroups([{id:"e1",type:"Episode",series:"斗破苍穹",series_id:"s1",episode_code:"S02E01",episode_title:"第 1 集",name:"斗破苍穹 S02E01"}])[0])',ctx);
-    assert(rendered.includes('class="search-eps"')&&rendered.includes('search-ep-code')&&rendered.includes('S02E01'));
+    const rendered=vm.runInContext('embySearchGroupHtml(embySearchGroups([{id:"e1",type:"Episode",series:"斗破苍穹",series_id:"s1",episode_code:"S02E01",episode_title:"第 1 集",name:"斗破苍穹 S02E01"}])[0],{s1:{poster:"data:image/jpeg;base64,x",status_label:"已完结",episode_count:26}})',ctx);
+    assert(rendered.includes('class="search-ep-grid"')&&rendered.includes('search-series-poster')&&rendered.includes('第1集'));
+    assert(rendered.includes('已完结')&&rendered.includes('共 26 集')&&rendered.includes('data:image/jpeg;base64,x'),'剧集卡要展示海报和集数');
     assert(!rendered.includes('斗破苍穹 S02E01 · 斗破苍穹 S02E01'),'合集行不能重复剧名');
     const cleaned=vm.runInContext('embySearchGroupHtml(embySearchGroups([{id:"e3",type:"Episode",series:"斗破苍穹",series_id:"s1",episode_code:"S02E03",episode_title:"斗破苍穹 S02E03",name:"斗破苍穹 S02E03",episode:3}])[0])',ctx);
-    assert(cleaned.includes('第 3 集'),'单集标题只剩剧名和集号时要显示第 N 集');
+    assert(cleaned.includes('第3集'),'单集标题只剩剧名和集号时要显示第 N 集');
     assert(!cleaned.includes('>斗破苍穹 S02E03<'),'单集标题不能重复剧名和集号');
+    const hundred=vm.runInContext('embySearchGroupHtml(embySearchGroups([{id:"e100",type:"Episode",series:"长剧",series_id:"s1",episode_code:"S01E100",episode_title:"第 100 集",name:"长剧 S01E100",episode:100}])[0])',ctx);
+    assert(hundred.includes('第100集'),'三位数集号要完整显示');
     const episodeMulti=vm.runInContext('embySearchGroupHtml(embySearchGroups([{id:"e1",type:"Episode",series:"斗破苍穹",series_id:"s1",episode_code:"S02E01",episode_title:"第 1 集",name:"斗破苍穹 S02E01",versions:[{item_id:"e1",media_source_id:"ems4k",quality:"4K HDR",size:3*1024*1024*1024,bitrate:20000000,codec:"hevc",container:"mkv"},{item_id:"e1",media_source_id:"ems1080",quality:"1080p",size:900*1024*1024,bitrate:4000000,codec:"h264",container:"mp4"}]}])[0])',ctx);
     assert(episodeMulti.includes('2 个版本'),'单集多版本要标出版本数');
     assert(episodeMulti.includes('4K HDR')&&episodeMulti.includes('3.0 GB')&&episodeMulti.includes('20 Mbps'),'单集版本也要显示画质、体积和码率');

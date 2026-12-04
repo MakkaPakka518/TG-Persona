@@ -3,14 +3,14 @@
 ## 2.8.23 · 2026-12-04
 
 ### 新增
-- 观看保号账号卡新增「搜索观看」，通过 Emby 媒体库搜索指定电影或单集，剧名命中 Series 时自动展开其前几集；选中后立即启动一次手动观看。
+- 观看保号账号卡新增「搜索观看」，通过 Emby 媒体库搜索指定电影或单集，剧名命中 Series 时自动展开选集网格；选中后立即启动一次手动观看。
 - 搜索使用 Emby 官方 `GET /Users/{UserId}/Items`，带 `SearchTerm`、`Recursive=true`、`IncludeItemTypes=Movie,Episode` 和 `MediaTypes=Video`；只返回可播放的电影 / 单集，并复用任务已保存的 UA、Client、Device、Version、DeviceId。
 - 指定影片随队列落库到独立的 `target_item_id` / `target_item_name`，不会混入播放会话的 `item_id`；任务异常自愈不会误清指定影片的观看记录。
 
 ### 优化
 - 指定影片只执行一部，不参与 quota 的自动换片；即使周期目标已达标，手动指定仍可单独观看。
 - 队列卡显示手动任务指定的片名；保活中心启动预演直接显示指定影片。
-- 搜索结果按 Emby 元数据聚合：同一剧按 `SeriesId` 收进剧集卡，同一电影按 `ProviderIds` 收进电影卡；电影和单集都按 `MediaSources` / `AlternateMediaSources` 展开版本，逐行展示画质、文件大小、码率、编码和容器，可直接选版本观看；画质只取 `MediaStream.Height`，STRM 等没有视频流高度的源显示「未知」，不再把 `MediaSource.Name` 当画质。指定版本播放时按官方 `PlaybackInfoRequest.MediaSourceId` 请求。修正单集名本身已含剧名和 SxxExx 时的重复显示。
+- 搜索结果按 Emby 元数据聚合：同一剧按 `SeriesId` 收进剧集卡，同一电影按 `ProviderIds` 收进电影卡；电影和单集都按 `MediaSources` / `AlternateMediaSources` 展开版本，逐行展示画质、文件大小、码率、编码和容器，可直接选版本观看；画质只取 `MediaStream.Height`，STRM 等没有视频流高度的源显示「未知」，不再把 `MediaSource.Name` 当画质。指定版本播放时按官方 `PlaybackInfoRequest.MediaSourceId` 请求。剧集卡改为 Emby 剧集海报 + 4 列集数网格，单集按钮只显示「第N集」，可容纳三位数集号；搜索一次最多取 120 条，够展示 100 集。修正单集名本身已含剧名和 SxxExx 时的重复显示。
 
 ### 测试
 - 新增搜索参数与 UA 一致性、指定影片执行与 `_run_job` 目标传入、周期已达标仍可指定观看、队列指定项持久化回归；保活后端 56 项、前端 364 项通过。

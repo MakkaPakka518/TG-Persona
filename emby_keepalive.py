@@ -12,6 +12,7 @@
 本模块只做“观看”，不做反代、不做下载，也不改写别人的请求头。
 """
 import asyncio
+import base64
 import json
 import logging
 import random
@@ -1787,7 +1788,7 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
         raise ValueError("搜索关键词最多 80 个字符")
     if httpx is None:
         raise ValueError("缺少 httpx 依赖")
-    limit = max(1, min(30, _as_int(limit, 20)))
+    limit = max(1, min(120, _as_int(limit, 20)))
     profile = profile_of(account)
     base = str(account.get("base_url") or "").rstrip("/")
     if not base:
@@ -2054,7 +2055,69 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
                         if item and item["id"] not in seen_ids:
                             items.append(item)
                             seen_ids.add(item["id"])
-        return {"items": items, "total": len(items), "query": query}
+
+        async def series_meta(series_id: str, count: int) -> dict:
+            """按 SeriesId 取剧集海报与状态；图片仍由 Emby 的 Images/Primary 提供。"""
+            data = {}
+            paths = []
+            if user_id:
+                paths.append("/emby/Users/%s/Items/%s" % (
+                    quote(user_id, safe=""), quote(series_id, safe="")))
+            paths.append("/emby/Items/%s" % quote(series_id, safe=""))
+            for path in paths:
+                try:
+                    r = await _json_call(client, "GET", _with_key(base + path, token), headers)
+                    if r.get("status") == 200 and isinstance(r.get("data"), dict):
+                        data = r["data"]
+                        break
+                except Exception:
+                    continue
+            image_tag = ""
+            tags = data.get("ImageTags") if isinstance(data.get("ImageTags"), dict) else {}
+            image_tag = str(tags.get("Primary") or data.get("PrimaryImageTag") or "").strip()
+            poster = ""
+            if data:
+                image_url = base + "/emby/Items/%s/Images/Primary?maxHeight=240" % quote(
+                    series_id, safe="")
+                if image_tag:
+                    image_url += "&tag=" + quote(image_tag, safe="")
+                try:
+                    response = await client.get(_with_key(image_url, token), headers=headers)
+                    if response.status_code == 200 and response.content:
+                        mime = (response.headers.get("content-type") or "image/jpeg").split(";")[0]
+                        poster = "data:%s;base64,%s" % (
+                            mime, base64.b64encode(response.content).decode("ascii"))
+                except Exception:
+                    poster = ""
+            status = str(data.get("Status") or "").strip()
+            status_label = "已完结" if status.lower() == "ended" else (
+                "连载中" if status else "")
+            episode_count = _as_int(data.get("RecursiveItemCount")) or _as_int(
+                data.get("ChildCount")) or count
+            return {
+                "id": series_id,
+                "name": str(data.get("Name") or "").strip()[:160],
+                "overview": str(data.get("Overview") or "").strip()[:240],
+                "status": status,
+                "status_label": status_label,
+                "episode_count": max(count, episode_count),
+                "poster": poster,
+            }
+
+        counts = {}
+        order = []
+        for item in items:
+            sid = str(item.get("series_id") or "").strip()
+            if not sid:
+                continue
+            if sid not in counts:
+                order.append(sid)
+                counts[sid] = 0
+            counts[sid] += 1
+        meta = {}
+        for sid in order:
+            meta[sid] = await series_meta(sid, counts[sid])
+        return {"items": items, "total": len(items), "query": query, "series_meta": meta}
 
 
 async def _get_item(client, base: str, headers: dict, token: str,
