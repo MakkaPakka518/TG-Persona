@@ -539,8 +539,9 @@ class SearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data["items"][0]["id"], "e1")
         self.assertEqual(data["items"][-1]["id"], "e620")
         self.assertEqual(data["series_meta"]["s1"]["episode_count"], 620)
-        self.assertTrue(any("StartIndex=500" in q for _, p, q in self.fake.requests
-                            if p == "/emby/Users/u1/Items"))
+        series_queries = [q for _, p, q in self.fake.requests if p == "/emby/Users/u1/Items"]
+        self.assertTrue(any("Limit=24" in q for q in series_queries))
+        self.assertTrue(any("StartIndex=24" in q for q in series_queries))
 
     async def test_movie_versions_come_from_media_sources(self):
         self.fake = FakeEmby(search_items=[{

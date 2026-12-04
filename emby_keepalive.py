@@ -2066,7 +2066,7 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
 
         async def fetch_series_episodes(series_id: str, series_name: str) -> list:
             """分页取完整剧集；limit 是混合搜索结果上限，不是单部剧的集数上限。"""
-            page_size = 500
+            page_size = 24
             max_episodes = 3000
             collected = []
             local_seen = set()
