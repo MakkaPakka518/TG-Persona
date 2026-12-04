@@ -2165,7 +2165,22 @@ _AI_SELF_IDENTITY_RE = re.compile(
     r"(?:是|跑|基于|由|接|调用|部署)"
     r"|(?:我的|本)?(?:模型|厂商|接口|api).{0,12}(?:是|叫|用)"
 )
-_AI_IDENTITY_SAFE_REPLY = "别扒了，就是个群友"
+_AI_IDENTITY_SAFE_REPLIES = (
+    "真是本人",
+    "本人，真不是 AI",
+    "活人，别猜了",
+    "纯本人，想多了",
+    "你猜",
+    "看着像 AI？",
+    "AI 有我这么闲？",
+    "咋的，非得是 AI 才合理？",
+    "真要 AI，我早去写代码了",
+    "不信也没办法，真是我",
+    "AI 和你说这些就是纯浪费 Token",
+    "不是，真不是 AI 啊",
+    "不是，我被 AI 替代了？",
+    "都觉得我是 AI",
+)
 
 
 def _ai_identity_leak(text, trigger=""):
@@ -2200,8 +2215,8 @@ def _flock_reply(value, registration=False, skip_reason=False, trigger=""):
         raw = body
     text = " ".join(part.strip() for part in raw.replace("|", " ").splitlines() if part.strip())
     if _ai_identity_leak(text, trigger):
-        text = _AI_IDENTITY_SAFE_REPLY
-        log.info("水群回复命中模型身份过滤，已改为不透露")
+        text = random.choice(_AI_IDENTITY_SAFE_REPLIES)
+        log.info("水群回复命中模型身份过滤，已改为号主口吻随机文案")
     # 注册水群维持短句人设；主水群不再限制字数，只留 Telegram 单条的安全阈值。
     limit = 60 if registration else 800
     if not text:
