@@ -9287,6 +9287,7 @@ async function searchEmbyItems(){
   if(state)state.textContent='正在搜索媒体库…';
   if(box)box.innerHTML='';
   try{
+    // limit 只限制首轮混合搜索；命中剧集后后端会按 SeriesId 分页补齐整部剧。
     const d=await api('/api/emby/accounts/'+encodeURIComponent(id)+'/search?q='+encodeURIComponent(q)+'&limit=100');
     if(seq!==embySearchSeq)return;
     const items=Array.isArray(d.items)?d.items:[];

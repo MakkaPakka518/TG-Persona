@@ -88,7 +88,13 @@ class FakeEmby:
             parent = request.url.params.get("ParentId") or ""
             found = [x for x in self.series_items
                      if str(x.get("SeriesId") or "") == parent]
-            return httpx.Response(200, json={"Items": found, "TotalRecordCount": len(found)})
+            try:
+                start = max(0, int(request.url.params.get("StartIndex") or 0))
+                limit = max(1, int(request.url.params.get("Limit") or len(found) or 1))
+            except (TypeError, ValueError):
+                start, limit = 0, len(found) or 1
+            return httpx.Response(200, json={"Items": found[start:start + limit],
+                                             "TotalRecordCount": len(found)})
         if path.count("/") == 5 and path.startswith("/emby/Users/u1/Items/"):
             item_id = path.rsplit("/", 1)[-1]
             for item in list(self.items) + list(self.search_items) + list(self.series_items):
@@ -515,6 +521,26 @@ class SearchTests(unittest.IsolatedAsyncioTestCase):
                             if p == "/emby/Users/u1/Items"))
         self.assertEqual(data["series_meta"]["s1"]["episode_count"], 1)
         self.assertTrue(data["series_meta"]["s1"]["poster"].startswith("data:image/jpeg;base64,"))
+
+    async def test_series_episodes_are_not_truncated_to_search_limit(self):
+        episodes = [{
+            "Id": "e%d" % n, "Name": "第%d集" % n, "Type": "Episode",
+            "SeriesId": "s1", "SeriesName": "示例长剧",
+            "ParentIndexNumber": 1, "IndexNumber": n,
+            "RunTimeTicks": 24 * 60 * 10000000, "ProductionYear": 2025,
+            "UserData": {"Played": False},
+        } for n in range(1, 621)]
+        self.fake = FakeEmby(search_items=[], series_items=[
+            {"Id": "s1", "Name": "示例长剧", "Type": "Series"}] + episodes)
+        account = account_row(self.db)
+        with patch.object(ka.httpx, "AsyncClient", self.fake.factory):
+            data = await ka.search_items(self.db, account, "示例长剧", limit=100)
+        self.assertEqual(len(data["items"]), 620)
+        self.assertEqual(data["items"][0]["id"], "e1")
+        self.assertEqual(data["items"][-1]["id"], "e620")
+        self.assertEqual(data["series_meta"]["s1"]["episode_count"], 620)
+        self.assertTrue(any("StartIndex=500" in q for _, p, q in self.fake.requests
+                            if p == "/emby/Users/u1/Items"))
 
     async def test_movie_versions_come_from_media_sources(self):
         self.fake = FakeEmby(search_items=[{

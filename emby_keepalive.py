@@ -2027,8 +2027,20 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
         items = [x for x in (normalize(raw) for raw in raw_items(r["data"])) if x]
         seen_ids = {x["id"] for x in items}
 
+        # 搜到剧集时，limit 只限制第一轮混合搜索，不限制整部剧的集数。
+        # 否则一部 200 集的剧会被截成前 100 集，面板还会误显示“共 100 集”。
+        series_targets = {}
+
+        def add_series_target(series_id, series_name):
+            sid = str(series_id or "").strip()
+            if sid and sid not in series_targets:
+                series_targets[sid] = str(series_name or "").strip()
+
+        for item in items:
+            add_series_target(item.get("series_id"), item.get("series"))
+
         # Emby 的 SearchTerm 对剧集通常先命中 Series，而不是逐集命中；
-        # 因此剧名搜不到单集时，再按 Series 找剧，并展开其前几集。
+        # 第一轮没有取全时，再按 Series 找剧，候选只取少量，避免把无关剧全部展开。
         if len(items) < limit:
             series_params = {
                 "SearchTerm": query,
@@ -2046,38 +2058,64 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
                 sr = {"status": 0, "data": {}}
             if sr.get("status") == 200:
                 for series in raw_items(sr.get("data")):
-                    if len(items) >= limit:
-                        break
                     if not isinstance(series, dict) or str(series.get("Type") or "") != "Series":
                         continue
-                    series_id = str(series.get("Id") or "").strip()
-                    series_name = str(series.get("Name") or "").strip()
-                    if not series_id:
-                        continue
-                    episode_params = {
-                        "ParentId": series_id,
-                        "Recursive": "true",
-                        "IncludeItemTypes": "Episode",
-                        "MediaTypes": "Video",
-                        "Limit": str(max(1, limit - len(items))),
-                        "Fields": "RunTimeTicks,ProductionYear,Overview,PrimaryImageAspectRatio,ProviderIds,Path,MediaSources,AlternateMediaSources",
-                        "SortBy": "ParentIndexNumber,IndexNumber",
-                        "SortOrder": "Ascending,Ascending",
-                        "EnableUserData": "true",
-                    }
-                    try:
-                        er = await fetch(episode_params, token)
-                    except ValueError:
-                        continue
-                    if er.get("status") != 200:
-                        continue
-                    for raw in raw_items(er.get("data")):
-                        if len(items) >= limit:
-                            break
-                        item = normalize(raw, series_name, series_id) if isinstance(raw, dict) else None
-                        if item and item["id"] not in seen_ids:
-                            items.append(item)
-                            seen_ids.add(item["id"])
+                    add_series_target(series.get("Id"), series.get("Name"))
+                    if len(series_targets) >= 3:
+                        break
+
+        async def fetch_series_episodes(series_id: str, series_name: str) -> list:
+            """分页取完整剧集；limit 是混合搜索结果上限，不是单部剧的集数上限。"""
+            page_size = 500
+            max_episodes = 3000
+            collected = []
+            local_seen = set()
+            start = 0
+            while start < max_episodes:
+                want = min(page_size, max_episodes - start)
+                episode_params = {
+                    "ParentId": series_id,
+                    "Recursive": "true",
+                    "IncludeItemTypes": "Episode",
+                    "MediaTypes": "Video",
+                    "Limit": str(want),
+                    "StartIndex": str(start),
+                    "Fields": "RunTimeTicks,ProductionYear,Overview,PrimaryImageAspectRatio,ProviderIds,Path,MediaSources,AlternateMediaSources",
+                    "SortBy": "ParentIndexNumber,IndexNumber",
+                    "SortOrder": "Ascending,Ascending",
+                    "EnableUserData": "true",
+                }
+                try:
+                    er = await fetch(episode_params, token)
+                except ValueError:
+                    break
+                if er.get("status") != 200:
+                    break
+                rows = [raw for raw in raw_items(er.get("data")) if isinstance(raw, dict)]
+                if not rows:
+                    break
+                added = 0
+                for raw in rows:
+                    item = normalize(raw, series_name, series_id)
+                    if item and item["id"] not in local_seen:
+                        local_seen.add(item["id"])
+                        collected.append(item)
+                        added += 1
+                if not added:
+                    break
+                total = _as_int((er.get("data") or {}).get("TotalRecordCount"))
+                start += len(rows)
+                if total and start >= total:
+                    break
+                if not total and len(rows) < want:
+                    break
+            return collected
+
+        for series_id, series_name in list(series_targets.items())[:3]:
+            for item in await fetch_series_episodes(series_id, series_name):
+                if item["id"] not in seen_ids:
+                    items.append(item)
+                    seen_ids.add(item["id"])
 
         async def series_meta(series_id: str, count: int) -> dict:
             """按 SeriesId 取剧集海报与状态；图片仍由 Emby 的 Images/Primary 提供。"""
