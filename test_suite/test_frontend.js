@@ -2206,7 +2206,8 @@ async function test(name,fn){
     assert(js.includes("a.enabled&&a.next_run_at?'下次观看 "),'账号卡折叠头要保留状态与下次观看');
     assert(html.includes('id="kaSearch"')&&js.includes('function renderKaLists()'),'保活中心要有搜索并复用本地数据过滤');
     assert(js.includes('data-ka-sched-toggle')&&js.includes('data-ka-queue-toggle'),'保活中心排期和队列都要可折叠');
-    assert(html.includes('.logo-copy small{display:block!important;margin-top:4px;color:var(--dim);font-size:9px;font-weight:550;letter-spacing:.055em;white-space:nowrap;padding-left:2.4px}'),'副标题要和 wordmark 的 T 左缘对齐');
+    assert(html.includes('.logo-copy small{display:block!important;margin-top:4px;color:var(--dim);font-size:9px;font-weight:550;letter-spacing:.055em;white-space:nowrap;padding-left:5px}'),'副标题要和 wordmark 的 T 左缘对齐');
+    assert(html.includes('@media(max-width:340px){.logo-copy small{font-size:8px;letter-spacing:0;padding-left:3.6px}'),'窄屏按缩放后的字标调整副标题缩进');
   });
   await test('任务表单两列字段用栅格等宽且 URL 输入框走统一控件样式',async()=>{
     const html=fs.readFileSync('web/index.html','utf8');
