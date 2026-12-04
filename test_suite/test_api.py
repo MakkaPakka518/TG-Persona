@@ -64,6 +64,7 @@ def probe():
             resp = client.get('/static/vendor/' + asset)
             check(resp.status_code == 200 and len(resp.content) > 100, '终端静态资源可访问: ' + asset)
         check(client.get('/api/settings').status_code == 401, '未登录API必须拒绝')
+        check(client.post('/api/notify/test', json={'channel': 'bark'}).status_code == 401, '未登录不能测试通知')
         check(client.get('/api/jobs/not-a-job').status_code == 401, '未登录不能查询后台任务')
         check(client.get('/api/server/agent/install/status').status_code == 401, '未登录不能查询安装任务')
         captcha = client.get('/api/panel/captcha').json()
@@ -84,6 +85,12 @@ def probe():
         check('ab12' not in (response.text or ''), '登录响应不回显验证码')
         check('secure' not in response.headers['set-cookie'].lower(), '不可信XFP不能伪造HTTPS')
         check(client.get('/api/settings').status_code == 200, '有效会话可访问API')
+        check(client.post('/api/notify/test', json={'channel': 'bad'}).status_code == 400,
+              '通知测试拒绝未知通道')
+        check(client.post('/api/notify/test', json={'channel': 'bark'}).status_code == 400,
+              '未配置 Bark 时测试按钮要明确报错')
+        check(client.post('/api/notify/test', json={'channel': 'tg'}).status_code == 400,
+              '未配置 TG 时测试按钮要明确报错')
         check(client.get('/api/server/agent/install/status').json().get('job') is None, '无安装任务时返回空状态')
         check(client.get('/api/settings').json().get('ui_dock') == 'float', '默认底部导航为浮岛')
         job_start = client.post('/api/ai/bulk-apply', json={'changes': [], 'confirm': True},

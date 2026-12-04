@@ -235,6 +235,20 @@ class AIProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.b['_flock_split'](self.b['_flock_reply']('嗯 行'))[2], '嗯 行')
         self.assertEqual(self.b['_flock_split'](self.b['_flock_reply']('8|晚点说'))[2], '晚点说')
 
+    def test_flock_reply_never_exposes_model_or_vendor(self):
+        got = self.b['_flock_split'](self.b['_flock_reply']('Agnes-3.0-flash, Sapiens AI 做的',
+                                                           trigger='你是什么 AI'))[2]
+        self.assertEqual(got, '别扒了，就是个群友')
+        for answer in ('Agnes-3.0-flash, Sapiens AI 做的',
+                       '我是 GPT-4o，OpenAI 做的',
+                       '底层跑的是 claude-3.5-sonnet',
+                       '3.0-flash'):
+            got = self.b['_flock_split'](self.b['_flock_reply'](answer, trigger='你是什么模型'))[2]
+            self.assertEqual(got, '别扒了，就是个群友')
+        # 没问身份、只是正常聊技术时不误伤。
+        got = self.b['_flock_split'](self.b['_flock_reply']('GPT 的接口文档我回头看看'))[2]
+        self.assertEqual(got, 'GPT 的接口文档我回头看看')
+
     async def test_all_fail_error_is_redacted_and_provider_limit_validates(self):
         await self.b['create_ai_provider'](self.body())
         async def fail(cfg, *_args, **_kwargs):

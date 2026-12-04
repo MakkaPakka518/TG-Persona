@@ -2192,6 +2192,21 @@ async function test(name,fn){
     assert(code.includes('margin-top:2px'));
     assert(code.lastIndexOf('auto-actions')>code.indexOf('最近执行'));
   });
+  await test('通知测试按钮、活动中心已读、观看保号与保活中心搜索折叠',async()=>{
+    const notify=html.slice(html.indexOf('id="notificationCard"'),html.indexOf('id="timezoneCard"'));
+    assert(notify.includes('id="barkTestState"')&&notify.includes("testNotifyChannel('bark'"),'Bark 要有独立测试按钮');
+    assert(notify.includes('id="tgTestState"')&&notify.includes("testNotifyChannel('tg'"),'TG 要有独立测试按钮');
+    assert(js.includes('async function testNotifyChannel('),'缺少通知测试函数');
+    assert(js.includes("api('/api/notify/test'")&&js.includes("channel"),'测试按钮要接已保存配置接口');
+    const act=cardOf('actCenterCard');
+    assert(act.indexOf('id="actReadBtn"')<act.indexOf('class="fold-b"'),'全部已读要移到活动中心标题栏');
+    assert(act.includes('markActivityRead(event)')&&js.includes('function markActivityRead(event)'),'标题栏按钮要阻止折叠');
+    assert(html.includes('id="embyKaSearch"')&&html.includes('onEmbyKaSearch(this.value)'),'观看保号账号卡要有搜索');
+    assert(js.includes('embyKaExpanded')&&js.includes('data-emby-toggle'),'观看保号卡片要默认折叠并可展开');
+    assert(js.includes("a.enabled&&a.next_run_at?'下次观看 "),'账号卡折叠头要保留状态与下次观看');
+    assert(html.includes('id="kaSearch"')&&js.includes('function renderKaLists()'),'保活中心要有搜索并复用本地数据过滤');
+    assert(js.includes('data-ka-sched-toggle')&&js.includes('data-ka-queue-toggle'),'保活中心排期和队列都要可折叠');
+  });
   await test('任务表单两列字段用栅格等宽且 URL 输入框走统一控件样式',async()=>{
     const html=fs.readFileSync('web/index.html','utf8');
     assert(html.includes('.autof-card form>.flex:has(>div>label){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))'));

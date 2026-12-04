@@ -509,6 +509,7 @@ html[data-theme="light"] .nf-btn::before{box-shadow:inset 0 1px 0 #fff,inset 0 -
 .act-tabs{margin-top:2px}
 .act-badge{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:18px;padding:0 6px;margin-left:8px;
   border-radius:999px;background:var(--acc);color:var(--on-acc,#0b0d12);font-size:11px;font-weight:700;line-height:1;vertical-align:1px}
+#tab-logs #actCenterCard .act-read{margin-left:2px;min-height:30px;padding:4px 9px;font-size:11.5px;flex:none}
 .act-list{margin-top:10px;display:flex;flex-direction:column}
 .act-day{font-size:11px;font-weight:600;color:var(--dim);letter-spacing:.04em;margin:12px 0 2px}
 .act-day:first-child{margin-top:2px}
@@ -591,6 +592,21 @@ html[data-theme="light"] .ai-orb{color:var(--acc);background:radial-gradient(cir
 
 /* 自动化任务卡：紧凑头部，详情默认收起 */
 .auto-card{padding:0;margin-bottom:9px;overflow:hidden}
+.emby-ka-head{display:flex;align-items:center;gap:8px;padding:10px 12px;cursor:pointer;user-select:none}
+.emby-ka-head:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+.emby-ka-head .grow{flex:1;min-width:0}
+.emby-ka-arrow{width:15px;height:15px;stroke:var(--dim);fill:none;stroke-width:2;flex:none;transition:transform .18s}
+.emby-ka-card.open .emby-ka-arrow{transform:rotate(90deg)}
+.emby-ka-body{padding:0 12px 10px;border-top:1px solid var(--hair)}
+.emby-ka-body .auto-actions{margin:9px -12px 0}
+.emby-ka-body .cf-ai{margin:8px 0 0}
+.ka-fold-head{display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none}
+.ka-fold-head:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+.ka-fold-head .grow{flex:1;min-width:0}
+.ka-fold-arrow{width:15px;height:15px;stroke:var(--dim);fill:none;stroke-width:2;flex:none;transition:transform .18s}
+.ka-fold-card.open .ka-fold-arrow{transform:rotate(90deg)}
+.ka-fold-body{border-top:1px solid var(--hair);margin-top:8px;padding-top:7px}
+.ka-fold-body .s{font-size:10px}
 .auto-tail{margin-left:auto;display:flex;align-items:center;gap:6px;flex:none}
 .auto-top .grow{flex:1 1 auto;min-width:0}
 .auto-top>input{flex:none}
@@ -1418,6 +1434,9 @@ html[data-palette="capsule"][data-theme="dark"]{--brand-tile:#ffbd66;--brand-ink
 
 /* ---------- 通知开关（参考 uiverse.io/JkHuger/warm-panther-53 的凹槽滑块，颜色换成主题变量） ---------- */
 .uiv-switches{display:flex;flex-direction:column;gap:10px;margin-top:14px}
+.notify-test-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:7px}
+.notify-test-row .ghost{min-height:30px;padding:5px 10px;font-size:12px}
+.notify-test-row .hint{margin:0;font-size:11px;line-height:1.35}
 .uiv-row{display:flex;align-items:center;gap:12px;padding:9px 11px;border:1px solid var(--hair2);border-radius:12px;background:var(--panel2)}
 .uiv-copy{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
 .uiv-copy b{font-size:13px;font-weight:650;color:var(--txt)}
@@ -3832,6 +3851,10 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <button class="btn addtask" type="button" onclick="openEmbyForm()">＋ 添加保号账号</button>
           <button class="ghost" type="button" onclick="openKaCenter()">保活中心</button>
         </div>
+        <div class="search" style="margin:0 0 10px">
+          <input type="search" id="embyKaSearch" placeholder="搜索账号名 / 站点地址 / 设备备注" autocomplete="off" enterkeyhint="search" oninput="onEmbyKaSearch(this.value)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
+        </div>
         <div id="embyKaList"></div>
         <div class="empty" id="embyKaEmpty">暂无观看保号账号，点上面按钮添加</div>
         <div class="autof" id="embyForm"><div class="autof-card"><div class="autof-head"><b id="embyFormTitle">新增观看保号账号</b><button class="ghost" type="button" onclick="closeEmbyForm()">关闭</button></div>
@@ -3964,6 +3987,10 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         </div>
         <div class="hud-bars" id="kaHudBars" aria-hidden="true"></div>
         <div class="hud-foot"><span class="hud-dot"></span><span id="kaHudFoot">ESTABLISHING SECURE UPLINK</span></div>
+      </div>
+      <div class="search" style="margin:8px 0 2px">
+        <input type="search" id="kaSearch" placeholder="搜索账号 / 影片 / 状态" autocomplete="off" enterkeyhint="search" oninput="onKaSearch(this.value)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
       </div>
       <h3 class="fold-h" style="margin-top:14px"><span class="lbl">队列</span><span class="cnt" id="kaQueueCount">0</span></h3>
       <div id="kaQueue"></div>
@@ -4312,7 +4339,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       </div>
     </div>
     <div class="card fold log-entry" id="actCenterCard">
-      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10.3 21a2 2 0 0 0 3.4 0"/></svg>活动中心</span><span class="act-badge hidden" id="actUnread" aria-label="未读活动">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10.3 21a2 2 0 0 0 3.4 0"/></svg>活动中心</span><span class="act-badge hidden" id="actUnread" aria-label="未读活动">0</span><button class="ghost act-read" type="button" id="actReadBtn" onclick="markActivityRead(event)">全部已读</button><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
         <div class="seg act-tabs" id="actTabs" role="tablist" aria-label="活动筛选">
           <button type="button" class="on" data-act="all" onclick="pickActFilter('all')">全部</button>
@@ -4320,7 +4347,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <button type="button" data-act="pending" onclick="pickActFilter('pending')">待确认</button>
         </div>
         <div id="actList" class="act-list" role="list"></div>
-        <div class="act-foot"><span class="hint" id="actHint">最近需要处理的任务结果集中在这里</span><button class="ghost" type="button" id="actReadBtn" onclick="markActivityRead()">全部已读</button></div>
+        <div class="act-foot"><span class="hint" id="actHint">最近需要处理的任务结果集中在这里</span></div>
       </div>
     </div>
     </div>
@@ -4578,9 +4605,17 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         <div class="fold-b">
           <label>Bark 推送(Bark Key 或完整 URL,如 https://api.day.app/xxxx)</label>
           <input type="text" id="sBark" placeholder="xxxx 或 https://api.day.app/xxxx">
+          <div class="notify-test-row">
+            <button type="button" class="ghost" onclick="testNotifyChannel('bark',this)">测试 Bark</button>
+            <span class="hint" id="barkTestState">使用已保存配置发送</span>
+          </div>
           <div class="flex">
             <div><label>Telegram Bot Token</label><input type="text" id="sBt" placeholder="123456:ABC..."></div>
             <div><label>接收 Chat ID</label><input type="text" id="sBc" placeholder="123456789"></div>
+          </div>
+          <div class="notify-test-row">
+            <button type="button" class="ghost" onclick="testNotifyChannel('tg',this)">测试 TG</button>
+            <span class="hint" id="tgTestState">使用已保存配置发送</span>
           </div>
           <div class="uiv-switches">
             <div class="uiv-row"><div class="uiv-copy"><b>成功时推送</b><small>单条成功即时提醒</small></div><button type="button" class="uiv-sw" id="sNok" role="switch" aria-checked="false" onclick="uivToggle(this)"></button></div>
@@ -6740,7 +6775,8 @@ function actJump(kind){
   const seg=document.getElementById('logSeg');
   if(seg&&seg.scrollIntoView)seg.scrollIntoView({behavior:'smooth',block:'center'});
 }
-function markActivityRead(){
+function markActivityRead(event){
+  if(event&&event.stopPropagation)event.stopPropagation();
   try{localStorage.setItem(actReadKey(),String(Date.now()))}catch(e){}
   renderActivityCenter();
   toast('活动已全部标记为已读');
@@ -9065,9 +9101,11 @@ async function installCfEnv(target){
 }
 // ---------- 观看保号 ----------
 var embyAccounts=[],embyTemplates=[],embyEditingId=null,kaCenterTimer=null,embyAiCache={},embyAiSuggestions={},embySeriesDoneShown=false;
+var embyKaQuery='',embyKaExpanded=new Set(),embyKaAccount='';
 var embySearchAccountId=null,embySearchSeq=0,embySearchBusy=false,embySearchMode='play';
 var kaIntro=null,kaIntroSeq=0,kaPreviewStep=-1,kaOutro=null,kaOutroSeq=0,kaSeenRun=null;
 var kaPendingAccount='',kaPendingAt=0;
+var kaQuery='',kaData=null,kaSchedExpanded=new Set(),kaQueueExpanded=new Set();
 var KA_INTRO_MS=10000,KA_OUTRO_MS=5000;
 function embyFmt(ts){return ts?fmt(ts):'—'}
 function embyRel(ts){
@@ -9084,6 +9122,12 @@ async function loadEmbyTemplates(){
   sel.innerHTML='<option value="">自定义 / 使用全局默认</option>'+embyTemplates.map(t=>`<option value="${esc(t.key)}">${esc(t.name)} · ${esc(t.client)}/${esc(t.version)}</option>`).join('');
 }
 async function loadEmbyAccounts(){
+  const c=accountContext();
+  const accountKey=String((c&&c.id)||'default');
+  if(embyKaAccount!==accountKey){
+    embyKaAccount=accountKey;embyKaQuery='';embyKaExpanded.clear();
+    const search=$('#embyKaSearch');if(search)search.value='';
+  }
   try{const d=await api('/api/emby/accounts');embyAccounts=d.accounts||[]}
   catch(e){if(!embyAccounts.length&&!e.staleAccount)toast(e.message||'读取观看保号账号失败',1);renderEmbyAccounts();return}
   renderEmbyAccounts();
@@ -9156,38 +9200,59 @@ function maybeShowEmbySeriesDone(){
   body.innerHTML=done.map(a=>`<div class="series-done-item"><b>${esc(a.name)}</b><br>《${esc(a.series_done_name||'未命名')}》最后一集已播放完成，没有下一集。任务已自动切回「最新入库」。</div>`).join('');
   if(typeof dlg.showModal==='function'&&!dlg.open)dlg.showModal();
 }
+function onEmbyKaSearch(value){
+  embyKaQuery=String(value||'').trim().toLowerCase();
+  renderEmbyAccounts();
+}
 function renderEmbyAccounts(){
   const box=$('#embyKaList');if(!box)return;
-  $('#embyKaCount').textContent=embyAccounts.length;if(typeof updateAutoHub==='function')updateAutoHub();
-  $('#embyKaEmpty').style.display=embyAccounts.length?'none':'block';
-  box.innerHTML=embyAccounts.map(a=>{
-    const [tone,label]=embyState(a);
-    return `<div class="card auto-card">
-      <div class="auto-top">
+  const query=embyKaQuery;
+  const list=query?embyAccounts.filter(a=>[a.name,a.base_url,a.client,a.device,a.remark,a.device_id]
+    .some(v=>String(v||'').toLowerCase().includes(query))):embyAccounts;
+  $('#embyKaCount').textContent=query?list.length+'/'+embyAccounts.length:embyAccounts.length;
+  if(typeof updateAutoHub==='function')updateAutoHub();
+  const empty=$('#embyKaEmpty');
+  empty.style.display=list.length?'none':'block';
+  empty.textContent=embyAccounts.length?'没有匹配的保号账号':'暂无观看保号账号，点上面按钮添加';
+  box.innerHTML=list.map(a=>{
+    const [tone,label]=embyState(a),open=embyKaExpanded.has(String(a.id));
+    return `<div class="card auto-card emby-ka-card${open?' open':''}">
+      <div class="emby-ka-head" data-emby-toggle="${a.id}" role="button" tabindex="0" aria-expanded="${open}">
         <div class="grow"><div class="auto-title" title="${esc(a.base_url)}">${esc(a.name)}</div>
-          <div class="s" style="font-size:10px">${esc(a.base_url)} · ${esc(a.client||'')}/${esc(a.version||'')} · ${esc(a.device||'')} · ID ${esc(String(a.device_id||'').slice(0,8))}…</div>
-          <div class="s" style="font-size:10px">间隔上限 ${esc(String(a.interval_days))} 天（实际 ${esc(String(a.interval_days/2))}~${esc(String(a.interval_days))} 天随机） · 拉流 ${esc(embyCapText(a))} · 弱网 ${esc(embyFeatureState(a.weak_net_mode,a.next_weak_net))} · 拉进度 ${esc(embyFeatureState(a.seek_mode,a.next_seek))} · 结尾 ${esc(embyEndingState(a.ending_action,a.next_ending_action))}${a.mode==='probe'?' · 仅探测':''}</div>
-          <div class="s" style="font-size:10px">${esc(embyWatchText(a))}</div>
-          <div class="s" style="font-size:10px">${esc(embyDurationText(a))}</div>
           <div class="s" style="font-size:10px">${a.enabled&&a.next_run_at?'下次观看 '+embyFmt(a.next_run_at)+'（'+embyRel(a.next_run_at)+'）':'未排期'}</div>
-          ${a.last_detail?`<div class="s" style="font-size:10px">${esc(a.last_detail)}</div>`:''}
-          <div class="s" style="font-size:10px;margin-top:2px">${a.last_run_at?('最近执行 '+embyFmt(a.last_run_at)):'尚未执行'}</div>
         </div>
-        <div class="auto-tail"><span class="tag ${tone}">${esc(label)}</span></div>
+        <div class="auto-tail"><span class="tag ${tone}">${esc(label)}</span>
+          <svg class="emby-ka-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></div>
       </div>
-      <div class="auto-actions">
-        <button type="button" class="ghost" data-emby-action="run" data-emby-id="${a.id}" ${a.enabled?'':'disabled'}>立即观看</button>
-        <button type="button" class="ghost" data-emby-action="search" data-emby-id="${a.id}">搜索观看</button>
-        <button type="button" class="ghost" data-emby-action="probe" data-emby-id="${a.id}">只测连通</button>
-        <button type="button" class="ghost" data-emby-action="aidiag" data-emby-id="${a.id}">AI 排障</button>
-        <button type="button" class="ghost" data-emby-action="toggle" data-emby-id="${a.id}">${a.enabled?'停用':'启用'}</button>
-        <button type="button" class="ghost" data-emby-action="edit" data-emby-id="${a.id}">编辑</button>
-        <button type="button" class="danger" data-emby-action="delete" data-emby-id="${a.id}">删除</button>
+      <div class="emby-ka-body"${open?'':' hidden'}>
+        <div class="s" style="font-size:10px">${esc(a.base_url)} · ${esc(a.client||'')}/${esc(a.version||'')} · ${esc(a.device||'')} · ID ${esc(String(a.device_id||'').slice(0,8))}…</div>
+        <div class="s" style="font-size:10px">间隔上限 ${esc(String(a.interval_days))} 天（实际 ${esc(String(a.interval_days/2))}~${esc(String(a.interval_days))} 天随机） · 拉流 ${esc(embyCapText(a))} · 弱网 ${esc(embyFeatureState(a.weak_net_mode,a.next_weak_net))} · 拉进度 ${esc(embyFeatureState(a.seek_mode,a.next_seek))} · 结尾 ${esc(embyEndingState(a.ending_action,a.next_ending_action))}${a.mode==='probe'?' · 仅探测':''}</div>
+        <div class="s" style="font-size:10px">${esc(embyWatchText(a))}</div>
+        <div class="s" style="font-size:10px">${esc(embyDurationText(a))}</div>
+        <div class="s" style="font-size:10px">${a.enabled&&a.next_run_at?'下次观看 '+embyFmt(a.next_run_at)+'（'+embyRel(a.next_run_at)+'）':'未排期'}</div>
+        ${a.last_detail?`<div class="s" style="font-size:10px">${esc(a.last_detail)}</div>`:''}
+        <div class="s" style="font-size:10px;margin-top:2px">${a.last_run_at?('最近执行 '+embyFmt(a.last_run_at)):'尚未执行'}</div>
+        <div class="auto-actions">
+          <button type="button" class="ghost" data-emby-action="run" data-emby-id="${a.id}" ${a.enabled?'':'disabled'}>立即观看</button>
+          <button type="button" class="ghost" data-emby-action="search" data-emby-id="${a.id}">搜索观看</button>
+          <button type="button" class="ghost" data-emby-action="probe" data-emby-id="${a.id}">只测连通</button>
+          <button type="button" class="ghost" data-emby-action="aidiag" data-emby-id="${a.id}">AI 排障</button>
+          <button type="button" class="ghost" data-emby-action="toggle" data-emby-id="${a.id}">${a.enabled?'停用':'启用'}</button>
+          <button type="button" class="ghost" data-emby-action="edit" data-emby-id="${a.id}">编辑</button>
+          <button type="button" class="danger" data-emby-action="delete" data-emby-id="${a.id}">删除</button>
+        </div>
+        <div class="cf-ai" id="embyAi${a.id}" ${embyAiCache[String(a.id)]?'':'hidden'}>${embyAiCache[String(a.id)]||''}</div>
       </div>
-      <div class="cf-ai" id="embyAi${a.id}" ${embyAiCache[String(a.id)]?'':'hidden'}>${embyAiCache[String(a.id)]||''}</div>
     </div>`;
   }).join('');
   box.onclick=e=>{
+    const head=e.target.closest('[data-emby-toggle]');
+    if(head){
+      const key=String(head.dataset.embyToggle);
+      if(embyKaExpanded.has(key))embyKaExpanded.delete(key);else embyKaExpanded.add(key);
+      renderEmbyAccounts();
+      return;
+    }
     const btn=e.target.closest('[data-emby-action]');if(!btn)return;
     const id=Number(btn.dataset.embyId),action=btn.dataset.embyAction;
     if(action==='run')runEmbyAccount(id,false,btn);
@@ -9198,6 +9263,10 @@ function renderEmbyAccounts(){
     else if(action==='toggle')toggleEmbyAccount(id);
     else if(action==='edit')openEmbyForm(id);
     else if(action==='delete')delEmbyAccount(id);
+  };
+  box.onkeydown=e=>{
+    const head=e.target.closest('[data-emby-toggle]');
+    if(head&&(e.key==='Enter'||e.key===' ')){e.preventDefault();head.click();}
   };
   box.querySelectorAll('[data-ai-chat]').forEach(aiChatRefresh);
   maybeShowEmbySeriesDone();
@@ -9621,6 +9690,8 @@ async function kaLastItem(accountId){
 function openKaCenter(){
   if(kaOutro)kaCancelOutro();
   kaSeenRun=null;
+  kaQuery='';kaSchedExpanded.clear();kaQueueExpanded.clear();
+  const search=$('#kaSearch');if(search)search.value='';
   $('#kaCenter').classList.add('show');
   loadEmbyAccounts();
   refreshKaCenter();loadKaHistory();
@@ -9909,22 +9980,70 @@ async function refreshKaCenter(){
   kaPlaySync(live);
   kaHudSync(live);
   if(!live.running&&!kaIntro&&!kaOutro&&!kaPendingAccount&&sched.length)kaScheduleSync(sched[0]);
-  $('#kaScheduleCount').textContent=sched.length;
-  $('#kaSchedule').innerHTML=sched.length?sched.map(a=>`<div class="card auto-card" style="padding:10px">
-      <div class="auto-top"><div class="grow"><div class="auto-title">${esc(a.name)}</div>
-      <div class="s" style="font-size:10px">${embyFmt(a.next_run_at)} · ${embyRel(a.next_run_at)}</div>
-      <div class="s" style="font-size:10px">弱网 ${esc(embyFeatureState(a.weak_net_mode,a.next_weak_net))} · 拉进度 ${esc(embyFeatureState(a.seek_mode,a.next_seek))} · 结尾 ${esc(embyEndingState(a.ending_action,a.next_ending_action))}</div></div></div></div>`).join(''):'<div class="hint">还没有排期，添加账号后会自动生成</div>';
-  $('#kaQueueCount').textContent=q.length;
-  $('#kaQueue').innerHTML=q.length?q.map(j=>`<div class="card auto-card" style="padding:10px">
-      <div class="auto-top"><div class="grow"><div class="auto-title">${esc(j.account_name||('账号 '+j.account_id))}</div>
-      <div class="s" style="font-size:10px">${esc(j.kind==='auto'?'定时':(j.kind==='probe'?'连通测试':'手动'))} · ${esc(j.status==='running'?'执行中':'排队中')}${j.status==='waiting'&&j.target_item_name?' · 指定《'+esc(j.target_item_name)+'》':''}${j.started_at?' · 开始 '+embyFmt(j.started_at):''}</div></div>
-      <div class="auto-tail"><button type="button" class="ghost" data-ka-cancel="${j.id}">取消</button></div></div></div>`).join(''):'<div class="hint">队列为空</div>';
-  $('#kaQueue').onclick=e=>{const b=e.target.closest('[data-ka-cancel]');if(b)cancelKaJob(Number(b.dataset.kaCancel))};
+  kaData=d;
+  renderKaLists();
   if(document.activeElement!==$('#kaConc'))$('#kaConc').value=cfg.concurrency||1;
   if(document.activeElement!==$('#kaRetry'))$('#kaRetry').value=cfg.retry_hours||4;
   if(document.activeElement!==$('#kaWindowOn'))$('#kaWindowOn').value=cfg.window_enabled?'1':'0';
   if(document.activeElement!==$('#kaWindowStart'))$('#kaWindowStart').value=cfg.window_start||'01:00';
   if(document.activeElement!==$('#kaWindowEnd'))$('#kaWindowEnd').value=cfg.window_end||'06:00';
+}
+function onKaSearch(value){
+  kaQuery=String(value||'').trim().toLowerCase();
+  renderKaLists();
+}
+function renderKaLists(){
+  const d=kaData;if(!d)return;
+  const q=d.queue||[],accounts=d.accounts||[],query=kaQuery;
+  const hit=(values)=>!query||values.some(v=>String(v||'').toLowerCase().includes(query));
+  const allSched=accounts.filter(a=>a.enabled&&a.next_run_at).sort((x,y)=>x.next_run_at-y.next_run_at);
+  const sched=allSched.filter(a=>hit([a.name,a.base_url,embyState(a)[1]]));
+  const queue=q.filter(j=>hit([j.account_name,j.target_item_name,j.kind,j.status]));
+  $('#kaScheduleCount').textContent=query?sched.length+'/'+allSched.length:allSched.length;
+  $('#kaSchedule').innerHTML=sched.length?sched.map(a=>{
+    const [tone,label]=embyState(a),key=String(a.id),open=kaSchedExpanded.has(key);
+    return `<div class="card auto-card ka-fold-card${open?' open':''}" style="padding:10px">
+      <div class="ka-fold-head" data-ka-sched-toggle="${a.id}" role="button" tabindex="0" aria-expanded="${open}">
+        <div class="grow"><div class="auto-title">${esc(a.name)}</div>
+          <div class="s" style="font-size:10px">${embyFmt(a.next_run_at)} · ${embyRel(a.next_run_at)}</div></div>
+        <div class="auto-tail"><span class="tag ${tone}">${esc(label)}</span>
+          <svg class="ka-fold-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></div>
+      </div>
+      <div class="ka-fold-body"${open?'':' hidden'}>
+        <div class="s">弱网 ${esc(embyFeatureState(a.weak_net_mode,a.next_weak_net))} · 拉进度 ${esc(embyFeatureState(a.seek_mode,a.next_seek))} · 结尾 ${esc(embyEndingState(a.ending_action,a.next_ending_action))}</div>
+        <div class="s">${esc(a.base_url||'')}${a.last_detail?' · '+esc(a.last_detail):''}</div>
+      </div>
+    </div>`;
+  }).join(''):`<div class="hint">${query&&allSched.length?'没有匹配的排期':'还没有排期，添加账号后会自动生成'}</div>`;
+  $('#kaQueueCount').textContent=query?queue.length+'/'+q.length:q.length;
+  $('#kaQueue').innerHTML=queue.length?queue.map(j=>{
+    const key=String(j.id),open=kaQueueExpanded.has(key);
+    return `<div class="card auto-card ka-fold-card${open?' open':''}" style="padding:10px">
+      <div class="ka-fold-head" data-ka-queue-toggle="${j.id}" role="button" tabindex="0" aria-expanded="${open}">
+        <div class="grow"><div class="auto-title">${esc(j.account_name||('账号 '+j.account_id))}</div>
+          <div class="s" style="font-size:10px">${esc(j.kind==='auto'?'定时':(j.kind==='probe'?'连通测试':'手动'))} · ${esc(j.status==='running'?'执行中':'排队中')}${j.status==='waiting'&&j.target_item_name?' · 指定《'+esc(j.target_item_name)+'》':''}</div></div>
+        <div class="auto-tail"><button type="button" class="ghost" data-ka-cancel="${j.id}">取消</button>
+          <svg class="ka-fold-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></div>
+      </div>
+      <div class="ka-fold-body"${open?'':' hidden'}>
+        <div class="s">任务 #${esc(String(j.id))}${j.started_at?' · 开始 '+embyFmt(j.started_at):''}</div>
+        <div class="s">${j.target_item_name?'指定影片：'+esc(j.target_item_name):'未指定影片'}</div>
+      </div>
+    </div>`;
+  }).join(''):`<div class="hint">${query&&q.length?'没有匹配的队列任务':'队列为空'}</div>`;
+  const toggle=(e,attr,set)=>{
+    const head=e.target.closest('['+attr+']');if(!head)return true;
+    const key=String(head.getAttribute(attr));if(set.has(key))set.delete(key);else set.add(key);
+    renderKaLists();return false;
+  };
+  $('#kaSchedule').onclick=e=>toggle(e,'data-ka-sched-toggle',kaSchedExpanded);
+  $('#kaQueue').onclick=e=>{const b=e.target.closest('[data-ka-cancel]');if(b){cancelKaJob(Number(b.dataset.kaCancel));return} toggle(e,'data-ka-queue-toggle',kaQueueExpanded)};
+  const keyToggle=(e,attr,set)=>{
+    const head=e.target.closest('['+attr+']');
+    if(head&&(e.key==='Enter'||e.key===' ')){e.preventDefault();const key=String(head.getAttribute(attr));if(set.has(key))set.delete(key);else set.add(key);renderKaLists();}
+  };
+  $('#kaSchedule').onkeydown=e=>keyToggle(e,'data-ka-sched-toggle',kaSchedExpanded);
+  $('#kaQueue').onkeydown=e=>keyToggle(e,'data-ka-queue-toggle',kaQueueExpanded);
 }
 async function cancelKaJob(id){
   try{await api('/api/emby/keepalive/cancel/'+id,{method:'POST'});toast('已取消');await refreshKaCenter()}
@@ -14379,6 +14498,29 @@ async function saveSettings(){
   }catch(e){if(isCurrentAccount(c))toast(e.message,1)}
 }
 // ---------- AI 与验证码测试 ----------
+async function testNotifyChannel(channel,btn){
+  const state=$(channel==='bark'?'#barkTestState':'#tgTestState');
+  const label=channel==='bark'?'Bark':'TG';
+  if(!state||!btn||btn.disabled)return;
+  btn.disabled=true;
+  const old=btn.textContent;
+  btn.textContent='测试中…';
+  state.style.color='';
+  state.textContent='正在用已保存配置发送…';
+  try{
+    const d=await api('/api/notify/test',{method:'POST',body:JSON.stringify({channel})});
+    state.textContent=(d&&d.message)||'已提交，请查看接收端';
+    state.style.color='var(--ok)';
+    toast(label+' 测试通知已提交');
+  }catch(e){
+    state.textContent=e.message||'发送失败';
+    state.style.color='var(--danger)';
+    toast(label+' 测试失败：'+(e.message||'请检查配置'),1);
+  }finally{
+    btn.disabled=false;
+    btn.textContent=old;
+  }
+}
 function currentAIConfig(){
   return {
     ai_enabled:$('#sAiOn').checked?'1':'0',ocr_enabled:$('#sOcrOn').checked?'1':'0'
