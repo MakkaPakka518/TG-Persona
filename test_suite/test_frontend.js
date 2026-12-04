@@ -3293,6 +3293,8 @@ async function test(name,fn){
     assert(termKeyRows.length===2&&(termKeyRows[0].match(/class="svc-key"/g)||[]).length===9&&(termKeyRows[1].match(/class="svc-key"/g)||[]).length===7,'快捷键栏上排 9 个键、下排 7 个键');
     assert((html.match(/svc-key-arrow/g)||[]).length===4,'方向键要排成上、左下右的倒 T 形');
     assert(termKeyRows[0].includes("serverTermKey('home')")&&termKeyRows[0].includes("serverTermKey('up')")&&termKeyRows[0].includes("serverTermKey('end')")&&termKeyRows[1].includes("serverTermKey('left')")&&termKeyRows[1].includes("serverTermKey('down')")&&termKeyRows[1].includes("serverTermKey('right')"),'上排是 Home ↑ End，下排是 ← ↓ →');
+    const serverCss=fs.readFileSync(path.join(__dirname,'../web/static/server.css'),'utf8');
+    assert(serverCss.includes('perspective(70px) rotateX(5deg)')&&serverCss.includes('inset -2px -4px 0 rgba(255,255,255,.38)'),'快捷键要采用 Uiverse 黑色键帽的 3D 倾角、底边高光与内阴影');
     assert(html.includes('/static/vendor/xterm.js')&&html.includes('/static/vendor/addon-fit.js')&&html.includes('/static/vendor/xterm.css'),'终端要引用 vendored xterm 资源');
     assert(html.includes('serverTermReconnect()')&&html.includes('serverTermClear()'),'终端要有重连和清屏按钮');
     assert(serverJs.includes("'/api/server/pty?cwd=%2F'")&&serverJs.includes('new window.Terminal'),'前端要连接面板 PTY 代理并初始化 xterm');

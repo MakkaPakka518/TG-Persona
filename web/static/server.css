@@ -145,13 +145,17 @@
 #serverTerm .xterm-viewport::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.24)}
 .svc-term-keys{display:none}
 .svc-key-row{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:1px;width:100%}
-.svc-key.svc-key-arrow{font-size:16px}
-.svc-key-row:first-child .svc-key-arrow{transform:translateY(-1px)}
-.svc-key-row:last-child .svc-key-arrow{transform:translateY(1px)}
-.svc-key{display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:0;width:100%;height:28px;padding:0 1px;border:1px solid rgba(255,255,255,.09);border-radius:7px;background:rgba(255,255,255,.05);color:#aab6c8;font:600 9.3px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:nowrap;cursor:pointer;box-shadow:inset 0 1px 0 rgba(255,255,255,.045),0 1px 0 rgba(0,0,0,.35);transition:background .12s,border-color .12s,color .12s,transform .08s}
-.svc-key:hover{color:#dbe4ef;border-color:rgba(125,211,252,.28);background:rgba(125,211,252,.08)}
-.svc-key:active{transform:translateY(1px);color:#7dd3fc;border-color:rgba(125,211,252,.42);background:rgba(125,211,252,.12);box-shadow:inset 0 1px 3px rgba(0,0,0,.35)}
-.svc-key:focus-visible{outline:none;border-color:#7dd3fc;box-shadow:0 0 0 3px rgba(56,189,248,.14)}
+.svc-key{--ky:0px;position:relative;isolation:isolate;display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:0;width:100%;height:28px;padding:0 1px 2px;border:.5px solid rgba(255,255,255,.14);border-radius:6.5px 6.5px 5px 5px;background-color:#000;background-image:linear-gradient(to right,rgba(0,0,0,.8),rgba(0,0,0,0)),linear-gradient(to bottom,rgba(0,0,0,.8),rgba(0,0,0,0));background-position:bottom right,bottom right;background-size:100% 100%,100% 100%;background-repeat:no-repeat;color:#fff;font:600 9.3px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:nowrap;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent;will-change:transform;box-shadow:inset -2px -4px 0 rgba(255,255,255,.38),inset -2px -3px 0 rgba(0,0,0,.35),0 1px 1px rgba(0,0,0,.55),0 1px 0 rgba(255,255,255,.06);transform:perspective(70px) rotateX(5deg) translateY(var(--ky));transition:transform .1s ease-in-out,box-shadow .1s ease-in-out,border-color .1s ease-in-out}
+.svc-key::after{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background-image:linear-gradient(to bottom,rgba(255,255,255,.2),rgba(0,0,0,.5));box-shadow:inset 2px 0 0 rgba(255,255,255,.1),inset 2px -3px 0 rgba(0,0,0,.3);transition:all .1s ease-in-out;pointer-events:none}
+.svc-key::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background-image:linear-gradient(to right,rgba(0,0,0,.8),rgba(0,0,0,0)),linear-gradient(to bottom,rgba(0,0,0,.8),rgba(0,0,0,0));background-position:bottom right,bottom right;background-size:100% 100%,100% 100%;background-repeat:no-repeat;transition:all .1s ease-in-out;pointer-events:none}
+.svc-key.svc-key-arrow{font-size:16px;line-height:1}
+.svc-key-row:first-child .svc-key-arrow{--ky:-1px}
+.svc-key-row:last-child .svc-key-arrow{--ky:1px}
+.svc-key:active{transform:perspective(80px) rotateX(5deg) rotateY(1deg) translateY(calc(var(--ky) + 2px)) scale(.96);border-color:rgba(255,255,255,.08);box-shadow:inset -2px -3px 0 rgba(255,255,255,.22),inset -2px -2px 0 rgba(0,0,0,.8),0 1px 0 rgba(0,0,0,.9),0 1px 0 rgba(255,255,255,.12)}
+.svc-key:active::after{background-image:linear-gradient(to bottom,rgba(0,0,0,.5),rgba(255,255,255,.2))}
+.svc-key:active::before{content:"";display:block;position:absolute;top:5%;left:20%;width:50%;height:80%;background-color:rgba(255,255,255,.1);animation:svcKeyOverlay .1s ease-in-out;pointer-events:none}
+.svc-key:focus-visible{outline:2px solid #7dd3fc;outline-offset:1px}
+@keyframes svcKeyOverlay{from{opacity:0}to{opacity:1}}
 .svc-term-foot{display:flex;align-items:center;gap:9px;flex:none;min-height:42px;padding:6px 10px;background:linear-gradient(180deg,#12171f,#0e131a);border-top:1px solid rgba(255,255,255,.06)}
 .svc-term-state{display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border:1px solid rgba(255,255,255,.1);border-radius:999px;background:rgba(255,255,255,.035);font-size:10px;font-weight:650;color:#94a0b2;white-space:nowrap}
 .svc-term-state::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.75}
