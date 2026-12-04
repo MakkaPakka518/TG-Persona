@@ -3623,6 +3623,11 @@ async function test(name,fn){
   await test('保活中心排期按由近到远排列',async()=>{
   await test('保活中心立即执行复用自定义确认框并支持取消与排队',async()=>{
     assert(html.includes('data-ka-run="${a.id}"'),'保活中心排期卡要有立即执行按钮');
+    assert(html.includes('class="ka-fold-head ka-sched-head"'),'排期卡头部要单独布局');
+    assert(html.includes('data-ka-sched-icon="${a.id}"'),'排期卡左侧要挂账号图标占位');
+    assert(html.includes('class="ka-sched-side"')&&html.includes('class="ka-sched-next"'),'立即执行和下次排期要放在右侧上下两行');
+    assert(html.includes('.ka-sched-side .ka-now-btn{padding:3px 8px;font-size:9px;min-height:24px}'),'立即执行按钮要缩小');
+    assert(html.includes("holder.appendChild(makeTaskIcon(a.name,a.icon_url))"),'排期卡要渲染账号图标');
     assert(html.includes('function requestEmbyImmediate(id,btn)'),'缺少立即执行交互函数');
     const code=slice('async function requestEmbyImmediate(id,btn){','async function kaLastItem(accountId){');
     assert(!/\bconfirm\(/.test(code),'立即执行不能使用原生 confirm');

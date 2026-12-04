@@ -612,6 +612,14 @@ html[data-theme="light"] .ai-orb{color:var(--acc);background:radial-gradient(cir
 .ka-fold-head:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
 .ka-fold-head .grow{flex:1;min-width:0}
 .ka-now-btn{flex:none;padding:5px 9px;font-size:10px;line-height:1.2;border-radius:8px;min-height:28px}
+.ka-sched-head{align-items:flex-start}
+.ka-sched-head .grow{padding-top:1px}
+.ka-sched-rel{color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ka-sched-side{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none;min-width:0}
+.ka-sched-side .ka-now-btn{padding:3px 8px;font-size:9px;min-height:24px}
+.ka-sched-next{display:flex;align-items:center;gap:2px;min-width:0;max-width:100%}
+.ka-sched-next .tag{font-size:9px;padding:2px 5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ka-sched-next .ka-fold-arrow{width:13px;height:13px}
 /* 自绘日期 / 日期时间选择 */
 dt-picker{display:block;min-width:0}
 .dt-btn{width:100%;height:44px;padding:0 10px;border:1px solid var(--hair);border-radius:var(--r-sm);background:var(--panel2);color:var(--txt);font:inherit;font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;appearance:none;-webkit-appearance:none}
@@ -10309,11 +10317,15 @@ function renderKaLists(){
   $('#kaSchedule').innerHTML=sched.length?sched.map(a=>{
     const [tone,label]=embyState(a),key=String(a.id),open=kaSchedExpanded.has(key);
     return `<div class="card auto-card ka-fold-card${open?' open':''}" style="padding:10px">
-      <div class="ka-fold-head" data-ka-sched-toggle="${a.id}" role="button" tabindex="0" aria-expanded="${open}">
+      <div class="ka-fold-head ka-sched-head" data-ka-sched-toggle="${a.id}" role="button" tabindex="0" aria-expanded="${open}">
+        <span class="task-icon-static" data-ka-sched-icon="${a.id}" aria-hidden="true"></span>
         <div class="grow"><div class="auto-title">${esc(a.name)}</div>
-          <div class="s" style="font-size:10px">${embyFmt(a.next_run_at)} · ${embyRel(a.next_run_at)}</div></div>
-        <div class="auto-tail"><button type="button" class="ghost ka-now-btn" data-ka-run="${a.id}">立即执行</button><span class="tag ${tone}">${esc(label)}</span>
-          <svg class="ka-fold-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></div>
+          <div class="s ka-sched-rel" style="font-size:10px">${embyRel(a.next_run_at)}</div></div>
+        <div class="ka-sched-side">
+          <button type="button" class="ghost ka-now-btn" data-ka-run="${a.id}">立即执行</button>
+          <div class="ka-sched-next"><span class="tag ${tone}">${esc(label)}</span>
+            <svg class="ka-fold-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></div>
+        </div>
       </div>
       <div class="ka-fold-body"${open?'':' hidden'}>
         <div class="s">弱网 ${esc(embyFeatureState(a.weak_net_mode,a.next_weak_net))} · 拉进度 ${esc(embyFeatureState(a.seek_mode,a.next_seek))} · 结尾 ${esc(embyEndingState(a.ending_action,a.next_ending_action))}</div>
@@ -10321,6 +10333,10 @@ function renderKaLists(){
       </div>
     </div>`;
   }).join(''):`<div class="hint">${query&&allSched.length?'没有匹配的排期':'还没有排期，添加账号后会自动生成'}</div>`;
+  for(const holder of $('#kaSchedule').querySelectorAll('[data-ka-sched-icon]')){
+    const a=accounts.find(x=>x.id===Number(holder.dataset.kaSchedIcon));
+    if(a)holder.appendChild(makeTaskIcon(a.name,a.icon_url));
+  }
   $('#kaQueueCount').textContent=query?queue.length+'/'+q.length:q.length;
   $('#kaQueue').innerHTML=queue.length?queue.map(j=>{
     const key=String(j.id),open=kaQueueExpanded.has(key);
