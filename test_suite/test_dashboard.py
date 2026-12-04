@@ -168,6 +168,23 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(failed_item['status'], 'failed')
         self.assertFalse(failed_item['can_mark_failed'])
 
+    async def test_ack_all_hides_all_current_issues_and_is_idempotent(self):
+        first = await self.create(name='批量已阅一')
+        second = await self.create(name='批量已阅二')
+        self.update(first, last_status='failed', retry_count=1, last_attempt=self.now_ts - 60)
+        self.update(second, last_status='failed', retry_count=2, last_attempt=self.now_ts - 30)
+        before = await self.b['dashboard']()
+        self.assertEqual(before['health']['open'], 2)
+
+        result = await self.b['ack_all_anomalies']()
+        self.assertEqual(result['acked'], 2)
+        hidden = await self.b['dashboard']()
+        self.assertEqual(hidden['health']['open'], 0)
+        self.assertEqual(hidden['health']['issues'], [])
+
+        again = await self.b['ack_all_anomalies']()
+        self.assertEqual(again['acked'], 0)
+
     async def test_today_counts_task_actions_only_and_skips_old_rows(self):
         signin = await self.create(name='今日签到')
         self.hit(signin, 1, ts=self.now_ts)

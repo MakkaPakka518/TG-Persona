@@ -2208,8 +2208,12 @@ async function test(name,fn){
     await ex("saveNotifyProxy('us1')");
     assert.deepStrictEqual(notifyRequests,[['/api/proxy/notify',{node:'us1'}]]);
     const act=cardOf('actCenterCard');
-    assert(act.indexOf('id="actReadBtn"')<act.indexOf('class="fold-b"'),'全部已读要移到活动中心标题栏');
-    assert(act.includes('markActivityRead(event)')&&js.includes('function markActivityRead(event)'),'标题栏按钮要阻止折叠');
+    assert(act.indexOf('id="actReadBtn"')>act.indexOf('class="fold-b"'),'全部已读要放在活动中心卡内，不再占标题栏');
+    assert(act.slice(0,act.indexOf('class="fold-b"')).indexOf('id="actReadBtn"')<0,'标题栏不能出现全部已读按钮');
+    assert(act.includes('markActivityRead(event)')&&js.includes('async function markActivityRead(event)'),'卡内按钮要接批量已读并防止误折叠');
+    assert(js.includes("api('/api/anomalies/ack_all'"),'全部已读要同步任务健康红点');
+    assert(js.includes('function initActReadDrag(')&&js.includes('ACT_READ_DRAG_LIMIT')&&js.includes('actPullTail'),'未读角标支持按住拖远已读');
+    assert(html.includes('#actUnread{position:relative;touch-action:none'),'未读角标要允许触摸拖拽而不滚页');
     assert(html.includes('id="embyKaSearch"')&&html.includes('onEmbyKaSearch(this.value)'),'观看保号账号卡要有搜索');
     assert(js.includes('embyKaExpanded')&&js.includes('data-emby-toggle'),'观看保号卡片要默认折叠并可展开');
     assert(js.includes("a.enabled&&a.next_run_at?'下次观看 "),'账号卡折叠头要保留状态与下次观看');
@@ -3569,6 +3573,45 @@ async function test(name,fn){
     assert(html.includes('id="kaWindowOn"')&&html.includes('id="kaWindowStart"')&&html.includes('id="kaWindowEnd"'),'保活中心要有总时间范围');
     assert(html.includes("window_enabled:Number")&&html.includes("window_start:$('#kaWindowStart').value"),'总时间范围要随设置保存');
     assert(backend.includes('def in_watch_window(')&&backend.includes('def next_window_start('),'后端要按总时间范围判断并推迟排期');
+  });
+  await test('观看保号编辑已有账号时先加载并回填身份模板',async()=>{
+    // 前面的用例把 loadEmbyTemplates 替换成空实现，这里恢复真实实现。
+    ex(slice('function loadEmbyTemplates(){','async function loadEmbyAccounts(){'));
+    const seen=[];
+    app.api=async p=>{
+      seen.push(p);
+      if(p==='/api/emby/templates')return {templates:[{key:'senplayer',name:'SenPlayer',client:'SenPlayer',version:'2.0.5',device:'iPhone',ua:'SenPlayer/2.0.5'}]};
+      throw new Error('unexpected '+p);
+    };
+    ex("embyTemplates=[];embyTemplatesPromise=null;embyEditingId=null;embyAccounts=[{id:7,name:'已有账号',base_url:'https://emby.example',username:'u',template_key:'senplayer',client:'EplayerX',version:'10.0.22',device:'iPhone',device_id:'keep-id',ua:'EplayerX/10.0.22',watch_mode:'latest',interval_days:3,stream_cap_mb:400,duration:{},enabled:1}]");
+    await ex('openEmbyForm(7)');
+    assert.strictEqual(q('#eTpl').value,'senplayer','编辑已有账号时要回填 template_key');
+    assert.strictEqual(q('#eClient').value,'EplayerX','打开时仍显示账号当前身份，等待用户主动套用模板');
+    ex("embyTemplates=[];embyTemplatesPromise=null");
+    await ex("applyEmbyTemplate('senplayer')");
+    assert.strictEqual(q('#eTpl').value,'senplayer','点套用后下拉要同步选中模板');
+    assert.strictEqual(q('#eClient').value,'SenPlayer');
+    assert.strictEqual(q('#eVersion').value,'2.0.5');
+    assert(seen.filter(p=>p==='/api/emby/templates').length>=2,'模板未加载时点套用要能补拉');
+  });
+  await test('观看保号任务状态已启用时直接显示下次排期',async()=>{
+    assert(html.includes("if(!a.enabled)return ['off','未启用']"),'未启用才显示状态文字');
+    assert(html.includes("const next=a.next_run_at?`下次 ${embyFmt(a.next_run_at)}`:'待首次执行'"),'已启用要生成下次排期文案');
+    assert(!html.includes("'已启用 · 下次 '"),'状态里不能再出现已启用前缀');
+  });
+  await test('观看保号任务编辑支持设置图标',async()=>{
+    assert(html.includes('id="eIconUrl"')&&html.includes('id="eIconPreview"'),'观看保号表单要有图标 URL 和预览');
+    assert(html.includes('function renderEmbyIconPreview()')&&html.includes('function openEmbyIconPicker()'),'要能预览和打开图标库');
+    assert(html.includes("icon_url:$('#eIconUrl').value.trim()"),'保存账号时要带 icon_url');
+    assert(html.includes("if(body.icon_url&&!safeHttpUrl(body.icon_url))"),'前端也要拦截非 HTTP(S) 图标');
+    assert(html.includes('data-emby-task-icon'),'账号卡要挂图标占位');
+    assert(html.includes('holder.appendChild(makeTaskIcon(a.name,a.icon_url))'),'账号卡要渲染任务图标');
+  });
+  await test('保活中心排期按由近到远排列',async()=>{
+    assert(html.includes('function kaScheduleOrder(a,b)'),'排期排序要收口成独立函数');
+    assert.strictEqual((html.match(/\.sort\(kaScheduleOrder\)/g)||[]).length,2,'刷新和渲染两处都要按同一顺序');
+    assert(ex("kaScheduleOrder({id:2,next_run_at:'2000'},{id:1,next_run_at:'1000'})")>0,'后面的时间必须排在更远的位置');
+    assert(ex("kaScheduleOrder({id:2,next_run_at:1000},{id:1,next_run_at:2000})")<0,'更近的时间必须排在前面');
   });
   await test('长任务提交后台 job 并轮询到完成结果',async()=>{
     ex("selectedAccount='bg-job';accountEpoch++");

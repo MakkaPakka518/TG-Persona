@@ -17540,6 +17540,33 @@ async def list_anomalies():
     return {"items": items, "count": len(items)}
 
 
+@app.post("/api/anomalies/ack_all")
+async def ack_all_anomalies():
+    """活动中心「全部已读」：一次确认当前所有未处理的任务健康问题。"""
+    db = get_account_db()
+    rows = _health_issue_rows(db)
+    db.execute("CREATE TABLE IF NOT EXISTS health_acks(task_id INTEGER PRIMARY KEY,"
+               "ack_key TEXT NOT NULL DEFAULT '',ack_at INTEGER NOT NULL DEFAULT 0)")
+    acks = {}
+    try:
+        for row in db.execute("SELECT task_id,ack_key FROM health_acks").fetchall():
+            acks[int(row["task_id"])] = row["ack_key"]
+    except sqlite3.OperationalError:
+        pass
+    now = int(time.time())
+    acked = 0
+    for row in rows:
+        status = row["last_status"] or ("failed" if row["retry_count"] else "")
+        key = _health_ack_key(row, status)
+        if acks.get(int(row["id"])) == key:
+            continue
+        db.execute("INSERT OR REPLACE INTO health_acks(task_id,ack_key,ack_at) VALUES(?,?,?)",
+                   (row["id"], key, now))
+        acked += 1
+    db.commit()
+    return {"ok": True, "acked": acked}
+
+
 @app.post("/api/anomalies/{aid}/resolve")
 async def resolve_anomaly(aid: int, body: dict):
     action = body.get("action") if isinstance(body, dict) else None
@@ -20046,6 +20073,13 @@ def _dashboard_category(error, status=""):
     return "unknown", "其他失败", "查看日志里的最后回复和失败原因，再决定重试或停用。"
 
 
+def _health_issue_rows(db):
+    """当前未处理的任务健康问题；总览和活动中心「全部已读」共用同一口径。"""
+    return db.execute(
+        "SELECT * FROM automations WHERE enabled=1 AND (last_status IN ('failed','unconfirmed','interrupted') "
+        "OR (retry_count>0 AND last_status NOT IN ('success','stopped','running'))) ORDER BY id DESC").fetchall()
+
+
 def _health_ack_key(row, status=None):
     """任务健康已阅指纹；同一失败保持隐藏，任务再次执行后重新出现。"""
     if status is None:
@@ -20172,9 +20206,7 @@ async def dashboard(days: int = 7):
     upcoming.sort(key=lambda item: (int(item.get("next_run_at") or 0), str(item.get("name") or "")))
     upcoming = upcoming[:6]
 
-    issue_rows = db.execute(
-        "SELECT * FROM automations WHERE enabled=1 AND (last_status IN ('failed','unconfirmed','interrupted') "
-        "OR (retry_count>0 AND last_status NOT IN ('success','stopped','running'))) ORDER BY id DESC").fetchall()
+    issue_rows = _health_issue_rows(db)
     fail_agg = {}
     for row in db.execute("SELECT -rule_id tid,COUNT(*) c,MAX(ts) last_ts FROM hits "
                           "WHERE rule_id<0 AND ok=0 AND ts>=? GROUP BY rule_id", (window_start,)).fetchall():

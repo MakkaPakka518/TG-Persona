@@ -22,7 +22,7 @@ import time
 import uuid
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlparse
 
 try:
     import httpx
@@ -103,7 +103,8 @@ CREATE TABLE IF NOT EXISTS emby_templates (
 );
 CREATE TABLE IF NOT EXISTS emby_accounts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL DEFAULT '', base_url TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL DEFAULT '', icon_url TEXT NOT NULL DEFAULT '',
+    base_url TEXT NOT NULL DEFAULT '',
     username TEXT NOT NULL DEFAULT '', password TEXT NOT NULL DEFAULT '',
     api_key TEXT NOT NULL DEFAULT '', user_id TEXT NOT NULL DEFAULT '',
     access_token TEXT NOT NULL DEFAULT '',
@@ -319,6 +320,23 @@ def _ensure_account_task_option_cols(db) -> None:
         log.warning("观看任务可选功能字段迁移失败", exc_info=True)
 
 
+_ACCOUNT_ICON_COLS = (
+    ("icon_url", "TEXT NOT NULL DEFAULT ''"),
+)
+
+
+def _ensure_account_icon_cols(db) -> None:
+    """老库补列：任务图标只存 URL，不存图片本身。"""
+    try:
+        have = {row[1] for row in db.execute("PRAGMA table_info(emby_accounts)").fetchall()}
+        for name, decl in _ACCOUNT_ICON_COLS:
+            if name not in have:
+                db.execute("ALTER TABLE emby_accounts ADD COLUMN %s %s" % (name, decl))
+        db.commit()
+    except Exception:
+        log.warning("观看任务图标字段迁移失败", exc_info=True)
+
+
 _JOB_TARGET_COLS = (
     ("target_item_id", "TEXT NOT NULL DEFAULT ''"),
     ("target_item_name", "TEXT NOT NULL DEFAULT ''"),
@@ -408,6 +426,7 @@ def init_schema(db) -> None:
     _ensure_account_duration_cols(db)
     _ensure_account_task_option_cols(db)
     _ensure_account_watch_cols(db)
+    _ensure_account_icon_cols(db)
     _ensure_job_target_cols(db)
     _migrate_per_task_config(db)
     for key, name, client, version, device, ua in BUILTIN_TEMPLATES:
@@ -971,10 +990,33 @@ def _cap_payload(value) -> int:
     return max(20, min(1024, raw))
 
 
+ICON_URL_MAX = 2048
+
+
+def normalize_icon_url(value) -> str:
+    """任务图标只接受安全的 HTTP / HTTPS URL，空串表示恢复首字图标。"""
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    if len(raw) > ICON_URL_MAX:
+        raise ValueError("图标 URL 过长")
+    if re.search(r'[\x00-\x20\x7f<>"\'`\\]', raw):
+        raise ValueError("图标仅支持安全的 HTTP / HTTPS URL")
+    try:
+        parsed = urlparse(raw)
+    except Exception:
+        raise ValueError("图标仅支持安全的 HTTP / HTTPS URL")
+    if parsed.scheme not in ("http", "https") or not parsed.netloc \
+            or parsed.username or parsed.password:
+        raise ValueError("图标仅支持安全的 HTTP / HTTPS URL")
+    return raw
+
+
 def create_account(db, payload: dict) -> dict:
     name = str(payload.get("name") or "").strip()[:60]
     if not name:
         raise ValueError("账号名称不能为空")
+    icon_url = normalize_icon_url(payload.get("icon_url"))
     base = _normalize_base(payload.get("base_url"))
     mode = payload.get("mode") if payload.get("mode") in ("play", "probe") else "play"
     template_key = str(payload.get("template_key") or "").strip()
@@ -996,13 +1038,13 @@ def create_account(db, payload: dict) -> dict:
         ending = "keep"
     now = _now()
     cur = db.execute(
-        "INSERT INTO emby_accounts(name,base_url,username,password,api_key,user_id,access_token,"
+        "INSERT INTO emby_accounts(name,icon_url,base_url,username,password,api_key,user_id,access_token,"
         "client,device,version,ua,device_id,template_key,mode,enabled,interval_days,stream_cap_mb,"
         "clean_userdata,notify_mode,duration_mode,dur_min_sec,dur_max_sec,quota_days,quota_minutes,"
         "weak_net_mode,seek_mode,ending_action,watch_mode,watch_series_id,watch_series_name,"
         "next_run_at,created_at) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        (name, base, str(payload.get("username") or "").strip()[:120],
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (name, icon_url, base, str(payload.get("username") or "").strip()[:120],
          str(payload.get("password") or ""), str(payload.get("api_key") or "").strip()[:400],
          str(payload.get("user_id") or "").strip()[:120], "",
          profile["client"], profile["device"], profile["version"], profile["ua"], profile["device_id"],
@@ -1102,6 +1144,8 @@ def update_account(db, account_id: int, payload: dict) -> dict:
         changes["clean_userdata"] = 0 if payload.get("clean_userdata") in (0, False, "0") else 1
     if "notify_mode" in payload and payload.get("notify_mode") in ("all", "fail", "off"):
         changes["notify_mode"] = payload["notify_mode"]
+    if "icon_url" in payload:
+        changes["icon_url"] = normalize_icon_url(payload.get("icon_url"))
     if any(k in payload for k in ("duration_mode", "dur_min_sec", "dur_max_sec",
                                   "quota_days", "quota_minutes")):
         changes.update(duration_columns(payload, dict(row)))
@@ -1433,26 +1477,27 @@ def _finish(db, key: str, account: dict, job_id: int, result: dict, cfg: dict,
                (account["id"], 1 if ok else 0, msg, str(result.get("item") or "")[:120],
                 _as_int(result.get("play_sec")), _as_int(result.get("bytes")),
                 json.dumps(steps, ensure_ascii=False), now))
-    if ok:
-        next_at = now + int(next_run_offset_ms(account["interval_days"]) / 1000)
-        db.execute("UPDATE emby_accounts SET last_run_at=?, last_result='success', last_detail=?, "
-                   "next_run_at=?, retry_at=0, fail_count=0, circuit_until=0 WHERE id=?",
-                   (now, msg, next_at, account["id"]))
-    else:
-        fail_count = _as_int(account.get("fail_count")) + 1
-        retry_at = now + int(max(0.5, _as_float(cfg.get("retry_hours"), 4)) * 3600)
-        circuit_until = 0
-        detail = msg
-        if fail_count >= 4:
-            circuit_until = now + 12 * 3600
-            retry_at = 0
-            detail = "连续失败 %d 次，已熔断至 %s" % (
-                fail_count, time.strftime("%m-%d %H:%M", time.localtime(circuit_until)))
-        db.execute("UPDATE emby_accounts SET last_run_at=?, last_result=?, last_detail=?, "
-                   "retry_at=?, fail_count=?, circuit_until=?, next_run_at=? WHERE id=?",
-                   (now, "circuit_open" if circuit_until else "fail", detail[:300],
-                    retry_at, fail_count, circuit_until, circuit_until or account.get("next_run_at") or 0,
-                    account["id"]))
+    if not probe:
+        if ok:
+            next_at = now + int(next_run_offset_ms(account["interval_days"]) / 1000)
+            db.execute("UPDATE emby_accounts SET last_run_at=?, last_result='success', last_detail=?, "
+                       "next_run_at=?, retry_at=0, fail_count=0, circuit_until=0 WHERE id=?",
+                       (now, msg, next_at, account["id"]))
+        else:
+            fail_count = _as_int(account.get("fail_count")) + 1
+            retry_at = now + int(max(0.5, _as_float(cfg.get("retry_hours"), 4)) * 3600)
+            circuit_until = 0
+            detail = msg
+            if fail_count >= 4:
+                circuit_until = now + 12 * 3600
+                retry_at = 0
+                detail = "连续失败 %d 次，已熔断至 %s" % (
+                    fail_count, time.strftime("%m-%d %H:%M", time.localtime(circuit_until)))
+            db.execute("UPDATE emby_accounts SET last_run_at=?, last_result=?, last_detail=?, "
+                       "retry_at=?, fail_count=?, circuit_until=?, next_run_at=? WHERE id=?",
+                       (now, "circuit_open" if circuit_until else "fail", detail[:300],
+                        retry_at, fail_count, circuit_until,
+                        circuit_until or account.get("next_run_at") or 0, account["id"]))
     db.execute("DELETE FROM emby_jobs WHERE id=?", (job_id,))
     if "watch_next_episode_label" in result:
         db.execute("UPDATE emby_accounts SET watch_next_episode_label=? WHERE id=?",
@@ -1468,7 +1513,7 @@ def _finish(db, key: str, account: dict, job_id: int, result: dict, cfg: dict,
             str(result.get("series_finished_name") or ""), notify)
     mode = account.get("notify_mode") or cfg.get("notify_mode")
     should_notify = mode == "all" or (mode == "fail" and not ok)
-    if notify and should_notify and mode != "off" and not series_notified:
+    if notify and should_notify and mode != "off" and not series_notified and not probe:
         try:
             notify("success" if ok else "fail", "观看保号 · %s" % account["name"], msg)
         except Exception:

@@ -509,7 +509,15 @@ html[data-theme="light"] .nf-btn::before{box-shadow:inset 0 1px 0 #fff,inset 0 -
 .act-tabs{margin-top:2px}
 .act-badge{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:18px;padding:0 6px;margin-left:8px;
   border-radius:999px;background:var(--acc);color:var(--on-acc,#0b0d12);font-size:11px;font-weight:700;line-height:1;vertical-align:1px}
-#tab-logs #actCenterCard .act-read{margin-left:2px;min-height:30px;padding:4px 9px;font-size:11.5px;flex:none}
+#actUnread{position:relative;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#actUnread::after{content:'';position:absolute;inset:-12px}
+#actUnread.act-dragging{opacity:0!important}
+#actUnread:active{cursor:grabbing}
+#actPullTail{position:fixed;left:0;top:0;height:18px;border-radius:999px;background:var(--err);box-shadow:0 3px 12px rgba(224,68,68,.35);transform-origin:0 50%;pointer-events:none;z-index:9998;will-change:transform,width,opacity}
+#actPullHead{position:fixed;left:0;top:0;display:flex;align-items:center;justify-content:center;min-width:20px;height:18px;padding:0 6px;border-radius:999px;background:var(--err);color:#fff;font-size:11px;font-weight:700;line-height:1;box-shadow:0 3px 12px rgba(224,68,68,.35);pointer-events:none;z-index:9999;will-change:transform,opacity}
+#tab-logs #actCenterCard .act-read{appearance:none;border:0;background:transparent;margin-left:auto;min-height:30px;padding:4px 2px;color:var(--sub);font-size:11.5px;font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer;flex:none}
+#tab-logs #actCenterCard .act-read:hover{color:var(--txt)}
+@media(max-width:759px){#tab-logs #actCenterCard .act-foot{flex-wrap:wrap;row-gap:6px}#tab-logs #actCenterCard .act-foot .hint{flex:1 1 100%}}
 .act-list{margin-top:10px;display:flex;flex-direction:column}
 .act-day{font-size:11px;font-weight:600;color:var(--dim);letter-spacing:.04em;margin:12px 0 2px}
 .act-day:first-child{margin-top:2px}
@@ -3859,7 +3867,15 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         <div class="empty" id="embyKaEmpty">暂无观看保号账号，点上面按钮添加</div>
         <div class="autof" id="embyForm"><div class="autof-card"><div class="autof-head"><b id="embyFormTitle">新增观看保号账号</b><button class="ghost" type="button" onclick="closeEmbyForm()">关闭</button></div>
           <form onsubmit="saveEmbyAccount();return false">
-            <label for="eName">账号名称</label><input type="text" id="eName" maxlength="60" placeholder="如: 星影主号" required>
+            <label for="eName">账号名称</label><input type="text" id="eName" maxlength="60" placeholder="如: 星影主号" required oninput="renderEmbyIconPreview()">
+            <label for="eIconUrl">任务图标 URL（可选，仅 HTTP / HTTPS）</label>
+            <input type="url" id="eIconUrl" maxlength="2048" placeholder="https://example.com/icon.png" oninput="renderEmbyIconPreview()">
+            <div class="flex" style="gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">
+              <div class="icon-preview" id="eIconPreview"></div>
+              <button class="ghost" type="button" onclick="openEmbyIconPicker()">选择图标</button>
+              <button class="ghost" type="button" onclick="clearEmbyIcon()">清空图标</button>
+            </div>
+            <div class="hint">仅保存图标 URL，不保存图片；加载失败显示账号名首字。</div>
             <label for="eBase">站点地址</label><input type="text" id="eBase" maxlength="300" placeholder="https://emby.example.com" required>
             <div class="flex">
               <div style="flex:1"><label for="eUser">用户名</label><input type="text" id="eUser" maxlength="120" autocomplete="off"></div>
@@ -4339,7 +4355,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       </div>
     </div>
     <div class="card fold log-entry" id="actCenterCard">
-      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10.3 21a2 2 0 0 0 3.4 0"/></svg>活动中心</span><span class="act-badge hidden" id="actUnread" aria-label="未读活动">0</span><button class="ghost act-read" type="button" id="actReadBtn" onclick="markActivityRead(event)">全部已读</button><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10.3 21a2 2 0 0 0 3.4 0"/></svg>活动中心</span><span class="act-badge hidden" id="actUnread" aria-label="未读活动">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
         <div class="seg act-tabs" id="actTabs" role="tablist" aria-label="活动筛选">
           <button type="button" class="on" data-act="all" onclick="pickActFilter('all')">全部</button>
@@ -4347,7 +4363,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <button type="button" data-act="pending" onclick="pickActFilter('pending')">待确认</button>
         </div>
         <div id="actList" class="act-list" role="list"></div>
-        <div class="act-foot"><span class="hint" id="actHint">最近需要处理的任务结果集中在这里</span></div>
+        <div class="act-foot"><span class="hint" id="actHint">最近需要处理的任务结果集中在这里</span><button class="act-read" type="button" id="actReadBtn" onclick="markActivityRead(event)">全部已读</button></div>
       </div>
     </div>
     </div>
@@ -6745,6 +6761,7 @@ function renderActivityCenter(){
   const read=actReadAt(),all=actItems||[];
   const cnt={all:all.length,fail:all.filter(i=>i.state==='fail').length,pending:all.filter(i=>i.state==='pending').length};
   if(badge){
+    if(!actReadDrag&&!actReadBusy)badge.classList.remove('act-dragging');
     const unread=all.filter(i=>Number(i.ts||0)>read).length;
     badge.textContent=unread>99?'99+':String(unread);
     badge.classList.toggle('hidden',unread===0);
@@ -6780,12 +6797,111 @@ function actJump(kind){
   const seg=document.getElementById('logSeg');
   if(seg&&seg.scrollIntoView)seg.scrollIntoView({behavior:'smooth',block:'center'});
 }
-function markActivityRead(event){
+async function markActivityRead(event){
   if(event&&event.stopPropagation)event.stopPropagation();
-  try{localStorage.setItem(actReadKey(),String(Date.now()))}catch(e){}
-  renderActivityCenter();
-  toast('活动已全部标记为已读');
+  const c=accountContext();
+  actReadBusy=true;
+  try{
+    const d=await api('/api/anomalies/ack_all',{method:'POST',body:'{}',_account:c});
+    if(!isCurrentAccount(c))return;
+    try{localStorage.setItem(actReadKey(),String(Date.now()))}catch(e){}
+    toast(d&&d.acked?'已全部标记为已读（'+d.acked+' 项）':'活动已全部标记为已读');
+    loadDashboard(true);
+  }catch(e){toast(e&&e.message?e.message:'标记已读失败',1)}
+  finally{actReadBusy=false;renderActivityCenter()}
 }
+// 按住未读角标拖远松手 = 全部已读；拖不够则弹回。
+const ACT_READ_DRAG_LIMIT=64;
+let actReadDrag=null,actReadDragToken=0,actReadBusy=false;
+function actReadOverlay(){
+  let tail=document.getElementById('actPullTail'),head=document.getElementById('actPullHead');
+  if(!tail){tail=document.createElement('div');tail.id='actPullTail';document.body.appendChild(tail)}
+  if(!head){head=document.createElement('div');head.id='actPullHead';document.body.appendChild(head)}
+  return {tail,head};
+}
+function actReadDragEnd(fly){
+  const state=actReadDrag;if(!state)return;
+  actReadDrag=null;
+  const {tail,head,badge,token}=state;
+  try{if(badge.hasPointerCapture&&badge.hasPointerCapture(state.pointerId))badge.releasePointerCapture(state.pointerId)}catch(e){}
+  if(fly){
+    const len=state.dist||1,ux=state.dx/len,uy=state.dy/len;
+    head.style.transition='transform .42s cubic-bezier(.16,.84,.3,1),opacity .42s ease-out';
+    tail.style.transition='width .42s cubic-bezier(.16,.84,.3,1),opacity .28s ease-out';
+    head.style.transform='translate(-50%,-50%) translate('+(state.dx+ux*190)+'px,'+(state.dy+uy*190)+'px) scale(.55)';
+    head.style.opacity='0';
+    tail.style.width='0px';tail.style.opacity='0';
+    setTimeout(()=>{if(head.dataset.dragToken!==String(token))return;tail.remove();head.remove();if(badge)badge.classList.remove('act-dragging')},440);
+    markActivityRead();
+  }else{
+    head.style.transition='transform .22s cubic-bezier(.2,.9,.2,1),opacity .18s ease-out';
+    tail.style.transition='width .22s cubic-bezier(.2,.9,.2,1),opacity .18s ease-out';
+    head.style.transform='translate(-50%,-50%)';head.style.opacity='1';
+    tail.style.width='0px';tail.style.opacity='0';
+    setTimeout(()=>{if(head.dataset.dragToken!==String(token))return;tail.remove();head.remove();if(badge)badge.classList.remove('act-dragging')},240);
+  }
+}
+function initActReadDrag(){
+  const badge=document.getElementById('actUnread');if(!badge||badge.dataset.actDrag)return;
+  badge.dataset.actDrag='1';badge.title='按住拖远，划掉未读';badge.setAttribute('aria-label','未读活动，按住拖远可全部已读');
+  badge.addEventListener('pointerdown',e=>{
+    if(e.button!==undefined&&e.button!==0)return;
+    if(badge.classList.contains('hidden'))return;
+    e.preventDefault();e.stopPropagation();
+    const r=badge.getBoundingClientRect();if(!r.width)return;
+    const {tail,head}=actReadOverlay();const ox=r.left+r.width/2,oy=r.top+r.height/2;const token=++actReadDragToken;
+    const cs=getComputedStyle(badge);
+    head.style.background=cs.backgroundColor;head.style.color=cs.color;tail.style.background=cs.backgroundColor;
+    head.dataset.dragToken=String(token);tail.dataset.dragToken=String(token);
+    head.textContent=(badge.textContent||'99+').trim();head.style.left=ox+'px';head.style.top=oy+'px';
+    head.style.transform='translate(-50%,-50%)';head.style.opacity='1';head.style.transition='none';
+    tail.style.left=ox+'px';tail.style.top=oy+'px';tail.style.width='0px';tail.style.opacity='0';tail.style.transform='rotate(0rad)';tail.style.transition='none';
+    badge.classList.add('act-dragging');
+    actReadDrag={badge,tail,head,pointerId:e.pointerId,ox,oy,dx:0,dy:0,dist:0,token};
+    try{badge.setPointerCapture(e.pointerId)}catch(err){}
+  });
+  badge.addEventListener('pointermove',e=>{
+    const state=actReadDrag;if(!state||state.pointerId!==e.pointerId)return;
+    e.preventDefault();e.stopPropagation();
+    const dx=e.clientX-state.ox,dy=e.clientY-state.oy,dist=Math.hypot(dx,dy),angle=Math.atan2(dy,dx);
+    state.dx=dx;state.dy=dy;state.dist=dist;
+    state.head.style.transform='translate(-50%,-50%) translate('+dx+'px,'+dy+'px)'+(dist>ACT_READ_DRAG_LIMIT?' scale(1.06)':'');
+    state.tail.style.width=Math.max(0,dist-10)+'px';
+    state.tail.style.transform='rotate('+angle+'rad)';
+    state.tail.style.opacity=dist>10?'1':'0';
+  });
+  badge.addEventListener('pointerup',e=>{
+    const state=actReadDrag;if(!state||state.pointerId!==e.pointerId)return;
+    e.preventDefault();e.stopPropagation();actReadDragEnd(state.dist>=ACT_READ_DRAG_LIMIT);
+  });
+  badge.addEventListener('pointercancel',e=>{
+    const state=actReadDrag;if(!state||state.pointerId!==e.pointerId)return;
+    e.stopPropagation();actReadDragEnd(false);
+  });
+  badge.addEventListener('click',e=>{e.stopPropagation()});
+  // 指针捕获失效时，页面级兜底仍能收尾，避免红点卡在拖拽态。
+  if(window&&window.addEventListener){
+    window.addEventListener('pointermove',e=>{
+      const state=actReadDrag;if(!state||state.pointerId!==e.pointerId)return;
+      e.preventDefault();
+      const dx=e.clientX-state.ox,dy=e.clientY-state.oy,dist=Math.hypot(dx,dy),angle=Math.atan2(dy,dx);
+      state.dx=dx;state.dy=dy;state.dist=dist;
+      state.head.style.transform='translate(-50%,-50%) translate('+dx+'px,'+dy+'px)'+(dist>ACT_READ_DRAG_LIMIT?' scale(1.06)':'');
+      state.tail.style.width=Math.max(0,dist-10)+'px';
+      state.tail.style.transform='rotate('+angle+'rad)';
+      state.tail.style.opacity=dist>10?'1':'0';
+    },{passive:false});
+    window.addEventListener('pointerup',e=>{
+      const state=actReadDrag;if(!state||state.pointerId!==e.pointerId)return;
+      actReadDragEnd(state.dist>=ACT_READ_DRAG_LIMIT);
+    });
+    window.addEventListener('pointercancel',e=>{
+      const state=actReadDrag;if(!state||state.pointerId!==e.pointerId)return;
+      actReadDragEnd(false);
+    });
+  }
+}
+initActReadDrag();
 async function loadActivityCenter(force){
   const c=accountContext();
   if(!c){actItems=[];actLoadedFor='';renderActivityCenter();return}
@@ -9105,7 +9221,7 @@ async function installCfEnv(target){
   }catch(e){toast(e.message||'安装失败',1)}
 }
 // ---------- 观看保号 ----------
-var embyAccounts=[],embyTemplates=[],embyEditingId=null,kaCenterTimer=null,embyAiCache={},embyAiSuggestions={},embySeriesDoneShown=false;
+var embyAccounts=[],embyTemplates=[],embyTemplatesPromise=null,embyEditingId=null,embyFormSeq=0,kaCenterTimer=null,embyAiCache={},embyAiSuggestions={},embySeriesDoneShown=false;
 var embyKaQuery='',embyKaExpanded=new Set(),embyKaAccount='';
 var embySearchAccountId=null,embySearchSeq=0,embySearchBusy=false,embySearchMode='play';
 var kaIntro=null,kaIntroSeq=0,kaPreviewStep=-1,kaOutro=null,kaOutroSeq=0,kaSeenRun=null;
@@ -9113,6 +9229,10 @@ var kaPendingAccount='',kaPendingAt=0;
 var kaQuery='',kaData=null,kaSchedExpanded=new Set(),kaQueueExpanded=new Set();
 var KA_INTRO_MS=10000,KA_OUTRO_MS=5000;
 function embyFmt(ts){return ts?fmt(ts):'—'}
+function kaScheduleOrder(a,b){
+  const ta=Number(a&&a.next_run_at)||0,tb=Number(b&&b.next_run_at)||0;
+  return ta-tb||(Number(a&&a.id)||0)-(Number(b&&b.id)||0);
+}
 function embyRel(ts){
   if(!ts)return '未排期';
   const diff=Math.round((ts-Date.now()/1000)/60);
@@ -9121,10 +9241,16 @@ function embyRel(ts){
   const d=diff/1440;
   return d>=1?'约 '+d.toFixed(1)+' 天后':'约 '+Math.round(diff/60)+' 小时后';
 }
-async function loadEmbyTemplates(){
-  try{const d=await api('/api/emby/templates');embyTemplates=d.templates||[]}catch(e){embyTemplates=[]}
-  const sel=$('#eTpl');if(!sel)return;
-  sel.innerHTML='<option value="">自定义 / 使用全局默认</option>'+embyTemplates.map(t=>`<option value="${esc(t.key)}">${esc(t.name)} · ${esc(t.client)}/${esc(t.version)}</option>`).join('');
+function loadEmbyTemplates(){
+  if(embyTemplatesPromise)return embyTemplatesPromise;
+  embyTemplatesPromise=(async()=>{
+    try{const d=await api('/api/emby/templates');embyTemplates=d.templates||[]}catch(e){embyTemplates=[]}
+    const sel=$('#eTpl');if(!sel)return;
+    const keep=sel.value;
+    sel.innerHTML='<option value="">自定义 / 使用全局默认</option>'+embyTemplates.map(t=>`<option value="${esc(t.key)}">${esc(t.name)} · ${esc(t.client)}/${esc(t.version)}</option>`).join('');
+    if(keep)sel.value=keep;
+  })().finally(()=>{embyTemplatesPromise=null});
+  return embyTemplatesPromise;
 }
 async function loadEmbyAccounts(){
   const c=accountContext();
@@ -9139,7 +9265,7 @@ async function loadEmbyAccounts(){
 }
 function syncEmbyAccounts(list){
   if(!Array.isArray(list))return;
-  const sig=x=>x.map(a=>[a.id,a.enabled,a.next_run_at,a.last_run_at,a.last_result,a.last_detail].join('|')).join(',');
+  const sig=x=>x.map(a=>[a.id,a.enabled,a.name,a.icon_url,a.next_run_at,a.last_run_at,a.last_result,a.last_detail].join('|')).join(',');
   if(sig(embyAccounts)!==sig(list)){
     const editing=embyEditingId;embyAccounts=list;renderEmbyAccounts();
     if(editing&&!list.some(a=>a.id===editing))closeEmbyForm();
@@ -9149,10 +9275,11 @@ function embyState(a){
   const now=Date.now()/1000;
   if(a.circuit_until&&a.circuit_until>now)return ['danger',`熔断至 ${embyFmt(a.circuit_until)}`];
   if(a.retry_at&&a.retry_at>now)return ['warn',`失败重试 ${embyFmt(a.retry_at)}`];
-  if(!a.enabled)return ['off','已停用'];
-  if(a.last_result==='success')return ['ok',`已启用 · 下次 ${embyFmt(a.next_run_at)}`];
+  if(!a.enabled)return ['off','未启用'];
+  const next=a.next_run_at?`下次 ${embyFmt(a.next_run_at)}`:'待首次执行';
+  if(a.last_result==='success')return ['ok',next];
   if(a.last_result==='fail'||a.last_result==='circuit_open')return ['warn','待重试'];
-  return ['ok',a.next_run_at?`已启用 · 下次 ${embyFmt(a.next_run_at)}`:'已启用 · 待首次执行'];
+  return ['ok',next];
 }
 function embyCapText(a){
   const cap=Number(a.stream_cap_mb||a.cap_mb_effective||0)||400;
@@ -9205,6 +9332,19 @@ function maybeShowEmbySeriesDone(){
   body.innerHTML=done.map(a=>`<div class="series-done-item"><b>${esc(a.name)}</b><br>《${esc(a.series_done_name||'未命名')}》最后一集已播放完成，没有下一集。任务已自动切回「最新入库」。</div>`).join('');
   if(typeof dlg.showModal==='function'&&!dlg.open)dlg.showModal();
 }
+function renderEmbyIconPreview(){
+  const box=$('#eIconPreview');if(box)box.replaceChildren(makeTaskIcon($('#eName').value,$('#eIconUrl').value));
+}
+function clearEmbyIcon(){
+  const input=$('#eIconUrl');if(input)input.value='';
+  renderEmbyIconPreview();
+}
+function openEmbyIconPicker(){
+  openIconPicker({
+    apply:url=>{const input=$('#eIconUrl');if(input)input.value=url;renderEmbyIconPreview()},
+    clear:()=>clearEmbyIcon()
+  });
+}
 function onEmbyKaSearch(value){
   embyKaQuery=String(value||'').trim().toLowerCase();
   renderEmbyAccounts();
@@ -9223,6 +9363,7 @@ function renderEmbyAccounts(){
     const [tone,label]=embyState(a),open=embyKaExpanded.has(String(a.id));
     return `<div class="card auto-card emby-ka-card${open?' open':''}">
       <div class="emby-ka-head" data-emby-toggle="${a.id}" role="button" tabindex="0" aria-expanded="${open}">
+        <span class="task-icon-static" data-emby-task-icon="${a.id}" aria-hidden="true"></span>
         <div class="grow"><div class="auto-title" title="${esc(a.base_url)}">${esc(a.name)}</div>
           <div class="s" style="font-size:10px">${a.enabled&&a.next_run_at?'下次观看 '+embyFmt(a.next_run_at)+'（'+embyRel(a.next_run_at)+'）':'未排期'}</div>
         </div>
@@ -9250,6 +9391,10 @@ function renderEmbyAccounts(){
       </div>
     </div>`;
   }).join('');
+  for(const holder of box.querySelectorAll('[data-emby-task-icon]')){
+    const a=list.find(x=>x.id===Number(holder.dataset.embyTaskIcon));
+    if(a)holder.appendChild(makeTaskIcon(a.name,a.icon_url));
+  }
   box.onclick=e=>{
     const head=e.target.closest('[data-emby-toggle]');
     if(head){
@@ -9319,12 +9464,19 @@ async function applyEmbySuggestion(id,field){
     embyAiCache[key]='';embyAiSuggestions[key]=null;toast('已采用建议');await loadEmbyAccounts();
   }catch(e){toast(e.message||'采用失败',1)}
 }
-function openEmbyForm(id){
+async function openEmbyForm(id){
+  const seq=++embyFormSeq;
   embyEditingId=id||null;
+  // 身份模板是异步加载的。编辑已有账号时也必须等模板就绪，
+  // 否则 template_key 会在 options 生成前写进空 select，回填失败。
+  if(!embyTemplates.length)await loadEmbyTemplates();
+  if(seq!==embyFormSeq)return;
   $('#embyFormTitle').textContent=id?'编辑观看保号账号':'新增观看保号账号';
   const a=id?embyAccounts.find(x=>x.id===id):null;
   $('#eId').value=a?a.id:'';
   $('#eName').value=a?a.name:'';
+  $('#eIconUrl').value=a?(a.icon_url||''):'';
+  renderEmbyIconPreview();
   $('#eBase').value=a?a.base_url:'';
   $('#eUser').value=a?a.username:'';
   $('#ePass').value='';
@@ -9355,10 +9507,9 @@ function openEmbyForm(id){
   $('#eEnding').value=a?(a.ending_action||(a.clean_userdata?'clean':'keep')):'clean';
   $('#eNotify').value=a?(a.notify_mode||'all'):'all';
   $('#eEnabled').checked=a?!!a.enabled:true;
-  if(!id&&!embyTemplates.length)loadEmbyTemplates();
   $('#embyForm').classList.add('show');
 }
-function closeEmbyForm(){$('#embyForm').classList.remove('show');embyEditingId=null}
+function closeEmbyForm(){embyFormSeq++;$('#embyForm').classList.remove('show');embyEditingId=null}
 function eWatchModeSync(){
   const mode=$('#eWatchMode')?$('#eWatchMode').value:'latest';
   const pick=$('#eSeriesPick'),text=$('#eSeriesPickText'),hint=$('#eWatchHint'),next=$('#eSeriesNext');
@@ -9393,9 +9544,12 @@ function eDurModeSync(){
       ?'只影响这个任务：每次在最短~最长之间随机结束，不超过当前片片长。'
       :'只影响这个任务：按拉流上限和码率换算能看多久，同样不超过片长。');
 }
-function applyEmbyTemplate(key){
+async function applyEmbyTemplate(key){
   if(!key)return;
-  const t=embyTemplates.find(x=>x.key===key);if(!t)return;
+  if(!embyTemplates.length)await loadEmbyTemplates();
+  const t=embyTemplates.find(x=>x.key===key);
+  if(!t){toast('身份模板加载失败，请重试',1);return}
+  const sel=$('#eTpl');if(sel)sel.value=key;
   $('#eClient').value=t.client||'';
   $('#eVersion').value=t.version||'';
   $('#eDevice').value=t.device||'';
@@ -9410,7 +9564,7 @@ function randomEmbyDeviceId(){
 }
 async function saveEmbyAccount(){
   const body={
-    name:$('#eName').value.trim(),base_url:$('#eBase').value.trim(),
+    name:$('#eName').value.trim(),icon_url:$('#eIconUrl').value.trim(),base_url:$('#eBase').value.trim(),
     username:$('#eUser').value.trim(),password:$('#ePass').value,
     api_key:$('#eApiKey').value.trim(),
     template_key:$('#eTpl').value,
@@ -9437,6 +9591,7 @@ async function saveEmbyAccount(){
     body.device=$('#eDevice').value.trim();body.ua=$('#eUa').value.trim();
     body.device_id=$('#eDeviceId').value.trim();
   }
+  if(body.icon_url&&!safeHttpUrl(body.icon_url)){toast('图标仅支持安全的 HTTP / HTTPS URL',1);return}
   if(body.watch_mode==='series'&&!body.watch_series_id){toast('请先搜索并选择一部剧',1);return}
   const wasEditing=!!embyEditingId;
   try{
@@ -9981,7 +10136,7 @@ async function refreshKaCenter(){
   try{d=await api('/api/emby/keepalive/status')}catch(e){return}
   const live=d.live||{},q=d.queue||[],cfg=d.config||{},accounts=d.accounts||[];
   syncEmbyAccounts(accounts);
-  const sched=accounts.filter(a=>a.enabled&&a.next_run_at).sort((x,y)=>x.next_run_at-y.next_run_at);
+  const sched=accounts.filter(a=>a.enabled&&a.next_run_at).sort(kaScheduleOrder);
   kaPlaySync(live);
   kaHudSync(live);
   if(!live.running&&!kaIntro&&!kaOutro&&!kaPendingAccount&&sched.length)kaScheduleSync(sched[0]);
@@ -10001,7 +10156,7 @@ function renderKaLists(){
   const d=kaData;if(!d)return;
   const q=d.queue||[],accounts=d.accounts||[],query=kaQuery;
   const hit=(values)=>!query||values.some(v=>String(v||'').toLowerCase().includes(query));
-  const allSched=accounts.filter(a=>a.enabled&&a.next_run_at).sort((x,y)=>x.next_run_at-y.next_run_at);
+  const allSched=accounts.filter(a=>a.enabled&&a.next_run_at).sort(kaScheduleOrder);
   const sched=allSched.filter(a=>hit([a.name,a.base_url,embyState(a)[1]]));
   const queue=q.filter(j=>hit([j.account_name,j.target_item_name,j.kind,j.status]));
   $('#kaScheduleCount').textContent=query?sched.length+'/'+allSched.length:allSched.length;

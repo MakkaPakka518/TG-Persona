@@ -313,6 +313,62 @@ class RhythmTests(unittest.TestCase):
         self.assertGreater(len(hours), 6)
 
 
+class IconTests(unittest.TestCase):
+    def test_icon_url_round_trip_and_clear(self):
+        db = make_db()
+        row = account_row(db, name="带图标", icon_url="https://cdn.example.com/emby.png")
+        self.assertEqual(row["icon_url"], "https://cdn.example.com/emby.png")
+        listed = {a["name"]: a for a in ka.list_accounts(db)}
+        self.assertEqual(listed["带图标"]["icon_url"], "https://cdn.example.com/emby.png")
+        updated = ka.update_account(db, row["id"], {"icon_url": ""})
+        self.assertEqual(updated["icon_url"], "")
+
+    def test_icon_url_rejects_unsafe_values(self):
+        db = make_db()
+        for bad in ("javascript:alert(1)", "ftp://example.com/x.png",
+                    "http://user:pass@example.com/x.png", "https://example.com/a b.png"):
+            with self.assertRaises(ValueError):
+                ka.create_account(db, {"name": "坏图标", "base_url": "https://emby.example.com",
+                                       "template_key": "senplayer", "icon_url": bad})
+        row = account_row(db, name="已有图标")
+        for bad in ("data:image/png;base64,abc", "//example.com/x.png", "<img src=x>"):
+            with self.assertRaises(ValueError):
+                ka.update_account(db, row["id"], {"icon_url": bad})
+
+
+class ProbeScheduleTests(unittest.TestCase):
+    def _fixed_account(self):
+        db = make_db()
+        account = account_row(db, name="只测连通")
+        future = int(time.time()) + 7 * 86400
+        db.execute("UPDATE emby_accounts SET next_run_at=?, retry_at=?, last_run_at=?, "
+                   "last_result='success', last_detail='原排期详情', fail_count=2, "
+                   "circuit_until=0 WHERE id=?",
+                   (future, 0, future - 3600, account["id"]))
+        db.commit()
+        return db, ka.get_account(db, account["id"])
+
+    def _assert_unchanged(self, before, after):
+        for key in ("next_run_at", "retry_at", "last_run_at", "last_result",
+                    "last_detail", "fail_count", "circuit_until"):
+            self.assertEqual(after[key], before[key], key)
+
+    def test_probe_success_does_not_touch_schedule_or_status(self):
+        db, before = self._fixed_account()
+        ka._finish(db, "test", before, 0, {"ok": True, "msg": "连通正常"},
+                   ka.get_config(db), None, probe=True)
+        after = ka.get_account(db, before["id"])
+        self._assert_unchanged(before, after)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM emby_runs").fetchone()[0], 1)
+
+    def test_probe_failure_does_not_create_retry_or_advance_schedule(self):
+        db, before = self._fixed_account()
+        ka._finish(db, "test", before, 0, {"ok": False, "msg": "登录失败"},
+                   ka.get_config(db), None, probe=True)
+        after = ka.get_account(db, before["id"])
+        self._assert_unchanged(before, after)
+
+
 class DurationTests(unittest.TestCase):
     def test_task_options_are_per_account(self):
         db = make_db()
