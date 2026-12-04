@@ -408,9 +408,10 @@ def init_schema(db) -> None:
             "VALUES(?,?,?,?,?,?,?,1)",
             (key, name, client, version, device, ua, ""),
         )
-        # 老库里的内置模板也要跟上客户端版本；不覆盖 device_id，保持账号随机设备号。
+        # 老库里的内置模板也要跟上客户端版本；DeviceId 不写死在模板里，
+        # 每次套用/新建账号时再生成，避免所有账号共用同一个设备号。
         db.execute(
-            "UPDATE emby_templates SET name=?, client=?, version=?, device=?, ua=? "
+            "UPDATE emby_templates SET name=?, client=?, version=?, device=?, ua=?, device_id='' "
             "WHERE key=? AND builtin=1",
             (name, client, version, device, ua, key),
         )
@@ -1014,21 +1015,27 @@ def create_account(db, payload: dict) -> dict:
     return public_account(db.execute("SELECT * FROM emby_accounts WHERE id=?", (cur.lastrowid,)).fetchone())
 
 
-def _profile_from_payload(db, payload: dict, template_key: str) -> dict:
+def _profile_from_payload(db, payload: dict, template_key: str, existing: dict = None) -> dict:
+    existing = existing or {}
     if template_key:
         row = db.execute("SELECT * FROM emby_templates WHERE key=?", (template_key,)).fetchone()
         if not row:
             raise ValueError("身份模板不存在: %s" % template_key)
         client, version = row["client"], row["version"]
         device, ua = row["device"], row["ua"]
-        device_id = row["device_id"] or str(payload.get("device_id") or "").strip() or new_device_id()
+        # 设备号属于账号，不属于模板：优先显式提交值，其次保留当前账号，
+        # 再退到模板值/随机值。避免每次编辑 Sen 模板都把 DeviceId 换掉。
+        device_id = (str(payload.get("device_id") or "").strip()
+                     or str(existing.get("device_id") or "").strip()
+                     or row["device_id"] or new_device_id())
     else:
         cfg = get_config(db)["default_profile"]
         client = str(payload.get("client") or cfg["client"]).strip()
         version = str(payload.get("version") or cfg["version"]).strip()
         device = str(payload.get("device") or cfg["device"]).strip()
         ua = str(payload.get("ua") or cfg["ua"]).strip()
-        device_id = str(payload.get("device_id") or "").strip() or new_device_id()
+        device_id = (str(payload.get("device_id") or "").strip()
+                     or str(existing.get("device_id") or "").strip() or new_device_id())
     ok, msg = validate_profile(client, version, device, ua, device_id)
     if not ok:
         raise ValueError(msg)
@@ -1113,7 +1120,7 @@ def update_account(db, account_id: int, payload: dict) -> dict:
 
     profile_fields = ("client", "version", "device", "ua", "device_id", "template_key")
     if payload.get("template_key"):
-        profile = _profile_from_payload(db, payload, str(payload["template_key"]))
+        profile = _profile_from_payload(db, payload, str(payload["template_key"]), dict(row))
         changes.update(profile)
         changes["template_key"] = str(payload["template_key"])
     elif any(field in payload for field in ("client", "version", "device", "ua", "device_id")):
@@ -1612,13 +1619,23 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
         if not token:
             token = str(account.get("access_token") or "").strip()
             if token:
+                # 缓存 token 也必须先进入请求头，否则 Emby 只能从 query 认到 token，
+                # X-Emby-Authorization 会退化成无 Token/UserId 的假客户端头。
+                headers = build_headers(profile, token, user_id)
                 try:
-                    r = await _json_call(client, "GET", _with_key(base + "/emby/Users/Me", token), headers)
-                    if r["status"] == 401:
+                    verify_url = (base + "/emby/Users/" + quote(user_id, safe="")) if user_id \
+                        else (base + "/emby/Users/Me")
+                    r = await _json_call(client, "GET", _with_key(verify_url, token), headers)
+                    if r["status"] in (401, 403):
                         token = ""
                         headers = build_headers(profile)
+                    elif not user_id and r["status"] == 200 and isinstance(r["data"], dict):
+                        user_id = str(r["data"].get("Id") or "")
+                        if user_id:
+                            headers = build_headers(profile, token, user_id)
                 except Exception:
                     token = ""
+                    headers = build_headers(profile)
             if not token:
                 if not account.get("username"):
                     return {"ok": False, "msg": "未配置 API Key 或账号密码", "steps": steps,
@@ -2499,14 +2516,21 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
         if not token:
             token = str(account.get("access_token") or "").strip()
             if token:
+                headers = build_headers(profile, token, user_id)
                 try:
-                    r = await _json_call(client, "GET",
-                                         _with_key(base + "/emby/Users/Me", token), headers)
-                    if r["status"] == 401:
+                    verify_url = (base + "/emby/Users/" + quote(user_id, safe="")) if user_id \
+                        else (base + "/emby/Users/Me")
+                    r = await _json_call(client, "GET", _with_key(verify_url, token), headers)
+                    if r["status"] in (401, 403):
                         token = ""
                         headers = build_headers(profile)
+                    elif not user_id and r["status"] == 200 and isinstance(r["data"], dict):
+                        user_id = str(r["data"].get("Id") or "")
+                        if user_id:
+                            headers = build_headers(profile, token, user_id)
                 except Exception:
                     token = ""
+                    headers = build_headers(profile)
             if not token:
                 if not account.get("username"):
                     raise ValueError("未配置 API Key 或账号密码")

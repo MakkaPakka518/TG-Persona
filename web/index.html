@@ -9224,7 +9224,9 @@ async function saveEmbyAccount(){
     notify_mode:$('#eNotify').value,
     enabled:$('#eEnabled').checked?1:0
   };
-  if(!body.template_key){
+  if(body.template_key){
+    body.device_id=$('#eDeviceId').value.trim();
+  }else{
     body.client=$('#eClient').value.trim();body.version=$('#eVersion').value.trim();
     body.device=$('#eDevice').value.trim();body.ua=$('#eUa').value.trim();
     body.device_id=$('#eDeviceId').value.trim();

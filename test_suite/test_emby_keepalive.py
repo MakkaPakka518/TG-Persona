@@ -75,7 +75,7 @@ class FakeEmby:
             return httpx.Response(200, json={"ProductName": "Emby"})
         if path == "/emby/System/Info":
             return httpx.Response(200, json={})
-        if path == "/emby/Users/Me":
+        if path == "/emby/Users/Me" or path == "/emby/Users/u1":
             return httpx.Response(200, json={"Id": "u1"}) if self.cached_token_valid \
                 else httpx.Response(401)
         if path == "/emby/Users/AuthenticateByName":
@@ -230,7 +230,7 @@ class ProfileTests(unittest.TestCase):
         again = ka.profile_of(first)
         self.assertEqual(again["device_id"], first["device_id"])
 
-    def test_builtin_template_refreshes_version_but_keeps_device_id(self):
+    def test_builtin_template_refreshes_version_and_clears_device_id(self):
         db = make_db()
         db.execute("UPDATE emby_templates SET version='6.2.2', ua='SenPlayer/6.2.2', "
                    "device_id='keep-device-1' WHERE key='senplayer'")
@@ -239,7 +239,16 @@ class ProfileTests(unittest.TestCase):
         sen = next(t for t in ka.list_templates(db) if t["key"] == "senplayer")
         self.assertEqual(sen["version"], "6.4.1")
         self.assertEqual(sen["ua"], "SenPlayer/6.4.1")
-        self.assertEqual(sen["device_id"], "keep-device-1")
+        self.assertEqual(sen["device_id"], "")
+
+    def test_reapplying_template_keeps_existing_device_id(self):
+        db = make_db()
+        account = account_row(db)
+        device_id = account["device_id"]
+        updated = ka.update_account(db, account["id"],
+                                    {"template_key": "senplayer", "name": "改名"})
+        self.assertEqual(updated["device_id"], device_id)
+        self.assertEqual(updated["version"], "6.4.1")
 
     def test_old_senplayer_default_profile_migrates(self):
         db = make_db()
@@ -1116,6 +1125,24 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
         names = [s["name"] for s in result["steps"]]
         self.assertIn("正在验证账号", names)
         self.assertIn("/emby/Users/AuthenticateByName", [p for _m, p, _q in self.fake.requests])
+
+    async def test_cached_token_uses_auth_header_and_known_user_endpoint(self):
+        account = account_row(self.db)
+        self.db.execute("UPDATE emby_accounts SET access_token='old-token', user_id='u1' WHERE id=?",
+                        (account["id"],))
+        self.db.commit()
+        account = ka.get_account(self.db, account["id"])
+        result = await self._run(account)
+        self.assertTrue(result["ok"], result["msg"])
+        paths = [p for _m, p, _q in self.fake.requests]
+        self.assertIn("/emby/Users/u1", paths)
+        self.assertNotIn("/emby/Users/Me", paths)
+        stream_headers = [h for h, (_m, p, _q) in zip(self.fake.request_headers, self.fake.requests)
+                          if "/original." in p]
+        self.assertTrue(stream_headers)
+        self.assertEqual(stream_headers[0].get("x-emby-token"), "old-token")
+        self.assertIn('Token="old-token"', stream_headers[0]["x-emby-authorization"])
+        self.assertIn('Emby UserId="u1"', stream_headers[0]["x-emby-authorization"])
 
     async def test_watch_proxy_passed_to_httpx(self):
         account = account_row(self.db)
