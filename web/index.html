@@ -10315,7 +10315,7 @@ function renderKaLists(){
   const allSched=accounts.filter(a=>a.enabled&&a.next_run_at).sort(kaScheduleOrder);
   const sched=allSched.filter(a=>hit([a.name,a.base_url,embyState(a)[1]]));
   const queue=q.filter(j=>hit([j.account_name,j.target_item_name,j.kind,j.status]));
-  const schedSig=JSON.stringify([query,sched.map(a=>[a.id,a.name,a.icon_url,a.enabled,a.next_run_at,a.last_result,a.retry_at,a.circuit_until,a.last_run_at,a.base_url,a.last_detail,kaSchedExpanded.has(String(a.id))])]);
+  const schedSig=JSON.stringify([query,sched.map(a=>[a.id,a.name,a.icon_url,a.enabled,a.next_run_at,a.last_result,a.retry_at,a.circuit_until,a.last_run_at,a.base_url,a.last_detail,a.weak_net_mode,a.next_weak_net,a.seek_mode,a.next_seek,a.ending_action,a.next_ending_action,kaSchedExpanded.has(String(a.id))])]);
   const queueSig=JSON.stringify([query,queue.map(j=>[j.id,j.account_id,j.account_name,j.kind,j.status,j.target_item_name,j.started_at,kaQueueExpanded.has(String(j.id))])]);
   $('#kaScheduleCount').textContent=query?sched.length+'/'+allSched.length:allSched.length;
   if(schedSig!==kaSchedRenderSig){
