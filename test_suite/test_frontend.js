@@ -3625,8 +3625,11 @@ async function test(name,fn){
     assert(html.includes('data-ka-run="${a.id}"'),'保活中心排期卡要有立即执行按钮');
     assert(html.includes('class="ka-fold-head ka-sched-head"'),'排期卡头部要单独布局');
     assert(html.includes('data-ka-sched-icon="${a.id}"'),'排期卡左侧要挂账号图标占位');
-    assert(html.includes('class="ka-sched-side"')&&html.includes('class="ka-sched-next"'),'立即执行和下次排期要放在右侧上下两行');
-    assert(html.includes('.ka-sched-side .ka-now-btn{padding:3px 8px;font-size:9px;min-height:24px}'),'立即执行按钮要缩小');
+    assert(html.includes('class="ka-sched-next"')&&html.includes('class="ka-sched-arrow"'),'下次排期要左移，展开三角要独占一列');
+    assert(html.indexOf('class="s ka-sched-rel"')<html.indexOf('class="ka-sched-next"'),'下次排期要排在约 xxx 天后下面');
+    assert(html.includes('.ka-sched-head .ka-now-btn{padding:6px 12px;font-size:11px;min-height:32px;border-radius:9px;margin-left:4px}'),'立即执行按钮要放大并左移');
+    assert(html.includes('.ka-sched-arrow{flex:0 0 26px;align-self:stretch;display:flex;align-items:center;justify-content:center;margin-left:2px}'),'展开三角要居中独占');
+    assert(html.includes('.ka-sched-head .task-icon{width:32px;height:32px}'),'排期卡图标要略微放大');
     assert(html.includes("holder.appendChild(makeTaskIcon(a.name,a.icon_url))"),'排期卡要渲染账号图标');
     assert(html.includes('function requestEmbyImmediate(id,btn)'),'缺少立即执行交互函数');
     const code=slice('async function requestEmbyImmediate(id,btn){','async function kaLastItem(accountId){');
