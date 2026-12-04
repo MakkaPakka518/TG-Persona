@@ -43,6 +43,7 @@ import hmac
 import csv
 import difflib
 import io
+from rule_match import match_rule
 import itertools
 import shutil
 import subprocess
@@ -7100,17 +7101,8 @@ init_panel_password()
 
 
 # ---------------- 关键词匹配 ----------------
-def match_rule(rule, text):
-    if not text:
-        return False
-    kws = rule["keywords"]
-    if rule["regex"]:
-        try:
-            return re.search(kws, text, re.I) is not None
-        except re.error:
-            return False
-    low = text.lower()
-    return any(k.strip().lower() in low for k in re.split(r"[,，]", kws) if k.strip())
+# 规则页关键词匹配放在 rule_match.py：普通关键词按 ASCII 词边界匹配并跳过链接；
+# 正则规则仍按用户表达式执行。
 
 
 # ---------------- Telethon 监听 ----------------
@@ -21481,6 +21473,9 @@ ops_service = ai_ops.OpsService(
         "FROM automations a ORDER BY a.id DESC LIMIT 60").fetchall()],
     root_get_setting, root_set_setting,
     task_tools=_ops_task_tool,
+    rules_provider=lambda: [dict(row) for row in get_account_db().execute(
+        "SELECT id,keywords,regex,action,value,reaction,groups,enabled,created_at "
+        "FROM rules ORDER BY id DESC LIMIT 200").fetchall()],
 )
 
 

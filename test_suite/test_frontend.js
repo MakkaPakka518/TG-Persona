@@ -3307,6 +3307,8 @@ async function test(name,fn){
     assert(html.includes('图片仅保留 24 小时'),'图片保留期限要可见');
     assert(html.includes("'/api/ai/ops/images'")&&html.includes('/api/ai/ops/images/'),'图片要上传并在消息里读回');
     assert(html.includes('images:images'),'发送图片要带上图片 id');
+    assert(html.includes('id="opsImageViewer"')&&html.includes('opsOpenImage(img.src)')&&!html.includes("window.open(img.src,'_blank'"),'聊天图片要用页内查看器，不能新开标签导致返回时页面上移');
+    assert(html.includes('focus({preventScroll:true})')&&html.includes('st.position=\'fixed\''),'打开弹窗要锁住页面滚动并在关闭后恢复位置');
   });
   await test('网页滚动不再平滑跳位并保留列表阅读位置',async()=>{
     assert(html.includes('scroll-behavior:auto'),'全局平滑滚动会让截图和程序滚动停在上一段');

@@ -118,6 +118,32 @@ class OpsServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("第一个问题", prompts[1])
         self.assertIn("第二个问题", prompts[1])
 
+    async def test_plus_rules_tool_reads_rule_page_not_tasks(self):
+        self.service.rules_provider = lambda: [{
+            "id": 1, "keywords": "snow,epx,eplayerx,雪佬", "regex": 0,
+            "action": "react", "value": "👎", "reaction": "",
+            "groups": "1001,1002", "enabled": 1, "created_at": 123,
+        }]
+        self.service.tasks_provider = lambda: [{
+            "id": 9, "name": "自动化任务", "type": "grabcodes",
+            "keywords": "开注,注册", "enabled": 1,
+        }]
+        prompts = []
+
+        async def fake(prompt):
+            prompts.append(prompt)
+            if len(prompts) == 1:
+                return '{"tool":"rules","query":"epx"}'
+            return '{"tool":"answer","text":"规则 #1 关键词是 snow,epx,eplayerx,雪佬"}'
+
+        self.service.call_ai = fake
+        result = await self.service.chat("acct", "", "规则页关键词 epx 怎么设", "plus")
+        self.assertIn("snow,epx,eplayerx,雪佬", result["answer"])
+        self.assertEqual(result["steps"][0]["command"], "读取规则页关键词：epx")
+        self.assertIn("keyword_rules", prompts[1])
+        self.assertIn("规则页", prompts[1])
+        self.assertIn("不要说自己没有 sqlite3", prompts[1])
+
     async def test_background_job_returns_then_finishes(self):
         started = asyncio.Event()
         release = asyncio.Event()
