@@ -26,7 +26,7 @@ def probe():
     from fastapi.testclient import TestClient
     with tempfile.TemporaryDirectory(prefix='tg-api-test-') as tmp:
         base = Path(tmp)
-        for name in ('main.py', 'updater.py', 'diagnostics.py', 'docker_ops.py', 'ai_ops.py', 'rule_match.py', 'VERSION', 'CHANGELOG.md', 'account_runtime.py', 'task_management.py', 'icon_library.py', 'ai_assistant.py', 'ai_control.py', 'data_migration.py', 'custom_workflow.py', 'persona_store.py', 'persona_features.py', 'emby_keepalive.py', 'proxy_kernel.py', 'cf_signin.py', 'knowledge.md', 'server_console.py'):
+        for name in ('main.py', 'updater.py', 'diagnostics.py', 'docker_ops.py', 'ai_ops.py', 'rule_match.py', 'VERSION', 'CHANGELOG.md', 'account_runtime.py', 'task_management.py', 'icon_library.py', 'ai_assistant.py', 'ai_control.py', 'background_jobs.py', 'data_migration.py', 'custom_workflow.py', 'persona_store.py', 'persona_features.py', 'emby_keepalive.py', 'proxy_kernel.py', 'cf_signin.py', 'knowledge.md', 'server_console.py'):
             (base / name).write_bytes((ROOT / name).read_bytes())
         (base / 'web').mkdir()
         (base / 'web/index.html').write_bytes((ROOT / 'web/index.html').read_bytes())
@@ -64,6 +64,7 @@ def probe():
             resp = client.get('/static/vendor/' + asset)
             check(resp.status_code == 200 and len(resp.content) > 100, '终端静态资源可访问: ' + asset)
         check(client.get('/api/settings').status_code == 401, '未登录API必须拒绝')
+        check(client.get('/api/jobs/not-a-job').status_code == 401, '未登录不能查询后台任务')
         check(client.get('/api/server/agent/install/status').status_code == 401, '未登录不能查询安装任务')
         captcha = client.get('/api/panel/captcha').json()
         check(captcha['image'].startswith('data:image/png;base64,'), '验证码为PNG dataURL')
@@ -85,6 +86,18 @@ def probe():
         check(client.get('/api/settings').status_code == 200, '有效会话可访问API')
         check(client.get('/api/server/agent/install/status').json().get('job') is None, '无安装任务时返回空状态')
         check(client.get('/api/settings').json().get('ui_dock') == 'float', '默认底部导航为浮岛')
+        job_start = client.post('/api/ai/bulk-apply', json={'changes': [], 'confirm': True},
+                                headers={'X-Background-Job': '1'})
+        check(job_start.status_code == 200 and job_start.json().get('job_id'), '面板请求可登记后台任务')
+        job_id = job_start.json()['job_id']
+        for _ in range(50):
+            job = client.get('/api/jobs/' + job_id).json().get('job') or {}
+            if job.get('status') in ('done', 'failed'):
+                break
+            time.sleep(0.02)
+        check(job.get('status') == 'failed', '无效后台任务要落到失败终态')
+        check('没有可应用' in (job.get('error') or ''), '后台任务失败原因可读')
+        check(client.get('/api/jobs/not-a-job').status_code == 404, '不存在的后台任务返回 404')
         check(client.get('/api/settings').json().get('notify_update_popup') == '1', '更新弹窗默认开启')
         check(client.get('/api/settings').json().get('notify_update_push') == '1', '更新推送默认开启')
         ops_summary = client.get('/api/ai/ops/summary')

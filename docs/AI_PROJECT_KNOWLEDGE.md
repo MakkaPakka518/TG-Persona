@@ -128,6 +128,15 @@
 - 历史版本只做展示，不提供选择旧版本回溯更新。旧代码事务备份不含 `data`，数据库 schema 与依赖不能安全回退。
 - `data/backup-*` / `data/update-*` 代码备份满 6 份后，`backup_retention_loop()` 调 `updater.auto_cleanup_backups()` 保留最新 1 份；低于 6 份不动，更新/恢复持锁时 60 秒后重试。
 
+### 3.6 面板长任务后台化
+
+- 手机切后台会中断浏览器的 `fetch`，但不会中断服务器协程。长任务不再让前端直接等 HTTP 返回，而是先登记 `background_jobs`，再轮询 `GET /api/jobs/{job_id}`；页面隐藏时暂停轮询，回到前台继续。
+- 只有面板请求带 `X-Background-Job: 1` 时才转后台；脚本和旧客户端不带该头仍走原来的同步返回，接口契约不变。
+- 已后台化的入口：人格候选 `POST /api/ai/persona-preview`、人格纠正 `POST /api/ai/persona-correction`、批量应用 `POST /api/ai/bulk-apply`、任务测试 `POST /api/autos/{aid}/test`、网页签到 `POST /api/web-signins/{wid}/run`、立即提炼 skill、study 分层整理。
+- `background_jobs` 存在根 `config.db`，按 `account_id` 隔离；状态为 `queued/running/done/failed`。同账号、同类型、同目标、同参数的活动任务会复用，避免页面报错后重复点击导致重复发送、写库或签到。写操作的成功结果在去重窗口内也会复用：人格纠正/任务测试/网页签到/skill 提炼/study 分层为 600 秒，批量应用为 300 秒，人格候选不去重。
+- 服务重启时，遗留的 `queued/running` 会标记为失败（「服务重启，后台任务已中断，请重试」）；成功/失败记录保留 7 天，结果 JSON 最大 2 MiB。
+- 前端仍兼容旧同步响应：没有 `job_id` 时直接使用返回值。账号或目标切换后，旧任务迟到结果不能覆盖新账号/新任务的状态。
+
 ## 4. 任务类型总表
 
 | type | 面板名称 | 触发方式 | 典型用途 |

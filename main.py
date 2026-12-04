@@ -84,6 +84,7 @@ import docker_ops
 import diagnostics
 import ai_ops
 import ai_control
+import background_jobs
 import persona_store
 import persona_features
 import emby_keepalive
@@ -129,6 +130,8 @@ diagnostics.install_logging()
 # ---------------- 配置存储 (SQLite) ----------------
 # Root connection is never switched: panel auth/global settings always use it.
 conn = open_database(DB_PATH)
+bg_jobs = background_jobs.JobStore(DB_PATH)
+bg_jobs.init()
 
 
 def get_account_db() -> sqlite3.Connection:
@@ -148,6 +151,22 @@ def get_running_task_ids():
     """Current-account execution and queue reservations for mutation guards."""
     runtime = get_runtime()
     return frozenset(set(runtime.auto_tasks) | set(runtime.auto_queued) | set(runtime.auto_workers))
+
+
+def _background_requested(request):
+    return str(request.headers.get("x-background-job") or "").strip() == "1"
+
+
+async def _background_or_run(request, *, kind, target, params, runner,
+                            dedupe_seconds=0, title=""):
+    """面板要后台时登记 job；脚本/旧客户端不带请求头时保持原同步返回。"""
+    if not _background_requested(request):
+        return await runner()
+    job = bg_jobs.start(get_runtime(), kind, target, params, runner,
+                        dedupe_seconds=dedupe_seconds, title=title)
+    return {"ok": True, "queued": job.get("status") == "queued",
+            "job_id": job.get("id"), "status": job.get("status"),
+            "title": job.get("title") or title}
 
 
 def get_root_db() -> sqlite3.Connection:
@@ -15832,8 +15851,7 @@ async def run_auto_now(aid: int):
     return {"ok": True, "running": False, "queued": True}
 
 
-@app.post("/api/autos/{aid}/test")
-async def test_scheduled_auto(aid: int):
+async def _test_scheduled_auto_core(aid: int):
     a = get_account_db().execute("SELECT * FROM automations WHERE id=? AND type IN ('scheduled_register','link_register','code_register')", (aid,)).fetchone()
     if not a:
         raise HTTPException(404, "可测试任务不存在")
@@ -15858,6 +15876,15 @@ async def test_scheduled_auto(aid: int):
         return {"ok": ok, "tested": True}
     finally:
         _finish_auto_reservation(aid)
+
+
+@app.post("/api/autos/{aid}/test")
+async def test_scheduled_auto(aid: int, request: Request):
+    return await _background_or_run(
+        request, kind="auto_test", target=str(int(aid)),
+        params={"aid": int(aid)},
+        runner=lambda: _test_scheduled_auto_core(aid), dedupe_seconds=600,
+        title="测试任务流程")
 
 
 def _replay_targets(a):
@@ -16539,8 +16566,7 @@ async def toggle_web_signin(wid: int):
     return {"ok": True, "enabled": enabled}
 
 
-@app.post("/api/web-signins/{wid}/run")
-async def run_web_signin(wid: int):
+async def _web_signin_run_core(wid: int):
     db = get_account_db()
     row = db.execute("SELECT * FROM web_signins WHERE id=?", (wid,)).fetchone()
     if row is None:
@@ -16548,6 +16574,14 @@ async def run_web_signin(wid: int):
     result = await asyncio.get_running_loop().run_in_executor(None, _web_signin_once, dict(row))
     _web_signin_record(wid, result)
     return {"result": result}
+
+
+@app.post("/api/web-signins/{wid}/run")
+async def run_web_signin(wid: int, request: Request):
+    return await _background_or_run(
+        request, kind="web_signin", target=str(int(wid)), params={"wid": int(wid)},
+        runner=lambda: _web_signin_run_core(wid), dedupe_seconds=600,
+        title="网页签到")
 
 
 # ---------------- MiniApp 签到（Telegram 小程序 + 可选 Turnstile） ----------------
@@ -18795,17 +18829,7 @@ async def get_study_layers():
     return {"ok": True, "enabled": get_setting("study_layering_enabled", "1") == "1", **stats}
 
 
-@app.post("/api/ai/flock/study/layers")
-async def post_study_layers(body: StudyLayerInput):
-    if body.enabled is not None:
-        db = get_account_db()
-        db.execute("INSERT INTO settings(key,value) VALUES(?,?) "
-                   "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                   ("study_layering_enabled", str(int(body.enabled))))
-        db.commit()
-    if not body.run:
-        return {"ok": True, "enabled": get_setting("study_layering_enabled", "1") == "1",
-                **_study_layer_stats()}
+async def _study_layers_core():
     try:
         async with get_runtime().skill_lock:
             result = await _study_layering_pass(force=True)
@@ -18816,6 +18840,22 @@ async def post_study_layers(body: StudyLayerInput):
     return {"ok": True, "enabled": get_setting("study_layering_enabled", "1") == "1",
             "summary": result.get("summary", 0), "page": result.get("page", 0),
             **_study_layer_stats()}
+
+
+@app.post("/api/ai/flock/study/layers")
+async def post_study_layers(body: StudyLayerInput, request: Request):
+    if body.enabled is not None:
+        db = get_account_db()
+        db.execute("INSERT INTO settings(key,value) VALUES(?,?) "
+                   "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                   ("study_layering_enabled", str(int(body.enabled))))
+        db.commit()
+    if not body.run:
+        return {"ok": True, "enabled": get_setting("study_layering_enabled", "1") == "1",
+                **_study_layer_stats()}
+    return await _background_or_run(
+        request, kind="study_layers", target="study", params={"run": True},
+        runner=_study_layers_core, dedupe_seconds=600, title="study 分层整理")
 
 
 @app.post("/api/ai/flock/study/import")
@@ -19141,14 +19181,20 @@ async def upload_ai_flock_now():
         raise HTTPException(502, "学习文件上传失败：" + _safe_ai_error(error)) from None
 
 
-@app.post("/api/ai/flock/skill/distill-now")
-async def distill_ai_flock_now():
+async def _skill_distill_core():
     try:
         return await _distill_flock_skill()
     except ValueError as error:
         raise HTTPException(400, str(error)) from None
     except Exception as error:
         raise HTTPException(502, "skill.md 蒸馏失败：" + _safe_ai_error(error)) from None
+
+
+@app.post("/api/ai/flock/skill/distill-now")
+async def distill_ai_flock_now(request: Request):
+    return await _background_or_run(
+        request, kind="skill_distill", target="skill", params={},
+        runner=_skill_distill_core, dedupe_seconds=600, title="立即提炼 skill")
 
 
 class AIProviderInput(BaseModel):
@@ -21949,8 +21995,7 @@ async def rollback_ai_config(aid: int):
     return {"ok": True, "restored": aid, "snapshot_at": int(snap["created_at"] or 0)}
 
 
-@app.post("/api/ai/bulk-apply")
-async def ai_control_bulk_apply(body: AIBulkApplyInput):
+async def _bulk_apply_core(body: AIBulkApplyInput):
     """确认后写回白名单字段；每批保留一份可撤销快照。"""
     if not body.confirm:
         raise HTTPException(400, "请先确认修改计划")
@@ -21987,6 +22032,15 @@ async def ai_control_bulk_apply(body: AIBulkApplyInput):
             _AI_BULK_UNDO.popitem(last=False)
     return {"ok": bool(applied), "applied": applied, "failed": failed, "warnings": warnings,
             "undo_token": undo_token}
+
+
+@app.post("/api/ai/bulk-apply")
+async def ai_control_bulk_apply(body: AIBulkApplyInput, request: Request):
+    return await _background_or_run(
+        request, kind="bulk_apply", target="bulk",
+        params={"changes": body.changes, "confirm": bool(body.confirm)},
+        runner=lambda: _bulk_apply_core(body), dedupe_seconds=300,
+        title="批量应用配置")
 
 
 @app.post("/api/ai/bulk-undo")
@@ -22138,9 +22192,7 @@ async def _distill_persona_correction(job, correction, candidate=""):
             (["study.md"] if correction_saved else []), "error": style_error}
 
 
-@app.post("/api/ai/persona-preview")
-
-async def ai_control_persona_preview(body: AIPersonaInput):
+async def _persona_preview_core(body: AIPersonaInput):
     """读取群最近上下文，生成候选回复但不发送；用于人格调音台。"""
     job = get_account_db().execute("SELECT * FROM ai_flock_jobs WHERE id=?", (int(body.job_id),)).fetchone()
     if job is None:
@@ -22192,13 +22244,38 @@ async def ai_control_persona_preview(body: AIPersonaInput):
             "candidates": candidates, "used_memory": used, "context_count": len(context)}
 
 
-@app.post("/api/ai/persona-correction")
-async def ai_control_persona_correction(body: AIPersonaCorrectionInput):
+@app.post("/api/ai/persona-preview")
+async def ai_control_persona_preview(body: AIPersonaInput, request: Request):
+    return await _background_or_run(
+        request, kind="persona_preview", target=str(int(body.job_id)),
+        params={"job_id": int(body.job_id), "limit": int(body.limit)},
+        runner=lambda: _persona_preview_core(body), title="人格候选")
+
+
+async def _persona_correction_core(body: AIPersonaCorrectionInput):
     """接收号主真实回复，立即手动蒸馏；不受自动学习/定时蒸馏开关影响。"""
     row = get_account_db().execute("SELECT * FROM ai_flock_jobs WHERE id=?", (int(body.job_id),)).fetchone()
     if row is None:
         raise HTTPException(404, "AI 水群任务不存在")
     return await _distill_persona_correction(dict(row), body.correction, body.candidate)
+
+
+@app.post("/api/ai/persona-correction")
+async def ai_control_persona_correction(body: AIPersonaCorrectionInput, request: Request):
+    return await _background_or_run(
+        request, kind="persona_correction", target=str(int(body.job_id)),
+        params={"job_id": int(body.job_id), "correction": body.correction,
+                "candidate": body.candidate},
+        runner=lambda: _persona_correction_core(body), dedupe_seconds=600,
+        title="写入我的风格")
+
+
+@app.get("/api/jobs/{job_id}")
+async def get_background_job(job_id: str):
+    job = bg_jobs.get(job_id, get_current_account_id())
+    if not job:
+        raise HTTPException(404, "后台任务不存在或不属于当前账号")
+    return {"ok": True, "job": job}
 
 
 app.include_router(build_ai_assistant_router(

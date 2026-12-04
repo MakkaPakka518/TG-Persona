@@ -3330,7 +3330,7 @@ async function test(name,fn){
     assert(card.includes('生成后直接执行')&&!card.includes('id="aiBulkDirect" checked'),'直接执行默认不勾选');
     assert(js.includes("AI_TOOLS=['draft','run','audit','bulk','upgrade','persona']"),'标签切换要认识新面板');
     assert(js.includes("if(!$('#aiBulkDirect')?.checked&&!confirm("),'未勾直接执行时必须先确认');
-    assert(js.includes('changes:aiBulkPlan.changes,confirm:true'),'应用请求必须显式 confirm');
+    assert(js.includes('changes,confirm:true')&&js.includes('plan=aiBulkPlan'),'应用请求必须显式 confirm 并冻结当前计划');
     assert(js.includes("if(value==='persona'&&!aiPersonaLoaded)loadAIPersonaJobs()"),'人格标签首次打开要加载任务');
     const personaJobs=js.slice(js.indexOf('async function loadAIPersonaJobs'),js.indexOf('async function runAIPersona'));
     assert(personaJobs.includes("api('/api/watched'"),'人格调音台要读取监听群名称');
@@ -3340,7 +3340,7 @@ async function test(name,fn){
     assert(card.includes('id="aiPersonaCorrection"'),'人格调音台要能输入号主真实回复');
     assert(card.includes('id="aiPersonaCorrectBtn"'),'人格调音台要有写入风格按钮');
     assert(card.includes('手动蒸馏')&&card.includes('不受学习开关影响'),'手动蒸馏要说明不受学习开关影响');
-    assert(js.includes("api('/api/ai/persona-correction'"),'真实回复要提交到手动蒸馏接口');
+    assert(js.includes("runBackground('/api/ai/persona-correction'"),'真实回复要提交到手动蒸馏接口');
     assert(js.includes('function distillPersonaCorrection()'),'要有人格纠正蒸馏函数');
     assert(js.includes('usePersonaCandidate('),'候选回复要能拿来对比');
   });
@@ -3543,6 +3543,18 @@ async function test(name,fn){
     assert(html.includes('id="kaWindowOn"')&&html.includes('id="kaWindowStart"')&&html.includes('id="kaWindowEnd"'),'保活中心要有总时间范围');
     assert(html.includes("window_enabled:Number")&&html.includes("window_start:$('#kaWindowStart').value"),'总时间范围要随设置保存');
     assert(backend.includes('def in_watch_window(')&&backend.includes('def next_window_start('),'后端要按总时间范围判断并推迟排期');
+  });
+  await test('长任务提交后台 job 并轮询到完成结果',async()=>{
+    ex("selectedAccount='bg-job';accountEpoch++");
+    const calls=[];app.api=async(p,o)=>{calls.push([p,o]);if(p==='/api/demo-long')return {ok:true,queued:true,job_id:'job-1'};if(p==='/api/jobs/job-1')return {ok:true,job:{status:'done',result:{ok:true,value:9}}};throw new Error('unexpected '+p)};
+    app.pageIsHidden=()=>false;
+    const data=await ex("runBackground('/api/demo-long',{x:1})");
+    assert.strictEqual(data.value,9);
+    assert.strictEqual(calls[0][0],'/api/demo-long');assert.strictEqual(calls[0][1]._background,true);assert.strictEqual(calls[0][1].body,'{"x":1}');
+    assert.strictEqual(calls[1][0],'/api/jobs/job-1');
+    assert(js.includes("runBackground('/api/ai/persona-preview'")&&js.includes("runBackground('/api/ai/persona-correction'"),'人格调音台要走后台');
+    assert(js.includes("runBackground('/api/autos/'+id+'/test'")&&js.includes("runBackground('/api/web-signins/'+id+'/run'"),'任务测试和网页签到要走后台');
+    assert(js.includes("runBackground('/api/ai/bulk-apply'")&&js.includes("runBackground('/api/ai/flock/skill/'+action")&&js.includes("runBackground('/api/ai/flock/study/layers'"),'批量应用、提炼和分层要走后台');
   });
   const declared=(fs.readFileSync(__filename,'utf8').match(/^\s*await test\(/gm)||[]).length;
   if(failures.length)throw new Error('前端回归失败 '+failures.length+' 项：'+failures.map(([n])=>n).join('；'));

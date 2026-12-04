@@ -6371,8 +6371,11 @@ function apiErrorMessage(data,status){
 }
 async function api(path,opts={}){
   const scoped=accountScoped(path), c=opts._account||accountContext();
+  const background=opts._background===true;
   const options={...opts,headers:{'Content-Type':'application/json',...(opts.headers||{})}};
   delete options._account;
+  delete options._background;
+  if(background)options.headers['X-Background-Job']='1';
   if(scoped)options.headers['X-Account-ID']=c.id||'default';
   if(scoped&&!isCurrentAccount(c))throw staleAccountError();
   try{
@@ -6394,6 +6397,41 @@ async function api(path,opts={}){
     }
     throw e;
   }
+}
+async function watchBackgroundJob(jobId,c,opts={}){
+  const interval=Math.max(600,Number(opts.interval)||1200);
+  return new Promise((resolve,reject)=>{
+    let timer=null,stopped=false,failures=0;
+    const finish=(fn,value)=>{if(stopped)return;stopped=true;if(timer){clearTimeout(timer);timer=null}fn(value)};
+    const tick=async()=>{
+      if(stopped)return;
+      if(typeof pageIsHidden==='function'&&pageIsHidden()){timer=setTimeout(tick,interval);return}
+      try{
+        const data=await api('/api/jobs/'+encodeURIComponent(jobId),{_account:c});
+        if(!isCurrentAccount(c))return finish(reject,staleAccountError());
+        const job=(data&&data.job)||{};
+        if(opts.onProgress)opts.onProgress(job);
+        failures=0;
+        if(job.status==='done')return finish(resolve,job.result||{});
+        if(job.status==='failed')return finish(reject,new Error(job.error||'后台任务失败'));
+        timer=setTimeout(tick,interval);
+      }catch(e){
+        if(!isCurrentAccount(c))return finish(reject,staleAccountError());
+        if(e&&e.staleAccount)return finish(reject,e);
+        failures++;
+        if(failures>=5)return finish(reject,e);
+        timer=setTimeout(tick,Math.min(5000,interval*failures));
+      }
+    };
+    tick();
+  });
+}
+async function runBackground(path,body,opts={}){
+  const c=opts._account||accountContext();
+  const data=await api(path,{method:'POST',_account:c,_background:true,
+    body:body===undefined?undefined:JSON.stringify(body)});
+  if(!data||!data.job_id)return data;
+  return await watchBackgroundJob(data.job_id,c,opts);
 }
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function fmt(ts){const d=new Date(ts*1000);return (d.getMonth()+1)+'/'+d.getDate()+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
@@ -8193,13 +8231,16 @@ async function previewAIBulk(){
 async function applyAIBulk(){
   if(!aiBulkPlan?.changes?.length){toast('先生成变更计划',1);return}
   if(!$('#aiBulkDirect')?.checked&&!confirm('应用这 '+aiBulkPlan.changes.length+' 个任务的修改？每个任务都会先保留快照。'))return;
+  const c=accountContext(),plan=aiBulkPlan,changes=plan.changes;
   const btn=$('#aiBulkApplyBtn');btn.disabled=true;btn.textContent='应用中…';
   try{
-    const d=await api('/api/ai/bulk-apply',{method:'POST',body:JSON.stringify({changes:aiBulkPlan.changes,confirm:true}),_account:accountContext()});
+    const d=await runBackground('/api/ai/bulk-apply',{changes,confirm:true},{_account:c});
+    if(!isCurrentAccount(c))return;
+    if(aiBulkPlan!==plan){toast('后台已应用上一份计划，任务列表已刷新');await loadAutos();return}
     const ok=d.applied||[],bad=d.failed||[];
     $('#aiBulkSummary').innerHTML=`<div><b>已应用 ${ok.length} 个任务</b>${bad.length?'，失败 '+bad.length+' 个':''}</div>`+bad.map(x=>`<div class="s" style="color:var(--err)">#${esc(String(x.task_id))}：${esc(x.error||'')}</div>`).join('')+(d.undo_token?`<button class="ghost" type="button" style="margin-top:8px" onclick="undoAIBulk('${d.undo_token}')">撤销本批</button>`:'');
     await loadAutos();
-  }catch(e){$('#aiBulkSummary').textContent=e.message||'应用失败';toast(e.message,1)}
+  }catch(e){if(isCurrentAccount(c)){$('#aiBulkSummary').textContent=e.message||'应用失败';toast(e.message,1)}}
   finally{btn.disabled=false;btn.textContent='应用变更'}
 }
 async function undoAIBulk(token){
@@ -8250,12 +8291,13 @@ async function loadAIPersonaJobs(force=false){
 }
 async function runAIPersona(){
   const sel=$('#aiPersonaJob'),jobId=Number(sel?.value||0);if(!jobId){toast('先选择一个 AI 水群任务',1);return}
-  const groupLabel=sel?.selectedOptions?.[0]?.dataset.groupLabel||'';
-  const btn=$('#aiPersonaBtn');btn.disabled=true;btn.textContent='生成中…';$('#aiPersonaResult').textContent='正在读取群最近消息并生成候选…';
+  const c=accountContext(),groupLabel=sel?.selectedOptions?.[0]?.dataset.groupLabel||'';
+  const btn=$('#aiPersonaBtn');btn.disabled=true;btn.textContent='生成中…';$('#aiPersonaResult').textContent='已提交后台生成候选，可切走；完成后回来查看…';
   $('#aiPersonaCorrect').classList.add('hidden');$('#aiPersonaCorrectResult').textContent='';
   aiPersonaCandidates=[];aiPersonaCandidateIndex=-1;
   try{
-    const d=await api('/api/ai/persona-preview',{method:'POST',body:JSON.stringify({job_id:jobId,limit:20}),_account:accountContext()});
+    const d=await runBackground('/api/ai/persona-preview',{job_id:jobId,limit:20},{_account:c});
+    if(!isCurrentAccount(c)||Number($('#aiPersonaJob')?.value||0)!==jobId)return;
     aiPersonaCandidates=Array.isArray(d.candidates)?d.candidates:[];
     let html=`<div><b>${esc(d.job?.name||'候选回复')}</b>${groupLabel?' · '+esc(groupLabel):''} · 读取 ${esc(String(d.context_count||0))} 条群消息 · 未发送</div>`;
     html+=aiPersonaCandidates.map((c,i)=>`<div class="item" style="margin:8px 0;padding:10px 12px;border:1px solid var(--hair);border-radius:9px"><div class="s"><b>候选 ${i+1}</b> · ${esc(c.tone||'')} · 像主人 ${esc(String(c.owner_score??0))} · AI 味 ${esc(String(c.ai_score??0))} · 重复度 ${esc(String(c.repeat_score??0))} · 风险 ${esc(c.risk||'')}</div><div style="margin-top:5px;white-space:pre-wrap">${esc(c.text||'')}</div>${c.reason?`<div class="s" style="margin-top:4px;color:var(--dim)">${esc(c.reason)}</div>`:''}<button type="button" class="ghost" style="margin-top:8px" onclick="usePersonaCandidate(${i})">拿这条做对比</button></div>`).join('');
@@ -8264,7 +8306,7 @@ async function runAIPersona(){
     $('#aiPersonaCorrect').classList.remove('hidden');
     $('#aiPersonaCorrection').value='';
     $('#aiPersonaCandidateHint').textContent='可先点候选上的「拿这条做对比」';
-  }catch(e){$('#aiPersonaResult').textContent=e.message||'生成失败';toast(e.message,1)}
+  }catch(e){if(isCurrentAccount(c)&&Number($('#aiPersonaJob')?.value||0)===jobId){$('#aiPersonaResult').textContent=e.message||'生成失败';toast(e.message,1)}}
   finally{btn.disabled=false;btn.textContent='生成候选'}
 }
 function usePersonaCandidate(index){
@@ -8285,10 +8327,10 @@ async function distillPersonaCorrection(){
   if(!jobId){toast('先选择一个 AI 水群任务',1);return}
   if(text.length<2){toast('写一句你本人真正会发的话',1);input?.focus();return}
   const candidate=aiPersonaCandidateIndex>=0?String(aiPersonaCandidates[aiPersonaCandidateIndex]?.text||''):'';
-  const c=accountContext();btn.disabled=true;btn.textContent='蒸馏中…';$('#aiPersonaCorrectResult').textContent='正在对比候选并写入记忆，约需几秒…';
+  const c=accountContext();btn.disabled=true;btn.textContent='蒸馏中…';$('#aiPersonaCorrectResult').textContent='已提交后台写入，可切走；完成后回来查看…';
   try{
-    const d=await api('/api/ai/persona-correction',{method:'POST',_account:c,body:JSON.stringify({job_id:jobId,correction:text,candidate})});
-    if(!isCurrentAccount(c))return;
+    const d=await runBackground('/api/ai/persona-correction',{job_id:jobId,correction:text,candidate},{_account:c});
+    if(!isCurrentAccount(c)||Number($('#aiPersonaJob')?.value||0)!==jobId)return;
     let html='';
     if(d.distilled&&d.style)html+=`<div><b>已写入 skill.md</b></div><div style="white-space:pre-wrap;margin-top:4px">${esc(d.style)}</div>`;
     if(d.correction_saved)html+=`<div style="margin-top:6px"><b>已写入 study.md</b> · 这条群纠正会优先于旧记忆</div>`;
@@ -8298,7 +8340,7 @@ async function distillPersonaCorrection(){
     $('#aiPersonaCorrectResult').innerHTML=html;
     input.value='';aiPersonaCandidateIndex=-1;
     toast(d.distilled?'已蒸馏进我的风格':'纠正已保存，风格蒸馏未完成',d.distilled?0:1);
-  }catch(e){$('#aiPersonaCorrectResult').textContent=e.message||'写入失败';toast(e.message,1)}
+  }catch(e){if(isCurrentAccount(c)&&Number($('#aiPersonaJob')?.value||0)===jobId){$('#aiPersonaCorrectResult').textContent=e.message||'写入失败';toast(e.message,1)}}
   finally{btn.disabled=false;btn.textContent='写入我的风格'}
 }
 
@@ -8385,17 +8427,18 @@ async function saveWebSignin(){
 }
 async function runWebSignin(id,btn){
   if(webRunBusy.has(id))return;
-  const st=runButton(btn);
-  webRunBusy.add(id);renderWebSignins();
+  const c=accountContext(),st=runButton(btn);
+  webRunBusy.add(id);renderWebSignins();toast('已提交后台签到，可切走；完成后回来查看');
   try{
-    const d=await api('/api/web-signins/'+id+'/run',{method:'POST'});
+    const d=await runBackground('/api/web-signins/'+id+'/run',undefined,{_account:c});
+    if(!isCurrentAccount(c))return;
     const r=d.result||{};
     if(r.already){if(st)st.done('已签到');toast('今日已签到'+(r.balance?(' · 余额 '+r.balance):''))}
     else if(r.ok){if(st)st.done('签到成功');toast('签到成功'+(r.points?(' · +'+r.points):'')+(r.balance?(' · 余额 '+r.balance):''))}
     else {if(st)st.fail('失败');toast('失败：'+(r.message||'未知'),1)}
     await loadWebSignins();
-  }catch(e){if(st)st.fail('执行失败');toast(e.message||'执行失败',1)}
-  finally{webRunBusy.delete(id);renderWebSignins()}
+  }catch(e){if(isCurrentAccount(c)){if(st)st.fail('执行失败');toast(e.message||'执行失败',1)}}
+  finally{webRunBusy.delete(id);if(isCurrentAccount(c))renderWebSignins()}
 }
 async function toggleWebSignin(id){
   try{await api('/api/web-signins/'+id+'/toggle',{method:'POST'});await loadWebSignins()}
@@ -11072,9 +11115,9 @@ async function runAuto(id,btn){
 async function testAuto(id){
   const a=autos.find(x=>x.id===id),c=accountContext();if(!a||!['scheduled_register','link_register','code_register'].includes(a.type)||autoTestBusy.has(id))return;
   if(!window.confirm('测试会立即真实发送、点击和提交配置，但不会消耗正式计划。确定测试「'+String(a.name||id)+'」？'))return;
-  autoTestBusy.add(id);renderAutoList(a.type);
+  autoTestBusy.add(id);renderAutoList(a.type);toast('测试已提交后台，可切走；完成后结果会写入日志');
   try{
-    const d=await api('/api/autos/'+id+'/test',{method:'POST',_account:c});if(!isCurrentAccount(c))return;
+    const d=await runBackground('/api/autos/'+id+'/test',undefined,{_account:c});if(!isCurrentAccount(c))return;
     toast(d.ok?'测试流程成功，请查看日志':'测试流程未成功，请查看日志',d.ok?0:1);await loadAutos();
   }catch(e){if(isCurrentAccount(c))toast(e.message,1)}
   finally{if(isCurrentAccount(c)){autoTestBusy.delete(id);renderAutoList(a.type)}}
@@ -13933,7 +13976,7 @@ async function saveFlockSkill(){
   if((body.flock_learning_enabled||body.flock_learning_unlimited||body.flock_deep_learning_enabled)&&!body.flock_learning_groups)return toast('开启学习模式前请选择学习群',1);if((body.flock_learning_enabled||body.flock_learning_unlimited||body.flock_deep_learning_enabled||body.flock_skill_distill_enabled)&&!aiProviders.some(provider=>provider.enabled))return toast('请先到设置添加并启用 AI API',1);if((body.flock_learning_enabled||body.flock_learning_unlimited||body.flock_deep_learning_enabled||body.flock_skill_distill_enabled||body.flock_learning_provider_ids)&&!selectedAIProvidersEnabled(body.flock_learning_provider_ids))return toast('学习只能选择已启用的 AI API',1);if(!validBeijingWindow(body.flock_learning_unlimited,body.flock_learning_unlimited_start,body.flock_learning_unlimited_end,'鲸鱼模式')||!validBeijingWindow(body.flock_deep_learning_enabled,body.flock_deep_learning_start,body.flock_deep_learning_end,'深度学习'))return;if(!/^\d{2}:\d{2}$/.test(body.flock_learning_start)||!/^\d{2}:\d{2}$/.test(body.flock_learning_end)||body.flock_learning_start>=body.flock_learning_end||!/^\d{2}:\d{2}$/.test(body.flock_skill_upload_time)||!/^\d{2}:\d{2}$/.test(body.flock_skill_distill_time))return toast('请检查学习、提炼与上传时间',1);
   waterAISkillBusy=true;$('#waterAiSkillSave').disabled=true;try{await api('/api/ai/flock/skill',{method:'PUT',body:JSON.stringify(body),_account:c});if(!isCurrentAccount(c))return;$('#waterAiSkillStatus').textContent='学习设置已保存';await loadFlockSkill()}catch(e){if(isCurrentAccount(c))$('#waterAiSkillStatus').textContent='保存失败：'+e.message}finally{if(isCurrentAccount(c)){waterAISkillBusy=false;$('#waterAiSkillSave').disabled=false}}
 }
-async function runFlockSkillAction(action){const state={'learn-now':['#waterAiLearnNow','正在学习…','学习完成','学习失败：'],'distill-now':['#waterAiDistillNow','正在提炼…','提炼完成','提炼失败：'],'upload-now':['#waterAiUploadNow','正在上传…','上传完成','上传失败：']}[action];if(waterAISkillBusy||!state)return;const c=accountContext(),button=$(state[0]);waterAISkillBusy=true;button.disabled=true;$('#waterAiSkillStatus').textContent=state[1];if(action==='learn-now')renderFlockLearningStatus({learning_state:'learning'});try{const d=await api('/api/ai/flock/skill/'+action,{method:'POST',_account:c});if(!isCurrentAccount(c))return;if(action==='learn-now'&&d.queued===true){renderFlockLearningStatus({learning_state:'queued'});$('#waterAiSkillStatus').textContent='学习已排队，状态将自动刷新';return}$('#waterAiSkillStatus').textContent=action==='learn-now'&&d.learned===false?'当前没有可学习样本':action==='distill-now'&&d.distilled===false?'当前没有需要提炼的生成记忆':state[2];await loadFlockSkill()}catch(e){if(isCurrentAccount(c)){renderFlockLearningStatus({learning_state:'error',last_error:e.message});$('#waterAiSkillStatus').textContent=state[3]+e.message}}finally{if(isCurrentAccount(c)){waterAISkillBusy=false;button.disabled=false}}}
+async function runFlockSkillAction(action){const state={'learn-now':['#waterAiLearnNow','正在学习…','学习完成','学习失败：'],'distill-now':['#waterAiDistillNow','正在提炼…','提炼完成','提炼失败：'],'upload-now':['#waterAiUploadNow','正在上传…','上传完成','上传失败：']}[action];if(waterAISkillBusy||!state)return;const c=accountContext(),button=$(state[0]);waterAISkillBusy=true;button.disabled=true;$('#waterAiSkillStatus').textContent=action==='distill-now'?'已提交后台提炼，可切走；完成后回来查看':state[1];if(action==='learn-now')renderFlockLearningStatus({learning_state:'learning'});try{const d=await runBackground('/api/ai/flock/skill/'+action,undefined,{_account:c});if(!isCurrentAccount(c))return;if(action==='learn-now'&&d.queued===true){renderFlockLearningStatus({learning_state:'queued'});$('#waterAiSkillStatus').textContent='学习已排队，状态将自动刷新';return}$('#waterAiSkillStatus').textContent=action==='learn-now'&&d.learned===false?'当前没有可学习样本':action==='distill-now'&&d.distilled===false?'当前没有需要提炼的生成记忆':state[2];await loadFlockSkill()}catch(e){if(isCurrentAccount(c)){renderFlockLearningStatus({learning_state:'error',last_error:e.message});$('#waterAiSkillStatus').textContent=state[3]+e.message}}finally{if(isCurrentAccount(c)){waterAISkillBusy=false;button.disabled=false}}}
 async function runFlockSkillExam(){if(waterAISkillBusy)return;const c=accountContext(),button=$('#waterAiSkillExam'),result=$('#waterAiSkillExamResult');waterAISkillBusy=true;button.disabled=true;result.textContent='正在生成 5 项学习验收…';try{const d=await api('/api/ai/flock/skill/exam',{method:'POST',_account:c});if(!isCurrentAccount(c))return;const value=d.answers??d.answer??d.result??d.text,lines=Array.isArray(value)?value.map((item,index)=>(index+1)+'. '+(typeof item==='string'?item:String(item?.answer??item?.text??item?.value??JSON.stringify(item)))):String(value||'');result.textContent=lines||'验收未返回答案';$('#waterAiSkillStatus').textContent='学习验收完成；未修改 skill.md'}catch(e){if(isCurrentAccount(c)){result.textContent='验收失败：'+e.message;$('#waterAiSkillStatus').textContent='学习验收失败：'+e.message}}finally{if(isCurrentAccount(c)){waterAISkillBusy=false;button.disabled=false}}}
 function clearFlockSkillFile(){waterAISkillFileVersion++;waterAISkillDraft=null;if(waterAISkillReader){const reader=waterAISkillReader;waterAISkillReader=null;try{reader.abort()}catch(e){}}$('#waterAiSkillFile').value='';$('#waterAiSkillImport').disabled=true}
 function readFlockSkillFile(){
@@ -13950,7 +13993,7 @@ async function importStudy(){const draft=waterAIStudyDraft;if(waterAISkillBusy||
 async function exportStudy(){if(waterAISkillBusy)return;const c=accountContext();waterAISkillBusy=true;$('#waterAiStudyExport').disabled=true;$('#waterAiSkillStatus').textContent='正在导出 study.md…';try{const response=await fetch('/api/ai/flock/study/export',{headers:{'X-Account-ID':c.id||'default'}});if(!isCurrentAccount(c))return;if(response.status===401){requireAuth();throw new Error('未登录面板')}if(!response.ok)throw new Error(apiErrorMessage(await response.json().catch(()=>({})),response.status));const blob=await response.blob();if(!isCurrentAccount(c))return;const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='study.md';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);$('#waterAiSkillStatus').textContent='study.md 已导出'}catch(e){if(isCurrentAccount(c))$('#waterAiSkillStatus').textContent='导出失败：'+e.message}finally{if(isCurrentAccount(c)){waterAISkillBusy=false;$('#waterAiStudyExport').disabled=false}}}
 async function loadStudyLayers(){const c=accountContext();try{const data=await api('/api/ai/flock/study/layers',{_account:c});if(!isCurrentAccount(c))return;const box=$('#studyLayerEnabled');if(box)box.checked=!!data.enabled;const s=$('#studyLayerStatus');if(s)s.textContent='原始 '+Number(data.detail||0)+' 条 · 主题摘要 '+Number(data.summary||0)+' 条 · 知识页 '+Number(data.page||0)+' 页 · 纠正 '+Number(data.correction||0)+' 条'}catch(e){const s=$('#studyLayerStatus');if(s)s.textContent='分层状态读取失败：'+e.message}}
 async function toggleStudyLayers(){const c=accountContext(),on=$('#studyLayerEnabled').checked?1:0;try{await api('/api/ai/flock/study/layers',{method:'POST',body:JSON.stringify({enabled:on,run:false}),_account:c});const s=$('#studyLayerStatus');if(s&&isCurrentAccount(c))s.textContent=on?'已开启：学习后自动分层':'已关闭自动分层'}catch(e){if(isCurrentAccount(c))toast('切换失败：'+e.message,1)}}
-async function runStudyLayers(){const c=accountContext(),btn=$('#studyLayerRun');if(!btn||btn.disabled)return;btn.disabled=true;$('#studyLayerStatus').textContent='正在分层整理…';try{const data=await api('/api/ai/flock/study/layers',{method:'POST',body:'{}',_account:c});if(!isCurrentAccount(c))return;$('#studyLayerStatus').textContent='整理完成：新摘要 '+Number(data.summary||0)+' 条、知识页 '+Number(data.page||0)+' 页（原始 '+Number(data.detail||0)+' · 摘要 '+Number(data.summary||0)+' · 知识页 '+Number(data.page||0)+'）'}catch(e){if(isCurrentAccount(c))$('#studyLayerStatus').textContent='整理失败：'+e.message}finally{btn.disabled=false}}
+async function runStudyLayers(){const c=accountContext(),btn=$('#studyLayerRun');if(!btn||btn.disabled)return;btn.disabled=true;$('#studyLayerStatus').textContent='已提交后台整理，可切走；完成后回来查看…';try{const data=await runBackground('/api/ai/flock/study/layers',{run:true},{_account:c});if(!isCurrentAccount(c))return;$('#studyLayerStatus').textContent='整理完成：新摘要 '+Number(data.summary||0)+' 条、知识页 '+Number(data.page||0)+' 页（原始 '+Number(data.detail||0)+' · 摘要 '+Number(data.summary||0)+' · 知识页 '+Number(data.page||0)+'）'}catch(e){if(isCurrentAccount(c))$('#studyLayerStatus').textContent='整理失败：'+e.message}finally{btn.disabled=false}}
 function resetFlockSkillForm(){waterAISkillProviderExplicit=false;waterAISkillGroupSel.clear();waterAISkillProviderSel.clear();$('#waterAiSkillEnabled').checked=false;$('#waterAiSkillStart').value='09:00';$('#waterAiSkillEnd').value='22:00';$('#waterAiSkillUnlimited').checked=false;$('#waterAiSkillUnlimitedStart').value='';$('#waterAiSkillUnlimitedEnd').value='';$('#waterAiSkillDeepEnabled').checked=false;$('#waterAiSkillDeepStart').value='';$('#waterAiSkillDeepEnd').value='';$('#waterAiSkillUploadEnabled').checked=false;$('#waterAiSkillUploadTime').value='03:00';$('#waterAiSkillDistillEnabled').checked=false;$('#waterAiSkillDistillTime').value='04:00';setIntegerFields('waterAiSkill',{},AI_FLOCK_LEARNING_LIMIT_SPECS);syncFlockLearningUnlimited();renderFlockLearningStatus({learning_state:'disabled'});for(const id of ['waterAiSkillSave','waterAiLearnNow','waterAiSkillExam','waterAiDistillNow','waterAiUploadNow','waterAiSkillExport','waterAiStudyExport'])$('#'+id).disabled=false;clearStudyFile();$('#waterAiSkillExamResult').textContent='';$('#waterAiSkillGeneratedStats').classList.add('hidden');renderWaterAIGroups();renderWaterAIProviderPicks()}
 function resetWaterAIState(){waterAIJobsSeq++;waterAISkillSeq++;waterAIJobs=[];waterAIJobGroupSel.clear();waterAIJobProviderSel.clear();editingWaterAIJobId=null;waterAIJobAccount=null;waterAIJobBusy=false;waterAISkillBusy=false;waterAISkillLoading=false;flockWhaleActive=false;clearFlockSkillFile();$('#waterAiJobsList').replaceChildren();$('#waterAiCount').textContent='0';$('#waterAiSkillStatus').textContent='';$('#flockLearningCard').classList.remove('open');resetWaterAIJobForm();resetFlockSkillForm();resetOwnerAIUI();resetWaterAITest()}
 $('#waterAiJobGroups').addEventListener('click',e=>{const b=e.target.closest('[data-water-group]');if(!b)return;const id=b.dataset.waterGroup;waterAIJobGroupSel.has(id)?waterAIJobGroupSel.delete(id):waterAIJobGroupSel.add(id);renderWaterAIGroups()});
