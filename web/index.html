@@ -458,10 +458,10 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{border-col
 input[type="checkbox"]:focus-visible+.tick{outline:none;border-color:var(--acc);box-shadow:0 0 0 3px var(--acc-soft2)}
 input[type="checkbox"]:disabled+.tick{opacity:.45;cursor:not-allowed}
 @media(prefers-reduced-motion:reduce){input[type="checkbox"]+.tick,input[type="checkbox"]+.tick::before{transition:none}}
-input[type=text],input[type=password],input[type=number],input[type=email],input[type=url],input[type=tel],input[type=search],input[type=date],input[type=time],input[type=datetime-local],select,textarea{
-  width:100%;background:var(--panel2);border:1px solid var(--hair);border-radius:var(--r-sm);
+input[type=text],input[type=password],input[type=number],input[type=email],input[type=url],input[type=tel],input[type=search],input[type=date],input[type=time],input[type=datetime-local],select,textarea{  width:100%;background:var(--panel2);border:1px solid var(--hair);border-radius:var(--r-sm);
   color:var(--txt);padding:11px 13px;font-size:14px;font-family:inherit;outline:none;transition:border .15s,box-shadow .15s}
 input::placeholder,textarea::placeholder{color:var(--dim)}
+.lg-secret{-webkit-text-security:disc;text-security:disc}
 input:focus,select:focus,textarea:focus{border-color:var(--acc-border-strong,var(--acc));box-shadow:0 0 0 3px var(--acc-soft),inset 0 0 14px var(--acc-soft)}
 input[type=search]:focus,input[type=search]:focus-visible{border-color:var(--acc-border-strong,var(--acc));box-shadow:0 0 0 3px var(--acc-soft)}
 textarea{resize:vertical;min-height:68px;line-height:1.5}
@@ -12553,17 +12553,26 @@ function showLoginGate(force){
   chromaticAssemble($('#lgWm'),$('#lgDot'));
   $('#lgErr').style.display='none';
   $('#lgBody').innerHTML=`
-    <label>面板访问密码</label>
-    <input type="password" id="lgPw" placeholder="输入面板密码" onkeydown="if(event.key==='Enter')panelLogin()" autocomplete="off">
-    <label style="margin-top:12px">图形验证码</label>
+    <label for="lgPw">面板访问密码</label>
+    <input type="text" id="lgPw" class="lg-secret" name="panel_access_key" placeholder="输入面板密码" onkeydown="if(event.key==='Enter')panelLogin()" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other">
+    <label for="lgCap" style="margin-top:12px">图形验证码</label>
     <div class="flex" style="gap:10px;align-items:center">
-      <div style="flex:1.6"><input type="text" id="lgCap" placeholder="输入图中字符(不区分大小写)" onkeydown="if(event.key==='Enter')panelLogin()" autocomplete="off"></div>
+      <div style="flex:1.6"><input type="text" id="lgCap" name="panel_captcha" placeholder="输入图中字符(不区分大小写)" onkeydown="if(event.key==='Enter')panelLogin()" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true"></div>
       <div style="flex:1"><img id="lgCapImg" alt="验证码" style="height:44px;border-radius:8px;display:block" onclick="reloadCaptcha()" title="点击刷新"></div>
     </div>
     <button class="btn" style="width:100%;margin-top:16px" onclick="panelLogin()">进入面板</button>
     <div class="hint">密码为部署时设置的面板密码；每次登录都必须填写图形验证码，看不清可点图片刷新</div>`;
-  reloadCaptcha();
+  hardenLoginSecret();
   setTimeout(()=>{const f=$('#lgPw');if(f)f.focus()},60);
+}
+function hardenLoginSecret(){
+  const el=$('#lgPw');if(!el)return;
+  let masked=false;
+  try{masked=!!(window.CSS&&CSS.supports&&CSS.supports('-webkit-text-security','disc'))}catch(e){}
+  // 支持 -webkit-text-security 时保持 text 类型：密码框会被浏览器当成“可保存的登录密码”，
+  // 而本站登录还需要图形验证码，Safari 会把面板密码当账号、把验证码当密码存下来。
+  // 不支持该 CSS 的浏览器回退到原生 password，并显式标记 new-password，降低自动保存概率。
+  if(!masked){el.type='password';el.setAttribute('autocomplete','new-password')}
 }
 async function reloadCaptcha(){
   try{

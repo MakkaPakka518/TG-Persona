@@ -299,6 +299,12 @@ async function test(name,fn){
     assert(html.includes("if(msg==='未登录面板'){const g=document.querySelector('#loginGate')"));
     assert(html.includes('panelLocked=true;stopPanelTimers()'));
   });
+  await test('登录页密码不再触发浏览器保存错误凭据',async()=>{
+    assert(html.includes('.lg-secret{-webkit-text-security:disc;text-security:disc}'));
+    assert(html.includes('id="lgPw" class="lg-secret"')&&!html.includes('<input type="password" id="lgPw"'));
+    assert(html.includes('name="panel_access_key"')&&html.includes('name="panel_captcha"'));
+    assert(html.includes("if(!masked){el.type='password';el.setAttribute('autocomplete','new-password')}"));
+  });
   await test('登录必须填写验证码，退出按钮有真实绑定',async()=>{
     assert(html.includes('id="btnPanelOut" onclick="btnPanelOut()"'));
     assert(html.includes("el.textContent='请输入图形验证码'"));
