@@ -3290,9 +3290,9 @@ async function test(name,fn){
     assert(dirOrder.every((v,i)=>v>0&&(!i||v>dirOrder[i-1])),'方向键按 ↑ / ← ↓ → 的倒 T 顺序排列');
     assert(html.includes("serverTermKey('ctrla')")&&html.includes("serverTermKey('ctrle')")&&html.includes("serverTermKey('ctrlr')"),'快捷键栏要提供行首、行尾和历史搜索');
     const termKeyRows=(html.match(/class="svc-key-row"[\s\S]*?<\/div>/g)||[]);
-    assert(termKeyRows.length===2&&termKeyRows.every(r=>(r.match(/class="svc-key"/g)||[]).length===7),'快捷键栏两排各有 7 个常驻键');
-    assert((html.match(/svc-key-arrow/g)||[]).length===4&&(html.match(/svc-key-spacer/g)||[]).length===2,'方向键要排成上、左下右的倒 T 形');
-    assert(termKeyRows[0].includes("serverTermKey('up')")&&termKeyRows[1].includes("serverTermKey('left')")&&termKeyRows[1].includes("serverTermKey('down')")&&termKeyRows[1].includes("serverTermKey('right')"),'上方向键单独在上一排，左下右在下一排');
+    assert(termKeyRows.length===2&&(termKeyRows[0].match(/class="svc-key"/g)||[]).length===9&&(termKeyRows[1].match(/class="svc-key"/g)||[]).length===7,'快捷键栏上排 9 个键、下排 7 个键');
+    assert((html.match(/svc-key-arrow/g)||[]).length===4,'方向键要排成上、左下右的倒 T 形');
+    assert(termKeyRows[0].includes("serverTermKey('home')")&&termKeyRows[0].includes("serverTermKey('up')")&&termKeyRows[0].includes("serverTermKey('end')")&&termKeyRows[1].includes("serverTermKey('left')")&&termKeyRows[1].includes("serverTermKey('down')")&&termKeyRows[1].includes("serverTermKey('right')"),'上排是 Home ↑ End，下排是 ← ↓ →');
     assert(html.includes('/static/vendor/xterm.js')&&html.includes('/static/vendor/addon-fit.js')&&html.includes('/static/vendor/xterm.css'),'终端要引用 vendored xterm 资源');
     assert(html.includes('serverTermReconnect()')&&html.includes('serverTermClear()'),'终端要有重连和清屏按钮');
     assert(serverJs.includes("'/api/server/pty?cwd=%2F'")&&serverJs.includes('new window.Terminal'),'前端要连接面板 PTY 代理并初始化 xterm');
