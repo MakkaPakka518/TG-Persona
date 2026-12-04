@@ -3811,6 +3811,19 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
               <button class="ghost" type="button" onclick="applyEmbyTemplate('senplayer')">套用 SenPlayer</button>
             </div>
             <div class="hint">保存时校验身份自洽：UA 必须以 Client 开头且包含 Version，Client 不能是 Web 身份。</div>
+            <label for="eWatchMode">下一次观看</label>
+            <select id="eWatchMode" onchange="eWatchModeSync()">
+              <option value="latest">最新入库（原逻辑）</option>
+              <option value="continue">继续观看（接着最近播放记录）</option>
+              <option value="series">指定剧集（从第一集开始）</option>
+            </select>
+            <div id="eSeriesPick" style="display:none;margin-top:8px">
+              <div class="hint" id="eSeriesPickText" style="margin-top:0">未选择剧集</div>
+              <button class="ghost" type="button" onclick="openEmbySeriesPicker()">搜索并选择剧集</button>
+              <input type="hidden" id="eSeriesId" value="">
+              <input type="hidden" id="eSeriesName" value="">
+            </div>
+            <div class="hint" id="eWatchHint">默认保持原来的最新入库逻辑。继续观看会按 Emby 最近播放记录续播，进度低于 70% 接着看，看完则看下一集；没有可用历史时退回随机观看。</div>
             <div class="flex">
               <div style="flex:1"><label for="eInterval">间隔上限（天）</label><input type="number" id="eInterval" min="0.1" max="60" step="0.1" value="3"></div>
               <div style="flex:1"><label for="eCap">拉流上限（MB）</label><input type="number" id="eCap" min="20" max="1024" value="400"></div>
@@ -8880,7 +8893,7 @@ async function installCfEnv(target){
 }
 // ---------- 观看保号 ----------
 var embyAccounts=[],embyTemplates=[],embyEditingId=null,kaCenterTimer=null,embyAiCache={},embyAiSuggestions={};
-var embySearchAccountId=null,embySearchSeq=0,embySearchBusy=false;
+var embySearchAccountId=null,embySearchSeq=0,embySearchBusy=false,embySearchMode='play';
 var kaIntro=null,kaIntroSeq=0,kaPreviewStep=-1,kaOutro=null,kaOutroSeq=0,kaSeenRun=null;
 var kaPendingAccount='',kaPendingAt=0;
 var KA_INTRO_MS=10000,KA_OUTRO_MS=5000;
@@ -8948,6 +8961,12 @@ function embyDurationText(a){
   }
   return `按拉流上限换算观看时长 · 近 ${win} 天累计 ${watched.toFixed(1)} 分钟`;
 }
+function embyWatchText(a){
+  const mode=a&&a.watch_mode||'latest';
+  if(mode==='continue')return '下一次观看：继续观看最近播放记录';
+  if(mode==='series')return '下一次观看：指定剧集《'+(a.watch_series_name||a.watch_series_id||'未选择')+'》';
+  return '下一次观看：最新入库';
+}
 function renderEmbyAccounts(){
   const box=$('#embyKaList');if(!box)return;
   $('#embyKaCount').textContent=embyAccounts.length;if(typeof updateAutoHub==='function')updateAutoHub();
@@ -8959,6 +8978,7 @@ function renderEmbyAccounts(){
         <div class="grow"><div class="auto-title" title="${esc(a.base_url)}">${esc(a.name)}</div>
           <div class="s" style="font-size:10px">${esc(a.base_url)} · ${esc(a.client||'')}/${esc(a.version||'')} · ${esc(a.device||'')} · ID ${esc(String(a.device_id||'').slice(0,8))}…</div>
           <div class="s" style="font-size:10px">间隔上限 ${esc(String(a.interval_days))} 天（实际 ${esc(String(a.interval_days/2))}~${esc(String(a.interval_days))} 天随机） · 拉流 ${esc(embyCapText(a))} · 弱网 ${esc(embyFeatureState(a.weak_net_mode,a.next_weak_net))} · 拉进度 ${esc(embyFeatureState(a.seek_mode,a.next_seek))} · 结尾 ${esc(embyEndingState(a.ending_action,a.next_ending_action))}${a.mode==='probe'?' · 仅探测':''}</div>
+          <div class="s" style="font-size:10px">${esc(embyWatchText(a))}</div>
           <div class="s" style="font-size:10px">${esc(embyDurationText(a))}</div>
           <div class="s" style="font-size:10px">${a.enabled&&a.next_run_at?'下次观看 '+embyFmt(a.next_run_at)+'（'+embyRel(a.next_run_at)+'）':'未排期'}</div>
           ${a.last_detail?`<div class="s" style="font-size:10px">${esc(a.last_detail)}</div>`:''}
@@ -9051,6 +9071,9 @@ function openEmbyForm(id){
   $('#eDevice').value=a?(a.device||''):'';
   $('#eDeviceId').value=a?(a.device_id||''):'';
   $('#eUa').value=a?(a.ua||''):'';
+  $('#eWatchMode').value=a?(a.watch_mode||'latest'):'latest';
+  $('#eSeriesId').value=a?(a.watch_series_id||''):'';
+  $('#eSeriesName').value=a?(a.watch_series_name||''):'';
   $('#eInterval').value=a?a.interval_days:3;
   $('#eCap').value=a?Number(a.stream_cap_mb||400):400;
   const dur=(a&&a.duration)||{};
@@ -9059,6 +9082,7 @@ function openEmbyForm(id){
   $('#eDurMax').value=Math.max(1,Math.round((dur.max_sec||300)/60));
   $('#eQuotaDays').value=dur.quota_days||14;
   $('#eQuotaMin').value=dur.quota_minutes||20;
+  eWatchModeSync();
   eDurModeSync();
   $('#eWeakNet').value=a?(a.weak_net_mode||'on'):'on';
   $('#eSeek').value=a?(a.seek_mode||'on'):'on';
@@ -9069,6 +9093,28 @@ function openEmbyForm(id){
   $('#embyForm').classList.add('show');
 }
 function closeEmbyForm(){$('#embyForm').classList.remove('show');embyEditingId=null}
+function eWatchModeSync(){
+  const mode=$('#eWatchMode')?$('#eWatchMode').value:'latest';
+  const pick=$('#eSeriesPick'),text=$('#eSeriesPickText'),hint=$('#eWatchHint');
+  if(pick)pick.style.display=mode==='series'?'block':'none';
+  const name=($('#eSeriesName')&&$('#eSeriesName').value||'').trim();
+  if(text)text.textContent=name?('已选剧集：'+name):'未选择剧集，先保存账号后搜索选择';
+  const ending=$('#eEnding');
+  if(ending){
+    const clean=Array.from(ending.options||[]).find(o=>o.value==='clean');
+    if(clean){clean.disabled=mode==='series';clean.hidden=mode==='series'}
+    if(mode==='series'&&ending.value==='clean')ending.value='keep';
+  }
+  if(hint)hint.textContent=mode==='series'
+    ?'指定剧集模式从第一集开始；结尾保留进度时下一次接着看当前集，标记看完时下一次看下一集。该模式不允许清理进度，结尾会自动改为保留。'
+    :(mode==='continue'
+      ?'继续观看按 Emby 最近播放记录：进度低于 70% 接着看；已看完或达到 70% 就看该剧下一集，没有下一集或是电影就看下一条历史；都不满足时退回随机观看。'
+      :'默认保持原来的最新入库逻辑；每次从最近入库的影片/单集里随机挑一部。');
+}
+function openEmbySeriesPicker(){
+  if(!embyEditingId){toast('请先保存账号，再选择指定剧集',1);return}
+  openEmbySearch(embyEditingId,'series');
+}
 function eDurModeSync(){
   const m=$('#eDurMode')?$('#eDurMode').value:'bytes';
   const range=$('#eDurRange'),quota=$('#eDurQuota'),hint=$('#eDurHint');
@@ -9111,6 +9157,9 @@ async function saveEmbyAccount(){
     weak_net_mode:$('#eWeakNet').value,
     seek_mode:$('#eSeek').value,
     ending_action:$('#eEnding').value,
+    watch_mode:$('#eWatchMode').value,
+    watch_series_id:$('#eSeriesId').value.trim(),
+    watch_series_name:$('#eSeriesName').value.trim(),
     notify_mode:$('#eNotify').value,
     enabled:$('#eEnabled').checked?1:0
   };
@@ -9119,10 +9168,12 @@ async function saveEmbyAccount(){
     body.device=$('#eDevice').value.trim();body.ua=$('#eUa').value.trim();
     body.device_id=$('#eDeviceId').value.trim();
   }
+  if(body.watch_mode==='series'&&!body.watch_series_id){toast('请先搜索并选择一部剧',1);return}
+  const wasEditing=!!embyEditingId;
   try{
     if(embyEditingId)await api('/api/emby/accounts/'+embyEditingId,{method:'PUT',body:JSON.stringify(body)});
     else await api('/api/emby/accounts',{method:'POST',body:JSON.stringify(body)});
-    closeEmbyForm();toast(embyEditingId?'已更新':'已添加');await loadEmbyAccounts();
+    closeEmbyForm();toast(wasEditing?'已更新':'已添加');await loadEmbyAccounts();
   }catch(e){toast(e.message||'保存失败',1)}
 }
 async function toggleEmbyAccount(id){
@@ -9253,26 +9304,42 @@ function embySearchGroupHtml(group,seriesMeta){
   const count=Number(info.episode_count)||group.items.length;
   const meta=[info.status_label||'','共 '+count+' 集'].filter(Boolean).join(' · ');
   const poster=info.poster?`<img class="search-series-poster" src="${esc(info.poster)}" alt="">`:`<div class="search-series-poster empty">剧</div>`;
+  const picker=embySearchMode==='series'
+    ?`<button type="button" class="btn" style="flex:none" data-series-pick="${esc(group.series_id)}" data-series-name="${esc(group.name)}" onclick="pickEmbySeries(this)">选为下次任务</button>`
+    :'';
   return `<div class="card search-series" style="margin-top:8px">
-    <div class="search-series-head">${poster}<div class="search-series-info"><div class="search-series-title">${esc(group.name)}</div><div class="search-series-meta">${esc(meta)}</div></div></div>
-    <div class="search-ep-grid">${group.items.map(item=>embySearchEpisodeTile(item,group)).join('')}</div>
-    ${group.items.map(item=>embySearchEpisodeSheet(item,group)).join('')}
+    <div class="search-series-head">${poster}<div class="search-series-info"><div class="search-series-title">${esc(group.name)}</div><div class="search-series-meta">${esc(meta)}</div></div>${picker}</div>
+    ${embySearchMode==='series'?'':`<div class="search-ep-grid">${group.items.map(item=>embySearchEpisodeTile(item,group)).join('')}</div>
+    ${group.items.map(item=>embySearchEpisodeSheet(item,group)).join('')}`}
   </div>`;
 }
-function openEmbySearch(id){
+function pickEmbySeries(btn){
+  const id=btn&&btn.dataset?String(btn.dataset.seriesPick||''):'';
+  const name=btn&&btn.dataset?String(btn.dataset.seriesName||''):'';
+  if(!id){toast('剧集信息不完整',1);return}
+  $('#eWatchMode').value='series';
+  $('#eSeriesId').value=id;
+  $('#eSeriesName').value=name||id;
+  eWatchModeSync();
+  closeEmbySearch();
+  toast('已选择《'+(name||id)+'》，保存后生效');
+}
+function openEmbySearch(id,mode){
   const a=(embyAccounts||[]).find(x=>String(x.id)===String(id));
   if(!a){toast('账号不存在',1);return}
+  embySearchMode=mode==='series'?'series':'play';
   embySearchAccountId=Number(a.id);embySearchSeq++;embySearchBusy=false;
-  $('#embySearchTitle').textContent='搜索观看 · '+a.name;
+  $('#embySearchTitle').textContent=(embySearchMode==='series'?'选择指定剧集 · ':'搜索观看 · ')+a.name;
   $('#embySearchQ').value='';
-  $('#embySearchState').textContent='输入片名、剧名或集名后搜索';
+  $('#embySearchState').textContent=embySearchMode==='series'
+    ?'搜索剧名，选中后作为这个任务下一次观看的指定剧集':'输入片名、剧名或集名后搜索';
   $('#embySearchResults').innerHTML='';
   $('#embySearchBtn').disabled=false;
   $('#embySearch').classList.add('show');
   setTimeout(()=>{const q=$('#embySearchQ');if(q)q.focus()},60);
 }
 function closeEmbySearch(){
-  embySearchSeq++;embySearchBusy=false;embySearchAccountId=null;
+  embySearchSeq++;embySearchBusy=false;embySearchAccountId=null;embySearchMode='play';
   $('#embySearch').classList.remove('show');
 }
 async function searchEmbyItems(){
@@ -9291,13 +9358,16 @@ async function searchEmbyItems(){
     const d=await api('/api/emby/accounts/'+encodeURIComponent(id)+'/search?q='+encodeURIComponent(q)+'&limit=100');
     if(seq!==embySearchSeq)return;
     const items=Array.isArray(d.items)?d.items:[];
-    if(!items.length){state.textContent='没有找到匹配的电影或单集';return}
-    const groups=embySearchGroups(items);
+    if(!items.length){state.textContent=embySearchMode==='series'?'没有找到匹配的剧集':'没有找到匹配的电影或单集';return}
+    const groups=embySearchGroups(items).filter(g=>embySearchMode!=='series'||g.type==='series');
+    if(embySearchMode==='series'&&!groups.length){state.textContent='没有找到匹配的剧集，只能选择剧集';return}
     const seriesCount=groups.filter(g=>g.type==='series').length;
     const movieCount=groups.filter(g=>g.type==='movie').length;
     const variants=groups.reduce((n,g)=>n+(g.type==='movie'?(g.versions||[]).length:(g.type==='series'?(g.items||[]).reduce((n,item)=>n+Math.max(1,(item.versions||[]).length),0):1)),0);
     const summary=[movieCount?movieCount+' 部电影':'',seriesCount?seriesCount+' 部剧':''].filter(Boolean).join('、');
-    state.textContent='找到 '+(summary||'0 个结果')+'，共 '+variants+' 个可观看版本/条目';
+    state.textContent=embySearchMode==='series'
+      ?'找到 '+seriesCount+' 部剧，点「选为下次任务」确认'
+      :'找到 '+(summary||'0 个结果')+'，共 '+variants+' 个可观看版本/条目';
     const seriesMeta=d.series_meta||{};
     box.innerHTML=groups.map(g=>g.type==='series'?embySearchGroupHtml(g,seriesMeta):(g.type==='movie'?embySearchMovieGroupHtml(g):embySearchItemHtml(g.item))).join('');
   }catch(e){

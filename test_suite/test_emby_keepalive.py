@@ -35,7 +35,8 @@ class FakeEmby:
     def __init__(self, stream_status=206, login_ok=True, cached_token_valid=True,
                  play_session="ps-1", size=900 * 1024 * 1024, bitrate=8 * 1000 * 1000,
                  items=None, search_items=None, series_items=None,
-                 media_sources=None, fail_sources=None):
+                 media_sources=None, fail_sources=None, fail_items=None,
+                 history_items=None):
         self.requests = []
         self.request_headers = []
         self.bodies = []
@@ -53,10 +54,12 @@ class FakeEmby:
              "RunTimeTicks": 45 * 60 * 10000000, "ProductionYear": 2024,
              "UserData": {"Played": False}}]
         self.series_items = series_items if series_items is not None else []
+        self.history_items = history_items if history_items is not None else []
         self.media_sources = media_sources if media_sources is not None else [{
             "Id": "ms1", "Name": "1080p", "Size": self.size,
             "MediaStreams": [{"Type": "Video", "BitRate": self.bitrate}],}]
         self.fail_sources = set(fail_sources or ())
+        self.fail_items = set(fail_items or ())
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -83,6 +86,21 @@ class FakeEmby:
             term = request.url.params.get("SearchTerm") or ""
             found = [x for x in list(self.search_items) + list(self.series_items)
                      if term.lower() in str(x.get("Name") or "").lower()]
+            return httpx.Response(200, json={"Items": found, "TotalRecordCount": len(found)})
+        if path == "/emby/Users/u1/Items" and request.url.params.get("Filters"):
+            filter_name = request.url.params.get("Filters") or ""
+            rows = self.history_items or list(self.items) + list(self.series_items)
+            found = []
+            for item in rows:
+                user_data = item.get("UserData") or {}
+                played = bool(user_data.get("Played"))
+                position = int(user_data.get("PlaybackPositionTicks") or 0)
+                if filter_name == "IsPlayed" and played:
+                    found.append(item)
+                elif filter_name == "IsResumable" and not played and position > 0:
+                    found.append(item)
+            found.sort(key=lambda item: str((item.get("UserData") or {}).get("LastPlayedDate") or ""),
+                       reverse=True)
             return httpx.Response(200, json={"Items": found, "TotalRecordCount": len(found)})
         if path == "/emby/Users/u1/Items" and request.url.params.get("ParentId"):
             parent = request.url.params.get("ParentId") or ""
@@ -111,7 +129,10 @@ class FakeEmby:
                 "PlaySessionId": self.play_session,
                 "MediaSources": self.media_sources})
         if "/Videos/" in path and path.endswith("/stream"):
+            item_id = path.split("/Videos/", 1)[-1].rsplit("/", 1)[0]
             source_id = request.url.params.get("MediaSourceId") or "ms1"
+            if item_id in self.fail_items:
+                return httpx.Response(404)
             if self.stream_status not in (200, 206) or source_id in self.fail_sources:
                 return httpx.Response(404 if source_id in self.fail_sources else self.stream_status)
             return httpx.Response(206, content=self.content,
@@ -442,6 +463,175 @@ class QuotaRunTests(unittest.IsolatedAsyncioTestCase):
         self.assertLessEqual(result["play_sec"], 120)
         paths = [p for _m, p, _q in self.fake.requests]
         self.assertEqual(paths.count("/emby/Sessions/Playing"), 1)
+
+
+TICKS = 10000000
+
+
+def episode_row(item_id, season, number, name=None, played=False, percent=0,
+                position=0, last_played=""):
+    return {
+        "Id": item_id, "Name": name or ("第%d集" % number), "Type": "Episode",
+        "SeriesId": "s1", "SeriesName": "示例长剧",
+        "ParentIndexNumber": season, "IndexNumber": number,
+        "RunTimeTicks": 600 * TICKS,
+        "UserData": {"Played": played, "PlayedPercentage": percent,
+                     "PlaybackPositionTicks": position,
+                     "LastPlayedDate": last_played},
+    }
+
+
+class WatchModeTests(unittest.IsolatedAsyncioTestCase):
+    """继续观看 / 指定剧集：70% 续播、下一集、下一条历史、失败换集。"""
+
+    def setUp(self):
+        self.db = make_db()
+
+    async def _run(self, account, fake):
+        with patch.object(ka.httpx, "AsyncClient", fake.factory), \
+             patch.object(ka, "HEARTBEAT_SEC", 0.01), \
+             patch.object(ka, "CLEAN_DELAY_SEC", 0), \
+             patch.object(ka, "SEGMENT_MB", 1), \
+             patch.object(ka, "STALL_RANGE", (0, 0)):
+            return await ka.run_keepalive(self.db, account, key="test")
+
+    def _playing(self, fake):
+        return [json.loads(body) for path, body in fake.bodies
+                if path == "/emby/Sessions/Playing"]
+
+    def test_seventy_percent_is_the_resume_boundary(self):
+        self.assertTrue(ka.item_can_resume({"UserData": {
+            "PlayedPercentage": 69.9, "PlaybackPositionTicks": 1}}))
+        self.assertFalse(ka.item_can_resume({"UserData": {
+            "PlayedPercentage": 70, "PlaybackPositionTicks": 1}}))
+        self.assertFalse(ka.item_can_resume({"UserData": {
+            "PlayedPercentage": 10, "Played": True}}))
+
+    def test_series_mode_rejects_clean_and_requires_series(self):
+        with self.assertRaises(ValueError):
+            account_row(self.db, watch_mode="series", watch_series_id="")
+        account = account_row(self.db, watch_mode="series", watch_series_id="s1",
+                              watch_series_name="示例长剧", ending_action="clean")
+        self.assertEqual(account["ending_action"], "keep")
+        self.assertEqual(account["clean_userdata"], 0)
+        options = ka.task_options(account, manual=True)
+        self.assertEqual(options["ending"], "keep")
+
+    async def test_continue_resumes_unfinished_episode_at_saved_position(self):
+        e1 = episode_row("e1", 1, 1, played=False, percent=30, position=180 * TICKS,
+                         last_played="2026-12-01T10:00:00Z")
+        e2 = episode_row("e2", 1, 2)
+        fake = FakeEmby(series_items=[e1, e2], history_items=[e1])
+        account = account_row(self.db, watch_mode="continue", duration_mode="range",
+                              dur_min_sec=300, dur_max_sec=300, stream_cap_mb=1024)
+        result = await self._run(account, fake)
+        self.assertTrue(result["ok"], result)
+        playing = self._playing(fake)
+        self.assertEqual(playing[0]["ItemId"], "e1")
+        self.assertEqual(playing[0]["PositionTicks"], 180 * TICKS)
+        self.assertIn("继续观看", " ".join(s["detail"] for s in result["steps"]))
+
+    async def test_continue_advances_to_next_episode_after_finished_episode(self):
+        e1 = episode_row("e1", 1, 1, played=True, percent=100,
+                         last_played="2026-12-01T10:00:00Z")
+        e2 = episode_row("e2", 1, 2)
+        fake = FakeEmby(series_items=[e1, e2], history_items=[e1])
+        account = account_row(self.db, watch_mode="continue", duration_mode="range",
+                              dur_min_sec=300, dur_max_sec=300, stream_cap_mb=1024)
+        result = await self._run(account, fake)
+        self.assertTrue(result["ok"], result)
+        playing = self._playing(fake)
+        self.assertEqual(playing[0]["ItemId"], "e2")
+        self.assertEqual(playing[0]["PositionTicks"], 0)
+
+    async def test_continue_movie_falls_through_to_next_history(self):
+        movie = {"Id": "m1", "Name": "已看完电影", "Type": "Movie",
+                 "RunTimeTicks": 600 * TICKS,
+                 "UserData": {"Played": True, "PlayedPercentage": 100,
+                              "LastPlayedDate": "2026-12-02T10:00:00Z"}}
+        e1 = episode_row("e1", 1, 1, percent=20, position=120 * TICKS,
+                         last_played="2026-12-01T10:00:00Z")
+        fake = FakeEmby(series_items=[e1], history_items=[movie, e1], items=[movie])
+        account = account_row(self.db, watch_mode="continue", duration_mode="range",
+                              dur_min_sec=120, dur_max_sec=120, stream_cap_mb=1024)
+        result = await self._run(account, fake)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(self._playing(fake)[0]["ItemId"], "e1")
+
+    async def test_continue_without_history_falls_back_to_random_latest(self):
+        latest = {"Id": "i1", "Name": "最新电影", "Type": "Movie",
+                  "RunTimeTicks": 600 * TICKS}
+        fake = FakeEmby(items=[latest], history_items=[])
+        account = account_row(self.db, watch_mode="continue", duration_mode="range",
+                              dur_min_sec=120, dur_max_sec=120, stream_cap_mb=1024)
+        result = await self._run(account, fake)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(self._playing(fake)[0]["ItemId"], "i1")
+        self.assertIn("退回随机观看", " ".join(s["detail"] for s in result["steps"]))
+
+    async def test_series_starts_at_first_episode(self):
+        e1 = episode_row("e1", 1, 1)
+        e2 = episode_row("e2", 1, 2)
+        fake = FakeEmby(series_items=[e1, e2])
+        account = account_row(self.db, watch_mode="series", watch_series_id="s1",
+                              watch_series_name="示例长剧", ending_action="mark",
+                              duration_mode="range", dur_min_sec=120, dur_max_sec=120,
+                              stream_cap_mb=1024)
+        result = await self._run(account, fake)
+        self.assertTrue(result["ok"], result)
+        playing = self._playing(fake)
+        self.assertEqual(playing[0]["ItemId"], "e1")
+        self.assertEqual(playing[0]["PositionTicks"], 0)
+
+    async def test_series_mark_advances_to_next_episode(self):
+        e1 = episode_row("e1", 1, 1, played=True, percent=100,
+                         last_played="2026-12-01T10:00:00Z")
+        e2 = episode_row("e2", 1, 2)
+        fake = FakeEmby(series_items=[e1, e2])
+        account = account_row(self.db, watch_mode="series", watch_series_id="s1",
+                              watch_series_name="示例长剧", ending_action="mark",
+                              duration_mode="range", dur_min_sec=120, dur_max_sec=120,
+                              stream_cap_mb=1024)
+        result = await self._run(account, fake)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(self._playing(fake)[0]["ItemId"], "e2")
+
+    async def test_series_keeps_watching_until_requested_duration(self):
+        e1 = episode_row("e1", 1, 1)
+        e2 = episode_row("e2", 1, 2)
+        fake = FakeEmby(series_items=[e1, e2])
+        account = account_row(self.db, watch_mode="series", watch_series_id="s1",
+                              watch_series_name="示例长剧", ending_action="keep",
+                              duration_mode="range", dur_min_sec=900, dur_max_sec=900,
+                              stream_cap_mb=1024)
+        result = await self._run(account, fake)
+        self.assertTrue(result["ok"], result)
+        playing = self._playing(fake)
+        self.assertEqual([body["ItemId"] for body in playing], ["e1", "e2"])
+        self.assertGreaterEqual(result["play_sec"], 850)
+        self.assertLessEqual(result["play_sec"], 900)
+
+    async def test_series_tries_next_episode_after_all_versions_fail(self):
+        e1 = episode_row("e1", 1, 1)
+        e2 = episode_row("e2", 1, 2)
+        fake = FakeEmby(
+            series_items=[e1, e2], fail_items={"e1"},
+            media_sources=[
+                {"Id": "ms1", "Name": "1080p", "Size": 900 * 1024 * 1024,
+                 "MediaStreams": [{"Type": "Video", "BitRate": 8 * 1000 * 1000}]},
+                {"Id": "ms2", "Name": "720p", "Size": 400 * 1024 * 1024,
+                 "MediaStreams": [{"Type": "Video", "BitRate": 4 * 1000 * 1000}]},
+            ])
+        account = account_row(self.db, watch_mode="series", watch_series_id="s1",
+                              watch_series_name="示例长剧", ending_action="keep",
+                              duration_mode="range", dur_min_sec=120, dur_max_sec=120,
+                              stream_cap_mb=1024)
+        result = await self._run(account, fake)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(self._playing(fake)[0]["ItemId"], "e2")
+        names = [s["name"] for s in result["steps"]]
+        self.assertIn("切换媒体源", names)
+        self.assertIn("换下一集", names)
 
 
 class PlaybackInfoTests(unittest.IsolatedAsyncioTestCase):

@@ -9,7 +9,7 @@
   <sub>一个页面让你了解 TG Persona</sub>
 </p>
 
-![version](https://img.shields.io/badge/version-v2.8.23-blue) ![python](https://img.shields.io/badge/python-3.11-blue) ![docker](https://img.shields.io/badge/docker-supported-blue) ![license](https://img.shields.io/badge/license-AGPL--3.0-blue)
+![version](https://img.shields.io/badge/version-v2.8.24-blue) ![python](https://img.shields.io/badge/python-3.11-blue) ![docker](https://img.shields.io/badge/docker-supported-blue) ![license](https://img.shields.io/badge/license-AGPL--3.0-blue)
 
 [一键部署](#deploy) · [使用流程](#usage) · [常见问题](#faq) · [许可证](#license) · [更新日志](CHANGELOG.md)
 
@@ -81,6 +81,7 @@
 - **群聊保号**:每隔自定义时间(分钟/小时/天)在指定群发一条内容(支持 `||` 多条随机与占位符),可设置发送后 N 秒自动删除(Emby 保号常用);有「执行」按钮可立即发一条
 - **观看保号独立出口**:「出口IP设置」顶部的「观看保号使用的IP」可单独选本机直连、跟随当前出口或指定节点，默认折叠、默认直连。适合 Telegram 必须用日本 IP、但 Emby 服限制日本 IP 的情况；节点失效时观看任务会明确报错，不会悄悄改回直连。
 - **观看任务可选动作**:每个 Emby 任务可分别设置「模拟弱网」「拉进度条」为开启 / 随机 / 关闭，以及结尾操作为清理进度 / 标记看完 / 保留进度 / 随机一种。随机项会在排期时提前决定下一次是否执行，排期列表和保活中心展示的就是真实结果；保活中心空闲时显示最近一条排期任务，运行时显示已观看时长与本次任务目标时长。
+- **下一次观看来源**:每个 Emby 任务可选择「最新入库」（默认，保持原逻辑）、「继续观看」或「指定剧集」。继续观看按 Emby 最近播放记录续播：进度低于 70% 接着看，已看完自动下一集 / 下一条历史；指定剧集从第一集开始，按最近播放记录续看或下一集。指定剧集不允许清理播放进度，只能标记看完或保留；当前集某个版本播不了会先试同一集其他版本，全部失败再换下一集，任务时长不足时继续下一集补足。
 - **指定影片手动观看**:观看保号账号卡新增「搜索观看」，按片名 / 剧名 / 集名搜索当前 Emby 媒体库，剧名命中 Series 时自动展开前几集，同一部剧按 `SeriesId` 聚合成剧集卡，使用 Emby 剧集海报和 4 列集数网格按集选择，同一电影按 `ProviderIds` 聚合成电影卡；电影和单集都按 Emby 的 `MediaSources` 列出画质 / 文件大小 / 码率 / 编码 / 容器等版本参数，可分别选版本；选中电影、版本或单集后立即以该片启动一次手动观看；指定影片只影响本次任务，不改变自动排期。
 - **通知推送**:签到成功/失败、抢注命中、自定义任务结束可选推送到 Bark 或 Telegram Bot(成功/失败分别开关)
 - **自动水群(从众)**:默认关闭;开启后,监听群里同一句话短时间(默认 5 分钟)出现多人(默认 5 条)时,你也随机跟一条话术,像真人融入群聊;命令类消息不跟

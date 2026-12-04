@@ -2132,7 +2132,7 @@ async function test(name,fn){
     assert(html.includes('id="embySearchQ"')&&html.includes('id="embySearchResults"'));
     assert(html.includes('data-emby-action="search"'),'账号卡要有搜索观看入口');
     assert(html.includes("else if(action==='search')openEmbySearch(id);"));
-    assert(html.includes('function openEmbySearch(id)')&&html.includes('function closeEmbySearch()'));
+    assert(html.includes('function openEmbySearch(id,mode)')&&html.includes('function closeEmbySearch()'));
     assert(html.includes('function searchEmbyItems()')&&html.includes('function playEmbySearchItem(btn)'));
     assert(html.includes("'/search?q='+encodeURIComponent(q)+'&limit=100'"));
     assert(html.includes('function runEmbyAccount(id,probe,btn,target)'));
@@ -2144,8 +2144,8 @@ async function test(name,fn){
     assert(main.includes('item_id=item_id, item_name=item_name'));
   });
   await test('观看保号搜索把同剧单集聚合为一部剧',async()=>{
-    const ctx=vm.createContext({esc:s=>String(s),kaDurationText:s=>String(s)});
-    vm.runInContext(slice('function embyIsStrmVersion(version){','function openEmbySearch(id){'),ctx);
+    const ctx=vm.createContext({esc:s=>String(s),kaDurationText:s=>String(s),embySearchMode:'play'});
+    vm.runInContext(slice('function embyIsStrmVersion(version){','function openEmbySearch(id,mode){'),ctx);
     const groups=vm.runInContext(`embySearchGroups([
       {id:'e1',type:'Episode',series:'斗破苍穹',series_id:'s1',episode_code:'S02E01',episode_title:'第 1 集',name:'斗破苍穹 S02E01'},
       {id:'e2',type:'Episode',series:'斗破苍穹',series_id:'s1',episode_code:'S02E02',episode_title:'第 2 集',name:'斗破苍穹 S02E02'},
@@ -3488,6 +3488,21 @@ async function test(name,fn){
     assert(main.includes('async def update_watch_loop()')&&main.includes('update_watch_task = asyncio.create_task(update_watch_loop())'),'后台要常驻检查更新');
     assert(main.indexOf('update_watch_task = asyncio.create_task(update_watch_loop())')<main.indexOf('await asyncio.gather(*(restore(runtime)'),'更新巡检不能排在账号恢复后面');
     assert(updater.includes('def changelog_history(limit=10)')&&updater.includes('def changelog_since('),'历史与跨版本日志要有解析函数');
+  });
+  await test('观看保号可选择下一次观看来源与指定剧集',async()=>{
+    const backend=fs.readFileSync(path.join(__dirname,'../emby_keepalive.py'),'utf8');
+    assert(html.includes('id="eWatchMode"')&&html.includes('id="eSeriesPick"'),'任务表单要有下一次观看选择');
+    assert(html.includes('value="latest"')&&html.includes('value="continue"')&&html.includes('value="series"'),'三种观看来源都要有');
+    assert(html.includes('function eWatchModeSync()')&&html.includes('function openEmbySeriesPicker()'),'切换来源要能展开指定剧选择');
+    assert(html.includes('function pickEmbySeries(btn)')&&html.includes("openEmbySearch(embyEditingId,'series')"),'指定剧要复用搜索弹窗');
+    assert(html.includes("watch_mode:$('#eWatchMode').value")&&html.includes("watch_series_id:$('#eSeriesId').value.trim()"),'保存要带观看来源字段');
+    assert(html.includes('function embyWatchText(a)'),'账号卡要显示观看来源');
+    assert(html.includes("clean.disabled=mode==='series'"),'指定剧模式要禁用清理进度');
+    assert(backend.includes('WATCH_MODES = ("latest", "continue", "series")')&&backend.includes('CONTINUE_PERCENT = 70'),'后端要有观看来源与 70% 阈值');
+    assert(backend.includes('Filters=IsResumable')&&backend.includes('"SortBy": "DatePlayed"'),'继续观看要按 Emby 官方播放历史接口查询');
+    assert(backend.includes('"ParentId": series_id')&&backend.includes('ordered_episodes('),'指定剧要按 ParentId 取完整剧集并排序');
+    assert(backend.includes('item_can_resume(')&&backend.includes('next_episode_of(')&&backend.includes('build_series_plan('),'后端要有续播/下一集/指定剧游标');
+    assert(backend.includes('当前集所有版本都播不了，尝试下一集'),'全版本失败要换下一集');
   });
   const declared=(fs.readFileSync(__filename,'utf8').match(/^\s*await test\(/gm)||[]).length;
   if(failures.length)throw new Error('前端回归失败 '+failures.length+' 项：'+failures.map(([n])=>n).join('；'));

@@ -75,6 +75,10 @@ ACCOUNT_DEFAULTS = {
 }
 
 DURATION_MODES = ("bytes", "range", "quota")
+WATCH_MODES = ("latest", "continue", "series")
+CONTINUE_PERCENT = 70          # 进度低于 70% 视为没看完，下一次继续这一集
+CONTINUE_HISTORY_LIMIT = 30    # 最多回溯多少条播放历史，避免一部烂片卡住整个任务
+WATCH_MAX_ITEMS = 5            # 一次任务最多串几集/几部，够时长就停
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS emby_templates (
@@ -100,6 +104,9 @@ CREATE TABLE IF NOT EXISTS emby_accounts (
     quota_minutes INTEGER NOT NULL DEFAULT 20,
     weak_net_mode TEXT NOT NULL DEFAULT 'on', seek_mode TEXT NOT NULL DEFAULT 'on',
     ending_action TEXT NOT NULL DEFAULT 'clean',
+    watch_mode TEXT NOT NULL DEFAULT 'latest',
+    watch_series_id TEXT NOT NULL DEFAULT '',
+    watch_series_name TEXT NOT NULL DEFAULT '',
     next_weak_net INTEGER NOT NULL DEFAULT 1, next_seek INTEGER NOT NULL DEFAULT 1,
     next_ending_action TEXT NOT NULL DEFAULT 'clean',
     next_run_at INTEGER NOT NULL DEFAULT 0, retry_at INTEGER NOT NULL DEFAULT 0,
@@ -172,6 +179,16 @@ _ACCOUNT_TASK_OPTION_COLS = (
     ("next_seek", "INTEGER NOT NULL DEFAULT 1"),
     ("next_ending_action", "TEXT NOT NULL DEFAULT 'clean'"),
 )
+_ACCOUNT_WATCH_COLS = (
+    ("watch_mode", "TEXT NOT NULL DEFAULT 'latest'"),
+    ("watch_series_id", "TEXT NOT NULL DEFAULT ''"),
+    ("watch_series_name", "TEXT NOT NULL DEFAULT ''"),
+)
+
+
+def normalize_watch_mode(value, default: str = "latest") -> str:
+    value = str(value or "").strip().lower()
+    return value if value in WATCH_MODES else default
 
 
 def normalize_feature_mode(value, default: str = "on") -> str:
@@ -184,8 +201,14 @@ def normalize_ending_action(value, default: str = "clean") -> str:
     return value if value in ENDING_ACTIONS else default
 
 
-def random_ending_action() -> str:
-    return random.choice(("clean", "mark", "keep"))
+def random_ending_action(allow_clean: bool = True) -> str:
+    return random.choice(("clean", "mark", "keep") if allow_clean else ("mark", "keep"))
+
+
+def ending_choices(watch_mode: str) -> tuple:
+    """指定剧集模式不清理进度，否则下一次无法从剧集游标续看。"""
+    return ("mark", "keep") if normalize_watch_mode(watch_mode) == "series" \
+        else ("clean", "mark", "keep")
 
 
 def resolve_feature(mode: str, next_value, manual: bool = False) -> bool:
@@ -204,13 +227,20 @@ def task_options(account: dict, manual: bool = False) -> dict:
     """解析本次真正执行的可选动作；排期与卡片预览共用同一份 next_*。"""
     weak_mode = normalize_feature_mode(account.get("weak_net_mode"))
     seek_mode = normalize_feature_mode(account.get("seek_mode"))
+    watch_mode = normalize_watch_mode(account.get("watch_mode"))
     ending_mode = normalize_ending_action(account.get("ending_action"))
+    if watch_mode == "series" and ending_mode == "clean":
+        ending_mode = "keep"
     if ending_mode == "random":
-        ending = random_ending_action() if manual else normalize_ending_action(
-            account.get("next_ending_action"), "clean")
+        ending = random.choice(ending_choices(watch_mode)) if manual else normalize_ending_action(
+            account.get("next_ending_action"),
+            "keep" if watch_mode == "series" else "clean")
+        if ending not in ending_choices(watch_mode):
+            ending = random.choice(ending_choices(watch_mode))
     else:
         ending = ending_mode
     return {
+        "watch_mode": watch_mode,
         "weak_net_mode": weak_mode,
         "seek_mode": seek_mode,
         "ending_mode": ending_mode,
@@ -227,12 +257,20 @@ def refresh_next_options(db, account_id: int) -> None:
         return
     weak_mode = normalize_feature_mode(row["weak_net_mode"])
     seek_mode = normalize_feature_mode(row["seek_mode"])
+    watch_mode = normalize_watch_mode(row["watch_mode"])
     ending_mode = normalize_ending_action(row["ending_action"])
+    if watch_mode == "series" and ending_mode == "clean":
+        db.execute("UPDATE emby_accounts SET ending_action='keep', clean_userdata=0 WHERE id=?",
+                   (account_id,))
+        ending_mode = "keep"
     next_weak = (1 if random.random() < 0.5 else 0) if weak_mode == "random" \
         else (1 if weak_mode == "on" else 0)
     next_seek = (1 if random.random() < 0.5 else 0) if seek_mode == "random" \
         else (1 if seek_mode == "on" else 0)
-    next_ending = random_ending_action() if ending_mode == "random" else ending_mode
+    next_ending = random.choice(ending_choices(watch_mode)) if ending_mode == "random" \
+        else ending_mode
+    if next_ending not in ending_choices(watch_mode):
+        next_ending = random.choice(ending_choices(watch_mode))
     db.execute("UPDATE emby_accounts SET next_weak_net=?, next_seek=?, next_ending_action=? "
                "WHERE id=?", (next_weak, next_seek, next_ending, account_id))
     db.commit()
@@ -266,6 +304,18 @@ _JOB_TARGET_COLS = (
     ("target_item_name", "TEXT NOT NULL DEFAULT ''"),
     ("target_media_source_id", "TEXT NOT NULL DEFAULT ''"),
 )
+
+
+def _ensure_account_watch_cols(db) -> None:
+    """老库补列：下一次观看来源；默认 latest，老任务行为完全不变。"""
+    try:
+        have = {row[1] for row in db.execute("PRAGMA table_info(emby_accounts)").fetchall()}
+        for name, decl in _ACCOUNT_WATCH_COLS:
+            if name not in have:
+                db.execute("ALTER TABLE emby_accounts ADD COLUMN %s %s" % (name, decl))
+        db.commit()
+    except Exception:
+        log.warning("观看任务来源字段迁移失败", exc_info=True)
 
 
 def _ensure_job_target_cols(db) -> None:
@@ -337,6 +387,7 @@ def init_schema(db) -> None:
     db.executescript(SCHEMA_SQL)
     _ensure_account_duration_cols(db)
     _ensure_account_task_option_cols(db)
+    _ensure_account_watch_cols(db)
     _ensure_job_target_cols(db)
     _migrate_per_task_config(db)
     for key, name, client, version, device, ua in BUILTIN_TEMPLATES:
@@ -545,6 +596,10 @@ def target_play_sec(mode: str, dur: dict, runtime_sec: int, bit_rate: int,
     else:
         bps = (bit_rate or 0) / 8.0
         want = int(cap_total / bps) if bps > 0 and cap_total > 0 else 600
+    if remaining_sec is not None:
+        remaining = max(0, _as_int(remaining_sec))
+        if remaining > 0:
+            want = min(want, remaining)
     if runtime > 0:
         want = min(want, max(30, int(runtime * 0.97)))
     bps = (bit_rate or 0) / 8.0
@@ -767,11 +822,18 @@ def list_accounts(db) -> List[dict]:
         data["weak_net_mode"] = normalize_feature_mode(data.get("weak_net_mode"))
         data["seek_mode"] = normalize_feature_mode(data.get("seek_mode"))
         data["ending_action"] = normalize_ending_action(data.get("ending_action"))
+        data["watch_mode"] = normalize_watch_mode(data.get("watch_mode"))
+        data["watch_series_id"] = str(data.get("watch_series_id") or "")[:120]
+        data["watch_series_name"] = str(data.get("watch_series_name") or "")[:160]
+        if data["watch_mode"] == "series" and data["ending_action"] == "clean":
+            data["ending_action"] = "keep"
         data["next_weak_net"] = 1 if _as_int(data.get("next_weak_net"), 1) else 0
         data["next_seek"] = 1 if _as_int(data.get("next_seek"), 1) else 0
         data["next_ending_action"] = normalize_ending_action(
             data.get("next_ending_action"),
             "clean" if data["ending_action"] == "clean" else data["ending_action"])
+        if data["watch_mode"] == "series" and data["next_ending_action"] == "clean":
+            data["next_ending_action"] = "keep"
         data["quota"] = quota_progress(db, row["id"], dur["quota_days"], dur["quota_minutes"])
         data["quota"]["mode"] = dur["mode"]
         out.append(data)
@@ -807,19 +869,26 @@ def create_account(db, payload: dict) -> dict:
     interval = max(0.1, min(60, _as_float(payload.get("interval_days"), 3)))
     cap_mb = _cap_payload(payload.get("stream_cap_mb"))
     dur = duration_columns(payload)
+    watch_mode = normalize_watch_mode(payload.get("watch_mode"))
+    watch_series_id = str(payload.get("watch_series_id") or "").strip()[:120]
+    watch_series_name = str(payload.get("watch_series_name") or "").strip()[:160]
+    if watch_mode == "series" and not watch_series_id:
+        raise ValueError("指定剧集模式需要先选择一部剧")
     weak_mode = normalize_feature_mode(payload.get("weak_net_mode"))
     seek_mode = normalize_feature_mode(payload.get("seek_mode"))
     ending = normalize_ending_action(
         payload.get("ending_action"),
         "clean" if payload.get("clean_userdata") not in (0, False, "0") else "keep")
+    if watch_mode == "series" and ending == "clean":
+        ending = "keep"
     now = _now()
     cur = db.execute(
         "INSERT INTO emby_accounts(name,base_url,username,password,api_key,user_id,access_token,"
         "client,device,version,ua,device_id,template_key,mode,enabled,interval_days,stream_cap_mb,"
         "clean_userdata,notify_mode,duration_mode,dur_min_sec,dur_max_sec,quota_days,quota_minutes,"
-        "weak_net_mode,seek_mode,ending_action,"
+        "weak_net_mode,seek_mode,ending_action,watch_mode,watch_series_id,watch_series_name,"
         "next_run_at,created_at) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (name, base, str(payload.get("username") or "").strip()[:120],
          str(payload.get("password") or ""), str(payload.get("api_key") or "").strip()[:400],
          str(payload.get("user_id") or "").strip()[:120], "",
@@ -829,7 +898,7 @@ def create_account(db, payload: dict) -> dict:
          payload.get("notify_mode") if payload.get("notify_mode") in ("all", "fail", "off") else "all",
          dur["duration_mode"], dur["dur_min_sec"], dur["dur_max_sec"],
          dur["quota_days"], dur["quota_minutes"],
-         weak_mode, seek_mode, ending,
+         weak_mode, seek_mode, ending, watch_mode, watch_series_id, watch_series_name,
          now if payload.get("enabled") not in (0, False, "0") else 0, now),
     )
     db.commit()
@@ -863,6 +932,16 @@ def update_account(db, account_id: int, payload: dict) -> dict:
     if not row:
         raise ValueError("账号不存在")
     changes = {}
+    watch_mode = normalize_watch_mode(payload.get("watch_mode", row["watch_mode"]))
+    watch_series_id = str(payload.get("watch_series_id", row["watch_series_id"]) or "").strip()[:120]
+    if "watch_mode" in payload:
+        changes["watch_mode"] = watch_mode
+    if "watch_series_id" in payload:
+        changes["watch_series_id"] = watch_series_id
+    if "watch_series_name" in payload:
+        changes["watch_series_name"] = str(payload.get("watch_series_name") or "").strip()[:160]
+    if watch_mode == "series" and not watch_series_id:
+        raise ValueError("指定剧集模式需要先选择一部剧")
     if "name" in payload:
         name = str(payload.get("name") or "").strip()[:60]
         if not name:
@@ -900,11 +979,20 @@ def update_account(db, account_id: int, payload: dict) -> dict:
         changes["seek_mode"] = normalize_feature_mode(payload.get("seek_mode"))
     if "ending_action" in payload:
         ending = normalize_ending_action(payload.get("ending_action"))
+        if watch_mode == "series" and ending == "clean":
+            ending = "keep"
         changes["ending_action"] = ending
         changes["clean_userdata"] = 0 if ending in ("mark", "keep") else 1
     elif "clean_userdata" in payload:
         # 兼容旧客户端：只传 clean_userdata 时等价于选结尾动作
-        changes["ending_action"] = "clean" if changes["clean_userdata"] else "keep"
+        ending = "clean" if changes["clean_userdata"] else "keep"
+        if watch_mode == "series" and ending == "clean":
+            ending = "keep"
+        changes["ending_action"] = ending
+        changes["clean_userdata"] = 0 if ending in ("mark", "keep") else 1
+    elif watch_mode == "series" and normalize_ending_action(row["ending_action"]) == "clean":
+        changes["ending_action"] = "keep"
+        changes["clean_userdata"] = 0
 
     profile_fields = ("client", "version", "device", "ua", "device_id", "template_key")
     if payload.get("template_key"):
@@ -928,7 +1016,7 @@ def update_account(db, account_id: int, payload: dict) -> dict:
     db.execute("UPDATE emby_accounts SET " + ",".join("%s=?" % k for k in keys) + " WHERE id=?",
                [changes[k] for k in keys] + [account_id])
     db.commit()
-    if any(k in changes for k in ("weak_net_mode", "seek_mode", "ending_action")):
+    if any(k in changes for k in ("weak_net_mode", "seek_mode", "ending_action", "watch_mode")):
         refresh_next_options(db, account_id)
     return public_account(db.execute("SELECT * FROM emby_accounts WHERE id=?", (account_id,)).fetchone())
 
@@ -1195,6 +1283,71 @@ def _finish(db, key: str, account: dict, job_id: int, result: dict, cfg: dict,
 
 
 # ---------------------------------------------------------------- 执行链路
+def item_watch_state(item: dict) -> dict:
+    """从 Emby BaseItemDto.UserData 读进度；PlayedPercentage 缺失时按位置/片长补算。"""
+    item = item if isinstance(item, dict) else {}
+    user_data = item.get("UserData") if isinstance(item.get("UserData"), dict) else {}
+    runtime_ticks = max(0, _as_int(item.get("RunTimeTicks")))
+    position_ticks = max(0, _as_int(user_data.get("PlaybackPositionTicks")))
+    played = bool(user_data.get("Played"))
+    percent = _as_float(user_data.get("PlayedPercentage"))
+    if not percent and runtime_ticks and position_ticks:
+        percent = min(100.0, position_ticks * 100.0 / runtime_ticks)
+    return {
+        "played": played,
+        "percent": max(0.0, min(100.0, percent)),
+        "position_ticks": position_ticks,
+        "last_played": str(user_data.get("LastPlayedDate") or ""),
+        "runtime_ticks": runtime_ticks,
+    }
+
+
+def item_can_resume(item: dict) -> bool:
+    """没看完且进度低于 70% 才续播；Played=true 优先视为已看完。"""
+    state = item_watch_state(item)
+    return not state["played"] and state["percent"] < CONTINUE_PERCENT
+
+
+def ordered_episodes(rows) -> list:
+    """按季/集排序；有常规季时排除第 0 季特别篇，避免“第一集”变成 SP。"""
+    seen = set()
+    episodes = []
+    for raw in rows or []:
+        if not isinstance(raw, dict) or str(raw.get("Type") or "") != "Episode":
+            continue
+        item_id = str(raw.get("Id") or "").strip()
+        if not item_id or item_id in seen:
+            continue
+        seen.add(item_id)
+        episodes.append(raw)
+    regular = [item for item in episodes if _as_int(item.get("ParentIndexNumber")) > 0]
+    episodes = regular or episodes
+    episodes.sort(key=lambda item: (
+        _as_int(item.get("ParentIndexNumber")), _as_int(item.get("IndexNumber")),
+        str(item.get("SortName") or item.get("Name") or "")))
+    return episodes
+
+
+def next_episode_of(episodes: list, item_id: str) -> Optional[dict]:
+    item_id = str(item_id or "")
+    for index, episode in enumerate(episodes or []):
+        if str(episode.get("Id") or "") == item_id:
+            return episodes[index + 1] if index + 1 < len(episodes) else None
+    return None
+
+
+def latest_played_episode(episodes: list) -> Optional[dict]:
+    """按 LastPlayedDate 找最近播过的一集；没有日期时退回播放位置最大的一集。"""
+    best = None
+    best_key = None
+    for index, episode in enumerate(episodes or []):
+        state = item_watch_state(episode)
+        key = (state["last_played"], state["position_ticks"], -index)
+        if best_key is None or key > best_key:
+            best, best_key = episode, key
+    return best if best_key and (best_key[0] or best_key[1]) else None
+
+
 async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                         manual: bool = False, probe: bool = False,
                         notify=None, key: str = "", options: Optional[dict] = None,
@@ -1207,9 +1360,11 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
     target_source_id = str((target_item or {}).get("media_source_id")
                            or (target_item or {}).get("MediaSourceId") or "").strip()
     steps: List[dict] = []
+    watch_mode = normalize_watch_mode(options.get("watch_mode") or account.get("watch_mode"))
     state = {"item": "", "play_sec": 0, "bytes": 0, "start_ticks": 0, "end_ticks": 0,
              "item_id": "", "media_source_id": "", "play_session_id": "", "cap": 0,
-             "task_total_sec": 0, "task_watched_before": 0}
+             "task_total_sec": 0, "task_target_sec": 0, "task_watched_before": 0,
+             "last_selection": None, "watch_mode": watch_mode}
     _set_live(key, weak_net_on=bool(options["weak_net"]), seek_on=bool(options["seek"]),
               ending_action=options["ending"], plan_sec=0, watched_sec=0,
               task_started_at=_now())
@@ -1311,36 +1466,245 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                 return {"ok": True, "msg": msg, "steps": steps, "reason": "",
                         "item": "", "play_sec": 0, "bytes": 0}
             state["task_total_sec"] = int(quota["remaining_sec"])
+            state["task_target_sec"] = int(quota["remaining_sec"])
             _set_live(key, plan_sec=state["task_total_sec"], watched_sec=0)
 
-        async def watch_one(seq: int, budget_sec, used_ids) -> dict:
-            """看一部片：取片 → PlaybackInfo → 起播 → 心跳 → 停止，返回本次实际观看秒数。"""
+        series_episode_cache = {}
+
+        async def fetch_user_items(params: dict) -> list:
+            """统一走 Emby 官方 GET /Users/{UserId}/Items，保留 UserData 供续播判断。"""
+            endpoint = (base + "/emby/Users/%s/Items" % quote(user_id, safe="")) \
+                if user_id else (base + "/emby/Items")
+            url = _with_key(endpoint + "?" + urlencode(params), token)
+            r = await _json_call(client, "GET", url, headers)
+            if r.get("status") != 200:
+                return []
+            data = r.get("data") or {}
+            rows = data.get("Items") if isinstance(data, dict) else data
+            return [row for row in (rows or []) if isinstance(row, dict)]
+
+        async def fetch_series_episodes(series_id: str) -> list:
+            """按 ParentId 分页取完整剧集；24 集/页，单剧最多 3000 集。"""
+            series_id = str(series_id or "").strip()
+            if not series_id:
+                return []
+            cached = series_episode_cache.get(series_id)
+            if cached is not None:
+                return cached
+            rows = []
+            start = 0
+            while start < 3000:
+                params = {
+                    "ParentId": series_id,
+                    "Recursive": "true",
+                    "IncludeItemTypes": "Episode",
+                    "MediaTypes": "Video",
+                    "Limit": "24",
+                    "StartIndex": str(start),
+                    "Fields": "RunTimeTicks,SeriesId,SeriesName,ParentIndexNumber,IndexNumber,"
+                              "Overview,DateCreated,UserData,ProductionYear",
+                    "SortBy": "ParentIndexNumber,IndexNumber",
+                    "SortOrder": "Ascending,Ascending",
+                    "EnableUserData": "true",
+                }
+                try:
+                    page = await fetch_user_items(params)
+                except Exception:
+                    break
+                if not page:
+                    break
+                rows.extend(page)
+                if len(page) < 24:
+                    break
+                start += len(page)
+            episodes = ordered_episodes(rows)
+            series_episode_cache[series_id] = episodes
+            return episodes
+
+        async def fetch_play_history() -> list:
+            """官方续播/已看查询：Filters=IsResumable 与 IsPlayed 各取一次，按最近播放合并。"""
+            common = {
+                "Recursive": "true",
+                "IncludeItemTypes": "Movie,Episode",
+                "MediaTypes": "Video",
+                "Limit": str(CONTINUE_HISTORY_LIMIT),
+                "Fields": "RunTimeTicks,SeriesId,SeriesName,ParentIndexNumber,IndexNumber,"
+                          "Overview,DateCreated,UserData,ProductionYear",
+                "SortBy": "DatePlayed",
+                "SortOrder": "Descending",
+                "EnableUserData": "true",
+                "ExcludeLocationTypes": "Virtual",
+            }
+            merged = {}
+            for index, filter_name in enumerate(("IsResumable", "IsPlayed")):
+                try:
+                    rows = await fetch_user_items(dict(common, Filters=filter_name))
+                except Exception:
+                    rows = []
+                for row in rows:
+                    item_id = str(row.get("Id") or "").strip()
+                    if item_id and item_id not in merged:
+                        merged[item_id] = row
+            history = list(merged.values())
+            # LastPlayedDate 是 UserItemDataDto 的官方字段，比条目根上的 DatePlayed 可靠。
+            history.sort(key=lambda row: (item_watch_state(row)["last_played"],
+                                          _as_int(row.get("DateCreated"))), reverse=True)
+            return history
+
+        def candidate(item: dict, label: str, fresh_start: bool = False) -> dict:
+            state = item_watch_state(item)
+            resume = item_can_resume(item) and state["position_ticks"] > 0
+            return {
+                "item": item,
+                "label": label[:200],
+                "start_ticks": state["position_ticks"] if resume else 0,
+                "fresh_start": bool(fresh_start) and not resume,
+                "percent": state["percent"],
+                "resume": resume,
+            }
+
+        async def following_episodes(episodes: list, item: dict, wanted: int = 3) -> list:
+            """从当前集往后取还没看完的集；已看完的跳过，避免续播时原地打转。"""
+            out = []
+            current = item
+            while len(out) < wanted:
+                nxt = next_episode_of(episodes, str(current.get("Id") or ""))
+                if not nxt:
+                    break
+                if not item_watch_state(nxt)["played"]:
+                    out.append(nxt)
+                current = nxt
+            return out
+
+        async def build_continue_queue() -> list:
+            try:
+                history = await fetch_play_history()
+            except Exception:
+                history = []
+            queue = []
+            seen = set()
+            for item in history:
+                item_id = str(item.get("Id") or "")
+                if not item_id or item_id in seen:
+                    continue
+                item_type = str(item.get("Type") or "")
+                state = item_watch_state(item)
+                series_id = str(item.get("SeriesId") or "")
+                episodes = await fetch_series_episodes(series_id) if (
+                    item_type == "Episode" and series_id) else []
+                if item_can_resume(item):
+                    queue.append(candidate(item, "继续观看：续看《%s》" % (
+                        item.get("Name") or item_id)))
+                    seen.add(item_id)
+                if item_type == "Episode" and episodes:
+                    for nxt in await following_episodes(episodes, item):
+                        nxt_id = str(nxt.get("Id") or "")
+                        if nxt_id and nxt_id not in seen:
+                            queue.append(candidate(nxt, "继续观看：接着看下一集《%s》" % (
+                                nxt.get("Name") or nxt_id), fresh_start=True))
+                            seen.add(nxt_id)
+                if len(queue) >= WATCH_MAX_ITEMS:
+                    break
+            return queue
+
+        async def build_series_plan() -> list:
+            series_id = str(account.get("watch_series_id") or "").strip()
+            if not series_id:
+                return []
+            episodes = await fetch_series_episodes(series_id)
+            if not episodes:
+                return []
+            last = latest_played_episode(episodes)
+            start_at = episodes[0]
+            if last is not None:
+                if item_can_resume(last):
+                    start_at = last
+                else:
+                    nxt = next_episode_of(episodes, str(last.get("Id") or ""))
+                    # 已到最后一集时回到第一集重新巡演，保证指定剧任务不会永久停摆。
+                    start_at = nxt or episodes[0]
+            plan = []
+            start_index = episodes.index(start_at) if start_at in episodes else 0
+            for offset in range(min(WATCH_MAX_ITEMS, len(episodes))):
+                episode = episodes[(start_index + offset) % len(episodes)]
+                if offset and item_watch_state(episode)["played"]:
+                    continue
+                resume_here = item_can_resume(episode) and \
+                    item_watch_state(episode)["position_ticks"] > 0
+                plan.append(candidate(
+                    episode,
+                    ("续看" if offset == 0 and resume_here else "指定剧集：接着看")
+                    + "《%s》" % (episode.get("Name") or episode.get("Id") or ""),
+                    fresh_start=offset > 0 or not resume_here))
+            return plan
+
+        async def select_candidate(seq: int) -> Optional[dict]:
             if target_id and seq == 0:
                 item = await _get_item(client, base, headers, token, user_id, target_id)
-                if not item:
-                    step("指定影片不可用", False, "找不到该条目或当前账号无权访问")
-                    return {"ok": False, "msg": "指定影片不存在或无权限访问", "reason": "no_content",
-                            "play_sec": 0, "bytes": 0, "item": target_name}
-                if not item.get("Name"):
-                    item["Name"] = target_name or target_id
-            else:
+                if item:
+                    if not item.get("Name"):
+                        item["Name"] = target_name or target_id
+                    return candidate(item, "指定影片：%s" % (item.get("Name") or target_name),
+                                     fresh_start=False)
+                step("指定影片不可用", False, "找不到该条目或当前账号无权访问")
+                return None
+            if watch_mode == "series":
+                if seq == 0:
+                    state["series_plan"] = await build_series_plan()
+                    if not state["series_plan"]:
+                        step("选择观看内容", False, "指定剧集没有可用剧集")
+                        return None
+                    step("选择观看内容", True, "指定剧集：《%s》" % (
+                        account.get("watch_series_name") or account.get("watch_series_id")))
+                elif state.get("series_plan"):
+                    state["series_plan"].pop(0)
+                if state.get("series_plan"):
+                    return state["series_plan"][0]
+                return None
+            if watch_mode == "continue":
+                if seq == 0:
+                    state["continue_queue"] = await build_continue_queue()
+                    if state["continue_queue"]:
+                        step("选择观看内容", True, "继续观看：找到最近播放记录")
+                    else:
+                        step("选择观看内容", True, "没有可继续的播放记录，退回随机观看")
+                elif state.get("continue_queue"):
+                    state["continue_queue"].pop(0)
+                if state.get("continue_queue"):
+                    return state["continue_queue"][0]
                 item = await _pick_item(client, base, headers, token, user_id, exclude=used_ids)
+                if item:
+                    return candidate(item, "随机观看：%s" % (item.get("Name") or item.get("Id")),
+                                     fresh_start=True)
+                return None
+            item = await _pick_item(client, base, headers, token, user_id, exclude=used_ids)
+            return candidate(item, "最新入库：%s" % (item.get("Name") or item.get("Id"))) if item else None
+
+        async def watch_one(seq: int, budget_sec, used_ids, chosen: dict) -> dict:
+            """看一部片：取片 → PlaybackInfo → 起播 → 心跳 → 停止，返回本次实际观看秒数。"""
+            chosen = chosen or {}
+            item = chosen.get("item") if isinstance(chosen.get("item"), dict) else None
             if not item:
                 step("正在加载媒体库", False, "媒体库为空或无权访问")
                 return {"ok": False, "msg": "媒体库为空或无权访问", "reason": "no_content",
                         "play_sec": 0, "bytes": 0, "item": ""}
+            state["last_selection"] = chosen
             state.update(item=item.get("Name") or target_name or "未知条目",
                          item_id=item.get("Id") or target_id or "",
                          bytes=0, stream_path="", play_sec=0)
             used_ids.add(state["item_id"])
             runtime_ticks = _as_int(item.get("RunTimeTicks"))
             runtime_sec = int(runtime_ticks / 10000000) if runtime_ticks else 0
-            step("正在加载媒体库", True,
-                 ("指定影片：" if target_id else ("换片：" if seq else "最新入库：")) + state["item"])
-            step("正在浏览详情页", True, "《%s》 · 片长 %s" % (state["item"], fmt_pos(runtime_ticks)))
+            step("正在加载媒体库", True, chosen.get("label") or (
+                "指定影片：" if target_id else ("换片：" if seq else "最新入库：")) + state["item"])
+            step("正在浏览详情页", True, "《%s》 · 片长 %s%s" % (
+                state["item"], fmt_pos(runtime_ticks),
+                " · 已看 %.0f%%" % chosen.get("percent", 0)
+                if chosen.get("percent") else ""))
 
             info = await _playback_info(client, base, headers, token, user_id, state["item_id"],
-                                        profile, media_source_id=target_source_id)
+                                        profile,
+                                        media_source_id=target_source_id if target_id else "")
             if not info:
                 step("正在获取播放地址", False, "PlaybackInfo POST/GET 均失败")
                 return {"ok": False, "msg": "无法获取播放链接", "reason": "session_failed",
@@ -1394,15 +1758,30 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
             bit_rate = _as_int(selected.get("bitrate"))
             play_sec = target_play_sec(duration_mode, dur, runtime_sec, bit_rate,
                                        cap_total, remaining_sec=budget_sec)
-            if target_id or duration_mode != "quota" or not state.get("task_total_sec"):
-                state["task_total_sec"] = play_sec
+            desired_sec = target_play_sec(duration_mode, dur, 0, bit_rate,
+                                          cap_total, remaining_sec=budget_sec)
+            if not state.get("task_target_sec"):
+                # 继续观看/指定剧集按“本次任务想看的时长”计算，片短就下一集补足；
+                # 最新入库保持原逻辑，单部片按片长截断，进度条仍能走满。
+                task_target = desired_sec if watch_mode in ("continue", "series") else play_sec
+                state["task_target_sec"] = task_target
+                state["task_total_sec"] = task_target
                 state["task_watched_before"] = 0
-                _set_live(key, plan_sec=play_sec, watched_sec=0)
+                _set_live(key, plan_sec=task_target, watched_sec=0)
+            elif not state.get("task_total_sec"):
+                state["task_total_sec"] = state["task_target_sec"]
             step("规划本次观看", True, "%s：计划 %ss（%s）" % (
                 duration_mode_label(duration_mode), play_sec, fmt_pos(play_sec * 10000000)))
-            start_ticks = int(runtime_ticks * (0.02 + random.random() * 0.08)) if runtime_ticks else \
-                (60 + random.randint(0, 240)) * 10000000
+            resume_ticks = max(0, _as_int(chosen.get("start_ticks")))
+            if resume_ticks:
+                start_ticks = resume_ticks
+            elif chosen.get("fresh_start"):
+                start_ticks = 0
+            else:
+                start_ticks = int(runtime_ticks * (0.02 + random.random() * 0.08)) if runtime_ticks else \
+                    (60 + random.randint(0, 240)) * 10000000
             end_ticks = start_ticks + play_sec * 10000000
+            ended = False
             if runtime_ticks:
                 cap_ticks = int(runtime_ticks * 0.97)
                 if start_ticks >= cap_ticks:
@@ -1410,6 +1789,7 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                 if end_ticks > cap_ticks:
                     end_ticks = cap_ticks
                     play_sec = max(1, int((end_ticks - start_ticks) / 10000000))
+                ended = end_ticks >= cap_ticks - 1000000
             plan, plan_meta = build_plan(start_ticks, end_ticks, play_sec,
                                          weak_net=bool(options["weak_net"]),
                                          seek=bool(options["seek"]))
@@ -1428,13 +1808,14 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
             step("视频加载中", True, buffered)
 
             # 6) 起播
-            body = _session_body(state, user_id, profile, plan[0])
+            body = _session_body(state, user_id, profile, state["start_ticks"])
             start_ok = False
             try:
                 r = await _json_call(client, "POST", _with_key(base + "/emby/Sessions/Playing", token),
                                      dict(headers, **{"Content-Type": "application/json"}), body)
                 start_ok = r["status"] in (200, 204)
-                step("开始观看", start_ok, "《%s》 · 从 %s 起播" % (state["item"], fmt_pos(plan[0])))
+                step("开始观看", start_ok, "《%s》 · 从 %s 起播" % (
+                    state["item"], fmt_pos(state["start_ticks"])))
             except Exception as error:
                 step("开始观看", False, type(error).__name__)
             if not start_ok:
@@ -1530,36 +1911,66 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                 return {"ok": False, "msg": "播放心跳全部失败，观看记录未建立", "reason": "session_failed",
                         "play_sec": 0, "bytes": state["bytes"], "item": state["item"]}
             return {"ok": True, "msg": "已看 %ss" % play_sec, "reason": "",
-                    "play_sec": play_sec, "bytes": state["bytes"], "item": state["item"]}
+                    "play_sec": play_sec, "bytes": state["bytes"], "item": state["item"],
+                    "ended": bool(ended), "selection": chosen}
 
-        # 9) 按模式串起来：quota 不够时长就换片继续，其余模式只播一部
+        # 9) 按模式串起来：quota / 继续观看 / 指定剧集不够时长就继续下一集，
+        #    其余模式保持原逻辑只播一部。
         total_play = 0
         total_bytes = 0
         done_items: List[str] = []
         used_ids: set = set()
         stop_reason = ""
-        max_items = 1 if target_id else (5 if duration_mode == "quota" else 1)
+        failed_attempts = 0
+        max_items = 1 if target_id else (
+            WATCH_MAX_ITEMS if watch_mode in ("continue", "series") or duration_mode == "quota"
+            else 1)
         for seq in range(max_items):
             budget = None
             if duration_mode == "quota":
-                budget = int(quota["remaining_sec"]) - total_play
-                if target_id:
-                    # 指定影片只播这一部；周期还有剩余就按剩余时长，已达标则按任务目标时长。
-                    budget = budget if budget >= 10 else None
+                budget = int(quota["remaining_sec"]) - total_play if quota else None
+            elif state.get("task_target_sec"):
+                budget = int(state["task_target_sec"]) - total_play
+            if target_id:
+                # 指定影片只播这一部；周期还有剩余就按剩余时长，已达标则按任务目标时长。
+                if duration_mode == "quota":
+                    budget = budget if budget is not None and budget >= 10 else None
+            elif budget is not None and budget < 10:
+                break
+            chosen = await select_candidate(seq)
+            if not chosen:
+                if seq == 0:
+                    stop_reason = "no_content"
                 else:
-                    if budget < 10:      # 差不到一跳（10 秒），不再换片硬凑
-                        break
-                    if seq:
-                        step("继续看下一部", True, "还差 %d 秒，换一部接着看" % budget)
-            one = await watch_one(seq, budget, used_ids)
+                    step("本剧已到最后一集", True, "已没有下一集，本次任务结束")
+                break
+            if seq:
+                step("继续看下一部" if duration_mode == "quota" else "继续看下一集", True,
+                     "还差 %d 秒，接着看《%s》" % (
+                         max(0, budget or 0), chosen["item"].get("Name") or "下一集"))
+            state["last_selection"] = chosen
+            one = await watch_one(seq, budget, used_ids, chosen)
             total_play += _as_int(one.get("play_sec"))
             total_bytes += _as_int(one.get("bytes"))
             if one.get("item"):
                 done_items.append(str(one["item"]))
             if not one.get("ok"):
-                stop_reason = str(one.get("reason") or "session_failed")
+                reason = str(one.get("reason") or "session_failed")
+                # 当前集所有版本都播不了时，继续下一集；最多连续跳过 3 集，避免整剧坏源空转。
+                if reason in ("not_playable", "no_content") and \
+                        watch_mode in ("continue", "series") and failed_attempts < 2:
+                    failed_attempts += 1
+                    step("换下一集", True, "当前集所有版本都播不了，尝试下一集")
+                    continue
+                stop_reason = reason
                 break
-            if duration_mode != "quota":
+            failed_attempts = 0
+            if not one.get("ended"):
+                break
+            if duration_mode != "quota" and state.get("task_target_sec") and \
+                    total_play + 10 >= int(state["task_target_sec"]):
+                break
+            if watch_mode not in ("continue", "series") and duration_mode != "quota":
                 break
 
         item_label = "、".join(done_items)[:120]
@@ -1611,7 +2022,10 @@ async def _stop(client, base: str, headers: dict, token: str, state: dict, user_
     """
     ending = normalize_ending_action(ending)
     if ending == "random":
-        ending = random_ending_action()
+        ending = random.choice(ending_choices(state.get("watch_mode")))
+    if state.get("watch_mode") == "series" and ending == "clean":
+        ending = "keep"
+        step("指定剧集不清理进度", True, "已按保留进度处理，下一次才能接着看")
     try:
         r = await _json_call(client, "POST", _with_key(base + "/emby/Sessions/Playing/Stopped", token),
                              dict(headers, **{"Content-Type": "application/json"}),
@@ -1679,6 +2093,7 @@ async def _abort_job(db, job_row, note: str) -> None:
                              dict(headers, **{"Content-Type": "application/json"}), body)
             # 自愈只补 Stopped；保留进度 / 标记看完不在异常恢复里擅自改 UserData
             if normalize_ending_action(account.get("ending_action")) == "clean" \
+                    and normalize_watch_mode(account.get("watch_mode")) != "series" \
                     and account.get("user_id"):
                 await asyncio.sleep(1.2)
                 await _json_call(client, "POST",
