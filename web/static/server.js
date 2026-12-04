@@ -786,6 +786,8 @@
     }
     const seq = {
       esc: '\x1b', tab: '\t', ctrlc: '\x03', ctrld: '\x04', ctrll: '\x0c',
+      ctrlo: '\x0f', ctrlx: '\x18',
+      ctrla: '\x01', ctrle: '\x05', ctrlr: '\x12',
       left: '\x1b[D', up: '\x1b[A', down: '\x1b[B', right: '\x1b[C',
       home: '\x1b[H', end: '\x1b[F'
     }[name];

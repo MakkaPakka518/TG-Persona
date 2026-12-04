@@ -2393,7 +2393,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 }
 </style>
 <link rel="stylesheet" href="/static/vendor/xterm.css">
-<link rel="stylesheet" href="/static/server.css?v=2.8.19-keys">
+<link rel="stylesheet" href="/static/server.css?v=2.8.19-keys2">
 <script defer src="/static/vendor/xterm.js"></script>
 <script defer src="/static/vendor/addon-fit.js"></script>
 <script defer src="/static/server.js"></script>
@@ -4671,14 +4671,19 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
                   <button class="svc-key" type="button" onpointerdown="event.preventDefault()" onclick="serverTermKey('ctrlc')" aria-label="Ctrl 加 C">^C</button>
                   <button class="svc-key" type="button" onpointerdown="event.preventDefault()" onclick="serverTermKey('ctrld')" aria-label="Ctrl 加 D">^D</button>
                   <button class="svc-key" type="button" onpointerdown="event.preventDefault()" onclick="serverTermKey('ctrll')" aria-label="Ctrl 加 L">^L</button>
+                  <button class="svc-key" type="button" onpointerdown="event.preventDefault()" onclick="serverTermKey('ctrlo')" aria-label="Ctrl 加 O，nano 保存">保存</button>
+                  <button class="svc-key" type="button" onpointerdown="event.preventDefault()" onclick="serverTermKey('ctrlx')" aria-label="Ctrl 加 X，nano 退出">退出</button>
                   <button class="svc-key" type="button" onpointerdown="event.preventDefault()" onclick="serverTermKey('home')" aria-label="Home">Home</button>
                   <button class="svc-key" type="button" onpointerdown="event.preventDefault()" onclick="serverTermKey('end')" aria-label="End">End</button>
                 </div>
                 <div class="svc-key-row">
-                  <button class="svc-key" type="button" onpointerdown="event.preventDefault()" onclick="serverTermKey('left')" aria-label="方向左">←</button>
                   <button class="svc-key" type="button" onpointerdown="event.preventDefault()" onclick="serverTermKey('up')" aria-label="方向上">↑</button>
                   <button class="svc-key" type="button" onpointerdown="event.preventDefault()" onclick="serverTermKey('down')" aria-label="方向下">↓</button>
+                  <button class="svc-key" type="button" onpointerdown="event.preventDefault()" onclick="serverTermKey('left')" aria-label="方向左">←</button>
                   <button class="svc-key" type="button" onpointerdown="event.preventDefault()" onclick="serverTermKey('right')" aria-label="方向右">→</button>
+                  <button class="svc-key" type="button" onpointerdown="event.preventDefault()" onclick="serverTermKey('ctrla')" aria-label="Ctrl 加 A，行首">^A</button>
+                  <button class="svc-key" type="button" onpointerdown="event.preventDefault()" onclick="serverTermKey('ctrle')" aria-label="Ctrl 加 E，行尾">^E</button>
+                  <button class="svc-key" type="button" onpointerdown="event.preventDefault()" onclick="serverTermKey('ctrlr')" aria-label="Ctrl 加 R，搜索历史">^R</button>
                   <button class="svc-key" type="button" onpointerdown="event.preventDefault()" onclick="serverTermKey('pgup')" aria-label="Page Up">PgUp</button>
                   <button class="svc-key" type="button" onpointerdown="event.preventDefault()" onclick="serverTermKey('pgdn')" aria-label="Page Down">PgDn</button>
                 </div>
@@ -4693,7 +4698,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
                 </span>
               </div>
             </div>
-            <div class="hint svc-term-tip">root 终端 · 关闭或锁定后断开 · 支持方向键、Tab、Ctrl+C、粘贴</div>
+            <div class="hint svc-term-tip">root 终端 · 关闭或锁定后断开 · 支持方向键、Tab、Ctrl 组合键、粘贴</div>
           </div>
         </div>
       </div>

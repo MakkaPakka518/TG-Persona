@@ -3285,6 +3285,12 @@ async function test(name,fn){
     assert(serverJs.includes('fontSize: compact ? 9 : 13'),'移动端终端要压到 9px，避免列数太少导致长行反复折行');
     assert(html.includes('svc-term-keys')&&html.includes("serverTermKey('ctrlc')")&&html.includes("serverTermKey('left')"),'移动端终端要提供 Ctrl+C 和方向键等常用键');
     assert(serverJs.includes("name === 'pgup'")&&serverJs.includes('scrollPages(')&&serverJs.includes('? -1 : 1'),'快捷键栏的 PageUp / PageDown 要滚动本地回显');
+    assert(html.includes("serverTermKey('ctrlo')")&&html.includes("serverTermKey('ctrlx')")&&html.includes('>保存<')&&html.includes('>退出<'),'快捷键栏要提供 nano 保存和退出');
+    const dirOrder=['up','down','left','right'].map(k=>html.indexOf("serverTermKey('"+k+"')"));
+    assert(dirOrder.every((v,i)=>v>0&&(!i||v>dirOrder[i-1])),'方向键按 ↑ ↓ ← → 的顺序排列');
+    assert(html.includes("serverTermKey('ctrla')")&&html.includes("serverTermKey('ctrle')")&&html.includes("serverTermKey('ctrlr')"),'快捷键栏要提供行首、行尾和历史搜索');
+    const termKeyRows=(html.match(/class="svc-key-row"[\s\S]*?<\/div>/g)||[]).map(r=>(r.match(/class="svc-key"/g)||[]).length);
+    assert(termKeyRows.length===2&&termKeyRows.every(n=>n===9),'快捷键栏要刚好排满两排，每排 9 个键');
     assert(html.includes('/static/vendor/xterm.js')&&html.includes('/static/vendor/addon-fit.js')&&html.includes('/static/vendor/xterm.css'),'终端要引用 vendored xterm 资源');
     assert(html.includes('serverTermReconnect()')&&html.includes('serverTermClear()'),'终端要有重连和清屏按钮');
     assert(serverJs.includes("'/api/server/pty?cwd=%2F'")&&serverJs.includes('new window.Terminal'),'前端要连接面板 PTY 代理并初始化 xterm');
