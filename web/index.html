@@ -1018,6 +1018,7 @@ label{color:var(--sub)}.hint{color:var(--dim)}.search svg{stroke:var(--dim)}
 .seg{gap:7px}.seg button{border-radius:8px;background:transparent;border-color:var(--hair2)}.seg button.on{background:var(--acc);border-color:var(--acc);color:var(--on-acc);font-weight:700}html[data-theme="light"] .seg button.on{color:var(--on-acc)}
 .log-kinds{flex-wrap:wrap;overflow:visible}.log-more{width:auto;max-width:132px;min-height:36px;padding:7px 28px 7px 10px;font-size:12px;flex:none}
 .auto-cats{flex-wrap:wrap;overflow:visible;padding-bottom:4px;margin-bottom:4px}.auto-cats button{min-height:36px;padding:7px 13px}
+.auto-cats .auto-import-btn{color:var(--acc);border-color:var(--acc-border-strong,var(--acc));font-weight:600}
 .ai-tool-tabs{padding-bottom:0;margin-bottom:10px}
 .grp-pick .gp{border-radius:8px;background:var(--panel2)}.grp-pick .gp.on{border-color:var(--acc);background:var(--acc-soft);color:var(--acc)}
 .switch{background:var(--sw-off);box-shadow:inset 0 0 0 1px var(--hair)}.switch.on,.switch.acc.on{background:var(--acc);box-shadow:inset 0 0 0 1px var(--acc-soft2),0 0 16px -1px var(--tg-glow)}.switch::after{background:var(--sw-knob)}.switch.on::after{background:var(--on-acc)}
@@ -1107,6 +1108,7 @@ label.custom-check input{width:20px;height:20px;flex:none}
 @media(max-width:430px){
   .custom-add-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.custom-template-row{grid-template-columns:minmax(0,1fr)}
   #flockLearningCard .water-ai-toolbar,#flockLearningCard .water-ai-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}#flockLearningCard .water-ai-toolbar button,#flockLearningCard .water-ai-stats span{min-width:0;min-height:44px;max-width:100%}
+  .auto-cats{gap:3px}.auto-cats button{padding:5px 7px;font-size:11.5px}
 }
 @media(max-width:340px){
   header{padding-inline:6px}.logo{font-size:11px;letter-spacing:.03em}.logo .dot{display:none}#accountTop{max-width:78px!important}.icon{width:34px;height:34px}#accountTop,#btnPanelOut{height:28px}#btnPanelOut{padding-inline:19px 8px}
@@ -2483,11 +2485,6 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 #tab-rules .rules-sub{display:block;margin:7px 0 0;color:var(--sub);font-size:11.5px;line-height:1.45}
 #tab-rules .rules-head-actions{flex:none;display:flex;align-items:center;gap:6px;margin-top:15px}
 #tab-rules .rules-head-actions .ghost{min-height:40px;margin:0;padding:0 13px;border-radius:999px;font-size:13px;white-space:nowrap}
-.template-bar{display:flex;align-items:center;gap:10px;margin:0 0 12px;padding:10px 12px;border:1px solid var(--hair);border-radius:14px;background:var(--panel);box-shadow:var(--sh)}
-.template-bar .grow{min-width:0;flex:1}
-.template-bar b{display:block;font-size:13px;line-height:1.3;color:var(--txt)}
-.template-bar span{display:block;margin-top:2px;color:var(--sub);font-size:11px;line-height:1.4}
-.template-bar button{flex:none;min-height:38px;margin:0;padding:0 12px;border-radius:12px;font-size:12px;white-space:nowrap}
 #tab-rules .rule-add{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:3px;min-height:40px;margin-top:15px;padding:0 16px;border:1px solid var(--acc);border-radius:999px;background:var(--acc);color:var(--on-acc);font-size:13px;font-weight:700;white-space:nowrap;cursor:pointer;box-shadow:0 10px 22px -12px var(--acc);transition:filter .16s,transform .16s}
 #tab-rules .rule-add svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
 #tab-rules .rule-add:hover{filter:brightness(1.06)}
@@ -2950,10 +2947,6 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
     <div class="mset-kicker m-auto-kicker">AUTOMATION</div>
     <h2><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>自动化</h2>
     <div class="sub">定时签到、定时抢注、抢注监控、抢红包和自定义任务</div>
-    <div class="template-bar">
-      <div class="grow"><b>模板分享</b><span>单个规则或任务导出为 JSON，自动去掉群 ID、凭据和本地 AI 线路；导入后默认停用，重新选群即可。</span></div>
-      <button class="ghost" type="button" onclick="pickTemplateFile()">导入模板</button>
-    </div>
     <input type="file" id="templateFile" accept="application/json,.json" hidden onchange="importTemplateFile(this)">
     <div class="seg auto-cats" id="autoCats" role="tablist" aria-label="任务类型筛选">
       <button type="button" class="on" data-auto-view="all" onclick="setAutoView('all')">全部</button>
@@ -2962,6 +2955,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       <button type="button" data-auto-view="interact" onclick="setAutoView('interact')">互动</button>
       <button type="button" data-auto-view="keepalive" onclick="setAutoView('keepalive')">保号</button>
       <button type="button" data-auto-view="custom" onclick="setAutoView('custom')">自定义</button>
+      <button type="button" class="auto-import-btn" onclick="pickTemplateFile()">导入模板</button>
     </div>
     <div id="mAutoHub" aria-label="自动化分类"></div>
     <div id="mAutoSub">

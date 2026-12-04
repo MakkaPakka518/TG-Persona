@@ -3531,7 +3531,9 @@ async function test(name,fn){
   await test('规则和任务支持 JSON 模板导出与导入',async()=>{
     const main=fs.readFileSync(path.join(__dirname,'../main.py'),'utf8');
     assert(html.includes('id="templateFile"'),'自动化页要有模板文件选择器');
-    assert(html.includes('导入模板')&&html.includes('模板分享'),'要有模板导入入口和说明');
+    const autoCats=html.slice(html.indexOf('id="autoCats"'),html.indexOf('</div>',html.indexOf('id="autoCats"')));
+    assert(autoCats.includes('导入模板')&&autoCats.includes('pickTemplateFile()'),'导入模板要放在筛选行内');
+    assert(!html.includes('template-bar')&&!html.includes('模板分享'),'不再保留单独的模板分享说明卡');
     assert(html.includes("action('export','导出')"),'任务卡要有导出按钮');
     assert(html.includes('exportRuleTemplate('),'规则菜单要有导出模板');
     assert(html.includes("tpl.format!=='tg-persona-template'"),'导入前要校验模板格式');
