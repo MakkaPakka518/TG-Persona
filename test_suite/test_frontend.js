@@ -1619,6 +1619,24 @@ async function test(name,fn){
     app.iconTask.icon_url='https://dummy.invalid/picture.png';ex('autos=[iconTask];editAutoItem(42)');q('#sIconUrl').value='https://dummy.invalid/new.png';await ex("saveAuto('signin')");
     assert.strictEqual(requests[1][0],'/api/autos/42');assert.strictEqual(requests[1][1].method,'PUT');assert.strictEqual(requests[1][1]._account.id,'default');assert.strictEqual(JSON.parse(requests[1][1].body).icon_url,'https://dummy.invalid/new.png');assert.strictEqual(JSON.parse(requests[1][1].body).enabled,0);
   });
+  await test('所有任务卡图标都可点开图标库并单独保存或恢复首字',async()=>{
+    ex("selectedAccount='default';accountEpoch++;openedAutoIds.clear();accounts=[{id:'default',label:'当前账号'}];iconsLoaded=true;iconItems=[]");
+    app.iconCard={id:77,type:'keepalive',name:'群聊保号',target:'@dummy',enabled:1};
+    ex("autos=[iconCard];renderAutoList('keepalive')");
+    const markup=q('#aListKeep').innerHTML;
+    assert(markup.includes('data-auto-action="icon"'),'任务卡头像必须是图标编辑入口');
+    assert(markup.includes('title="编辑任务图标"'),'任务卡头像要有明确的编辑提示');
+    assert(markup.includes('aria-label="编辑任务图标：群聊保号"'),'任务卡头像要有无障碍名称');
+    assert(markup.includes('data-auto-action="icon"'),'任务操作行要有改图标文字入口');
+    assert(markup.includes('>改图标</button>'),'任务操作行入口文案要明确');
+    let requests=[];app.api=async(p,o)=>{requests.push([p,o]);const body=JSON.parse(o.body);return {ok:true,icon_url:body.icon_url}};
+    ex('openTaskIconEditor(77)');assert.strictEqual(q('#iconClear').style.display,'');
+    await ex("iconPickerApply('https://dummy.invalid/keep.png')");
+    assert.strictEqual(requests[0][0],'/api/autos/77/icon');assert.strictEqual(requests[0][1].method,'POST');assert.strictEqual(JSON.parse(requests[0][1].body).icon_url,'https://dummy.invalid/keep.png');assert.strictEqual(ex('autos[0].icon_url'),'https://dummy.invalid/keep.png');
+    await ex("saveTaskIcon(77,'')");
+    assert.strictEqual(JSON.parse(requests[1][1].body).icon_url,'');assert.strictEqual(ex('autos[0].icon_url'),'');
+    ex('openIconPicker()');ex("iconPickerApply('https://dummy.invalid/signin.png')");assert.strictEqual(q('#sIconUrl').value,'https://dummy.invalid/signin.png');
+  });
   await test('脚本数据相对URL凭据控制字符及HTML注入图标全部拒绝保存',async()=>{
     let sent=0;app.api=async()=>{sent++;return {}};
     for(const url of ['javascript:alert(1)','data:image/svg+xml,<svg/>','//dummy.invalid/a','/image.png','https://user:pass@dummy.invalid/a','https://dummy.invalid/\nscript','https://dummy.invalid/\" onerror=alert(1)','https://dummy.invalid/<svg>','https://dummy.invalid/\\evil']){

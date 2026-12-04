@@ -15023,6 +15023,19 @@ class AutoIn(BaseModel):
     keep_window: int = Field(0, ge=0, le=1)  # keepalive: 1=按 win_start/win_end 时间段随机发送
 
 
+def _valid_icon_url(value: str):
+    if not value:
+        return
+    from urllib.parse import urlsplit
+    try:
+        parsed = urlsplit(value)
+        port = parsed.port
+    except ValueError:
+        raise HTTPException(400, "图标地址无效") from None
+    if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password or parsed.fragment or port == 0 or any(c.isspace() for c in value):
+        raise HTTPException(400, "图标仅支持不含凭据的 HTTP(S) 图片地址")
+
+
 def _valid_auto(body: AutoIn):
     if body.type not in ("signin", "signin_poem", "signin_guard", "scheduled_register", "grabcodes", "redpacket", "custom", "keepalive", "link_register", "button_register", "code_register", "cc_register"):
         raise HTTPException(400, "未知任务类型")
@@ -15039,14 +15052,7 @@ def _valid_auto(body: AutoIn):
     if body.result_mode not in ("auto", "reply"):
         raise HTTPException(400, "结果判定模式只能为自动或仅新回复")
     if body.icon_url:
-        from urllib.parse import urlsplit
-        try:
-            parsed = urlsplit(body.icon_url)
-            port = parsed.port
-        except ValueError:
-            raise HTTPException(400, "图标地址无效") from None
-        if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password or parsed.fragment or port == 0 or any(c.isspace() for c in body.icon_url):
-            raise HTTPException(400, "图标仅支持不含凭据的 HTTP(S) 图片地址")
+        _valid_icon_url(body.icon_url)
     if body.type == "signin_guard":
         group = str(body.groups or "").strip()
         if not re.fullmatch(r"-?[0-9]+", group):
@@ -15536,6 +15542,22 @@ async def create_auto(body: AutoIn):
     get_account_db().commit()
     _reset_auto_schedule(cur.lastrowid)
     return {"ok": True, "id": cur.lastrowid}
+
+
+class AutoIconIn(BaseModel):
+    icon_url: str = Field("", max_length=2048)
+
+
+@app.post("/api/autos/{aid}/icon")
+async def update_auto_icon(aid: int, body: AutoIconIn):
+    value = body.icon_url.strip()
+    _valid_icon_url(value)
+    row = get_account_db().execute("SELECT id FROM automations WHERE id=?", (aid,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "任务不存在")
+    get_account_db().execute("UPDATE automations SET icon_url=? WHERE id=?", (value, aid))
+    get_account_db().commit()
+    return {"ok": True, "icon_url": value}
 
 
 @app.put("/api/autos/{aid}")

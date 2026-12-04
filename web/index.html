@@ -608,6 +608,12 @@ html[data-theme="light"] .ai-orb{color:var(--acc);background:radial-gradient(cir
 .auto-raw>pre{white-space:pre-wrap;font-size:11px;line-height:1.55;margin:6px 0 0;padding:9px;background:var(--panel2);border:1px solid var(--hair);border-radius:8px}
 .task-icon{width:32px;height:32px;flex:none;display:inline-flex;align-items:center;justify-content:center;border-radius:9px;background:var(--acc-soft);color:var(--acc);font-size:15px;font-weight:600;overflow:hidden}
 .task-icon img{width:100%;height:100%;object-fit:contain}.icon-preview .task-icon{width:46px;height:46px}
+.task-icon-btn{position:relative;flex:none;display:inline-flex;padding:0;border:0;border-radius:11px;background:none;line-height:0;cursor:pointer;color:inherit}
+.task-icon-btn .task-icon{pointer-events:none}
+.task-icon-btn::after{content:"✎";position:absolute;right:-4px;bottom:-4px;width:14px;height:14px;display:grid;place-items:center;border:1px solid var(--hair2);border-radius:50%;background:var(--panel);color:var(--sub);font:600 8px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;box-shadow:0 1px 3px rgba(0,0,0,.28);pointer-events:none}
+.task-icon-btn:hover .task-icon,.task-icon-btn:focus-visible .task-icon{box-shadow:0 0 0 2px var(--acc-soft2)}
+.task-icon-btn:active{transform:scale(.94)}
+.auto-top .task-icon-btn{padding:0}
 .icon-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(94px,1fr));gap:8px;max-height:360px;overflow:auto;margin-top:10px}
 .icon-choice{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0;padding:9px 5px}.icon-choice span:last-child{font-size:11px;overflow-wrap:anywhere;max-width:100%}
 .library-row{padding:10px 0;border-bottom:1px solid var(--hair);overflow-wrap:anywhere}.library-row .flex{flex-wrap:wrap;gap:8px}.library-row button{font-size:12px;padding:6px 9px;flex:none}
@@ -2393,7 +2399,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 }
 </style>
 <link rel="stylesheet" href="/static/vendor/xterm.css">
-<link rel="stylesheet" href="/static/server.css?v=2.8.19-keys9">
+<link rel="stylesheet" href="/static/server.css?v=2.8.19-icons1">
 <script defer src="/static/vendor/xterm.js"></script>
 <script defer src="/static/vendor/addon-fit.js"></script>
 <script defer src="/static/server.js?v=2.8.19-keys9"></script>
@@ -5065,7 +5071,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
   <div class="tb" id="t-settings" onclick="goTab('settings')"><span class="tb-ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span><span class="tb-label">设置</span></div>
 </div>
 
-<div class="autof" id="iconPicker"><div class="autof-card"><div class="autof-head"><b>选择任务图标</b><button class="ghost" type="button" onclick="closeIconPicker()">关闭</button></div>
+<div class="autof" id="iconPicker"><div class="autof-card"><div class="autof-head"><b>选择任务图标</b><button class="ghost" type="button" id="iconClear" style="display:none" onclick="clearPickerIcon()">恢复首字</button><button class="ghost" type="button" onclick="closeIconPicker()">关闭</button></div>
   <div class="hint">只展示图标库返回的图片 URL，不下载保存图片。加载失败用名称首字母代替。</div>
   <button class="ghost" type="button" id="iconsLoad" onclick="loadIcons()">加载图标 / 重试</button>
   <label for="iconSearch">搜索名称或图标库</label><input id="iconSearch" placeholder="搜索图标" oninput="resetIconSearch()">
@@ -7393,9 +7399,37 @@ function makeTaskIcon(name,url){
 }
 function renderSigninIconPreview(){const box=$('#sIconPreview');box.replaceChildren(makeTaskIcon($('#sName').value,$('#sIconUrl').value))}
 function clearSigninIcon(){$('#sIconUrl').value='';renderSigninIconPreview()}
-let iconLibraries=[],iconItems=[],iconErrors=[],iconsLoaded=false,iconLibrariesLoaded=false,iconsLimit=80,iconsBusy=false,iconLibrariesBusy=false,iconPickerAccount=null,iconsRevision=0;
-function closeIconPicker(){iconPickerAccount=null;$('#iconPicker').classList.remove('show');if(!$('#af-signin').classList.contains('show'))document.body.style.overflow=''}
-function openIconPicker(){iconPickerAccount=editAutoAccount||accountContext();$('#iconPicker').classList.add('show');document.body.style.overflow='hidden';$('#iconSearch').value='';iconsLimit=80;if(!iconsLoaded)loadIcons();else renderIconChoices()}
+function refreshTaskIcon(id){
+  const a=autos.find(x=>x.id===Number(id));if(!a)return;
+  const holder=document.querySelector(`[data-task-icon="${a.id}"]`);
+  if(holder)holder.replaceChildren(makeTaskIcon(a.name,a.icon_url));
+}
+async function saveTaskIcon(id,url){
+  const a=autos.find(x=>x.id===Number(id));if(!a)return;
+  const c=accountContext();
+  try{
+    const d=await api('/api/autos/'+a.id+'/icon',{method:'POST',body:JSON.stringify({icon_url:url||''}),_account:c});
+    if(!isCurrentAccount(c))return;
+    a.icon_url=String((d&&d.icon_url)??(url||''));
+    refreshTaskIcon(a.id);
+    toast(url?'已更新任务图标':'已恢复首字图标');
+  }catch(e){if(isCurrentAccount(c))toast('图标保存失败：'+e.message,1)}
+}
+function openTaskIconEditor(id){
+  const a=autos.find(x=>x.id===Number(id));if(!a)return;
+  const save=url=>saveTaskIcon(a.id,url);
+  openIconPicker({apply:save,clear:()=>save('')});
+}
+let iconLibraries=[],iconItems=[],iconErrors=[],iconsLoaded=false,iconLibrariesLoaded=false,iconsLimit=80,iconsBusy=false,iconLibrariesBusy=false,iconPickerAccount=null,iconPickerApply=null,iconPickerClear=null,iconsRevision=0;
+function closeIconPicker(){iconPickerAccount=null;iconPickerApply=null;iconPickerClear=null;$('#iconClear').style.display='none';$('#iconPicker').classList.remove('show');if(!$('#af-signin').classList.contains('show'))document.body.style.overflow=''}
+function openIconPicker(options={}){
+  iconPickerAccount=editAutoAccount||accountContext();
+  iconPickerApply=typeof options.apply==='function'?options.apply:(url=>{$('#sIconUrl').value=url;renderSigninIconPreview()});
+  iconPickerClear=typeof options.clear==='function'?options.clear:null;
+  $('#iconClear').style.display=iconPickerClear?'':'none';
+  $('#iconPicker').classList.add('show');document.body.style.overflow='hidden';$('#iconSearch').value='';iconsLimit=80;if(!iconsLoaded)loadIcons();else renderIconChoices()
+}
+function clearPickerIcon(){const fn=iconPickerClear;if(!fn)return;const result=fn();closeIconPicker();if(result&&typeof result.catch==='function')result.catch(()=>{})}
 function iconErrorText(){return iconErrors.map(e=>{const lib=iconLibraries.find(l=>String(l.id)===String(e.library_id));return String(lib?.name||e.library_id||'未知图标库')+'：'+String(e.message||'加载失败')}).join('\n')}
 function renderIconErrors(){$('#iconLibraryErrors').textContent=iconErrorText();$('#iconPickerErrors').textContent=iconErrorText()}
 function acceptIcons(d){iconLibraries=Array.isArray(d.libraries)?d.libraries:[];iconItems=Array.isArray(d.icons)?d.icons:[];iconErrors=Array.isArray(d.errors)?d.errors.filter(e=>e&&typeof e==='object'):[];iconsLoaded=true;iconLibrariesLoaded=true;iconsLimit=80;renderIconLibraries();renderIconErrors();renderIconChoices()}
@@ -7407,7 +7441,7 @@ function renderIconChoices(){
   for(const item of list.slice(0,iconsLimit)){
     const button=document.createElement('button');button.type='button';button.className='ghost icon-choice';button.disabled=!safeHttpUrl(item.url);button.appendChild(makeTaskIcon(item.name,item.url));
     const name=document.createElement('span');name.textContent=String(item.name||'未命名图标');button.appendChild(name);
-    const c=iconPickerAccount,revision=iconsRevision;button.addEventListener('click',()=>{if(!c||!isCurrentAccount(c)||!iconPickerAccount||!isCurrentAccount(iconPickerAccount)||revision!==iconsRevision)return;const url=safeHttpUrl(item.url);if(!url)return;$('#sIconUrl').value=url;renderSigninIconPreview();closeIconPicker()});grid.appendChild(button);
+    const c=iconPickerAccount,revision=iconsRevision;button.addEventListener('click',()=>{if(!c||!isCurrentAccount(c)||!iconPickerAccount||!isCurrentAccount(iconPickerAccount)||revision!==iconsRevision)return;const url=safeHttpUrl(item.url);if(!url||typeof iconPickerApply!=='function')return;const result=iconPickerApply(url);closeIconPicker();if(result&&typeof result.catch==='function')result.catch(()=>{})});grid.appendChild(button);
   }
   $('#iconsMore').style.display=list.length>iconsLimit?'block':'none';$('#iconPickerStatus').textContent=iconsLoaded?'显示 '+Math.min(iconsLimit,list.length)+' / '+list.length+' 项'+(iconErrors.length?' · 有图标库加载失败，见下方来源':''):'打开后自动加载已启用图标库，首次最多显示 80 项。';
 }
@@ -8977,7 +9011,7 @@ function renderAutoList(type){
     return `<div class="card auto-card" data-auto-card="${a.id}">
       <div class="auto-top">
         ${selBox}
-        <span data-task-icon="${a.id}"></span>
+        <button type="button" class="task-icon-btn" data-task-icon="${a.id}" data-auto-action="icon" data-auto-id="${a.id}" aria-label="编辑任务图标：${esc(a.name)}" title="编辑任务图标"></button>
         <div class="grow"><div class="auto-title" title="${esc(a.name)}">${esc(a.name||'未命名任务')}</div>${['signin','scheduled_register'].includes(a.type)?`<div class="s" style="font-size:10px">${esc(autoWindow(a))}</div>`:''}${a.running===true?'<span class="tag pending" role="status">运行中</span>':a.queued===true?'<span class="tag pending" role="status">排队中</span>':''}${autoUnconfirmed(a)?'<span class="tag pending" role="status">待确认</span>':''}</div>
         <div class="auto-tail">
         <span class="tag ${a.enabled?'ok':'off'}">${a.enabled?'已启用':'已停用'}</span>
@@ -8987,7 +9021,7 @@ function renderAutoList(type){
       </div>
 
       ${open?`<div class="auto-details"><div class="s">${autoDesc(a)}</div><div class="s">归属当前账号：${esc(label)}（${esc(c.id)}）</div><div class="s">有效窗口：${esc(autoWindow(a))}</div>${a.ai_snapshot?`<div class="s">AI 修改前快照：${esc(new Date(Number(a.ai_snapshot.at||0)*1000).toLocaleString('zh-CN'))} · 可回退</div>`:''}<div class="auto-result">${esc(autoLastResult(a))}</div>${autoLastRaw(a)?`<details class="auto-raw"><summary>原始详情（排错用）</summary><pre>${esc(autoLastRaw(a))}</pre></details>`:''}${autoReplayResults.has(a.id)?`<pre class="auto-result">${esc(autoReplayResults.get(a.id))}</pre>`:''}${assistantBlock(a)}</div>`:''}
-      <div class="auto-actions">${a.type==='signin_guard'?'':action('replay',autoReplayBusy.has(a.id)?'回放中…':'只读试运行',autoReplayBusy.has(a.id)?'disabled':'')}${['scheduled_register','link_register','code_register'].includes(a.type)?action('test',autoTestBusy.has(a.id)?'测试中…':'测试流程',autoTestBusy.has(a.id)?'disabled':''):''}${a.ai_snapshot?action('rollback','回退 AI'):''}${action('toggle',a.enabled?'停用':'启用')}${action('edit','编辑')}${action('duplicate','复制')}${action('export','导出')}${action('delete','删除')}</div>
+      <div class="auto-actions">${a.type==='signin_guard'?'':action('replay',autoReplayBusy.has(a.id)?'回放中…':'只读试运行',autoReplayBusy.has(a.id)?'disabled':'')}${['scheduled_register','link_register','code_register'].includes(a.type)?action('test',autoTestBusy.has(a.id)?'测试中…':'测试流程',autoTestBusy.has(a.id)?'disabled':''):''}${a.ai_snapshot?action('rollback','回退 AI'):''}${action('toggle',a.enabled?'停用':'启用')}${action('icon','改图标')}${action('edit','编辑')}${action('duplicate','复制')}${action('export','导出')}${action('delete','删除')}</div>
     </div>`;
   }).join('');
   for(const holder of box.querySelectorAll('[data-task-icon]')){const a=list.find(x=>x.id===Number(holder.dataset.taskIcon));if(a)holder.appendChild(makeTaskIcon(a.name,a.icon_url))}
@@ -8998,6 +9032,7 @@ function renderAutoList(type){
     const action=button.dataset.autoAction;
     if(action==='select')toggleAutoSelection(id,button.checked);
     else if(action==='expand')toggleAutoExpanded(id);
+    else if(action==='icon')openTaskIconEditor(id);
     else if(action==='aidiag'){if(typeof diagnoseAuto==='function')diagnoseAuto(id)}
     else if(action==='rollback')rollbackAISnapshot(id,c);
     else if(action==='replay')replayAuto(id,c);

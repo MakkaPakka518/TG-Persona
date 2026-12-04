@@ -158,6 +158,7 @@ html[data-theme="light"] .svc-term-screen::before{display:none}
 .svc-key:active::before,.svc-key.is-pressed::before{content:"";display:block;position:absolute;top:5%;left:20%;width:50%;height:80%;background-color:rgba(255,255,255,.14);animation:svcKeyOverlay .1s ease-in-out;pointer-events:none}
 .svc-key:focus{outline:none}
 @media (hover:hover) and (pointer:fine){.svc-key:focus-visible{outline:1px solid var(--txt);outline-offset:2px}}
+html[data-theme="dark"] .svc-key{background-color:#151a26;background-color:color-mix(in srgb,var(--acc-deep) 34%,#070910);color:#f4f7ff;border-color:rgba(255,255,255,.24);text-shadow:0 1px 1px rgba(0,0,0,.72)}
 @keyframes svcKeyOverlay{from{opacity:0}to{opacity:1}}
 .svc-term-foot{display:flex;align-items:center;gap:9px;flex:none;min-height:42px;padding:6px 10px;background:linear-gradient(180deg,var(--panel2),var(--panel));border-top:1px solid var(--hair)}
 .svc-term-state{display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border:1px solid var(--hair2);border-radius:999px;background:var(--panel);font-size:10px;font-weight:650;color:var(--sub);white-space:nowrap}

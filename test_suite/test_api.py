@@ -192,6 +192,13 @@ def probe():
         main.conn.execute('UPDATE automations SET last_at=? WHERE id=?',('2000-01-01',tasks[0]['id']));main.conn.commit()
         check(https_client.get('/api/autos').json()['autos'][0]['signed_today'] is False, '旧成功日期不显示今日已签')
         aid = tasks[0]['id']
+        icon = https_client.post(f'/api/autos/{aid}/icon', json={'icon_url': 'https://example.invalid/task.png'})
+        check(icon.status_code == 200 and icon.json()['icon_url'] == 'https://example.invalid/task.png', '任务卡图标可单独保存')
+        check(next(a for a in https_client.get('/api/autos').json()['autos'] if a['id'] == aid)['icon_url'] == 'https://example.invalid/task.png', '图标写回任务字段')
+        check(https_client.post(f'/api/autos/{aid}/icon', json={'icon_url': 'javascript:alert(1)'}).status_code == 400, '拒绝脚本图标')
+        check(https_client.post(f'/api/autos/{aid}/icon', json={'icon_url': 'https://user:pass@example.invalid/x.png'}).status_code == 400, '拒绝带凭据图标')
+        check(https_client.post('/api/autos/999999/icon', json={'icon_url': 'https://example.invalid/x.png'}).status_code == 404, '不存在任务不能改图标')
+        check(https_client.post(f'/api/autos/{aid}/icon', json={'icon_url': ''}).json()['icon_url'] == '', '图标可恢复首字')
         exported = https_client.get(f'/api/templates/automation/{aid}')
         check(exported.status_code == 200 and exported.json()['template']['kind'] == 'automation', '任务模板可导出')
         tpl = exported.json()['template']
