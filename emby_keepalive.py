@@ -136,6 +136,7 @@ CREATE TABLE IF NOT EXISTS emby_jobs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     account_id INTEGER NOT NULL, kind TEXT NOT NULL DEFAULT 'auto',
     status TEXT NOT NULL DEFAULT 'waiting',
+    priority INTEGER NOT NULL DEFAULT 0,
     started_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0,
     item_id TEXT NOT NULL DEFAULT '', item_name TEXT NOT NULL DEFAULT '',
     target_item_id TEXT NOT NULL DEFAULT '', target_item_name TEXT NOT NULL DEFAULT '',
@@ -342,6 +343,9 @@ _JOB_TARGET_COLS = (
     ("target_item_name", "TEXT NOT NULL DEFAULT ''"),
     ("target_media_source_id", "TEXT NOT NULL DEFAULT ''"),
 )
+_JOB_QUEUE_COLS = (
+    ("priority", "INTEGER NOT NULL DEFAULT 0"),
+)
 
 
 def _ensure_account_watch_cols(db) -> None:
@@ -366,6 +370,18 @@ def _ensure_job_target_cols(db) -> None:
         db.commit()
     except Exception:
         log.warning("观看任务指定影片字段迁移失败", exc_info=True)
+
+
+def _ensure_job_queue_cols(db) -> None:
+    """老库补列：priority=1 的等待任务会被调度器优先起跑。"""
+    try:
+        have = {row[1] for row in db.execute("PRAGMA table_info(emby_jobs)").fetchall()}
+        for name, decl in _JOB_QUEUE_COLS:
+            if name not in have:
+                db.execute("ALTER TABLE emby_jobs ADD COLUMN %s %s" % (name, decl))
+        db.commit()
+    except Exception:
+        log.warning("观看任务队列优先级字段迁移失败", exc_info=True)
 
 
 def _ensure_account_duration_cols(db) -> None:
@@ -428,6 +444,7 @@ def init_schema(db) -> None:
     _ensure_account_watch_cols(db)
     _ensure_account_icon_cols(db)
     _ensure_job_target_cols(db)
+    _ensure_job_queue_cols(db)
     _migrate_per_task_config(db)
     for key, name, client, version, device, ua in BUILTIN_TEMPLATES:
         db.execute(
@@ -1206,18 +1223,22 @@ def delete_account(db, account_id: int) -> None:
 # ---------------------------------------------------------------- 队列
 def enqueue(db, account_id: int, kind: str = "manual",
             item_id: str = "", item_name: str = "",
-            media_source_id: str = "") -> int:
-    """入队；手动任务可带指定影片及版本，指定项随队列落库，异步执行时不会丢。"""
+            media_source_id: str = "", priority: int = 0) -> int:
+    """入队；手动任务可带指定影片及版本，指定项随队列落库，异步执行时不会丢。
+
+    priority 只影响 waiting 队列的起跑顺序，不改变同一账号的任务锁。
+    """
     row = db.execute("SELECT 1 FROM emby_jobs WHERE account_id=? AND status IN ('waiting','running')",
                      (account_id,)).fetchone()
     if row:
         raise ValueError("该账号已有保活任务在排队或执行")
     kind = kind if kind in ("manual", "auto", "probe") else "manual"
     cur = db.execute(
-        "INSERT INTO emby_jobs(account_id,kind,status,updated_at,"
+        "INSERT INTO emby_jobs(account_id,kind,status,priority,updated_at,"
         "target_item_id,target_item_name,target_media_source_id) "
-        "VALUES(?,?,'waiting',?,?,?,?)",
-        (account_id, kind, _now(), str(item_id or "").strip()[:120],
+        "VALUES(?,?,'waiting',?,?,?,?,?)",
+        (account_id, kind, max(0, min(9, _as_int(priority, 0))), _now(),
+         str(item_id or "").strip()[:120],
          str(item_name or "").strip()[:200], str(media_source_id or "").strip()[:120]))
     db.commit()
     return int(cur.lastrowid)
@@ -1227,13 +1248,57 @@ def queue_snapshot(db) -> List[dict]:
     rows = db.execute(
         "SELECT j.*, a.name AS account_name FROM emby_jobs j "
         "LEFT JOIN emby_accounts a ON a.id=j.account_id "
-        "WHERE j.status IN ('waiting','running') ORDER BY j.id").fetchall()
+        "WHERE j.status IN ('waiting','running') "
+        "ORDER BY CASE j.status WHEN 'running' THEN 0 ELSE 1 END, "
+        "j.priority DESC, j.id").fetchall()
     out = []
     for row in rows:
         item = dict(row)
         item["steps"] = _json_list(item.pop("steps_json", "[]"))
         out.append(item)
     return out
+
+
+def request_immediate(db, account_id: int, confirm: bool = False) -> dict:
+    """立即执行：有空位就入队，没有空位先返回待确认，确认后插到等待队列最前。
+
+    预检（confirm=False）在并发已满时不写任何状态；前端取消确认时数据库保持原样。
+    """
+    account = get_account(db, account_id)
+    if not account:
+        raise ValueError("账号不存在")
+    now = _now()
+    cfg = get_config(db)
+    limit = max(1, _as_int(cfg.get("concurrency"), 1))
+    existing = db.execute(
+        "SELECT * FROM emby_jobs WHERE account_id=? AND status IN ('waiting','running') "
+        "ORDER BY CASE status WHEN 'running' THEN 0 ELSE 1 END, id",
+        (account_id,)).fetchall()
+    running = int(db.execute(
+        "SELECT COUNT(*) AS c FROM emby_jobs WHERE status='running'").fetchone()["c"] or 0)
+    for row in existing:
+        if row["status"] == "running":
+            return {"state": "running", "job_id": int(row["id"]),
+                    "running": running, "concurrency": limit}
+    waiting = next((row for row in existing if row["status"] == "waiting"), None)
+    if waiting:
+        if waiting["kind"] == "probe":
+            return {"state": "busy", "job_id": int(waiting["id"]),
+                    "running": running, "concurrency": limit,
+                    "message": "该账号已有连通测试在排队，请先取消"}
+        db.execute("UPDATE emby_jobs SET priority=1, kind='manual', updated_at=? "
+                   "WHERE id=?", (now, waiting["id"]))
+        db.execute("UPDATE emby_accounts SET next_run_at=? WHERE id=?", (now, account_id))
+        db.commit()
+        return {"state": "queued", "job_id": int(waiting["id"]), "promoted": True,
+                "running": running, "concurrency": limit}
+    if running >= limit and not confirm:
+        return {"state": "needs_confirm", "running": running, "concurrency": limit}
+    job_id = enqueue(db, account_id, "manual", priority=1)
+    db.execute("UPDATE emby_accounts SET next_run_at=? WHERE id=?", (now, account_id))
+    db.commit()
+    return {"state": "queued", "job_id": job_id, "promoted": False,
+            "running": running, "concurrency": limit}
 
 
 def cancel_job(db, job_id: int) -> bool:
@@ -1346,12 +1411,13 @@ async def advance(db, key: str, notify=None) -> None:
             busy = {r["account_id"] for r in running}
             if not in_watch_window(cfg):
                 # 总时间范围外只允许用户手动点「立即观看 / 只测连通」，自动任务继续排队。
-                row = db.execute("SELECT * FROM emby_jobs WHERE status='waiting' "
-                                 "AND kind!='auto' ORDER BY id").fetchall()
+                selected = db.execute("SELECT * FROM emby_jobs WHERE status='waiting' "
+                                      "AND kind!='auto' ORDER BY priority DESC, id").fetchall()
             else:
-                row = db.execute("SELECT * FROM emby_jobs WHERE status='waiting' ORDER BY id").fetchall()
+                selected = db.execute("SELECT * FROM emby_jobs WHERE status='waiting' "
+                                      "ORDER BY priority DESC, id").fetchall()
             picked = None
-            for item in row:
+            for item in selected:
                 if item["account_id"] not in busy:
                     picked = item
                     break
@@ -1430,6 +1496,11 @@ async def _run_job(db, key: str, job_id: int, notify=None) -> None:
         # 完成后清空实时快照：历史在 emby_runs，保活中心不该一直挂着上一次任务的步骤
         _set_live(key, running=False, current="", progress=0, steps=[], item="",
                   bytes=0, job_id=0, started_at=0, mode="")
+        # 当前任务一结束就尝试推进队列，避免等待中的「立即执行」再等下一轮 20 秒调度。
+        try:
+            await advance(db, key, notify)
+        except Exception:
+            log.warning("观看保号任务结束后推进队列失败", exc_info=True)
 
 
 def _finish_finished_series(db, account: dict, series_id: str, series_name: str,

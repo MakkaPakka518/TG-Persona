@@ -16330,6 +16330,22 @@ async def emby_account_run(account_id: int, body: dict):
             "media_source_id": media_source_id}
 
 
+@app.post("/api/emby/accounts/{account_id}/immediate")
+async def emby_account_immediate(account_id: int, body: dict):
+    """立即执行；并发已满时先预检，确认后以优先级 1 进入等待队列。"""
+    db = _emby_db()
+    try:
+        result = emby_keepalive.request_immediate(
+            db, account_id, confirm=bool((body or {}).get("confirm")))
+    except ValueError as error:
+        raise _emby_error(error)
+    if result.get("state") == "queued":
+        await emby_keepalive.advance(db, get_runtime().id, _emby_ka_notify)
+        row = db.execute("SELECT status FROM emby_jobs WHERE id=?", (result["job_id"],)).fetchone()
+        result["state"] = "started" if row and row["status"] == "running" else "queued"
+    return {"ok": True, **result}
+
+
 @app.post("/api/emby/accounts/{account_id}/diagnose")
 async def emby_account_diagnose(account_id: int):
     """观看保活专用 AI 排障；只读当前账号配置与最近执行记录。"""

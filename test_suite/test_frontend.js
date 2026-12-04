@@ -3608,6 +3608,29 @@ async function test(name,fn){
     assert(html.includes('holder.appendChild(makeTaskIcon(a.name,a.icon_url))'),'账号卡要渲染任务图标');
   });
   await test('保活中心排期按由近到远排列',async()=>{
+  await test('保活中心立即执行复用自定义确认框并支持取消与排队',async()=>{
+    assert(html.includes('data-ka-run="${a.id}"'),'保活中心排期卡要有立即执行按钮');
+    assert(html.includes('function requestEmbyImmediate(id,btn)'),'缺少立即执行交互函数');
+    const code=slice('async function requestEmbyImmediate(id,btn){','async function kaLastItem(accountId){');
+    assert(!/\bconfirm\(/.test(code),'立即执行不能使用原生 confirm');
+    assert(code.includes("title:'当前已有任务在执行'"),'并发已满时要用自定义确认文案');
+    assert(code.includes('pcConfirm('),'并发已满时要复用 pcConfirm 弹窗');
+    const oldApi=app.api,oldRefresh=app.refreshKaCenter,oldToast=app.toast;
+    try{
+      ex("refreshKaCenter=async()=>{};embyAccounts=[{id:3,name:'账号C'}];__toasts=[];toast=(...a)=>__toasts.push(a)");
+      const requests=[];app.api=async(p,o)=>{requests.push([p,JSON.parse(o.body||'{}')]);return requests.length===1?{state:'needs_confirm',running:1,concurrency:1}:{state:'queued',job_id:9}};
+      pcBox.v=false;
+      await ex('requestEmbyImmediate(3,null)');
+      assert.strictEqual(requests.length,1,'取消确认后不能发第二次请求');
+      assert.deepStrictEqual(requests[0],['/api/emby/accounts/3/immediate',{}]);
+      assert(fullCalls.some(c=>c[0]==='pcConfirm'&&c[1]==='当前已有任务在执行'),'要弹自定义确认框');
+      pcBox.v=true;requests.length=0;
+      await ex('requestEmbyImmediate(3,null)');
+      assert.strictEqual(requests.length,2,'确认后要提交 confirm=true');
+      assert.deepStrictEqual(requests[1],['/api/emby/accounts/3/immediate',{confirm:true}]);
+      assert(ex('__toasts').some(x=>String(x[0]).includes('当前任务结束后立即执行')),'确认后要提示已进入等待队列');
+    }finally{app.api=oldApi;app.refreshKaCenter=oldRefresh;app.toast=oldToast}
+  });
     assert(html.includes('function kaScheduleOrder(a,b)'),'排期排序要收口成独立函数');
     assert.strictEqual((html.match(/\.sort\(kaScheduleOrder\)/g)||[]).length,2,'刷新和渲染两处都要按同一顺序');
     assert(ex("kaScheduleOrder({id:2,next_run_at:'2000'},{id:1,next_run_at:'1000'})")>0,'后面的时间必须排在更远的位置');

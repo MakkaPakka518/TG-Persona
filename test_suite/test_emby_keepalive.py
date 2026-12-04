@@ -1457,6 +1457,85 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ka.queue_snapshot(self.db)[0]["status"], "running")
         self.assertEqual(run.await_count, 1)
 
+    async def test_immediate_with_free_slot_enqueues_priority_and_starts(self):
+        account = account_row(self.db)
+        future = int(time.time()) + 3600
+        self.db.execute("UPDATE emby_accounts SET next_run_at=? WHERE id=?", (future, account["id"]))
+        self.db.commit()
+        result = ka.request_immediate(self.db, account["id"], confirm=False)
+        self.assertEqual(result["state"], "queued")
+        self.assertEqual(result["concurrency"], 1)
+        row = self.db.execute("SELECT * FROM emby_jobs WHERE id=?", (result["job_id"],)).fetchone()
+        self.assertEqual(row["priority"], 1)
+        self.assertEqual(row["kind"], "manual")
+        self.assertLessEqual(ka.get_account(self.db, account["id"])["next_run_at"], int(time.time()) + 1)
+        with patch.object(ka, "_run_job", new=AsyncMock()):
+            await ka.advance(self.db, "test")
+            await asyncio.sleep(0)
+        row = self.db.execute("SELECT status FROM emby_jobs WHERE id=?", (result["job_id"],)).fetchone()
+        self.assertEqual(row["status"], "running")
+
+    async def test_immediate_when_full_requires_confirm_without_writes(self):
+        first = account_row(self.db, name="A")
+        second = account_row(self.db, name="B")
+        ka.enqueue(self.db, first["id"], "manual")
+        self.db.execute("UPDATE emby_jobs SET status='running' WHERE account_id=?", (first["id"],))
+        self.db.commit()
+        before = ka.get_account(self.db, second["id"])["next_run_at"]
+        result = ka.request_immediate(self.db, second["id"], confirm=False)
+        self.assertEqual(result["state"], "needs_confirm")
+        self.assertEqual((result["running"], result["concurrency"]), (1, 1))
+        self.assertIsNone(self.db.execute("SELECT 1 FROM emby_jobs WHERE account_id=?",
+                                          (second["id"],)).fetchone())
+        self.assertEqual(ka.get_account(self.db, second["id"])["next_run_at"], before)
+
+    async def test_immediate_confirm_queues_first_and_starts_after_slot_frees(self):
+        first = account_row(self.db, name="A")
+        second = account_row(self.db, name="B")
+        third = account_row(self.db, name="C")
+        ka.enqueue(self.db, first["id"], "manual")
+        self.db.execute("UPDATE emby_jobs SET status='running' WHERE account_id=?", (first["id"],))
+        ka.enqueue(self.db, third["id"], "auto")
+        self.db.commit()
+        result = ka.request_immediate(self.db, second["id"], confirm=True)
+        self.assertEqual(result["state"], "queued")
+        row = self.db.execute("SELECT * FROM emby_jobs WHERE id=?", (result["job_id"],)).fetchone()
+        self.assertEqual((row["status"], row["priority"], row["kind"]), ("waiting", 1, "manual"))
+        self.assertGreater(ka.get_account(self.db, second["id"])["next_run_at"], 0)
+        self.db.execute("DELETE FROM emby_jobs WHERE account_id=?", (first["id"],))
+        self.db.commit()
+        with patch.object(ka, "_run_job", new=AsyncMock()):
+            await ka.advance(self.db, "test")
+            await asyncio.sleep(0)
+        second_job = self.db.execute("SELECT status FROM emby_jobs WHERE account_id=?",
+                                     (second["id"],)).fetchone()
+        third_job = self.db.execute("SELECT status FROM emby_jobs WHERE account_id=?",
+                                    (third["id"],)).fetchone()
+        self.assertEqual(second_job["status"], "running")
+        self.assertEqual(third_job["status"], "waiting")
+
+    async def test_immediate_promotes_existing_waiting_job(self):
+        account = account_row(self.db)
+        job_id = ka.enqueue(self.db, account["id"], "auto")
+        result = ka.request_immediate(self.db, account["id"], confirm=True)
+        self.assertEqual(result["state"], "queued")
+        self.assertTrue(result["promoted"])
+        self.assertEqual(result["job_id"], job_id)
+        rows = self.db.execute("SELECT * FROM emby_jobs WHERE account_id=?",
+                               (account["id"],)).fetchall()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0]["priority"], rows[0]["kind"]), (1, "manual"))
+        self.assertGreater(ka.get_account(self.db, account["id"])["next_run_at"], 0)
+
+    async def test_run_job_advances_queue_after_finish(self):
+        account = account_row(self.db)
+        job = ka.enqueue(self.db, account["id"], "manual")
+        result = {"ok": True, "msg": "ok", "steps": [], "item": "", "play_sec": 1, "bytes": 0}
+        with patch.object(ka, "run_keepalive", new=AsyncMock(return_value=result)), \
+             patch.object(ka, "_finish"), patch.object(ka, "advance", new=AsyncMock()) as advance:
+            await ka._run_job(self.db, "test", job)
+        self.assertEqual(advance.await_count, 1)
+
 
 
 class EmbyAiSuggestionTests(unittest.TestCase):

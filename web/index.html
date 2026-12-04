@@ -611,6 +611,7 @@ html[data-theme="light"] .ai-orb{color:var(--acc);background:radial-gradient(cir
 .ka-fold-head{display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none}
 .ka-fold-head:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
 .ka-fold-head .grow{flex:1;min-width:0}
+.ka-now-btn{flex:none;padding:5px 9px;font-size:10px;line-height:1.2;border-radius:8px;min-height:28px}
 .ka-fold-arrow{width:15px;height:15px;stroke:var(--dim);fill:none;stroke-width:2;flex:none;transition:transform .18s}
 .ka-fold-card.open .ka-fold-arrow{transform:rotate(90deg)}
 .ka-fold-body{border-top:1px solid var(--hair);margin-top:8px;padding-top:7px}
@@ -9840,6 +9841,36 @@ async function runEmbyAccount(id,probe,btn,target){
     if(st)st.fail('启动失败');toast(e.message||'启动失败',1)
   }
 }
+async function requestEmbyImmediate(id,btn){
+  const account=(embyAccounts||[]).find(x=>String(x.id)===String(id))||{};
+  const name=account.name||'当前任务';
+  const st=runButton(btn);
+  try{
+    let d=await api('/api/emby/accounts/'+id+'/immediate',{method:'POST',body:'{}'});
+    if(d.state==='needs_confirm'){
+      const ok=await pcConfirm({
+        title:'当前已有任务在执行',
+        desc:`并发上限 ${d.concurrency}，当前已有 ${d.running} 个任务。确认后会把「${name}」的排期提前到现在，并放到等待队列第一位；当前任务结束后立即执行。`,
+        okText:'确定等待',
+        cancelText:'取消'
+      });
+      if(!ok){if(st)st.done('已取消');return}
+      d=await api('/api/emby/accounts/'+id+'/immediate',{method:'POST',body:JSON.stringify({confirm:true})});
+    }
+    if(d.state==='running'){
+      if(st)st.done('执行中');toast('该账号已有任务在执行');
+    }else if(d.state==='busy'){
+      if(st)st.fail('已有任务');toast(d.message||'该账号已有任务在排队',1);
+    }else if(d.state==='queued'){
+      if(st)st.done('已排队');toast('已进入等待队列，当前任务结束后立即执行');
+    }else{
+      if(st)st.done('已开始');toast('已开始执行');
+    }
+    await refreshKaCenter();
+  }catch(e){
+    if(st)st.fail('启动失败');toast(e.message||'启动失败',1);
+  }
+}
 async function kaLastItem(accountId){
   try{
     const d=await api('/api/emby/runs?limit=60');
@@ -10166,7 +10197,7 @@ function renderKaLists(){
       <div class="ka-fold-head" data-ka-sched-toggle="${a.id}" role="button" tabindex="0" aria-expanded="${open}">
         <div class="grow"><div class="auto-title">${esc(a.name)}</div>
           <div class="s" style="font-size:10px">${embyFmt(a.next_run_at)} · ${embyRel(a.next_run_at)}</div></div>
-        <div class="auto-tail"><span class="tag ${tone}">${esc(label)}</span>
+        <div class="auto-tail"><button type="button" class="ghost ka-now-btn" data-ka-run="${a.id}">立即执行</button><span class="tag ${tone}">${esc(label)}</span>
           <svg class="ka-fold-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></div>
       </div>
       <div class="ka-fold-body"${open?'':' hidden'}>
@@ -10196,9 +10227,10 @@ function renderKaLists(){
     const key=String(head.getAttribute(attr));if(set.has(key))set.delete(key);else set.add(key);
     renderKaLists();return false;
   };
-  $('#kaSchedule').onclick=e=>toggle(e,'data-ka-sched-toggle',kaSchedExpanded);
+  $('#kaSchedule').onclick=e=>{const b=e.target.closest('[data-ka-run]');if(b){requestEmbyImmediate(Number(b.dataset.kaRun),b);return}toggle(e,'data-ka-sched-toggle',kaSchedExpanded)};
   $('#kaQueue').onclick=e=>{const b=e.target.closest('[data-ka-cancel]');if(b){cancelKaJob(Number(b.dataset.kaCancel));return} toggle(e,'data-ka-queue-toggle',kaQueueExpanded)};
   const keyToggle=(e,attr,set)=>{
+    if(e.target.closest('[data-ka-run]'))return;
     const head=e.target.closest('['+attr+']');
     if(head&&(e.key==='Enter'||e.key===' ')){e.preventDefault();const key=String(head.getAttribute(attr));if(set.has(key))set.delete(key);else set.add(key);renderKaLists();}
   };
