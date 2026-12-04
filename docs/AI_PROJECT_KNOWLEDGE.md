@@ -34,7 +34,7 @@
 | 在面板安装 | `POST /api/server/agent/install`、`GET /api/server/agent/install/status`、`agent/install.sh` | 仅 systemd + root 可用；安装转后台任务，返回步骤/百分比/日志，密码错误明确提示；刷新可续传，面板重启会丢任务状态；面板更新不自动替换宿主 Agent，版本过旧时需重新安装/升级 |
 | 系统与更新 | `updater.py`、`/api/version*` | 检查更新、更新日志、历史版本、更新开关 |
 | 出口 IP 设置 | `proxy_kernel.py`、代理订阅 | 直连/代理、Pro 内核、订阅节点 |
-| 通知与时区 | 通知设置、时区设置 | Bark/TG 推送、静默时段、面板时区 |
+| 通知与时区 | 通知设置、时区设置 | Bark/TG 推送、通知独立出口、静默时段、面板时区 |
 | 面板与安全 | `PANEL_PASSWORD`、`panel_sessions` | 面板密码、登录会话、验证码 |
 | 主题与组件 | `web/index.html` 主题变量 | 四套主题、底部导航样式 |
 | 导出与迁移 | `data_migration.py` | 配置导出、导入、迁移 |
@@ -141,7 +141,8 @@
 
 - 设置 → 通知推送提供 Bark / TG 两个独立测试按钮；`POST /api/notify/test` 的 body 为 `{"channel":"bark"|"tg"}`，只读已保存配置，不读取输入框里未保存的值。
 - 测试接口会实际发起一次外部发送，返回“已提交”不代表已送达；失败信息会隐藏 Bot Token、Bark Key 和完整地址，前端在按钮下方显示状态并 toast。
-- TG 测试仍走 `_send_tg_notify()` 的直连 `api.telegram.org`，不走面板当前出口；Docker 容器内直连不通时，Bark 正常、TG 无通知是预期现象，测试按钮用于定位这个差异。
+- Bark / TG 通知默认跟随「出口IP设置」的当前出口，也可以在通知推送里单独选本机直连或指定节点；`POST /api/proxy/notify` 保存 `proxy_notify_node`，`notify_egress_url()` 统一解析。显式指定但节点失效时必须报错，不能静默回落到本机直连。Docker / 国内 NAS 直连 `api.telegram.org` 不通时，给通知单独选节点即可。
+- 设置 → 通知推送的测试按钮会显示本次使用的通知出口；Bark 与 TG 共用同一个通知出口，避免一个通道走代理、另一个仍直连。
 - 活动中心「全部已读」放在卡片标题栏，点击时先 `stopPropagation()`，不能触发标题栏的折叠。
 - 观看保号的自动化账号卡片和保活中心都支持搜索；账号卡默认只显示标题、状态和下次观看，展开后才渲染设备、参数、最近详情和操作按钮。保活中心队列/排期同样默认折叠，排期头保留状态和下次观看。
 

@@ -149,6 +149,7 @@ def probe():
         check(client.get('/api/server/status').json().get('unlocked') is True, '解锁状态可读')
         check(client.get('/api/server/files').status_code == 503, 'Agent 未安装时文件接口返回 503')
         check(client.get('/api/proxy').json().get('ai_node') == '', 'AI 出口默认本机直连')
+        check(client.get('/api/proxy').json().get('notify_node') == 'follow', '通知出口默认跟随当前出口')
         check(client.post('/api/proxy/nodes', json={'nodes': [{
             'id': 'aitest', 'name': 'AI 测试节点', 'type': 'socks5',
             'host': '203.0.113.10', 'port': 1080}]}).status_code == 200, '可保存测试出口节点')
@@ -158,6 +159,12 @@ def probe():
         check(client.get('/api/proxy').json().get('ai_node') == 'aitest', 'AI 出口可回读')
         check(client.post('/api/proxy/ai', json={'node': 'missing'}).status_code == 404,
               '不存在的 AI 出口节点被拒绝')
+        notify_saved = client.post('/api/proxy/notify', json={'node': 'aitest'})
+        check(notify_saved.status_code == 200, '可保存通知专用出口')
+        check(notify_saved.json().get('notify_node') == 'aitest', '通知出口节点写入设置')
+        check(client.get('/api/proxy').json().get('notify_node') == 'aitest', '通知出口可回读')
+        check(client.post('/api/proxy/notify', json={'node': 'missing'}).status_code == 404,
+              '不存在的通知出口节点被拒绝')
         check(client.post('/api/server/agent/install', json={'password': 'wrong-dummy'}).status_code == 403,
               '面板安装必须再次校验面板密码')
         if os.geteuid() != 0:

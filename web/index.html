@@ -4603,6 +4603,10 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       <div class="fold sub-fold" id="notificationCard">
         <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/></svg>通知推送</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
         <div class="fold-b">
+          <div class="hint" style="margin:2px 0 6px"><b>通知出口</b> · <span id="notifyProxyBadge">跟随当前出口</span></div>
+          <label for="notifyProxyNode">Bark / TG 共用出口</label>
+          <select id="notifyProxyNode" onchange="saveNotifyProxy(this.value)"></select>
+          <div class="hint" id="notifyProxyHint">默认跟随「出口IP设置」的当前出口；国内 NAS 直连 Telegram 失败时，可在这里单独指定节点。</div>
           <label>Bark 推送(Bark Key 或完整 URL,如 https://api.day.app/xxxx)</label>
           <input type="text" id="sBark" placeholder="xxxx 或 https://api.day.app/xxxx">
           <div class="notify-test-row">
@@ -4664,6 +4668,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       <h3 class="fold-h" onclick="foldToggle(this);loadProxy();loadProxyPro();loadProxySubs()"><span class="lbl"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.4 4 5.6 4 9s-1.4 6.6-4 9c-2.6-2.4-4-5.6-4-9s1.4-6.6 4-9"/></svg>出口IP设置</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
         <div class="fold-b">
           <div class="pxy-now"><span>当前出口</span><b id="pxyNow">-</b></div>
+          <div class="hint" style="margin:8px 0 2px"><b>「当前出口」覆盖范围：</b>Telegram 账号连接（登录、收发消息、群组 / 关键词 / 自动化任务）、CF 签到（默认跟随，可在 CF 验证环境单独改）、通知推送（Bark / TG，默认跟随，可在通知推送单独改）。观看保号和 AI API 有各自出口开关，默认本机直连，不受这里影响。</div>
           <div id="pxyList" class="pxy-list"><div class="dev-empty">展开后自动读取…</div></div>
           <button class="ghost" type="button" id="pxyAddToggle" style="margin-top:12px;width:100%" onclick="toggleProxyAdd()">＋ 添加节点</button>
           <div class="pxy-add hidden" id="pxyAddBox">
@@ -4757,7 +4762,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
               </div>
             </div>
           </div>
-          <div class="hint">节点保存在服务器上，所有账号共用一个出口。「本机 IP」= VPS 直接出口，不挂代理，和升级前一样。<br>换出口后要在账号页重新连接（或重启服务）才对 Telegram 生效；手机建议挂同一个节点，免得两处 IP 差太远被风控。</div>
+          <div class="hint">节点保存在服务器上，默认所有账号共用「当前出口」；开启「每个账号走自己的出口」后按分配。「本机 IP」= VPS 直接出口，不挂代理。<br>换出口后要在账号页重新连接（或重启服务）才对 Telegram 生效；手机建议挂同一个节点，免得两处 IP 差太远被风控。</div>
         </div>
       </div>
     <div class="card fold" id="cfEnvCard">
@@ -14846,6 +14851,42 @@ function aiProxyOptions(d){
   for(const n of (d.pro_nodes||[]))opts.push({id:n.id,label:'指定节点 · '+n.name+' · 127.0.0.1:'+n.port});
   return opts;
 }
+function notifyProxyOptions(d){
+  const opts=[{id:'follow',label:'跟随当前出口 · '+(d.active_label||'本机 IP')},{id:'direct',label:'本机直连（VPS 出口）'}];
+  for(const n of (d.nodes||[]))opts.push({id:n.id,label:'指定节点 · '+(n.name||n.host)+' · '+n.host+':'+n.port});
+  for(const n of (d.pro_nodes||[]))opts.push({id:n.id,label:'指定节点 · '+n.name+' · 127.0.0.1:'+n.port});
+  return opts;
+}
+function renderNotifyProxy(d){
+  d=d||{};
+  const sel=$('#notifyProxyNode'); if(!sel)return;
+  const opts=notifyProxyOptions(d),current=String(d.notify_node||'follow');
+  sel.replaceChildren();
+  for(const o of opts){const el=document.createElement('option');el.value=o.id;el.textContent=o.label;sel.appendChild(el)}
+  if(current&&!opts.some(o=>o.id===current)){
+    const el=document.createElement('option');el.value=current;el.textContent='原选择已失效，请重新选择';sel.appendChild(el);
+  }
+  sel.value=current;
+  const picked=opts.find(o=>o.id===current);
+  let badge='跟随当前出口';
+  if(current==='direct')badge='本机直连';
+  else if(current!=='follow'&&picked){const n=(d.nodes||[]).find(x=>x.id===current)||(d.pro_nodes||[]).find(x=>x.id===current);badge=(n&&n.name)||'指定节点'}
+  else if(current!=='follow'&&!picked)badge='已失效';
+  if(badge.length>10)badge=badge.slice(0,10)+'…';
+  const b=$('#notifyProxyBadge'); if(b)b.textContent=badge;
+  const hint=$('#notifyProxyHint');
+  if(hint)hint.textContent=current==='follow'
+    ?'跟随「出口IP设置」的当前出口。Bark 和 TG 都走这里；国内 NAS 直连 Telegram 失败时，可改选指定节点。'
+    :(current==='direct'?'通知直连 api.telegram.org，不走代理；国内 NAS / Docker 通常不可达，建议跟随当前出口或指定节点。':'Bark 和 TG 都固定走该节点；节点失效时测试会明确报错，不会悄悄改回直连。');
+}
+async function saveNotifyProxy(value){
+  try{
+    const d=await api('/api/proxy/notify',{method:'POST',body:JSON.stringify({node:value||'follow'})});
+    proxyPayload=Object.assign({},proxyPayload||{},d);
+    renderNotifyProxy(proxyPayload);
+    toast('通知出口已改为 '+(d.notify_label||'跟随当前出口'));
+  }catch(e){toast(e&&e.message?e.message:'保存失败',1)}
+}
 function renderAIProxy(d){
   d=d||{};
   const sel=$('#aiProxyNode'); if(!sel)return;
@@ -14928,6 +14969,7 @@ async function loadProxy(){
     renderPerAccount(d);
     renderEmbyProxy(d);
     renderAIProxy(d);
+    renderNotifyProxy(d);
     $('#pxyNow').textContent=d.active_label||'本机 IP（VPS 直连）';
     box.replaceChildren();
     const mk=(id,name,addr,type)=>{

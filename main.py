@@ -1040,8 +1040,9 @@ async def _send_bark_notify(title, text, *, raise_error=False):
         icon = bark_icon_url()
         if icon:
             payload["icon"] = icon
+        proxy = notify_egress_url()
         if httpx is not None:
-            async with httpx.AsyncClient(timeout=8) as client:
+            async with httpx.AsyncClient(timeout=8, proxy=proxy or None) as client:
                 response = await client.post(endpoint, json=payload)
                 response.raise_for_status()
                 try:
@@ -1051,6 +1052,8 @@ async def _send_bark_notify(title, text, *, raise_error=False):
                 if isinstance(data, dict) and data.get("code") not in (None, 200):
                     raise RuntimeError("Bark 返回 code=%s" % data.get("code"))
         else:
+            if proxy:
+                raise RuntimeError("通知已选择代理出口，但服务器未安装 httpx；请重新安装项目依赖")
             import urllib.request
             request = urllib.request.Request(
                 endpoint, data=json.dumps(payload).encode("utf-8"),
@@ -1074,11 +1077,14 @@ async def _send_tg_notify(title, text, *, raise_error=False):
         return True
     try:
         payload = {"chat_id": bc, "text": f"[TG-Persona] {title}\n{text}"}
+        proxy = notify_egress_url()
         if httpx is not None:
-            async with httpx.AsyncClient(timeout=10) as client:
+            async with httpx.AsyncClient(timeout=10, proxy=proxy or None) as client:
                 response = await client.post(f"https://api.telegram.org/bot{bt}/sendMessage", json=payload)
                 response.raise_for_status()
         else:
+            if proxy:
+                raise RuntimeError("通知已选择代理出口，但服务器未安装 httpx；请重新安装项目依赖")
             import urllib.request
             request = urllib.request.Request(
                 f"https://api.telegram.org/bot{bt}/sendMessage",
@@ -1099,6 +1105,7 @@ def _notification_test_error(error, secret=""):
     if secret:
         text = text.replace(str(secret), "[已隐藏]")
     text = re.sub(r"(?i)bot\d+:[A-Za-z0-9_-]+", "bot[已隐藏]", text)
+    text = re.sub(r"(?i)\b(?:socks5|socks4)://\S+", "[代理已隐藏]", text)
     text = re.sub(r"https?://\S+", "[地址已隐藏]", text)
     text = re.sub(r"(?i)(device_key|key)=[^&\s]+", r"\1=[已隐藏]", text)
     return text[:240]
@@ -1475,6 +1482,37 @@ def ai_egress_label():
         return "跟随当前出口 · " + proxy_label()
     node = proxy_node_by_id(choice)
     return ("指定节点 · " + proxy_node_label(node)) if node else "节点已失效，请重新选择"
+
+
+def notify_egress_choice():
+    """通知出口：未设置时默认跟随当前出口；direct / follow / 节点 id。"""
+    return (str(get_setting("proxy_notify_node", "") or "").strip() or "follow")
+
+
+def notify_egress_node():
+    """Bark/TG 通知共用的出口。
+
+    默认跟随「出口IP设置」的当前出口；显式指定但节点失效时必须报错，不能悄悄
+    回落到本机直连，否则国内 NAS 会以为通知已走代理，实际仍然连不上 Telegram。
+    """
+    choice = notify_egress_choice()
+    if choice == "direct":
+        return None
+    if choice == "follow":
+        return proxy_active_node()
+    node = proxy_node_by_id(choice)
+    if not node:
+        raise ValueError("通知出口节点已失效，请到「设置 → 通知推送 → 通知出口」重新选择")
+    return node
+
+
+def notify_egress_url():
+    node = notify_egress_node()
+    return proxy_url(node) if node else ""
+
+
+def notify_egress_label():
+    return proxy_choice_label(notify_egress_choice())
 
 
 # 观看保号只把「Emby 的 httpx 请求」交给自己选的出口；Telegram 仍用当前出口。
@@ -17731,7 +17769,8 @@ def _proxy_payload():
             "local_label": "本机 IP（VPS 直连）",
             "per_account": proxy_per_account_on(), "accounts": _proxy_account_rows(),
             "pro_nodes": pro, "emby_node": emby_choice, "emby_label": proxy_choice_label(emby_choice),
-            "ai_node": ai_egress_choice(), "ai_label": ai_egress_label()}
+            "ai_node": ai_egress_choice(), "ai_label": ai_egress_label(),
+            "notify_node": notify_egress_choice(), "notify_label": notify_egress_label()}
 
 
 @app.get("/api/proxy")
@@ -17783,7 +17822,7 @@ async def save_proxy_nodes(body: dict):
     active = proxy_active_id()
     if active and active not in seen:
         set_setting("proxy_active", "")
-    for key in ("proxy_emby_node", "proxy_ai_node"):
+    for key in ("proxy_emby_node", "proxy_ai_node", "proxy_notify_node"):
         choice = (get_setting(key, "") or "").strip()
         if choice not in ("", "direct", "follow"):
             # 保存基础节点时别误清仍然存在的 Pro 选择。
@@ -17842,6 +17881,22 @@ async def set_proxy_ai(body: dict):
             raise HTTPException(404, "AI 出口节点不存在或内核未运行")
         set_setting("proxy_ai_node", target)
     return {"ok": True, "ai_node": ai_egress_choice(), "ai_label": ai_egress_label()}
+
+
+@app.post("/api/proxy/notify")
+async def set_proxy_notify(body: dict):
+    """通知推送独立出口：Bark/TG 共用；默认跟随当前出口。"""
+    target = str((body or {}).get("node") or "").strip()
+    if target in ("", "follow"):
+        set_setting("proxy_notify_node", "follow")
+    elif target == "direct":
+        set_setting("proxy_notify_node", "direct")
+    else:
+        if not proxy_node_by_id(target):
+            raise HTTPException(404, "通知出口节点不存在或内核未运行")
+        set_setting("proxy_notify_node", target)
+    return {"ok": True, "notify_node": notify_egress_choice(),
+            "notify_label": notify_egress_label()}
 
 
 @app.post("/api/proxy/test")
@@ -18014,7 +18069,7 @@ async def save_proxy_pro_nodes(body: dict):
     active = proxy_active_id()
     if active.startswith("pro:") and active[4:] not in seen:
         set_setting("proxy_active", "")
-    for key in ("proxy_emby_node", "proxy_ai_node"):
+    for key in ("proxy_emby_node", "proxy_ai_node", "proxy_notify_node"):
         choice = (get_setting(key, "") or "").strip()
         if choice.startswith("pro:") and choice[4:] not in seen:
             set_setting(key, "")
@@ -18339,6 +18394,7 @@ async def test_notify_channel(body: dict):
         raise HTTPException(400, "测试通道只能是 bark 或 tg")
     title = "TG-Persona 测试通知"
     text = "这是一条测试通知；收到说明当前通知通道可用。"
+    egress = notify_egress_label()
     if channel == "bark":
         bark = str(get_setting("notify_bark", "") or "").strip()
         if not bark:
@@ -18356,7 +18412,8 @@ async def test_notify_channel(body: dict):
             await _send_tg_notify(title, text, raise_error=True)
         except Exception as error:
             raise HTTPException(502, "TG 推送失败：" + _notification_test_error(error, bot_token)) from None
-    return {"ok": True, "channel": channel, "message": "测试通知已提交；Bark/TG 以实际收到为准"}
+    return {"ok": True, "channel": channel, "notify_egress": egress,
+            "message": "测试通知已提交（通知出口：" + egress + "）；Bark/TG 以实际收到为准"}
 
 
 @app.get("/api/ai/flock/skill")

@@ -1347,6 +1347,80 @@ class EmbyWatchProxyTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("不存在", str(ctx.exception))
 
 
+class NotificationEgressTests(unittest.IsolatedAsyncioTestCase):
+    """通知出口：默认跟全局，可直连或指定节点；发送时真正把代理交给 httpx。"""
+
+    def setUp(self):
+        self.b = load_backend()
+
+    async def asyncTearDown(self):
+        self.b['conn'].close()
+
+    def _node(self, node_id="us1", name="美国节点", port=1080):
+        return {"id": node_id, "name": name, "type": "socks5",
+                "host": "127.0.0.1", "port": port, "user": "", "pass": ""}
+
+    async def test_default_follows_global(self):
+        self.b['set_setting']("proxy_nodes", json.dumps([self._node()]))
+        self.b['set_setting']("proxy_active", "us1")
+        self.assertEqual(self.b['notify_egress_choice'](), "follow")
+        self.assertEqual(self.b['notify_egress_url'](), "socks5://127.0.0.1:1080")
+        self.assertIn("美国节点", self.b['notify_egress_label']())
+
+    async def test_direct_and_specific_node(self):
+        nodes = [self._node("us1", "美国节点", 1080), self._node("jp1", "日本节点", 1081)]
+        self.b['set_setting']("proxy_nodes", json.dumps(nodes))
+        self.b['set_setting']("proxy_active", "us1")
+        self.b['set_setting']("proxy_notify_node", "direct")
+        self.assertEqual(self.b['notify_egress_url'](), "")
+        self.b['set_setting']("proxy_notify_node", "jp1")
+        self.assertEqual(self.b['notify_egress_url'](), "socks5://127.0.0.1:1081")
+        self.assertIn("日本节点", self.b['notify_egress_label']())
+
+    async def test_missing_node_fails_loudly(self):
+        self.b['set_setting']("proxy_notify_node", "gone")
+        with self.assertRaises(ValueError) as ctx:
+            self.b['notify_egress_url']()
+        self.assertIn("通知出口节点已失效", str(ctx.exception))
+
+    async def test_bark_and_tg_send_use_selected_proxy(self):
+        self.b['set_setting']("proxy_nodes", json.dumps([self._node()]))
+        self.b['set_setting']("proxy_active", "us1")
+        self.b['set_setting']("notify_bark", "https://api.day.app/test")
+        self.b['set_setting']("notify_bt", "123:token")
+        self.b['set_setting']("notify_bc", "456")
+        self.b['bark_icon_url'] = lambda: ""
+        calls = []
+
+        class Response:
+            def raise_for_status(self):
+                return None
+            def json(self):
+                return {"code": 200}
+
+        class Client:
+            def __init__(self, **kwargs):
+                calls.append(kwargs)
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            async def post(self, *args, **kwargs):
+                return Response()
+
+        self.b['httpx'] = SimpleNamespace(AsyncClient=Client)
+        self.assertTrue(await self.b['_send_bark_notify']("标题", "正文"))
+        self.assertTrue(await self.b['_send_tg_notify']("标题", "正文"))
+        self.assertEqual([call.get("proxy") for call in calls],
+                         ["socks5://127.0.0.1:1080", "socks5://127.0.0.1:1080"])
+
+    async def test_notification_error_masks_proxy_credentials(self):
+        text = self.b['_notification_test_error'](
+            RuntimeError("socks5://user:pass@127.0.0.1:1080 failed"))
+        self.assertNotIn("user:pass", text)
+        self.assertIn("[代理已隐藏]", text)
+
+
 class SkillMaintenanceGateTests(unittest.TestCase):
     def test_scheduled_distill_and_upload_stop_when_learning_is_off(self):
         b = load_backend()

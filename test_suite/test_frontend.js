@@ -2198,6 +2198,15 @@ async function test(name,fn){
     assert(notify.includes('id="tgTestState"')&&notify.includes("testNotifyChannel('tg'"),'TG 要有独立测试按钮');
     assert(js.includes('async function testNotifyChannel('),'缺少通知测试函数');
     assert(js.includes("api('/api/notify/test'")&&js.includes("channel"),'测试按钮要接已保存配置接口');
+    assert(notify.includes('id="notifyProxyNode"')&&notify.includes('saveNotifyProxy(this.value)'),'通知要有独立出口选择');
+    assert(js.includes('function renderNotifyProxy(')&&js.includes("api('/api/proxy/notify'"),'通知出口要接独立接口');
+    assert(html.includes('「当前出口」覆盖范围：')&&html.includes('通知推送（Bark / TG，默认跟随'),'总出口要写清覆盖通知');
+    await ex("renderNotifyProxy({nodes:[{id:'us1',name:'美国节点',host:'1.2.3.4',port:1080}],pro_nodes:[],notify_node:'follow',active_label:'日本节点'})");
+    assert.strictEqual(ex("$('#notifyProxyBadge').textContent"),'跟随当前出口');
+    assert(ex("$('#notifyProxyHint').textContent").includes('国内 NAS'));
+    const notifyRequests=[];app.api=async(p,o)=>{notifyRequests.push([p,JSON.parse(o.body)]);return {notify_node:'us1',notify_label:'指定节点 · 美国节点'}};
+    await ex("saveNotifyProxy('us1')");
+    assert.deepStrictEqual(notifyRequests,[['/api/proxy/notify',{node:'us1'}]]);
     const act=cardOf('actCenterCard');
     assert(act.indexOf('id="actReadBtn"')<act.indexOf('class="fold-b"'),'全部已读要移到活动中心标题栏');
     assert(act.includes('markActivityRead(event)')&&js.includes('function markActivityRead(event)'),'标题栏按钮要阻止折叠');
