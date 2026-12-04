@@ -3835,6 +3835,19 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       </div>
     </div>
 
+    <div class="autof" id="embySearch"><div class="autof-card" style="max-width:640px"><div class="autof-head"><b id="embySearchTitle">搜索观看</b><button class="ghost" type="button" onclick="closeEmbySearch()">关闭</button></div>
+      <form onsubmit="searchEmbyItems();return false">
+        <label for="embySearchQ">搜索影片 / 剧集</label>
+        <div class="flex" style="gap:8px;align-items:flex-end">
+          <div style="flex:1;min-width:0"><input type="search" id="embySearchQ" placeholder="输入片名、剧名或集名" autocomplete="off" enterkeyhint="search"></div>
+          <button class="btn" type="submit" id="embySearchBtn">搜索</button>
+        </div>
+        <div class="hint">支持片名、剧名或集名；剧名会展开前几集，选中后立即用该片启动一次手动观看。</div>
+        <div class="hint" id="embySearchState"></div>
+        <div id="embySearchResults"></div>
+      </form>
+    </div></div>
+
     <div class="autof" id="kaCenter"><div class="autof-card" style="max-width:760px"><div class="autof-head ka-head"><b id="kaModalTitle">保活中心</b><button class="ka-close" type="button" onclick="closeKaCenter()" aria-label="关闭">×</button></div>
       <div class="ka-console" id="kaPlay">
         <div class="ka-console-top">
@@ -8833,6 +8846,7 @@ async function installCfEnv(target){
 }
 // ---------- 观看保号 ----------
 var embyAccounts=[],embyTemplates=[],embyEditingId=null,kaCenterTimer=null,embyAiCache={},embyAiSuggestions={};
+var embySearchAccountId=null,embySearchSeq=0,embySearchBusy=false;
 var kaIntro=null,kaIntroSeq=0,kaOutro=null,kaOutroSeq=0,kaSeenRun=null;
 var kaPendingAccount='',kaPendingAt=0;
 var KA_INTRO_MS=10000,KA_OUTRO_MS=5000;
@@ -8920,6 +8934,7 @@ function renderEmbyAccounts(){
       </div>
       <div class="auto-actions">
         <button type="button" class="ghost" data-emby-action="run" data-emby-id="${a.id}" ${a.enabled?'':'disabled'}>立即观看</button>
+        <button type="button" class="ghost" data-emby-action="search" data-emby-id="${a.id}">搜索观看</button>
         <button type="button" class="ghost" data-emby-action="probe" data-emby-id="${a.id}">只测连通</button>
         <button type="button" class="ghost" data-emby-action="aidiag" data-emby-id="${a.id}">AI 排障</button>
         <button type="button" class="ghost" data-emby-action="toggle" data-emby-id="${a.id}">${a.enabled?'停用':'启用'}</button>
@@ -8933,6 +8948,7 @@ function renderEmbyAccounts(){
     const btn=e.target.closest('[data-emby-action]');if(!btn)return;
     const id=Number(btn.dataset.embyId),action=btn.dataset.embyAction;
     if(action==='run')runEmbyAccount(id,false,btn);
+    else if(action==='search')openEmbySearch(id);
     else if(action==='probe')runEmbyAccount(id,true,btn);
     else if(action==='aidiag')diagnoseEmby(id,btn);
     else if(action==='apply')applyEmbySuggestion(id,btn.dataset.embyField);
@@ -9086,22 +9102,81 @@ async function delEmbyAccount(id){
     if($('#kaCenter').classList.contains('show'))refreshKaCenter()}
   catch(e){toast(e.message||'删除失败',1)}
 }
-async function runEmbyAccount(id,probe,btn){
+function embySearchItemHtml(item){
+  const type=item.type==='Episode'?'剧集':'电影';
+  const meta=[type,item.year?String(item.year)+' 年':'',item.runtime_sec?'片长 '+kaDurationText(item.runtime_sec):'',item.played?'已看':'未看'].filter(Boolean).join(' · ');
+  const overview=item.overview?`<div class="hint" style="margin:5px 0 0">${esc(item.overview)}</div>`:'';
+  return `<div class="card auto-card" style="padding:10px;margin-top:8px">
+    <div class="auto-top"><div class="grow"><div class="auto-title">${esc(item.display_name||item.name||'未命名')}</div>
+      <div class="s" style="font-size:10px">${esc(meta)}</div>${overview}</div>
+      <div class="auto-tail"><button type="button" class="btn" style="flex:none" data-search-play="${esc(item.id)}" data-search-name="${esc(item.display_name||item.name||'')}" onclick="playEmbySearchItem(this)">观看这部</button></div>
+    </div></div>`;
+}
+function openEmbySearch(id){
+  const a=(embyAccounts||[]).find(x=>String(x.id)===String(id));
+  if(!a){toast('账号不存在',1);return}
+  embySearchAccountId=Number(a.id);embySearchSeq++;embySearchBusy=false;
+  $('#embySearchTitle').textContent='搜索观看 · '+a.name;
+  $('#embySearchQ').value='';
+  $('#embySearchState').textContent='输入片名、剧名或集名后搜索';
+  $('#embySearchResults').innerHTML='';
+  $('#embySearchBtn').disabled=false;
+  $('#embySearch').classList.add('show');
+  setTimeout(()=>{const q=$('#embySearchQ');if(q)q.focus()},60);
+}
+function closeEmbySearch(){
+  embySearchSeq++;embySearchBusy=false;embySearchAccountId=null;
+  $('#embySearch').classList.remove('show');
+}
+async function searchEmbyItems(){
+  if(embySearchBusy)return;
+  const q=$('#embySearchQ').value.trim();
+  if(!q){toast('请输入搜索关键词',1);return}
+  const id=embySearchAccountId;if(!id)return;
+  const seq=++embySearchSeq;
+  embySearchBusy=true;
+  const btn=$('#embySearchBtn'),state=$('#embySearchState'),box=$('#embySearchResults');
+  if(btn)btn.disabled=true;
+  if(state)state.textContent='正在搜索媒体库…';
+  if(box)box.innerHTML='';
+  try{
+    const d=await api('/api/emby/accounts/'+encodeURIComponent(id)+'/search?q='+encodeURIComponent(q)+'&limit=20');
+    if(seq!==embySearchSeq)return;
+    const items=Array.isArray(d.items)?d.items:[];
+    if(!items.length){state.textContent='没有找到匹配的电影或单集';return}
+    state.textContent='找到 '+(Number(d.total)||items.length)+' 条，显示 '+items.length+' 条';
+    box.innerHTML=items.map(embySearchItemHtml).join('');
+  }catch(e){
+    if(seq===embySearchSeq&&state)state.textContent='搜索失败：'+String(e&&e.message?e.message:e);
+  }finally{
+    if(seq===embySearchSeq){embySearchBusy=false;if(btn)btn.disabled=false}
+  }
+}
+function playEmbySearchItem(btn){
+  const accountId=embySearchAccountId;
+  const itemId=btn&&btn.dataset?String(btn.dataset.searchPlay||''):'';
+  const itemName=btn&&btn.dataset?String(btn.dataset.searchName||''):'';
+  if(!accountId||!itemId){toast('影片信息不完整',1);return}
+  closeEmbySearch();
+  runEmbyAccount(accountId,false,null,{item_id:itemId,item_name:itemName});
+}
+async function runEmbyAccount(id,probe,btn,target){
   const st=runButton(btn);
+  const targetName=target&&target.item_name?String(target.item_name):'';
   try{
     let introItem='';
     if(!probe){
       const account=(embyAccounts||[]).find(x=>String(x.id)===String(id))||{};
       kaPendingAccount=account.name||'当前任务';kaPendingAt=Date.now();
       openKaCenter();
-      introItem=await kaLastItem(id);
+      introItem=targetName||await kaLastItem(id);
       const go=await kaPlayIntro(account.name||'当前任务',introItem,account);
       if(!go){if(st)st.done('已取消');return}
       kaBridge(account.name||'当前任务',introItem);
     }
-    await api('/api/emby/accounts/'+id+'/run',{method:'POST',body:JSON.stringify({mode:probe?'probe':'play'})});
+    await api('/api/emby/accounts/'+id+'/run',{method:'POST',body:JSON.stringify({mode:probe?'probe':'play',item_id:target&&target.item_id?target.item_id:'',item_name:targetName})});
     if(st)st.done(probe?'已开始':'已开始');
-    toast(probe?'已开始连通测试':'已开始观看');openKaCenter();
+    toast(probe?'已开始连通测试':(targetName?('已开始观看：'+targetName):'已开始观看'));openKaCenter();
   }catch(e){
     if(!probe){kaPendingAccount='';kaPendingAt=0;kaPlaySync({running:false,current:'',progress:0,steps:[],item:'',account:''})}
     if(st)st.fail('启动失败');toast(e.message||'启动失败',1)
@@ -9393,7 +9468,7 @@ async function refreshKaCenter(){
   $('#kaQueueCount').textContent=q.length;
   $('#kaQueue').innerHTML=q.length?q.map(j=>`<div class="card auto-card" style="padding:10px">
       <div class="auto-top"><div class="grow"><div class="auto-title">${esc(j.account_name||('账号 '+j.account_id))}</div>
-      <div class="s" style="font-size:10px">${esc(j.kind==='auto'?'定时':(j.kind==='probe'?'连通测试':'手动'))} · ${esc(j.status==='running'?'执行中':'排队中')}${j.started_at?' · 开始 '+embyFmt(j.started_at):''}</div></div>
+      <div class="s" style="font-size:10px">${esc(j.kind==='auto'?'定时':(j.kind==='probe'?'连通测试':'手动'))} · ${esc(j.status==='running'?'执行中':'排队中')}${j.status==='waiting'&&j.target_item_name?' · 指定《'+esc(j.target_item_name)+'》':''}${j.started_at?' · 开始 '+embyFmt(j.started_at):''}</div></div>
       <div class="auto-tail"><button type="button" class="ghost" data-ka-cancel="${j.id}">取消</button></div></div></div>`).join(''):'<div class="hint">队列为空</div>';
   $('#kaQueue').onclick=e=>{const b=e.target.closest('[data-ka-cancel]');if(b)cancelKaJob(Number(b.dataset.kaCancel))};
   if(document.activeElement!==$('#kaConc'))$('#kaConc').value=cfg.concurrency||1;

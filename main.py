@@ -16094,19 +16094,36 @@ async def emby_account_delete(account_id: int):
     return {"ok": True}
 
 
+@app.get("/api/emby/accounts/{account_id}/search")
+async def emby_account_search(account_id: int, q: str = "", limit: int = 20):
+    db = _emby_db()
+    account = emby_keepalive.get_account(db, account_id)
+    if not account:
+        raise HTTPException(404, "账号不存在")
+    try:
+        return {"ok": True, **await emby_keepalive.search_items(db, account, q, limit)}
+    except ValueError as error:
+        raise _emby_error(error)
+
+
 @app.post("/api/emby/accounts/{account_id}/run")
 async def emby_account_run(account_id: int, body: dict):
     db = _emby_db()
     account = emby_keepalive.get_account(db, account_id)
     if not account:
         raise HTTPException(404, "账号不存在")
-    probe = str((body or {}).get("mode") or "") == "probe"
+    body = body or {}
+    probe = str(body.get("mode") or "") == "probe"
+    item_id = str(body.get("item_id") or "").strip()[:120]
+    item_name = str(body.get("item_name") or "").strip()[:200]
     try:
-        job_id = emby_keepalive.enqueue(db, account_id, "probe" if probe else "manual")
+        job_id = emby_keepalive.enqueue(db, account_id, "probe" if probe else "manual",
+                                        item_id=item_id, item_name=item_name)
     except ValueError as error:
         raise _emby_error(error)
     await emby_keepalive.advance(db, get_runtime().id, _emby_ka_notify)
-    return {"ok": True, "job_id": job_id, "mode": "probe" if probe else "play"}
+    return {"ok": True, "job_id": job_id, "mode": "probe" if probe else "play",
+            "item_id": item_id, "item_name": item_name}
 
 
 @app.post("/api/emby/accounts/{account_id}/diagnose")

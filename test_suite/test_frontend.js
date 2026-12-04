@@ -2119,6 +2119,25 @@ async function test(name,fn){
     assert(html.includes("const body={concurrency:Number($('#kaConc').value)||1,retry_hours:Number($('#kaRetry').value)||4}"));
     assert(html.includes("return cap+'MB';"),'卡片直接显示任务自己的上限');
   });
+  await test('观看保号支持搜索指定影片并手动观看',async()=>{
+    const html=fs.readFileSync('web/index.html','utf8');
+    const js=fs.readFileSync('emby_keepalive.py','utf8');
+    const main=fs.readFileSync('main.py','utf8');
+    assert(html.includes('<div class="autof" id="embySearch">'),'要有搜索观看弹窗');
+    assert(html.includes('id="embySearchQ"')&&html.includes('id="embySearchResults"'));
+    assert(html.includes('data-emby-action="search"'),'账号卡要有搜索观看入口');
+    assert(html.includes("else if(action==='search')openEmbySearch(id);"));
+    assert(html.includes('function openEmbySearch(id)')&&html.includes('function closeEmbySearch()'));
+    assert(html.includes('function searchEmbyItems()')&&html.includes('function playEmbySearchItem(btn)'));
+    assert(html.includes("'/search?q='+encodeURIComponent(q)+'&limit=20'"));
+    assert(html.includes('function runEmbyAccount(id,probe,btn,target)'));
+    assert(html.includes("item_id:target&&target.item_id?target.item_id:''"));
+    assert(js.includes('async def search_items(')&&js.includes('SearchTerm'));
+    assert(js.includes('async def _get_item(')&&js.includes('指定影片：'));
+    assert(js.includes('target_item=target_item'));
+    assert(main.includes('@app.get("/api/emby/accounts/{account_id}/search")'));
+    assert(main.includes('item_id=item_id, item_name=item_name'));
+  });
   await test('观看保号最近执行与账号详情左对齐',async()=>{
     const code=slice('function renderEmbyAccounts(){','box.onclick=e=>');
     assert(code.indexOf('最近执行')<code.indexOf('auto-actions'));

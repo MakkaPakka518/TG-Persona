@@ -34,7 +34,8 @@ class FakeEmby:
 
     def __init__(self, stream_status=206, login_ok=True, cached_token_valid=True,
                  play_session="ps-1", size=900 * 1024 * 1024, bitrate=8 * 1000 * 1000,
-                 items=None, media_sources=None, fail_sources=None):
+                 items=None, search_items=None, series_items=None,
+                 media_sources=None, fail_sources=None):
         self.requests = []
         self.request_headers = []
         self.bodies = []
@@ -47,6 +48,11 @@ class FakeEmby:
         self.content = b"x" * (2 * 1024 * 1024)
         self.items = items if items is not None else [
             {"Id": "i1", "Name": "示例剧集", "RunTimeTicks": 30 * 60 * 10000000}]
+        self.search_items = search_items if search_items is not None else [
+            {"Id": "i2", "Name": "指定电影", "Type": "Movie",
+             "RunTimeTicks": 45 * 60 * 10000000, "ProductionYear": 2024,
+             "UserData": {"Played": False}}]
+        self.series_items = series_items if series_items is not None else []
         self.media_sources = media_sources if media_sources is not None else [{
             "Id": "ms1", "Name": "1080p", "Size": self.size,
             "MediaStreams": [{"Type": "Video", "BitRate": self.bitrate}],}]
@@ -73,6 +79,22 @@ class FakeEmby:
             return httpx.Response(200, json={"AccessToken": "tok-new", "User": {"Id": "u1"}})
         if path == "/emby/Users":
             return httpx.Response(200, json=[{"Id": "u1", "Name": "test"}])
+        if path == "/emby/Users/u1/Items" and request.url.params.get("SearchTerm") is not None:
+            term = request.url.params.get("SearchTerm") or ""
+            found = [x for x in list(self.search_items) + list(self.series_items)
+                     if term.lower() in str(x.get("Name") or "").lower()]
+            return httpx.Response(200, json={"Items": found, "TotalRecordCount": len(found)})
+        if path == "/emby/Users/u1/Items" and request.url.params.get("ParentId"):
+            parent = request.url.params.get("ParentId") or ""
+            found = [x for x in self.series_items
+                     if str(x.get("SeriesId") or "") == parent]
+            return httpx.Response(200, json={"Items": found, "TotalRecordCount": len(found)})
+        if path.count("/") == 5 and path.startswith("/emby/Users/u1/Items/"):
+            item_id = path.rsplit("/", 1)[-1]
+            for item in list(self.items) + list(self.search_items) + list(self.series_items):
+                if str(item.get("Id") or "") == item_id:
+                    return httpx.Response(200, json=item)
+            return httpx.Response(404, json={"path": path})
         if path == "/emby/Items":
             return httpx.Response(200, json={"Items": self.items})
         if path.endswith("/PlaybackInfo"):
@@ -424,6 +446,52 @@ class PlaybackInfoTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(info["bitrate"], 8000000)
 
 
+class SearchTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.db = make_db()
+        self.fake = FakeEmby()
+
+    async def test_search_items_uses_media_search_and_account_headers(self):
+        account = account_row(self.db)
+        with patch.object(ka.httpx, "AsyncClient", self.fake.factory):
+            data = await ka.search_items(self.db, account, "指定")
+        self.assertEqual(data["query"], "指定")
+        self.assertEqual(len(data["items"]), 1)
+        item = data["items"][0]
+        self.assertEqual(item["id"], "i2")
+        self.assertEqual(item["display_name"], "指定电影")
+        self.assertEqual(item["runtime_sec"], 45 * 60)
+        req = [x for x in self.fake.requests if x[1] == "/emby/Users/u1/Items"][0]
+        self.assertIn("SearchTerm=%E6%8C%87%E5%AE%9A", req[2])
+        self.assertIn("IncludeItemTypes=Movie%2CEpisode", req[2])
+        self.assertIn("Recursive=true", req[2])
+        headers = [h for h, x in zip(self.fake.request_headers, self.fake.requests)
+                   if x[1] == "/emby/Users/u1/Items"][0]
+        self.assertEqual(headers["user-agent"], "SenPlayer/6.2.2")
+        self.assertEqual(headers["x-emby-client"], "SenPlayer")
+
+    async def test_series_name_expands_first_episodes(self):
+        self.fake = FakeEmby(search_items=[], series_items=[
+            {"Id": "s1", "Name": "示例长剧", "Type": "Series"},
+            {"Id": "e1", "Name": "第一集", "Type": "Episode", "SeriesId": "s1",
+             "SeriesName": "示例长剧", "ParentIndexNumber": 1, "IndexNumber": 1,
+             "RunTimeTicks": 40 * 60 * 10000000, "ProductionYear": 2025,
+             "UserData": {"Played": False}},
+        ])
+        account = account_row(self.db)
+        with patch.object(ka.httpx, "AsyncClient", self.fake.factory):
+            data = await ka.search_items(self.db, account, "示例长剧")
+        self.assertEqual([x["id"] for x in data["items"]], ["e1"])
+        self.assertEqual(data["items"][0]["display_name"], "示例长剧 S01E01 · 第一集")
+        self.assertTrue(any("ParentId=s1" in q for _, p, q in self.fake.requests
+                            if p == "/emby/Users/u1/Items"))
+
+    async def test_empty_search_term_is_rejected(self):
+        account = account_row(self.db)
+        with self.assertRaises(ValueError):
+            await ka.search_items(self.db, account, "  ")
+
+
 class RunTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.db = make_db()
@@ -437,6 +505,33 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
              patch.object(ka, "SEGMENT_MB", 1), \
              patch.object(ka, "STALL_RANGE", (0, 0)):
             return await ka.run_keepalive(self.db, account, key="test", **kwargs)
+
+    async def test_forced_item_ignores_quota_already_met(self):
+        account = account_row(self.db, duration_mode="quota", quota_days=7,
+                              quota_minutes=20, stream_cap_mb=1024)
+        self.db.execute("INSERT INTO emby_runs(account_id,ok,msg,item,play_sec,bytes,steps_json,finished_at) "
+                        "VALUES(?,?,?,?,?,?,?,?)",
+                        (account["id"], 1, "ok", "片", 20 * 60, 0, "[]", int(time.time()) - 3600))
+        self.db.commit()
+        account = ka.get_account(self.db, account["id"])
+        result = await self._run(account, target_item={"id": "i2", "name": "指定电影"})
+        self.assertTrue(result["ok"], result["msg"])
+        self.assertGreater(result["play_sec"], 0)
+        self.assertNotIn("已达标", [x["name"] for x in result["steps"]])
+        self.assertIn("指定影片：指定电影", [x["detail"] for x in result["steps"]])
+
+    async def test_forced_item_watches_selected_title_without_switching(self):
+        account = account_row(self.db, duration_mode="range", dur_min_sec=60,
+                              dur_max_sec=60, stream_cap_mb=1024)
+        result = await self._run(account, target_item={"id": "i2", "name": "指定电影"})
+        self.assertTrue(result["ok"], result["msg"])
+        self.assertEqual(result["item"], "指定电影")
+        self.assertIn("指定影片：指定电影", [x["detail"] for x in result["steps"]])
+        paths = [p for _m, p, _q in self.fake.requests]
+        self.assertIn("/emby/Users/u1/Items/i2", paths)
+        self.assertIn("/emby/Items/i2/PlaybackInfo", paths)
+        self.assertTrue(any("/Videos/i2/stream" in p for p in paths))
+        self.assertNotIn("继续看下一部", [x["name"] for x in result["steps"]])
 
     async def test_happy_path_and_cleanup(self):
         account = account_row(self.db)
@@ -674,6 +769,29 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
         job = ka.enqueue(self.db, account["id"], "manual")
         self.assertTrue(ka.cancel_job(self.db, job))
         self.assertEqual(ka.queue_snapshot(self.db), [])
+
+    async def test_run_job_passes_target_item(self):
+        account = account_row(self.db)
+        job = ka.enqueue(self.db, account["id"], "manual",
+                         item_id="i2", item_name="指定电影")
+        result = {"ok": True, "msg": "ok", "steps": [], "item": "指定电影",
+                  "play_sec": 60, "bytes": 0}
+        with patch.object(ka, "run_keepalive", new=AsyncMock(return_value=result)) as run, \
+             patch.object(ka, "_finish") as finish:
+            await ka._run_job(self.db, "test", job)
+        self.assertEqual(run.call_args.kwargs["target_item"],
+                         {"id": "i2", "name": "指定电影"})
+        self.assertTrue(finish.called)
+
+    async def test_enqueue_persists_target_item(self):
+        account = account_row(self.db)
+        job = ka.enqueue(self.db, account["id"], "manual",
+                         item_id="i2", item_name="指定电影")
+        row = ka.queue_snapshot(self.db)[0]
+        self.assertEqual(row["id"], job)
+        self.assertEqual(row["target_item_id"], "i2")
+        self.assertEqual(row["target_item_name"], "指定电影")
+        self.assertEqual(row["item_id"], "")
 
     async def test_advance_respects_concurrency(self):
         first = account_row(self.db, name="A")

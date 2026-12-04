@@ -20,6 +20,7 @@ import sqlite3
 import time
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import quote, urlencode
 
 try:
     import httpx
@@ -111,6 +112,7 @@ CREATE TABLE IF NOT EXISTS emby_jobs (
     status TEXT NOT NULL DEFAULT 'waiting',
     started_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0,
     item_id TEXT NOT NULL DEFAULT '', item_name TEXT NOT NULL DEFAULT '',
+    target_item_id TEXT NOT NULL DEFAULT '', target_item_name TEXT NOT NULL DEFAULT '',
     media_source_id TEXT NOT NULL DEFAULT '', play_session_id TEXT NOT NULL DEFAULT '',
     start_ticks INTEGER NOT NULL DEFAULT 0, end_ticks INTEGER NOT NULL DEFAULT 0,
     play_sec INTEGER NOT NULL DEFAULT 0, elapsed INTEGER NOT NULL DEFAULT 0,
@@ -258,6 +260,24 @@ def _ensure_account_task_option_cols(db) -> None:
         log.warning("观看任务可选功能字段迁移失败", exc_info=True)
 
 
+_JOB_TARGET_COLS = (
+    ("target_item_id", "TEXT NOT NULL DEFAULT ''"),
+    ("target_item_name", "TEXT NOT NULL DEFAULT ''"),
+)
+
+
+def _ensure_job_target_cols(db) -> None:
+    """老库补列：指定影片只作为执行目标，不混入 item_id 的会话收尾字段。"""
+    try:
+        have = {row[1] for row in db.execute("PRAGMA table_info(emby_jobs)").fetchall()}
+        for name, decl in _JOB_TARGET_COLS:
+            if name not in have:
+                db.execute("ALTER TABLE emby_jobs ADD COLUMN %s %s" % (name, decl))
+        db.commit()
+    except Exception:
+        log.warning("观看任务指定影片字段迁移失败", exc_info=True)
+
+
 def _ensure_account_duration_cols(db) -> None:
     """老库补列：0 / 空串表示沿用全局默认，不改变老账号既有行为。"""
     try:
@@ -315,6 +335,7 @@ def init_schema(db) -> None:
     db.executescript(SCHEMA_SQL)
     _ensure_account_duration_cols(db)
     _ensure_account_task_option_cols(db)
+    _ensure_job_target_cols(db)
     _migrate_per_task_config(db)
     for key, name, client, version, device, ua in BUILTIN_TEMPLATES:
         db.execute(
@@ -917,13 +938,19 @@ def delete_account(db, account_id: int) -> None:
 
 
 # ---------------------------------------------------------------- 队列
-def enqueue(db, account_id: int, kind: str = "manual") -> int:
+def enqueue(db, account_id: int, kind: str = "manual",
+            item_id: str = "", item_name: str = "") -> int:
+    """入队；手动任务可带指定影片，指定项随队列落库，异步执行时不会丢。"""
     row = db.execute("SELECT 1 FROM emby_jobs WHERE account_id=? AND status IN ('waiting','running')",
                      (account_id,)).fetchone()
     if row:
         raise ValueError("该账号已有保活任务在排队或执行")
-    cur = db.execute("INSERT INTO emby_jobs(account_id,kind,status,updated_at) VALUES(?,?,'waiting',?)",
-                     (account_id, kind if kind in ("manual", "auto", "probe") else "manual", _now()))
+    kind = kind if kind in ("manual", "auto", "probe") else "manual"
+    cur = db.execute(
+        "INSERT INTO emby_jobs(account_id,kind,status,updated_at,target_item_id,target_item_name) "
+        "VALUES(?,?,'waiting',?,?,?)",
+        (account_id, kind, _now(), str(item_id or "").strip()[:120],
+         str(item_name or "").strip()[:200]))
     db.commit()
     return int(cur.lastrowid)
 
@@ -1082,6 +1109,8 @@ async def _run_job(db, key: str, job_id: int, notify=None) -> None:
     cfg = get_config(db)
     manual = row["kind"] == "manual"
     options = task_options(account, manual=manual)
+    target_item = ({"id": row["target_item_id"], "name": row["target_item_name"]}
+                   if row["target_item_id"] and row["kind"] != "probe" else None)
     _set_live(key, running=True, job_id=job_id, account=account["name"], mode=row["kind"],
               current="准备开始", progress=3, steps=[], item="", bytes=0, started_at=_now(),
               plan_sec=0, watched_sec=0, task_started_at=_now(),
@@ -1090,7 +1119,8 @@ async def _run_job(db, key: str, job_id: int, notify=None) -> None:
     try:
         result = await run_keepalive(db, account, job_id, manual=manual,
                                      probe=(row["kind"] == "probe"),
-                                     notify=None, key=key, options=options)
+                                     notify=None, key=key, options=options,
+                                     target_item=target_item)
     except asyncio.CancelledError:
         raise
     except Exception as error:                     # 兜底：别让异常把队列堵死
@@ -1154,10 +1184,13 @@ def _finish(db, key: str, account: dict, job_id: int, result: dict, cfg: dict,
 # ---------------------------------------------------------------- 执行链路
 async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                         manual: bool = False, probe: bool = False,
-                        notify=None, key: str = "", options: Optional[dict] = None) -> dict:
-    """执行一次保活/观看；返回 {ok,msg,steps,reason,item,play_sec,bytes}"""
+                        notify=None, key: str = "", options: Optional[dict] = None,
+                        target_item: Optional[dict] = None) -> dict:
+    """执行一次保活/观看；target_item 存在时只观看指定影片。"""
     key = key or str(id(db))
     options = options or task_options(account, manual=manual)
+    target_id = str((target_item or {}).get("id") or (target_item or {}).get("Id") or "").strip()
+    target_name = str((target_item or {}).get("name") or (target_item or {}).get("Name") or "").strip()
     steps: List[dict] = []
     state = {"item": "", "play_sec": 0, "bytes": 0, "start_ticks": 0, "end_ticks": 0,
              "item_id": "", "media_source_id": "", "play_session_id": "", "cap": 0,
@@ -1257,7 +1290,7 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
             quota = quota_progress(db, account["id"], dur["quota_days"], dur["quota_minutes"])
             step("查看观看时长任务", True, "%d 天内已看 %.1f / %d 分钟" % (
                 quota["days"], quota["watched_sec"] / 60.0, quota["target_sec"] // 60))
-            if quota["remaining_sec"] <= 0:
+            if quota["remaining_sec"] <= 0 and not target_id:
                 msg = "本周期已达标（%d 天累计 %.1f/%d 分钟），本次不重复观看" % (
                     quota["days"], quota["watched_sec"] / 60.0, quota["target_sec"] // 60)
                 step("已达标", True, msg)
@@ -1268,17 +1301,28 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
 
         async def watch_one(seq: int, budget_sec, used_ids) -> dict:
             """看一部片：取片 → PlaybackInfo → 起播 → 心跳 → 停止，返回本次实际观看秒数。"""
-            item = await _pick_item(client, base, headers, token, user_id, exclude=used_ids)
+            if target_id and seq == 0:
+                item = await _get_item(client, base, headers, token, user_id, target_id)
+                if not item:
+                    step("指定影片不可用", False, "找不到该条目或当前账号无权访问")
+                    return {"ok": False, "msg": "指定影片不存在或无权限访问", "reason": "no_content",
+                            "play_sec": 0, "bytes": 0, "item": target_name}
+                if not item.get("Name"):
+                    item["Name"] = target_name or target_id
+            else:
+                item = await _pick_item(client, base, headers, token, user_id, exclude=used_ids)
             if not item:
                 step("正在加载媒体库", False, "媒体库为空或无权访问")
                 return {"ok": False, "msg": "媒体库为空或无权访问", "reason": "no_content",
                         "play_sec": 0, "bytes": 0, "item": ""}
-            state.update(item=item.get("Name") or "未知条目", item_id=item.get("Id") or "",
+            state.update(item=item.get("Name") or target_name or "未知条目",
+                         item_id=item.get("Id") or target_id or "",
                          bytes=0, stream_path="", play_sec=0)
             used_ids.add(state["item_id"])
             runtime_ticks = _as_int(item.get("RunTimeTicks"))
             runtime_sec = int(runtime_ticks / 10000000) if runtime_ticks else 0
-            step("正在加载媒体库", True, ("换片：" if seq else "最新入库：") + state["item"])
+            step("正在加载媒体库", True,
+                 ("指定影片：" if target_id else ("换片：" if seq else "最新入库：")) + state["item"])
             step("正在浏览详情页", True, "《%s》 · 片长 %s" % (state["item"], fmt_pos(runtime_ticks)))
 
             info = await _playback_info(client, base, headers, token, user_id, state["item_id"], profile)
@@ -1325,7 +1369,7 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
             bit_rate = _as_int(selected.get("bitrate"))
             play_sec = target_play_sec(duration_mode, dur, runtime_sec, bit_rate,
                                        cap_total, remaining_sec=budget_sec)
-            if duration_mode != "quota" or not state.get("task_total_sec"):
+            if target_id or duration_mode != "quota" or not state.get("task_total_sec"):
                 state["task_total_sec"] = play_sec
                 state["task_watched_before"] = 0
                 _set_live(key, plan_sec=play_sec, watched_sec=0)
@@ -1469,15 +1513,19 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
         done_items: List[str] = []
         used_ids: set = set()
         stop_reason = ""
-        max_items = 5 if duration_mode == "quota" else 1
+        max_items = 1 if target_id else (5 if duration_mode == "quota" else 1)
         for seq in range(max_items):
             budget = None
             if duration_mode == "quota":
                 budget = int(quota["remaining_sec"]) - total_play
-                if budget < 10:      # 差不到一跳（10 秒），不再换片硬凑
-                    break
-                if seq:
-                    step("继续看下一部", True, "还差 %d 秒，换一部接着看" % budget)
+                if target_id:
+                    # 指定影片只播这一部；周期还有剩余就按剩余时长，已达标则按任务目标时长。
+                    budget = budget if budget >= 10 else None
+                else:
+                    if budget < 10:      # 差不到一跳（10 秒），不再换片硬凑
+                        break
+                    if seq:
+                        step("继续看下一部", True, "还差 %d 秒，换一部接着看" % budget)
             one = await watch_one(seq, budget, used_ids)
             total_play += _as_int(one.get("play_sec"))
             total_bytes += _as_int(one.get("bytes"))
@@ -1705,6 +1753,223 @@ async def _login(client, base: str, headers: dict, account: dict) -> Tuple[str, 
         return "", "", False, "AuthenticateByName → %s（账号密码错误或站点拒绝）" % r["status"]
     except Exception as error:
         return "", "", False, "登录异常: %s" % type(error).__name__
+
+
+async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
+    """搜索当前账号媒体库里的电影 / 单集，供手动保活指定影片。
+
+    Emby 官方接口：GET /Users/{UserId}/Items
+    关键参数：SearchTerm、Recursive=true、IncludeItemTypes=Movie,Episode、
+    Limit、Fields=RunTimeTicks,ProductionYear,Overview。请求身份仍统一走
+    build_headers(profile)，与登录、播放、停止、结尾操作保持同一套 UA / 设备参数。
+    """
+    query = str(query or "").strip()
+    if not query:
+        raise ValueError("搜索关键词不能为空")
+    if len(query) > 80:
+        raise ValueError("搜索关键词最多 80 个字符")
+    if httpx is None:
+        raise ValueError("缺少 httpx 依赖")
+    limit = max(1, min(30, _as_int(limit, 20)))
+    profile = profile_of(account)
+    base = str(account.get("base_url") or "").rstrip("/")
+    if not base:
+        raise ValueError("账号未配置站点地址")
+    headers = build_headers(profile)
+    try:
+        proxy = watch_proxy_for(account)
+    except ValueError as error:
+        raise ValueError(str(error)) from None
+    client_kwargs = {"timeout": httpx.Timeout(10.0, read=30.0),
+                     "follow_redirects": True, "trust_env": False}
+    if proxy:
+        client_kwargs["proxy"] = proxy
+    async with httpx.AsyncClient(**client_kwargs) as client:
+        token = str(account.get("api_key") or "").strip()
+        user_id = str(account.get("user_id") or "").strip()
+        if not token:
+            token = str(account.get("access_token") or "").strip()
+            if token:
+                try:
+                    r = await _json_call(client, "GET",
+                                         _with_key(base + "/emby/Users/Me", token), headers)
+                    if r["status"] == 401:
+                        token = ""
+                except Exception:
+                    token = ""
+            if not token:
+                if not account.get("username"):
+                    raise ValueError("未配置 API Key 或账号密码")
+                token, user_id, login_ok, login_detail = await _login(
+                    client, base, headers, account)
+                if not login_ok:
+                    raise ValueError("账号登录失败：%s" % login_detail)
+                db.execute("UPDATE emby_accounts SET access_token=?, user_id=? WHERE id=?",
+                           (token, user_id, account["id"]))
+                db.commit()
+        if not user_id:
+            try:
+                r = await _json_call(client, "GET", _with_key(base + "/emby/Users", token), headers)
+                items = r["data"] if isinstance(r["data"], list) else []
+                if items:
+                    user_id = str(items[0].get("Id") or "")
+                    db.execute("UPDATE emby_accounts SET user_id=? WHERE id=?",
+                               (user_id, account["id"]))
+                    db.commit()
+            except Exception:
+                pass
+
+        def make_url(params: dict, token: str) -> str:
+            endpoint = (base + "/emby/Users/%s/Items" % quote(user_id, safe="")) \
+                if user_id else (base + "/emby/Items")
+            return _with_key(endpoint + "?" + urlencode(params), token)
+
+        async def fetch(params: dict, token: str) -> dict:
+            url = make_url(params, token)
+            try:
+                return await _json_call(client, "GET", url, headers)
+            except Exception as error:
+                raise ValueError("搜索请求失败：%s" % type(error).__name__) from None
+
+        def normalize(raw: dict, fallback_series: str = "") -> Optional[dict]:
+            item_id = str(raw.get("Id") or "").strip()
+            item_type = str(raw.get("Type") or "").strip()
+            if not item_id or item_type not in ("Movie", "Episode"):
+                return None
+            name = str(raw.get("Name") or item_id).strip()[:160]
+            series = str(raw.get("SeriesName") or fallback_series or "").strip()
+            season = _as_int(raw.get("ParentIndexNumber"), 0)
+            episode = _as_int(raw.get("IndexNumber"), 0)
+            label = name
+            if series:
+                label = series
+                if season > 0 and episode > 0:
+                    label += " S%02dE%02d" % (season, episode)
+                label += " · " + name
+            runtime_sec = max(0, _as_int(raw.get("RunTimeTicks"), 0) // 10000000)
+            return {
+                "id": item_id,
+                "name": name,
+                "display_name": label[:240],
+                "type": item_type,
+                "series": series[:160],
+                "season": season,
+                "episode": episode,
+                "year": _as_int(raw.get("ProductionYear"), 0),
+                "runtime_sec": runtime_sec,
+                "overview": str(raw.get("Overview") or "").strip()[:240],
+                "played": bool((raw.get("UserData") or {}).get("Played")),
+            }
+
+        def raw_items(data) -> list:
+            rows = data.get("Items") if isinstance(data, dict) else data
+            return rows if isinstance(rows, list) else []
+
+        base_params = {
+            "SearchTerm": query,
+            "Recursive": "true",
+            "IncludeItemTypes": "Movie,Episode",
+            "MediaTypes": "Video",
+            "Limit": str(limit),
+            "Fields": "RunTimeTicks,ProductionYear,Overview,PrimaryImageAspectRatio",
+            "SortBy": "SortName",
+            "SortOrder": "Ascending",
+            "EnableUserData": "true",
+        }
+        r = await fetch(base_params, token)
+        if r["status"] in (401, 403) and account.get("username"):
+            # 缓存的 access_token 失效时重新登录一次，再按新身份搜索。
+            token, user_id, login_ok, login_detail = await _login(
+                client, base, headers, account)
+            if not login_ok:
+                raise ValueError("账号登录失败：%s" % login_detail)
+            db.execute("UPDATE emby_accounts SET access_token=?, user_id=? WHERE id=?",
+                       (token, user_id, account["id"]))
+            db.commit()
+            r = await fetch(base_params, token)
+        if r["status"] != 200:
+            raise ValueError("搜索失败：站点返回 HTTP %s" % r["status"])
+        items = [x for x in (normalize(raw) for raw in raw_items(r["data"])) if x]
+        seen_ids = {x["id"] for x in items}
+
+        # Emby 的 SearchTerm 对剧集通常先命中 Series，而不是逐集命中；
+        # 因此剧名搜不到单集时，再按 Series 找剧，并展开其前几集。
+        if len(items) < limit:
+            series_params = {
+                "SearchTerm": query,
+                "Recursive": "true",
+                "IncludeItemTypes": "Series",
+                "Limit": str(min(3, max(1, limit))),
+                "Fields": "RunTimeTicks,ProductionYear,Overview,PrimaryImageAspectRatio",
+                "SortBy": "SortName",
+                "SortOrder": "Ascending",
+                "EnableUserData": "true",
+            }
+            try:
+                sr = await fetch(series_params, token)
+            except ValueError:
+                sr = {"status": 0, "data": {}}
+            if sr.get("status") == 200:
+                for series in raw_items(sr.get("data")):
+                    if len(items) >= limit:
+                        break
+                    if not isinstance(series, dict) or str(series.get("Type") or "") != "Series":
+                        continue
+                    series_id = str(series.get("Id") or "").strip()
+                    series_name = str(series.get("Name") or "").strip()
+                    if not series_id:
+                        continue
+                    episode_params = {
+                        "ParentId": series_id,
+                        "Recursive": "true",
+                        "IncludeItemTypes": "Episode",
+                        "MediaTypes": "Video",
+                        "Limit": str(max(1, limit - len(items))),
+                        "Fields": "RunTimeTicks,ProductionYear,Overview,PrimaryImageAspectRatio",
+                        "SortBy": "ParentIndexNumber,IndexNumber",
+                        "SortOrder": "Ascending,Ascending",
+                        "EnableUserData": "true",
+                    }
+                    try:
+                        er = await fetch(episode_params, token)
+                    except ValueError:
+                        continue
+                    if er.get("status") != 200:
+                        continue
+                    for raw in raw_items(er.get("data")):
+                        if len(items) >= limit:
+                            break
+                        item = normalize(raw, series_name) if isinstance(raw, dict) else None
+                        if item and item["id"] not in seen_ids:
+                            items.append(item)
+                            seen_ids.add(item["id"])
+        return {"items": items, "total": len(items), "query": query}
+
+
+async def _get_item(client, base: str, headers: dict, token: str,
+                    user_id: str, item_id: str) -> Optional[dict]:
+    """按 Id 取单个条目详情，供手动指定影片使用；优先用户视角接口。"""
+    item_id = str(item_id or "").strip()
+    if not item_id:
+        return None
+    paths = []
+    if user_id:
+        paths.append("/emby/Users/%s/Items/%s" % (quote(user_id, safe=""), quote(item_id, safe="")))
+    paths.append("/emby/Items/%s" % quote(item_id, safe=""))
+    for path in paths:
+        try:
+            r = await _json_call(client, "GET",
+                                 _with_key(base + path + "?Fields=RunTimeTicks,ProductionYear", token),
+                                 headers)
+            data = r.get("data")
+            if r["status"] == 200 and isinstance(data, dict):
+                if isinstance(data.get("Items"), list) and data["Items"]:
+                    data = data["Items"][0]
+                if str(data.get("Id") or ""):
+                    return data
+        except Exception:
+            continue
+    return None
 
 
 async def _pick_item(client, base: str, headers: dict, token: str, user_id: str,
