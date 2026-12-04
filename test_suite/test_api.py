@@ -285,12 +285,14 @@ def probe():
         check(guest.get('/api/ai/flock/jobs').status_code==401, 'AI 水群任务必须经过面板鉴权')
         check(guest.get('/api/ai/flock/skill').status_code==401, 'AI 水群 skill 必须经过面板鉴权')
         check(guest.post('/api/ai/flock/skill/distill-now').status_code==401, 'skill 蒸馏必须经过面板鉴权')
+        check(guest.get('/group-avatar?chat_id=-1001').status_code==401, '群头像必须经过面板鉴权')
         created_provider=https_client.post('/api/ai/providers',json=provider)
         check(created_provider.status_code==200, '真实路由可新增 AI API')
         listed_providers=https_client.get('/api/ai/providers')
         check(listed_providers.status_code==200 and listed_providers.json()['enabled_count']==1, '真实路由可列出启用的 AI API')
         check('provider-fixture-secret' not in listed_providers.text, 'AI API 列表不回传密钥')
         provider_id=created_provider.json()['provider']['id']
+        check(https_client.get('/group-avatar?chat_id=not-a-number').status_code==400, '群头像拒绝非法群 ID')
         check(https_client.post('/api/groups',json={'chat_id':'-1001','name':'测试群'}).status_code==200, '水群测试监听群可创建')
         job={'name':'测试水群','enabled':1,'groups':'-1001','start_time':'09:00','end_time':'11:00','prompt':'自然聊天','provider_ids':provider_id,'reaction':'👍','context_messages':50,'message_chars':2000,'skill_chars':200000,'max_tokens':8192}
         check(https_client.post('/api/ai/flock/jobs',json=job).status_code==200, '真实路由可创建 AI 水群任务')

@@ -13178,7 +13178,7 @@ async def panel_auth(request: Request, call_next):
     if path in ("/", "/api/panel/login") or path.startswith("/static/") or path.startswith("/api/panel/captcha"):
         with use_runtime(account_registry.accounts["default"]):
             return await call_next(request)
-    if path.startswith("/api/") or path == "/avatar":
+    if path.startswith("/api/") or path in ("/avatar", "/group-avatar"):
         if not session_ok(request.cookies.get("panel_token", "")):
             return JSONResponse({"error": "未登录面板"}, status_code=401)
         # These namespaces never select a Telegram profile, regardless of header.
@@ -13190,7 +13190,7 @@ async def panel_auth(request: Request, call_next):
                 return await call_next(request)
         try:
             selected_id = request.headers.get("x-account-id")
-            if path == "/avatar" and "account_id" in request.query_params:
+            if path in ("/avatar", "/group-avatar") and "account_id" in request.query_params:
                 # HTML <img> cannot set headers; only this authenticated resource
                 # accepts an account query selector, never a URL/session token.
                 selected_id = request.query_params.get("account_id")
@@ -14172,7 +14172,16 @@ async def tg_logout():
 async def list_watched():
     """已监听群(直接读 DB,毫秒级,不依赖全量拉取)"""
     rows = get_account_db().execute("SELECT chat_id,name,added_at FROM watched_groups").fetchall()
-    return {"groups": [{"chat_id": r["chat_id"], "name": r["name"], "added_at": r["added_at"]} for r in rows]}
+    cached_groups = (getattr(get_runtime(), "dialog_cache", {}) or {}).get("groups") or []
+    cached = {str(g.get("chat_id")): g for g in cached_groups}
+    groups = []
+    for r in rows:
+        item = {"chat_id": r["chat_id"], "name": r["name"], "added_at": r["added_at"]}
+        meta = cached.get(str(r["chat_id"]))
+        if meta and "has_photo" in meta:
+            item["has_photo"] = bool(meta["has_photo"])
+        groups.append(item)
+    return {"groups": groups}
 
 
 # Dialog cache is per AccountRuntime.
@@ -14184,10 +14193,12 @@ async def _fetch_all_dialogs(limit=500):
     async for d in get_runtime().client.iter_dialogs(limit=limit):
         if not d.is_group:
             continue
+        photo = getattr(d.entity, "photo", None)
         out.append({
             "chat_id": str(d.id),
             "name": d.name or "(无名称)",
             "members": getattr(d.entity, "participants_count", None),
+            "has_photo": bool(photo and getattr(photo, "photo_id", 0)),
         })
     return out
 
@@ -21136,6 +21147,58 @@ async def avatar():
     if not file.exists():
         raise HTTPException(404, "no avatar")
     return FileResponse(file, media_type="image/jpeg")
+
+
+_GROUP_AVATAR_CACHE = {}
+_GROUP_AVATAR_TTL = 6 * 3600
+_GROUP_AVATAR_MISS_TTL = 5 * 60
+_GROUP_AVATAR_LIMIT = 256
+
+
+def _image_media_type(data):
+    if not data:
+        return "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return "image/jpeg"
+
+
+@app.get("/group-avatar")
+async def group_avatar(chat_id: str = "", big: int = 0):
+    """Authenticated group photo proxy. HTML <img> can only pass account_id here."""
+    chat_id = str(chat_id or "").strip()
+    try:
+        entity_id = int(chat_id)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "无效的群 ID") from None
+    runtime = get_runtime()
+    if runtime.client is None or runtime.tg_state.get("phase") != "ready":
+        raise HTTPException(409, "TG 尚未登录")
+    key = (runtime.id, chat_id, 1 if big else 0)
+    now = time.time()
+    hit = _GROUP_AVATAR_CACHE.get(key)
+    if hit and now - hit[0] <= (_GROUP_AVATAR_TTL if hit[1] else _GROUP_AVATAR_MISS_TTL):
+        data, media_type = hit[1], hit[2]
+    else:
+        try:
+            entity = await runtime.client.get_entity(entity_id)
+            data = await runtime.client.download_profile_photo(
+                entity, file=bytes, download_big=bool(big))
+        except Exception:
+            data = None
+        media_type = _image_media_type(data)
+        if len(_GROUP_AVATAR_CACHE) >= _GROUP_AVATAR_LIMIT:
+            oldest = min(_GROUP_AVATAR_CACHE, key=lambda k: _GROUP_AVATAR_CACHE[k][0])
+            _GROUP_AVATAR_CACHE.pop(oldest, None)
+        _GROUP_AVATAR_CACHE[key] = (now, data, media_type)
+    if not data:
+        raise HTTPException(404, "该群没有头像", headers={"Cache-Control": "private, max-age=300"})
+    return Response(data, media_type=media_type,
+                    headers={"Cache-Control": "private, max-age=21600"})
 
 
 # 独立路由模块统一使用当前账号任务库，图标设置则固定 root。

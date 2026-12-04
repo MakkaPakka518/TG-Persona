@@ -137,7 +137,10 @@ async function test(name,fn){
     context.groupInput=[{chat_id:'-100123',name,watched:false}];
     run('allGroups=groupInput;globalThis.__injected=0;renderGroups()');
     const markup=element('#gAll').innerHTML;
-    assert(!/onclick=/.test(markup));assert(!markup.includes('<img'));
+    assert(!/onclick=/.test(markup));assert(!markup.includes('<img src=x'));
+    assert.strictEqual((markup.match(/<img /g)||[]).length,1,'群名不能注入额外图片');
+    assert(markup.includes('/group-avatar?chat_id=-100123'),'群头像走独立图片接口');
+    assert(markup.includes('account_id='),'群头像必须带当前账号，不能串号');
     assert(markup.includes('&lt;img'));assert(markup.includes('data-add-group="-100123"'));
     const btn={dataset:{addGroup:'-100123'}};
     element('#gAll').listeners.click({target:{closest:()=>btn}});
@@ -145,8 +148,9 @@ async function test(name,fn){
     assert.strictEqual(run('globalThis.__injected'),0);
   });
   await test('数字群ID和空群名正常渲染，ID可搜索',async()=>{
-    context.groupInput=[{chat_id:-10012,name:null,watched:false}];run('allGroups=groupInput;watchedGroups=[];renderGroups()');
+    context.groupInput=[{chat_id:-10012,name:null,watched:false,has_photo:false}];run('allGroups=groupInput;watchedGroups=[];renderGroups()');
     assert(element('#gAll').innerHTML.includes('data-add-group="-10012"'));
+    assert(!element('#gAll').innerHTML.includes('/group-avatar?chat_id=-10012'),'已知没有头像的群不再发图片请求');
     element('#gSearch').value='-10012';run('renderGroups()');
     assert(element('#gAll').innerHTML.includes('data-add-group="-10012"'));
     element('#gSearch').value='hello';run('renderGroups()');
@@ -1619,23 +1623,24 @@ async function test(name,fn){
     app.iconTask.icon_url='https://dummy.invalid/picture.png';ex('autos=[iconTask];editAutoItem(42)');q('#sIconUrl').value='https://dummy.invalid/new.png';await ex("saveAuto('signin')");
     assert.strictEqual(requests[1][0],'/api/autos/42');assert.strictEqual(requests[1][1].method,'PUT');assert.strictEqual(requests[1][1]._account.id,'default');assert.strictEqual(JSON.parse(requests[1][1].body).icon_url,'https://dummy.invalid/new.png');assert.strictEqual(JSON.parse(requests[1][1].body).enabled,0);
   });
-  await test('所有任务卡图标都可点开图标库并单独保存或恢复首字',async()=>{
+  await test('任务卡不再放改图标入口，编辑窗口头部可设置图标',async()=>{
     ex("selectedAccount='default';accountEpoch++;openedAutoIds.clear();accounts=[{id:'default',label:'当前账号'}];iconsLoaded=true;iconItems=[]");
     app.iconCard={id:77,type:'keepalive',name:'群聊保号',target:'@dummy',enabled:1};
     ex("autos=[iconCard];renderAutoList('keepalive')");
     const markup=q('#aListKeep').innerHTML;
-    assert(markup.includes('data-auto-action="icon"'),'任务卡头像必须是图标编辑入口');
-    assert(markup.includes('title="编辑任务图标"'),'任务卡头像要有明确的编辑提示');
-    assert(markup.includes('aria-label="编辑任务图标：群聊保号"'),'任务卡头像要有无障碍名称');
-    assert(markup.includes('data-auto-action="icon"'),'任务操作行要有改图标文字入口');
-    assert(markup.includes('>改图标</button>'),'任务操作行入口文案要明确');
+    assert(!markup.includes('data-auto-action="icon"'),'任务卡头像不能再是图标编辑按钮，避免误触');
+    assert(!markup.includes('>改图标</button>'),'任务操作行不再挤入改图标按钮');
+    assert(markup.includes('task-icon-static'),'任务卡头像只负责展示');
+    assert(js.includes('installEditTaskIconButtons()'),'页面加载时要把图标入口装进任务编辑窗口');
+    assert(js.includes('openEditTaskIcon(type)'),'编辑窗口头部的图标按钮要按任务类型打开图标库');
+    ex("editAuto=iconCard;editAutoAccount=accountContext()");
     let requests=[];app.api=async(p,o)=>{requests.push([p,o]);const body=JSON.parse(o.body);return {ok:true,icon_url:body.icon_url}};
-    ex('openTaskIconEditor(77)');assert.strictEqual(q('#iconClear').style.display,'');
+    ex("openEditTaskIcon('keepalive')");assert.strictEqual(q('#iconClear').style.display,'');
     await ex("iconPickerApply('https://dummy.invalid/keep.png')");
     assert.strictEqual(requests[0][0],'/api/autos/77/icon');assert.strictEqual(requests[0][1].method,'POST');assert.strictEqual(JSON.parse(requests[0][1].body).icon_url,'https://dummy.invalid/keep.png');assert.strictEqual(ex('autos[0].icon_url'),'https://dummy.invalid/keep.png');
     await ex("saveTaskIcon(77,'')");
     assert.strictEqual(JSON.parse(requests[1][1].body).icon_url,'');assert.strictEqual(ex('autos[0].icon_url'),'');
-    ex('openIconPicker()');ex("iconPickerApply('https://dummy.invalid/signin.png')");assert.strictEqual(q('#sIconUrl').value,'https://dummy.invalid/signin.png');
+    ex("editAuto=null;syncEditTaskIconButtons()");
   });
   await test('脚本数据相对URL凭据控制字符及HTML注入图标全部拒绝保存',async()=>{
     let sent=0;app.api=async()=>{sent++;return {}};

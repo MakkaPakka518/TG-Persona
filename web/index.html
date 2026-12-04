@@ -608,12 +608,12 @@ html[data-theme="light"] .ai-orb{color:var(--acc);background:radial-gradient(cir
 .auto-raw>pre{white-space:pre-wrap;font-size:11px;line-height:1.55;margin:6px 0 0;padding:9px;background:var(--panel2);border:1px solid var(--hair);border-radius:8px}
 .task-icon{width:32px;height:32px;flex:none;display:inline-flex;align-items:center;justify-content:center;border-radius:9px;background:var(--acc-soft);color:var(--acc);font-size:15px;font-weight:600;overflow:hidden}
 .task-icon img{width:100%;height:100%;object-fit:contain}.icon-preview .task-icon{width:46px;height:46px}
-.task-icon-btn{position:relative;flex:none;display:inline-flex;padding:0;border:0;border-radius:11px;background:none;line-height:0;cursor:pointer;color:inherit}
-.task-icon-btn .task-icon{pointer-events:none}
-.task-icon-btn::after{content:"✎";position:absolute;right:-4px;bottom:-4px;width:14px;height:14px;display:grid;place-items:center;border:1px solid var(--hair2);border-radius:50%;background:var(--panel);color:var(--sub);font:600 8px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;box-shadow:0 1px 3px rgba(0,0,0,.28);pointer-events:none}
-.task-icon-btn:hover .task-icon,.task-icon-btn:focus-visible .task-icon{box-shadow:0 0 0 2px var(--acc-soft2)}
-.task-icon-btn:active{transform:scale(.94)}
-.auto-top .task-icon-btn{padding:0}
+.task-icon-static{position:relative;flex:none;display:inline-flex;padding:0;border:0;border-radius:11px;background:none;line-height:0;color:inherit}
+.task-icon-static .task-icon{pointer-events:none}
+.edit-task-icon-row{display:flex;align-items:center;gap:8px;padding:8px 0 10px;margin-bottom:10px;border-bottom:1px dashed var(--hair2)}
+.edit-task-icon-row .task-icon{width:26px;height:26px;border-radius:8px;font-size:12px}
+.edit-task-icon-row button{margin-left:auto;padding:5px 10px;font-size:11px}
+.auto-top .task-icon-static{padding:0}
 .icon-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(94px,1fr));gap:8px;max-height:360px;overflow:auto;margin-top:10px}
 .icon-choice{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0;padding:9px 5px}.icon-choice span:last-child{font-size:11px;overflow-wrap:anywhere;max-width:100%}
 .library-row{padding:10px 0;border-bottom:1px solid var(--hair);overflow-wrap:anywhere}.library-row .flex{flex-wrap:wrap;gap:8px}.library-row button{font-size:12px;padding:6px 9px;flex:none}
@@ -2257,7 +2257,8 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 #tab-groups .group-row{display:flex;align-items:center;gap:11px;min-height:60px;padding:8px 12px;border-bottom:1px solid var(--hair);background:transparent;cursor:default}
 #tab-groups .group-row:last-child{border-bottom:0}
 #tab-groups .group-row:hover{background:var(--panel2)}
-#tab-groups .group-ava{flex:none;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:var(--acc-soft);color:var(--acc);font-size:15px;font-weight:750;line-height:1;border:1px solid var(--acc-border-soft)}
+#tab-groups .group-ava{position:relative;overflow:hidden;flex:none;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:var(--acc-soft);color:var(--acc);font-size:15px;font-weight:750;line-height:1;border:1px solid var(--acc-border-soft)}
+#tab-groups .group-ava img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;z-index:1}
 #tab-groups .group-row .grow{min-width:0;flex:1}
 #tab-groups .group-name{font-size:14px;font-weight:650;line-height:1.3;color:var(--txt);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #tab-groups .group-meta{font-size:11px;color:var(--dim);line-height:1.35;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -7412,16 +7413,52 @@ async function saveTaskIcon(id,url){
     if(!isCurrentAccount(c))return;
     a.icon_url=String((d&&d.icon_url)??(url||''));
     refreshTaskIcon(a.id);
+    syncEditTaskIconButtons();
     toast(url?'已更新任务图标':'已恢复首字图标');
   }catch(e){if(isCurrentAccount(c))toast('图标保存失败：'+e.message,1)}
 }
-function openTaskIconEditor(id){
-  const a=autos.find(x=>x.id===Number(id));if(!a)return;
+const EDIT_ICON_FORMS={
+  'af-scheduled_register':'scheduled_register','af-link_register':'link_register',
+  'af-code_register':'code_register','af-button_register':'button_register',
+  'af-cc_register':'cc_register','af-grabcodes':'grabcodes','af-redpacket':'redpacket',
+  'af-keepalive':'keepalive','af-custom':'custom','af-poem':'signin_poem','af-guard':'signin_guard'
+};
+function editIconTask(type){
+  const a=editAuto;
+  return a&&String(a.type)===String(type)&&Number.isSafeInteger(Number(a.id))?a:null;
+}
+function syncEditTaskIconButtons(){
+  for(const [formId,type] of Object.entries(EDIT_ICON_FORMS)){
+    const form=document.getElementById(formId),wrap=form&&form.querySelector('[data-edit-task-icon]');
+    if(!wrap)continue;
+    const a=editIconTask(type);wrap.classList.toggle('hidden',!a);if(!a)continue;
+    const holder=wrap.querySelector('[data-edit-icon-preview]');
+    if(holder)holder.replaceChildren(makeTaskIcon(a.name,a.icon_url));
+    const btn=wrap.querySelector('[data-edit-icon-pick]');
+    if(btn)btn.textContent=a.icon_url?'更换图标':'设置图标';
+  }
+}
+function openEditTaskIcon(type){
+  const a=editIconTask(type);if(!a)return;
   const save=url=>saveTaskIcon(a.id,url);
   openIconPicker({apply:save,clear:()=>save('')});
 }
+function installEditTaskIconButtons(){
+  for(const [formId,type] of Object.entries(EDIT_ICON_FORMS)){
+    const form=document.getElementById(formId),body=form&&form.querySelector('form');
+    if(!body||body.querySelector('[data-edit-task-icon]'))continue;
+    const wrap=document.createElement('div');wrap.className='edit-task-icon-row hidden';wrap.dataset.editTaskIcon='';
+    const label=document.createElement('span');label.className='s';label.textContent='任务图标';
+    const holder=document.createElement('span');holder.className='task-icon-static';holder.dataset.editIconPreview='';
+    const btn=document.createElement('button');btn.type='button';btn.className='ghost';btn.dataset.editIconPick='';btn.textContent='设置图标';
+    btn.addEventListener('click',()=>openEditTaskIcon(type));
+    wrap.append(label,holder,btn);
+    body.insertBefore(wrap,body.firstChild);
+  }
+  syncEditTaskIconButtons();
+}
 let iconLibraries=[],iconItems=[],iconErrors=[],iconsLoaded=false,iconLibrariesLoaded=false,iconsLimit=80,iconsBusy=false,iconLibrariesBusy=false,iconPickerAccount=null,iconPickerApply=null,iconPickerClear=null,iconsRevision=0;
-function closeIconPicker(){iconPickerAccount=null;iconPickerApply=null;iconPickerClear=null;$('#iconClear').style.display='none';$('#iconPicker').classList.remove('show');if(!$('#af-signin').classList.contains('show'))document.body.style.overflow=''}
+function closeIconPicker(){iconPickerAccount=null;iconPickerApply=null;iconPickerClear=null;$('#iconClear').style.display='none';$('#iconPicker').classList.remove('show');if(!document.querySelector('.autof.show'))document.body.style.overflow=''}
 function openIconPicker(options={}){
   iconPickerAccount=editAutoAccount||accountContext();
   iconPickerApply=typeof options.apply==='function'?options.apply:(url=>{$('#sIconUrl').value=url;renderSigninIconPreview()});
@@ -9011,7 +9048,7 @@ function renderAutoList(type){
     return `<div class="card auto-card" data-auto-card="${a.id}">
       <div class="auto-top">
         ${selBox}
-        <button type="button" class="task-icon-btn" data-task-icon="${a.id}" data-auto-action="icon" data-auto-id="${a.id}" aria-label="编辑任务图标：${esc(a.name)}" title="编辑任务图标"></button>
+        <span class="task-icon-static" data-task-icon="${a.id}" aria-hidden="true"></span>
         <div class="grow"><div class="auto-title" title="${esc(a.name)}">${esc(a.name||'未命名任务')}</div>${['signin','scheduled_register'].includes(a.type)?`<div class="s" style="font-size:10px">${esc(autoWindow(a))}</div>`:''}${a.running===true?'<span class="tag pending" role="status">运行中</span>':a.queued===true?'<span class="tag pending" role="status">排队中</span>':''}${autoUnconfirmed(a)?'<span class="tag pending" role="status">待确认</span>':''}</div>
         <div class="auto-tail">
         <span class="tag ${a.enabled?'ok':'off'}">${a.enabled?'已启用':'已停用'}</span>
@@ -9021,7 +9058,7 @@ function renderAutoList(type){
       </div>
 
       ${open?`<div class="auto-details"><div class="s">${autoDesc(a)}</div><div class="s">归属当前账号：${esc(label)}（${esc(c.id)}）</div><div class="s">有效窗口：${esc(autoWindow(a))}</div>${a.ai_snapshot?`<div class="s">AI 修改前快照：${esc(new Date(Number(a.ai_snapshot.at||0)*1000).toLocaleString('zh-CN'))} · 可回退</div>`:''}<div class="auto-result">${esc(autoLastResult(a))}</div>${autoLastRaw(a)?`<details class="auto-raw"><summary>原始详情（排错用）</summary><pre>${esc(autoLastRaw(a))}</pre></details>`:''}${autoReplayResults.has(a.id)?`<pre class="auto-result">${esc(autoReplayResults.get(a.id))}</pre>`:''}${assistantBlock(a)}</div>`:''}
-      <div class="auto-actions">${a.type==='signin_guard'?'':action('replay',autoReplayBusy.has(a.id)?'回放中…':'只读试运行',autoReplayBusy.has(a.id)?'disabled':'')}${['scheduled_register','link_register','code_register'].includes(a.type)?action('test',autoTestBusy.has(a.id)?'测试中…':'测试流程',autoTestBusy.has(a.id)?'disabled':''):''}${a.ai_snapshot?action('rollback','回退 AI'):''}${action('toggle',a.enabled?'停用':'启用')}${action('icon','改图标')}${action('edit','编辑')}${action('duplicate','复制')}${action('export','导出')}${action('delete','删除')}</div>
+      <div class="auto-actions">${a.type==='signin_guard'?'':action('replay',autoReplayBusy.has(a.id)?'回放中…':'只读试运行',autoReplayBusy.has(a.id)?'disabled':'')}${['scheduled_register','link_register','code_register'].includes(a.type)?action('test',autoTestBusy.has(a.id)?'测试中…':'测试流程',autoTestBusy.has(a.id)?'disabled':''):''}${a.ai_snapshot?action('rollback','回退 AI'):''}${action('toggle',a.enabled?'停用':'启用')}${action('edit','编辑')}${action('duplicate','复制')}${action('export','导出')}${action('delete','删除')}</div>
     </div>`;
   }).join('');
   for(const holder of box.querySelectorAll('[data-task-icon]')){const a=list.find(x=>x.id===Number(holder.dataset.taskIcon));if(a)holder.appendChild(makeTaskIcon(a.name,a.icon_url))}
@@ -9032,7 +9069,6 @@ function renderAutoList(type){
     const action=button.dataset.autoAction;
     if(action==='select')toggleAutoSelection(id,button.checked);
     else if(action==='expand')toggleAutoExpanded(id);
-    else if(action==='icon')openTaskIconEditor(id);
     else if(action==='aidiag'){if(typeof diagnoseAuto==='function')diagnoseAuto(id)}
     else if(action==='rollback')rollbackAISnapshot(id,c);
     else if(action==='replay')replayAuto(id,c);
@@ -9211,6 +9247,7 @@ function cancelAutoEdit(t){
     button_register:()=>{$('#brName').value='';setAutoGroups('button_register','');$('#brAnnouncement').value='定时注册';$('#brAnnouncementButton').value='点击注册';$('#brCommand').value='/start';$('#brButton').value='创建';$('#brButtonMode').value='script';$('#brReady').value='注册状态';$('#brExisting').value='';$('#brUser').value='';$('#brSecret').value='';$('#brSuccess').value='成功';$('#brFail').value='';$('#brTimeout').value=30;$('#brGroupReply').checked=true;$('#brReplyText').value='拿下！';$('#brReplyDelay').value=5;$('#brGroupReplyFields').classList.remove('hidden');$('#brAiFlock').checked=false;$('#brAiFlockMinutes').value=5;$('#brAiFlockPrompt').value=DEFAULT_REGISTRATION_AI_FLOCK_PROMPT;setRegistrationAIFlock('br','','');setIntegerFields('brAiFlock',{},AI_FLOCK_LIMIT_SPECS,'ai_flock_');$('#brAiFlockKnowledgeOnDemand').checked=false;$('#brAiFlockFields').classList.add('hidden');$('#brCancel').style.display='none'},
     redpacket:()=>{$('#rpName').value='';setAutoGroups('redpacket','');$('#pSuccessReply').checked=false;$('#pSuccessDelay').value='40';$('#pSuccessText').value='';$('#pAiFlock').checked=false;$('#pAiWindow').value='40';$('#pAiPrompt').value='';$('#pCdUnlimited').checked=false;$('#rpCd').value='5';toggleRedpacketReply();toggleRedpacketFlock();$('#rpCancel').style.display='none'},
     keepalive:()=>{$('#kName').value='';$('#kTarget').value='';$('#kText').value='';$('#kEvery').value=7;$('#kUnit').value='86400';$('#kDel').value=10;$('#kWinOn').checked=false;$('#kWinStart').value='09:00';$('#kWinEnd').value='11:00';$('#kWinWrap').classList.add('hidden');$('#kCancel').style.display='none'}}[t]||(()=>{}))();
+  syncEditTaskIconButtons();
 }
 function pickGrabAct(v){
   ACTIONS.grabcodes=v;
@@ -9775,6 +9812,7 @@ function openAutoForm(type){
   if(type==='code_register')renderCodeGroupOptions();
   if(type==='cc_register')renderAutoGroups('cc_register');
   enhanceNumberFields(el);
+  syncEditTaskIconButtons();
   document.body.style.overflow='hidden';
 }
 function closeAutoForm(type){
@@ -9808,6 +9846,7 @@ function showPoemForm(){
   document.getElementById('af-poem').classList.add('show');
   document.body.style.overflow='hidden';
   syncPoemTaskWindows();
+  syncEditTaskIconButtons();
 }
 function cancelPoemEdit(){
   editAuto=null;editAutoAccount=null;
@@ -9820,6 +9859,7 @@ function cancelPoemEdit(){
   $('#pCommandDelay').value=1.6;$('#pResultTimeout').value=30;
   $('#pKw').value='签到成功';$('#pFw').value='';$('#pPts').value='获得积分\\s*(\\d+)';$('#pRetries').value=2;
   $('#pCancel').style.display='none';$('#pFormTitle').textContent='新增 / 编辑诗词签到';togglePoemBoxFields();syncPoemTaskWindows();
+  syncEditTaskIconButtons();
 }
 function openPoemForm(){
   cancelPoemEdit();renderPoemGroupOptions();showPoemForm();$('#pName').value='群诗词签到';$('#pTarget').focus();
@@ -9871,12 +9911,14 @@ async function loadGuardGroups(){
 function showGuardForm(){
   document.getElementById('af-guard').classList.add('show');
   document.body.style.overflow='hidden';
+  syncEditTaskIconButtons();
 }
 function cancelGuardEdit(){
   editAuto=null;editAutoAccount=null;
   $('#gdName').value='';$('#gdGroup').value='';renderGuardGroupOptions('');
   $('#gdTarget').value='@luckyhammer_bot';$('#gdBtn').value='验证';$('#gdEmoji').value='';$('#gdEnabled').checked=true;
   $('#gdCancel').style.display='none';$('#gdFormTitle').textContent='新增 / 编辑防群验证';
+  syncEditTaskIconButtons();
 }
 async function openGuardForm(){
   cancelGuardEdit();await loadGuardGroups();showGuardForm();$('#gdName').value='防群验证';$('#gdGroup').focus();
@@ -14341,6 +14383,13 @@ function groupInitial(g){
   const ch=Array.from(text)[0]||'#';
   return /[a-z]/i.test(ch)?ch.toUpperCase():ch;
 }
+function groupAvatarHTML(g,c){
+  const id=String(g&&g.chat_id!=null?g.chat_id:'');
+  const src=id&&(!g||g.has_photo!==false)
+    ? '/group-avatar?chat_id='+encodeURIComponent(id)+'&account_id='+encodeURIComponent(String(c&&c.id||'default'))
+    : '';
+  return `<span class="group-ava" aria-hidden="true">${src?`<img src="${esc(src)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`:''}<span>${esc(groupInitial(g))}</span></span>`;
+}
 function groupMemberText(value){
   const n=Number(value);
   if(!Number.isFinite(n)||n<=0)return '';
@@ -14348,11 +14397,11 @@ function groupMemberText(value){
 }
 function renderGroups(){
   updateGroupCounts();
-  const q=String($('#gSearch')?.value||'').trim(), list=groupVisible();
+  const q=String($('#gSearch')?.value||'').trim(), list=groupVisible(), c=accountContext();
   $('#gAll').innerHTML=list.length?list.map(g=>`
     <div class="group-row${g.watched?' on':''}">
       ${groupBatch&&!g.watched?`<label class="group-check" title="选择这个群"><input type="checkbox" data-select-group="${esc(String(g.chat_id))}" ${groupSelected.has(String(g.chat_id))?'checked':''} aria-label="选择 ${esc(g.name||String(g.chat_id))}"></label>`:''}
-      <span class="group-ava" aria-hidden="true">${esc(groupInitial(g))}</span>
+      ${groupAvatarHTML(g,c)}
       <div class="grow"><div class="group-name">${esc(g.name||String(g.chat_id))}</div>
       ${groupMemberText(g.members)?'<div class="group-meta">'+esc(groupMemberText(g.members))+'</div>':''}</div>
       <button type="button" class="group-switch${g.watched?' on':''}" role="switch" aria-checked="${g.watched?'true':'false'}" aria-label="${g.watched?'取消监听':'加入监听'} ${esc(g.name||String(g.chat_id))}" ${g.watched?('data-remove-group="'+esc(String(g.chat_id))+'"'):('data-add-group="'+esc(String(g.chat_id))+'"')}><i></i></button>
@@ -16103,6 +16152,7 @@ function kaHudSync(live){
     opsModal.addEventListener('click',function(e){if(e.target===opsModal)closeOpsAi()});
   }
   document.addEventListener('keydown',function(e){if(e.key==='Escape'&&S.open&&!e.isComposing)closeOpsAi()});
+  installEditTaskIconButtons();
 })();
 </script>
 </body>
