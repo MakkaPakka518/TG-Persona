@@ -8228,6 +8228,7 @@ async function runAIUpgrade(){
 async function loadAIPersonaJobs(force=false){
   if(aiPersonaLoaded&&!force)return;
   const sel=$('#aiPersonaJob');if(!sel)return;
+  if(force)resetPersonaCorrection();
   const c=accountContext();
   sel.innerHTML='<option value="">读取中…</option>';
   try{
