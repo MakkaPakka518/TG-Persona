@@ -2010,6 +2010,12 @@ async function test(name,fn){
     });
     assert(html.includes("title.textContent=running?(live.account||'保活中心'):'保活中心'"));
     assert(html.includes('class="ka-flow" id="kaFlow"'));
+    assert(html.includes('grid-template-columns:repeat(4,minmax(0,1fr))'),'保活步骤要按 4 列 3 行排布');
+    assert(html.includes('var KA_INTRO_MS=10000,KA_OUTRO_MS=5000'),'保活启动预演 10 秒、收尾动画 5 秒');
+    assert(html.includes('function kaPlayIntro(account,item)'));
+    assert(html.includes('function kaStartOutro(account,item)'));
+    assert(html.includes("if(idx===3)return '选择播放哪部剧'"),'浏览片库时顶部要显示选择播放哪部剧');
+    assert(html.includes("if(idx>=5&&idx<=8)return item?('正在播放：'+item)"),'加载播放后才显示正在播放');
     assert(!html.includes('快速 · 25 秒'));
     assert(!html.includes('id="kaLiveTitle"'));
     assert(html.includes('@media(min-width:901px) and (hover:hover)'));

@@ -2044,47 +2044,61 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 .ka-head b{font-size:18px;letter-spacing:-.02em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ka-close{width:34px;height:34px;flex:none;padding:0;border-radius:10px;border:1px solid var(--hair2);background:var(--panel2);color:var(--dim);font:400 22px/1 ui-monospace,SFMono-Regular,Menlo,monospace;display:grid;place-items:center;cursor:pointer;transition:.18s ease}
 .ka-close:hover{color:var(--txt);border-color:var(--acc-border);background:var(--acc-soft)}
-.ka-console{position:relative;overflow:hidden;margin:10px 0 14px;padding:18px;border-radius:22px;
-  border:1px solid var(--acc-border,var(--hair2));
-  background:radial-gradient(120% 150% at 0 0,var(--acc-soft),transparent 58%),
-             radial-gradient(100% 130% at 100% 0,var(--violet-soft),transparent 62%),
-             linear-gradient(155deg,var(--panel2),var(--panel));
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 28px 70px -48px rgba(0,0,0,.9)}
-.ka-console::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:.24;
-  background:repeating-linear-gradient(180deg,rgba(255,255,255,.045) 0 1px,transparent 1px 4px)}
+.ka-console{--ka-gold:#ffc46b;--ka-amber:#ff9b5e;--ka-coral:#ff7188;--ka-green:#54d6a0;--ka-ink:#0b0910;--ka-panel:#15111d;--ka-text:#f7f1e7;--ka-sub:#b2a9ba;--ka-dim:#827a90;--ka-line:rgba(255,255,255,.10);
+  position:relative;overflow:hidden;margin:10px 0 14px;padding:18px;border-radius:22px;color:var(--ka-text);
+  border:1px solid rgba(255,196,107,.30);
+  background:
+    radial-gradient(95% 135% at 100% 0,rgba(255,155,94,.25),transparent 56%),
+    radial-gradient(80% 110% at 0 100%,rgba(84,214,160,.13),transparent 58%),
+    radial-gradient(75% 100% at 0 0,rgba(137,106,255,.18),transparent 62%),
+    linear-gradient(155deg,#191321 0%,#100d17 58%,#09080d 100%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 30px 80px -46px #000,0 0 0 1px rgba(255,196,107,.04)}
+.ka-console::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:.20;
+  background:repeating-linear-gradient(180deg,rgba(255,255,255,.05) 0 1px,transparent 1px 4px)}
 .ka-console>*{position:relative;z-index:1}
 .ka-console-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
-.ka-beacon{width:9px;height:9px;flex:none;border-radius:50%;background:var(--dim);box-shadow:0 0 0 4px var(--hair)}
-.ka-beacon.on{background:var(--acc);box-shadow:0 0 0 4px var(--acc-soft),0 0 18px var(--tg-glow);animation:hudPulse 1.6s ease-in-out infinite}
+.ka-beacon{width:9px;height:9px;flex:none;border-radius:50%;background:#5f586a;box-shadow:0 0 0 4px rgba(255,255,255,.06)}
+.ka-beacon.on{background:var(--ka-gold);box-shadow:0 0 0 4px rgba(255,196,107,.16),0 0 18px rgba(255,155,94,.55);animation:hudPulse 1.6s ease-in-out infinite}
 .ka-chip,.ka-state{font-size:10px;font-weight:600;line-height:1;padding:5px 8px;border-radius:999px;white-space:nowrap}
-.ka-chip{color:var(--dim);border:1px solid var(--hair2);background:var(--panel)}
-.ka-state{color:var(--dim);border:1px solid var(--hair);background:var(--panel2)}
-.ka-state.on{color:var(--acc);border-color:var(--acc-border);background:var(--acc-soft)}
-.ka-pct{margin-left:auto;font:700 26px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--acc);letter-spacing:-.04em;white-space:nowrap;text-shadow:0 0 18px var(--tg-glow)}
-.ka-pct i{font-style:normal;font-size:11px;opacity:.7;margin-left:1px}
-.ka-meta{margin-top:7px;color:var(--dim);font-size:10.5px;letter-spacing:.04em}
-.ka-progress{height:7px;margin:14px 0 12px;border-radius:999px;overflow:hidden;background:var(--hair);box-shadow:inset 0 1px 3px rgba(0,0,0,.24)}
-.ka-progress i{display:block;height:100%;width:0;border-radius:inherit;background:linear-gradient(90deg,var(--acc),var(--violet));box-shadow:0 0 18px var(--tg-glow);transition:width .45s cubic-bezier(.2,.8,.2,1)}
-.ka-now{font-size:13px;line-height:1.55;color:var(--sub);overflow-wrap:anywhere}
-.ka-flow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 10px;margin-top:14px;padding-top:14px;border-top:1px solid var(--hair)}
-.ka-step{display:flex;align-items:center;gap:7px;min-width:0;font-size:12px;color:var(--dim);line-height:1.3}
-.ka-step-mark{width:20px;height:20px;flex:none;border-radius:50%;border:1.5px solid var(--hair2);background:var(--panel);display:grid;place-items:center;font-size:11px;line-height:1;color:transparent;transition:.2s ease}
+.ka-chip{color:var(--ka-sub);border:1px solid var(--ka-line);background:rgba(255,255,255,.035)}
+.ka-state{color:var(--ka-dim);border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.04)}
+.ka-state.on{color:#241306;border-color:rgba(255,196,107,.62);background:linear-gradient(135deg,#ffd27a,#ff9b5e);box-shadow:0 0 20px rgba(255,155,94,.28)}
+.ka-pct{margin-left:auto;font:700 28px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ka-gold);letter-spacing:-.05em;white-space:nowrap;text-shadow:0 0 22px rgba(255,155,94,.45)}
+.ka-pct i{font-style:normal;font-size:11px;opacity:.6;margin-left:1px}
+.ka-meta{margin-top:7px;color:var(--ka-dim);font-size:10.5px;letter-spacing:.04em}
+.ka-progress{height:8px;margin:14px 0 13px;border-radius:999px;overflow:hidden;background:rgba(255,255,255,.09);box-shadow:inset 0 1px 3px rgba(0,0,0,.45)}
+.ka-progress i{position:relative;display:block;height:100%;width:0;border-radius:inherit;background:linear-gradient(90deg,#ffd27a 0%,#ff9b5e 52%,var(--ka-coral) 100%);box-shadow:0 0 20px rgba(255,155,94,.40);transition:width .5s cubic-bezier(.2,.8,.2,1);overflow:hidden}
+.ka-progress i::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.42),transparent);transform:translateX(-120%);animation:kaShine 2.8s ease-in-out infinite}
+.ka-now{font-size:14px;line-height:1.55;color:var(--ka-text);font-weight:600;letter-spacing:.01em;overflow-wrap:anywhere}
+.ka-flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px 10px;margin-top:15px;padding-top:15px;border-top:1px solid var(--ka-line)}
+.ka-step{display:flex;align-items:center;gap:7px;min-width:0;font-size:12px;color:var(--ka-dim);line-height:1.3}
+.ka-step-mark{width:20px;height:20px;flex:none;border-radius:50%;border:1.5px solid rgba(255,255,255,.16);background:rgba(255,255,255,.035);display:grid;place-items:center;font-size:11px;line-height:1;color:transparent;transition:.22s ease}
 .ka-step-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ka-step.done .ka-step-mark{color:var(--on-acc);border-color:var(--acc);background:var(--acc)}
-.ka-step.done .ka-step-label{color:var(--sub)}
-.ka-step.active .ka-step-mark{color:var(--acc);border-color:var(--acc);box-shadow:0 0 0 4px var(--acc-soft),0 0 16px var(--tg-glow);animation:hudPulse 1.3s ease-in-out infinite}
-.ka-step.active .ka-step-label{color:var(--txt);font-weight:700}
-.ka-step.skip .ka-step-mark{color:var(--dim);border-style:dashed;background:transparent}
-.ka-step.skip .ka-step-label{color:var(--dim);opacity:.7}
+.ka-step.done .ka-step-mark{color:#062117;border-color:var(--ka-green);background:var(--ka-green);box-shadow:0 0 14px rgba(84,214,160,.22)}
+.ka-step.done .ka-step-label{color:#cfc7d7}
+.ka-step.active .ka-step-mark{color:var(--ka-gold);border-color:var(--ka-gold);background:rgba(255,196,107,.08);box-shadow:0 0 0 4px rgba(255,196,107,.13),0 0 18px rgba(255,155,94,.34);animation:hudPulse 1.3s ease-in-out infinite}
+.ka-step.active .ka-step-label{color:#fff4dc;font-weight:700;text-shadow:0 0 14px rgba(255,196,107,.24)}
+.ka-step.skip .ka-step-mark{color:var(--ka-dim);border-style:dashed;background:transparent}
+.ka-step.skip .ka-step-label{color:var(--ka-dim);opacity:.7}
+@keyframes kaShine{0%,45%{transform:translateX(-120%)}70%,100%{transform:translateX(120%)}}
 @media(max-width:520px){
   .ka-console{padding:14px;border-radius:18px}
-  .ka-flow{gap:9px 6px}
-  .ka-step{font-size:11px;gap:5px}
-  .ka-step-mark{width:18px;height:18px;font-size:10px}
-  .ka-pct{font-size:23px}
-  .ka-now{font-size:12px}
+  .ka-flow{gap:10px 4px}
+  .ka-step{font-size:12px;gap:4px}
+  .ka-step-mark{width:17px;height:17px;font-size:10px}
+  .ka-pct{font-size:24px}
+  .ka-now{font-size:13px}
 }
-@media(prefers-reduced-motion:reduce){.ka-beacon.on,.ka-step.active .ka-step-mark{animation:none}}
+@media(max-width:380px){
+  .ka-step{font-size:10.5px;gap:3px}
+  .ka-step-mark{width:16px;height:16px}
+}
+@media(max-width:400px){
+  .ka-flow{gap:9px 3px}
+  .ka-step{font-size:10px;gap:3px}
+  .ka-step-mark{width:15px;height:15px;font-size:9px}
+}
+@media(prefers-reduced-motion:reduce){.ka-beacon.on,.ka-step.active .ka-step-mark,.ka-progress i::after{animation:none}}
 
 /* 2. 桌面端邻近放大 Dock */
 @media(min-width:901px) and (hover:hover){
@@ -8798,6 +8812,8 @@ async function installCfEnv(target){
 }
 // ---------- 观看保号 ----------
 var embyAccounts=[],embyTemplates=[],embyEditingId=null,kaCenterTimer=null,embyAiCache={},embyAiSuggestions={};
+var kaIntro=null,kaIntroSeq=0,kaOutro=null,kaOutroSeq=0,kaSeenRun=null;
+var KA_INTRO_MS=10000,KA_OUTRO_MS=5000;
 function embyFmt(ts){return ts?fmt(ts):'—'}
 function embyRel(ts){
   if(!ts)return '未排期';
@@ -9037,20 +9053,129 @@ async function delEmbyAccount(id){
 async function runEmbyAccount(id,probe,btn){
   const st=runButton(btn);
   try{
+    let introItem='';
+    if(!probe){
+      const account=(embyAccounts||[]).find(x=>String(x.id)===String(id))||{};
+      openKaCenter();
+      introItem=await kaLastItem(id);
+      const go=await kaPlayIntro(account.name||'当前任务',introItem);
+      if(!go){if(st)st.done('已取消');return}
+      kaBridge(account.name||'当前任务',introItem);
+    }
     await api('/api/emby/accounts/'+id+'/run',{method:'POST',body:JSON.stringify({mode:probe?'probe':'play'})});
     if(st)st.done(probe?'已开始':'已开始');
     toast(probe?'已开始连通测试':'已开始观看');openKaCenter();
-  }catch(e){if(st)st.fail('启动失败');toast(e.message||'启动失败',1)}
+  }catch(e){
+    if(!probe)kaPlaySync({running:false,current:'',progress:0,steps:[],item:'',account:''});
+    if(st)st.fail('启动失败');toast(e.message||'启动失败',1)
+  }
+}
+async function kaLastItem(accountId){
+  try{
+    const d=await api('/api/emby/runs?limit=60');
+    const row=(d.runs||[]).find(x=>String(x.account_id)===String(accountId)&&x.item);
+    return row?String(row.item):'';
+  }catch(e){return ''}
 }
 function openKaCenter(){
+  if(kaOutro)kaCancelOutro();
+  kaSeenRun=null;
   $('#kaCenter').classList.add('show');
   loadEmbyAccounts();
   refreshKaCenter();loadKaHistory();
   if(!kaCenterTimer)kaCenterTimer=setInterval(refreshKaCenter,2000);
 }
 function closeKaCenter(){
+  kaCancelIntro();
+  kaCancelOutro();
+  kaSeenRun=null;
   $('#kaCenter').classList.remove('show');
   if(kaCenterTimer){clearInterval(kaCenterTimer);kaCenterTimer=null}
+}
+function kaCancelIntro(){
+  const cur=kaIntro;
+  kaIntro=null;
+  if(cur){clearTimeout(cur.timer);try{cur.resolve(false)}catch(e){}}
+}
+function kaPlayIntro(account,item){
+  kaCancelIntro();
+  kaCancelOutro();
+  kaSeenRun=null;
+  return new Promise(resolve=>{
+    const token=++kaIntroSeq,started=performance.now();
+    kaIntro={token,account:account||'当前任务',item:item||'',started,resolve,timer:null};
+    const tick=()=>{
+      if(!kaIntro||kaIntro.token!==token)return;
+      const t=Math.min(1,(performance.now()-started)/KA_INTRO_MS);
+      kaIntroRender(t);
+      if(t>=1){const done=kaIntro.resolve;kaIntro=null;done(true);return}
+      kaIntro.timer=setTimeout(tick,80);
+    };
+    tick();
+  });
+}
+function kaIntroRender(t){
+  const intro=kaIntro;if(!intro)return;
+  const idx=Math.min(7,Math.floor(t*8));
+  const title=document.getElementById('kaModalTitle');
+  if(title)title.textContent=intro.account||'保活中心';
+  const play=document.getElementById('kaPlay');if(play)play.classList.remove('hidden');
+  const hud=document.getElementById('kaHud');if(hud)hud.classList.add('hidden');
+  const beacon=document.getElementById('kaBeacon');if(beacon)beacon.classList.add('on');
+  const mode=document.getElementById('kaMode');if(mode)mode.textContent='自动任务';
+  const state=document.getElementById('kaState');if(state){state.textContent='预演中';state.classList.add('on')}
+  const pctBox=document.getElementById('kaPct');if(pctBox)pctBox.innerHTML=Math.round(t*100)+'<i>%</i>';
+  const meta=document.getElementById('kaMeta');if(meta)meta.textContent='启动预演 · 任务尚未启动';
+  const bar=document.getElementById('kaBar');if(bar)bar.style.width=(t*100)+'%';
+  const now=document.getElementById('kaNow');
+  if(now)now.textContent=kaNowText({running:true,current:KA_FLOW[idx][1][0],item:intro.item});
+  const flow=document.getElementById('kaFlow');
+  if(flow)flow.innerHTML=kaFlowRender(KA_FLOW.map((row,index)=>({
+    label:row[0],state:index<idx?'done':(index===idx?'active':'pending')
+  })));
+}
+function kaBridge(account,item){
+  const title=document.getElementById('kaModalTitle');if(title)title.textContent=account||'保活中心';
+  const state=document.getElementById('kaState');if(state){state.textContent='启动中';state.classList.add('on')}
+  const meta=document.getElementById('kaMeta');if(meta)meta.textContent='正在启动任务…';
+  const now=document.getElementById('kaNow');if(now)now.textContent=item?'正在播放：'+item:'正在加载播放';
+  const beacon=document.getElementById('kaBeacon');if(beacon)beacon.classList.add('on');
+}
+function kaCancelOutro(){
+  if(!kaOutro)return;
+  clearTimeout(kaOutro.timer);
+  kaOutro=null;
+}
+function kaStartOutro(account,item){
+  if(kaIntro||kaOutro)return;
+  const token=++kaOutroSeq,started=performance.now();
+  kaOutro={token,account:account||'保活中心',item:item||'',started,timer:null};
+  const tick=()=>{
+    if(!kaOutro||kaOutro.token!==token)return;
+    const t=Math.min(1,(performance.now()-started)/KA_OUTRO_MS);
+    kaOutroRender(t);
+    if(t>=1){kaOutro=null;kaPlaySync({running:false,current:'',progress:0,steps:[],item:'',account:''});return}
+    kaOutro.timer=setTimeout(tick,80);
+  };
+  tick();
+}
+function kaOutroRender(t){
+  const outro=kaOutro;if(!outro)return;
+  const idx=t<0.5?10:11;
+  const title=document.getElementById('kaModalTitle');if(title)title.textContent=outro.account||'保活中心';
+  const play=document.getElementById('kaPlay');if(play)play.classList.remove('hidden');
+  const hud=document.getElementById('kaHud');if(hud)hud.classList.add('hidden');
+  const beacon=document.getElementById('kaBeacon');if(beacon)beacon.classList.add('on');
+  const mode=document.getElementById('kaMode');if(mode)mode.textContent='自动任务';
+  const state=document.getElementById('kaState');if(state){state.textContent=idx===10?'收尾中':'已完成';state.classList.add('on')}
+  const pctBox=document.getElementById('kaPct');if(pctBox)pctBox.innerHTML='100<i>%</i>';
+  const meta=document.getElementById('kaMeta');if(meta)meta.textContent=idx===10?'正在清理本次观看记录':'本次观看任务已结束';
+  const bar=document.getElementById('kaBar');if(bar)bar.style.width='100%';
+  const now=document.getElementById('kaNow');if(now)now.textContent=idx===10?'正在清理观看进度':'任务已结束';
+  const flow=document.getElementById('kaFlow');
+  if(flow)flow.innerHTML=kaFlowRender(KA_FLOW.map((row,index)=>({
+    label:row[0],state:index<idx?'done':(index===idx?'active':'pending')
+  })));
 }
 var KA_FLOW = [
   ['准备观看', ['准备观看出口','准备开始','准备观看']],
@@ -9093,9 +9218,40 @@ function kaFlowStates(live){
     return {label:item[0],state};
   });
 }
+function kaFlowRender(states){
+  return states.map(step=>`<div class="ka-step ${step.state}"><span class="ka-step-mark">${step.state==='done'?'✓':(step.state==='skip'?'–':'')}</span><span class="ka-step-label">${step.label}</span></div>`).join('');
+}
+function kaNowText(live){
+  if(!live||!live.running)return '暂无运行中的观看任务';
+  if(live.mode==='probe')return '正在检测账号与站点连通性';
+  const idx=kaFlowIndex(live.current),item=String(live.item||'');
+  if(idx<0)return live.current?('当前：'+live.current):'正在准备…';
+  if(idx===0)return '正在准备观看环境';
+  if(idx===1)return '正在登录账号';
+  if(idx===2)return '正在连接服务';
+  if(idx===3)return '选择播放哪部剧';
+  if(idx===4)return item?('正在查看：'+item):'正在查看剧集详情';
+  if(idx>=5&&idx<=8)return item?('正在播放：'+item):'正在播放：等待选片';
+  if(idx===9)return '正在断开播放';
+  if(idx===10)return '正在清理观看进度';
+  return '任务已结束';
+}
 function kaPlaySync(live){
+  if(kaIntro)return;
+  if(kaOutro){
+    if(live&&live.running)kaCancelOutro();
+    else{kaOutroRender(Math.min(1,(performance.now()-kaOutro.started)/KA_OUTRO_MS));return}
+  }
   const running=!!(live&&live.running),probe=!!(running&&live.mode==='probe');
   const pct=running?Math.max(0,Math.min(100,Number(live.progress)||0)):0;
+  if(running&&!probe){
+    kaSeenRun={account:live.account||'',item:live.item||'',current:live.current||'',progress:pct};
+  }else if(!running&&kaSeenRun&&!probe){
+    const seen=kaSeenRun;kaSeenRun=null;
+    if(kaFlowIndex(seen.current)>=9||seen.progress>=80){kaStartOutro(seen.account,seen.item);return}
+  }else if(running&&probe){
+    kaSeenRun=null;
+  }
   const title=document.getElementById('kaModalTitle');
   if(title)title.textContent=running?(live.account||'保活中心'):'保活中心';
   const play=document.getElementById('kaPlay');
@@ -9113,20 +9269,9 @@ function kaPlaySync(live){
   const bar=document.getElementById('kaBar');
   if(bar)bar.style.width=pct+'%';
   const now=document.getElementById('kaNow');
-  if(now){
-    let text='暂无运行中的观看任务';
-    if(running){
-      if(probe)text='正在检测账号与站点连通性';
-      else if(live.item)text='正在播放：'+live.item;
-      else if(live.current)text='当前：'+live.current;
-      else text='正在准备…';
-    }
-    now.textContent=text;
-  }
+  if(now)now.textContent=kaNowText(live);
   const flow=document.getElementById('kaFlow');
-  if(flow){
-    flow.innerHTML=kaFlowStates(live).map(step=>`<div class="ka-step ${step.state}"><span class="ka-step-mark">${step.state==='done'?'✓':(step.state==='skip'?'–':'')}</span><span class="ka-step-label">${step.label}</span></div>`).join('');
-  }
+  if(flow)flow.innerHTML=kaFlowRender(kaFlowStates(live));
 }
 async function refreshKaCenter(){
   if(!$('#kaCenter').classList.contains('show'))return;
