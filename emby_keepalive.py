@@ -1101,6 +1101,14 @@ def _set_live(key: str, **fields) -> None:
     live.update(fields)
 
 
+def task_progress(watched_sec, plan_sec) -> int:
+    """进度只代表真实观看时长占本次任务时长的比例；准备阶段不推进。"""
+    plan = _as_int(plan_sec)
+    if plan <= 0:
+        return 0
+    return max(0, min(99, int(max(0, _as_int(watched_sec)) * 100 / plan)))
+
+
 async def _run_job(db, key: str, job_id: int, notify=None) -> None:
     row = db.execute("SELECT * FROM emby_jobs WHERE id=?", (job_id,)).fetchone()
     if not row:
@@ -1117,7 +1125,7 @@ async def _run_job(db, key: str, job_id: int, notify=None) -> None:
                     "media_source_id": row["target_media_source_id"]}
                    if row["target_item_id"] and row["kind"] != "probe" else None)
     _set_live(key, running=True, job_id=job_id, account=account["name"], mode=row["kind"],
-              current="准备开始", progress=3, steps=[], item="", bytes=0, started_at=_now(),
+              current="准备开始", progress=0, steps=[], item="", bytes=0, started_at=_now(),
               plan_sec=0, watched_sec=0, task_started_at=_now(),
               weak_net_on=bool(options["weak_net"]), seek_on=bool(options["seek"]),
               ending_action=options["ending"])
@@ -1209,8 +1217,7 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
     def step(name: str, ok: bool, detail: str = "") -> None:
         steps.append({"name": name, "ok": bool(ok), "detail": str(detail)[:220]})
         _update_job(db, job_id, steps=steps)
-        _set_live(key, current=name, steps=list(steps),
-                  progress=min(98, 8 + len(steps) * 9), item=state["item"])
+        _set_live(key, current=name, steps=list(steps), item=state["item"])
 
     if httpx is None:
         return {"ok": False, "msg": "缺少 httpx 依赖", "steps": steps, "reason": "exception"}
@@ -1504,7 +1511,7 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                           current="%s · 《%s》 %s%s" % (
                               label, state["item"], fmt_pos(pos),
                               " · 已拉流 %.1fMB" % (state["bytes"] / 1048576.0) if state["bytes"] else ""),
-                          steps=list(steps), progress=min(96, 50 + (index + 1) * 45 // max(1, len(plan))),
+                          steps=list(steps), progress=task_progress(watched_total, state.get("task_total_sec")),
                           item=state["item"], bytes=state["bytes"], watched_sec=watched_total)
             step("本次观看结束", hb_ok > 0,
                  "已看 %ss（心跳 %d/%d）%s" % (play_sec, hb_ok, len(plan),

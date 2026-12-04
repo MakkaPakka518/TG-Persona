@@ -8881,9 +8881,9 @@ async function installCfEnv(target){
 // ---------- 观看保号 ----------
 var embyAccounts=[],embyTemplates=[],embyEditingId=null,kaCenterTimer=null,embyAiCache={},embyAiSuggestions={};
 var embySearchAccountId=null,embySearchSeq=0,embySearchBusy=false;
-var kaIntro=null,kaIntroSeq=0,kaOutro=null,kaOutroSeq=0,kaSeenRun=null;
+var kaOutro=null,kaOutroSeq=0,kaSeenRun=null;
 var kaPendingAccount='',kaPendingAt=0;
-var KA_INTRO_MS=10000,KA_OUTRO_MS=5000;
+var KA_OUTRO_MS=5000;
 function embyFmt(ts){return ts?fmt(ts):'—'}
 function embyRel(ts){
   if(!ts)return '未排期';
@@ -9324,9 +9324,7 @@ async function runEmbyAccount(id,probe,btn,target){
       kaPendingAccount=account.name||'当前任务';kaPendingAt=Date.now();
       openKaCenter();
       introItem=targetName||await kaLastItem(id);
-      const go=await kaPlayIntro(account.name||'当前任务',introItem,account);
-      if(!go){if(st)st.done('已取消');return}
-      kaBridge(account.name||'当前任务',introItem);
+      kaBridge(account.name||'当前任务',introItem,account);
     }
     await api('/api/emby/accounts/'+id+'/run',{method:'POST',body:JSON.stringify({mode:probe?'probe':'play',item_id:target&&target.item_id?target.item_id:'',item_name:targetName,media_source_id:target&&target.media_source_id?target.media_source_id:''})});
     if(st)st.done(probe?'已开始':'已开始');
@@ -9352,66 +9350,21 @@ function openKaCenter(){
   if(!kaCenterTimer)kaCenterTimer=setInterval(refreshKaCenter,2000);
 }
 function closeKaCenter(){
-  kaCancelIntro();
   kaCancelOutro();
   kaSeenRun=null;kaPendingAccount='';kaPendingAt=0;
   $('#kaCenter').classList.remove('show');
   if(kaCenterTimer){clearInterval(kaCenterTimer);kaCenterTimer=null}
 }
-function kaCancelIntro(){
-  const cur=kaIntro;
-  kaIntro=null;
-  if(cur){clearTimeout(cur.timer);try{cur.resolve(false)}catch(e){}}
-}
-function kaPlayIntro(account,item,accountData){
-  kaCancelIntro();
-  kaCancelOutro();
-  kaSeenRun=null;
-  return new Promise(resolve=>{
-    const token=++kaIntroSeq,started=performance.now();
-    kaIntro={token,account:account||'当前任务',item:item||'',accountData:accountData||{},started,resolve,timer:null};
-    const tick=()=>{
-      if(!kaIntro||kaIntro.token!==token)return;
-      const t=Math.min(1,(performance.now()-started)/KA_INTRO_MS);
-      kaIntroRender(t);
-      if(t>=1){const done=kaIntro.resolve;kaIntro=null;done(true);return}
-      kaIntro.timer=setTimeout(tick,80);
-    };
-    tick();
-  });
-}
-function kaIntroRender(t){
-  const intro=kaIntro;if(!intro)return;
-  const idx=Math.min(7,Math.floor(t*8));
-  const title=document.getElementById('kaModalTitle');
-  if(title)title.textContent=intro.account||'保活中心';
-  const play=document.getElementById('kaPlay');if(play)play.classList.remove('hidden');
-  const hud=document.getElementById('kaHud');if(hud)hud.classList.add('hidden');
-  const beacon=document.getElementById('kaBeacon');if(beacon)beacon.classList.add('on');
-  const mode=document.getElementById('kaMode');if(mode)mode.textContent='自动任务';
-  const state=document.getElementById('kaState');if(state){state.textContent='预演中';state.classList.add('on')}
-  const pctBox=document.getElementById('kaPct');if(pctBox)pctBox.innerHTML=Math.round(t*100)+'<i>%</i>';
-  const meta=document.getElementById('kaMeta');if(meta)meta.textContent='已观看 00:00 / 本次任务计算中';
-  const bar=document.getElementById('kaBar');if(bar)bar.style.width=(t*100)+'%';
-  const now=document.getElementById('kaNow');
-  if(now)now.textContent=kaNowText({running:true,current:KA_FLOW[idx][1][0],item:intro.item});
-  const flow=document.getElementById('kaFlow');
-  if(flow)flow.innerHTML=kaFlowRender(kaIntroStates(intro.accountData||{},idx));
-}
-function kaIntroStates(a,idx){
-  const wm=a.weak_net_mode||'on',sm=a.seek_mode||'on',ea=a.ending_action||'clean';
-  return KA_FLOW.map((row,index)=>{
-    let state=index<idx?'done':(index===idx?'active':'pending');
-    if((index===6&&wm==='off')||(index===8&&sm==='off'))state='skip';
-    return {label:index===10&&ea!=='random'?kaEndingLabel(ea):row[0],state};
-  });
-}
-function kaBridge(account,item){
+function kaBridge(account,item,accountData){
   const title=document.getElementById('kaModalTitle');if(title)title.textContent=account||'保活中心';
   const state=document.getElementById('kaState');if(state){state.textContent='启动中';state.classList.add('on')}
+  const pctBox=document.getElementById('kaPct');if(pctBox)pctBox.innerHTML='0<i>%</i>';
   const meta=document.getElementById('kaMeta');if(meta)meta.textContent='正在启动任务…';
-  const now=document.getElementById('kaNow');if(now)now.textContent=item?'正在播放：'+item:'正在加载播放';
+  const bar=document.getElementById('kaBar');if(bar)bar.style.width='0%';
+  const now=document.getElementById('kaNow');if(now)now.textContent=item?('正在启动任务：'+item):'正在启动任务…';
   const beacon=document.getElementById('kaBeacon');if(beacon)beacon.classList.add('on');
+  const flow=document.getElementById('kaFlow');
+  if(flow){const states=kaScheduleStates(accountData||{});if(states[0])states[0].state='active';flow.innerHTML=kaFlowRender(states)}
 }
 function kaCancelOutro(){
   if(!kaOutro)return;
@@ -9419,7 +9372,7 @@ function kaCancelOutro(){
   kaOutro=null;
 }
 function kaStartOutro(account,item,endingAction){
-  if(kaIntro||kaOutro)return;
+  if(kaOutro)return;
   const token=++kaOutroSeq,started=performance.now();
   kaOutro={token,account:account||'保活中心',item:item||'',ending_action:endingAction||'clean',started,timer:null};
   const tick=()=>{
@@ -9545,7 +9498,7 @@ function kaLiveMeta(live){
   return `已观看 ${watched} / 本次任务 ${plan}`;
 }
 function kaScheduleSync(a){
-  if(!a||kaIntro||kaOutro)return;
+  if(!a||kaOutro)return;
   const title=document.getElementById('kaModalTitle');if(title)title.textContent=a.name||'保活中心';
   const play=document.getElementById('kaPlay');if(play)play.classList.remove('hidden');
   const hud=document.getElementById('kaHud');if(hud)hud.classList.add('hidden');
@@ -9559,7 +9512,6 @@ function kaScheduleSync(a){
   const flow=document.getElementById('kaFlow');if(flow)flow.innerHTML=kaFlowRender(kaScheduleStates(a));
 }
 function kaPlaySync(live){
-  if(kaIntro)return;
   if(kaOutro){
     if(live&&live.running)kaCancelOutro();
     else{kaOutroRender(Math.min(1,(performance.now()-kaOutro.started)/KA_OUTRO_MS));return}
@@ -9613,7 +9565,7 @@ async function refreshKaCenter(){
   const sched=accounts.filter(a=>a.enabled&&a.next_run_at).sort((x,y)=>x.next_run_at-y.next_run_at);
   kaPlaySync(live);
   kaHudSync(live);
-  if(!live.running&&!kaIntro&&!kaOutro&&!kaPendingAccount&&sched.length)kaScheduleSync(sched[0]);
+  if(!live.running&&!kaOutro&&!kaPendingAccount&&sched.length)kaScheduleSync(sched[0]);
   $('#kaScheduleCount').textContent=sched.length;
   $('#kaSchedule').innerHTML=sched.length?sched.map(a=>`<div class="card auto-card" style="padding:10px">
       <div class="auto-top"><div class="grow"><div class="auto-title">${esc(a.name)}</div>

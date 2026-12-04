@@ -334,6 +334,13 @@ class DurationTests(unittest.TestCase):
         self.assertEqual(q["runs"], 2)
         self.assertEqual(q["pct"], 75)
 
+    def test_task_progress_moves_only_with_watched_time(self):
+        self.assertEqual(ka.task_progress(0, 600), 0)
+        self.assertEqual(ka.task_progress(300, 600), 50)
+        self.assertEqual(ka.task_progress(900, 600), 99)
+        self.assertEqual(ka.task_progress(0, 0), 0)
+        self.assertEqual(ka.task_progress(-10, 600), 0)
+
     def test_cap_is_per_account(self):
         db = make_db()
         big = account_row(db, name="大流量", stream_cap_mb=1024)
