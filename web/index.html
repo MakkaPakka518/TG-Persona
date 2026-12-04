@@ -8218,20 +8218,32 @@ async function runAIUpgrade(){
 async function loadAIPersonaJobs(force=false){
   if(aiPersonaLoaded&&!force)return;
   const sel=$('#aiPersonaJob');if(!sel)return;
+  const c=accountContext();
   sel.innerHTML='<option value="">读取中…</option>';
   try{
-    const d=await api('/api/ai/flock/jobs',{_account:accountContext()});
+    const [d,w]=await Promise.all([
+      api('/api/ai/flock/jobs',{_account:c}),
+      api('/api/watched',{_account:c}).catch(()=>null)
+    ]);
+    if(!isCurrentAccount(c))return;
+    const names=new Map(((w&&w.groups)||[]).map(g=>[String(g.chat_id),String(g.name||'')]));
     const jobs=(d.jobs||[]).filter(j=>Number.isSafeInteger(j.id));
-    sel.innerHTML=jobs.length?jobs.map(j=>`<option value="${j.id}">${esc(j.name||('AI 水群 #'+j.id))} · ${esc(String(j.groups||'').slice(0,40))}</option>`).join(''):'<option value="">还没有 AI 水群任务</option>';
+    sel.innerHTML=jobs.length?jobs.map(j=>{
+      const ids=String(j.groups||'').split(/[,，]/).map(x=>x.trim()).filter(Boolean);
+      const labels=ids.map(id=>names.get(id)||'').filter(Boolean);
+      const groupLabel=labels.length?(labels.slice(0,2).join('、')+(labels.length>2?` 等 ${labels.length} 群`:'')):(ids.length?'未命名群':'未选群');
+      return `<option value="${j.id}" data-group-label="${esc(groupLabel)}">${esc(j.name||('AI 水群 #'+j.id))} · ${esc(groupLabel)}</option>`;
+    }).join(''):'<option value="">还没有 AI 水群任务</option>';
     aiPersonaLoaded=true;
   }catch(e){sel.innerHTML='<option value="">读取失败</option>';toast(e.message,1)}
 }
 async function runAIPersona(){
-  const jobId=Number($('#aiPersonaJob')?.value||0);if(!jobId){toast('先选择一个 AI 水群任务',1);return}
+  const sel=$('#aiPersonaJob'),jobId=Number(sel?.value||0);if(!jobId){toast('先选择一个 AI 水群任务',1);return}
+  const groupLabel=sel?.selectedOptions?.[0]?.dataset.groupLabel||'';
   const btn=$('#aiPersonaBtn');btn.disabled=true;btn.textContent='生成中…';$('#aiPersonaResult').textContent='正在读取群最近消息并生成候选…';
   try{
     const d=await api('/api/ai/persona-preview',{method:'POST',body:JSON.stringify({job_id:jobId,limit:20}),_account:accountContext()});
-    let html=`<div><b>${esc(d.job?.name||'候选回复')}</b> · 读取 ${esc(String(d.context_count||0))} 条群消息 · 未发送</div>`;
+    let html=`<div><b>${esc(d.job?.name||'候选回复')}</b>${groupLabel?' · '+esc(groupLabel):''} · 读取 ${esc(String(d.context_count||0))} 条群消息 · 未发送</div>`;
     html+=(d.candidates||[]).map((c,i)=>`<div class="item" style="margin:8px 0;padding:10px 12px;border:1px solid var(--hair);border-radius:9px"><div class="s"><b>候选 ${i+1}</b> · ${esc(c.tone||'')} · 像主人 ${esc(String(c.owner_score??0))} · AI 味 ${esc(String(c.ai_score??0))} · 重复度 ${esc(String(c.repeat_score??0))} · 风险 ${esc(c.risk||'')}</div><div style="margin-top:5px;white-space:pre-wrap">${esc(c.text||'')}</div>${c.reason?`<div class="s" style="margin-top:4px;color:var(--dim)">${esc(c.reason)}</div>`:''}</div>`).join('');
     html+=`<div class="s" style="margin-top:6px">引用记忆：${(d.used_memory||[]).map(esc).join('、')||'无'}</div>`;
     $('#aiPersonaResult').innerHTML=html;

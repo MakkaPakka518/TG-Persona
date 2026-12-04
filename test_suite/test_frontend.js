@@ -3332,6 +3332,11 @@ async function test(name,fn){
     assert(js.includes("if(!$('#aiBulkDirect')?.checked&&!confirm("),'未勾直接执行时必须先确认');
     assert(js.includes('changes:aiBulkPlan.changes,confirm:true'),'应用请求必须显式 confirm');
     assert(js.includes("if(value==='persona'&&!aiPersonaLoaded)loadAIPersonaJobs()"),'人格标签首次打开要加载任务');
+    const personaJobs=js.slice(js.indexOf('async function loadAIPersonaJobs'),js.indexOf('async function runAIPersona'));
+    assert(personaJobs.includes("api('/api/watched'"),'人格调音台要读取监听群名称');
+    assert(personaJobs.includes('data-group-label='),'任务选项要带群名标签');
+    assert(personaJobs.includes("names.get(id)||''"),'任务选项要优先显示群昵称');
+    assert(!personaJobs.includes(".groups||'').slice(0,40)"),'任务选项不能只截断显示原始群 ID');
   });
   await test('体检每条 finding 都能先征求同意再出修改计划',async()=>{
     assert(js.includes('需要 AI 帮你改吗？'),'finding 上要有征求同意的入口');
