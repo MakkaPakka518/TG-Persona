@@ -19722,7 +19722,7 @@ def _dashboard_type_label(task_type):
               "scheduled_register": "定时抢注",
               "link_register": "链接抢注", "button_register": "按钮开注", "code_register": "兑换码",
               "grabcodes": "抢注监控", "redpacket": "红包", "custom": "自定义",
-              "keepalive": "群聊保号", "emby": "观看保活", "web_signin": "网页签到",
+              "keepalive": "群聊保号", "emby": "观看保号", "web_signin": "网页签到",
               "ai_flock": "AI 水群", "game": "群游戏"}
     return labels.get(str(task_type or ""), str(task_type or "任务"))
 
@@ -19795,12 +19795,46 @@ async def dashboard(days: int = 7):
 
     next_rows = db.execute(
         "SELECT id,name,type,target,next_run_at,last_status FROM automations "
-        "WHERE enabled=1 AND next_run_at>? ORDER BY next_run_at LIMIT 6", (now_ts,)).fetchall()
+        "WHERE enabled=1 AND next_run_at>? ORDER BY next_run_at LIMIT 12", (now_ts,)).fetchall()
     upcoming = [{"id": row["id"], "name": row["name"], "type": row["type"],
                  "type_label": _dashboard_type_label(row["type"]), "target": row["target"],
                  "next_run_at": row["next_run_at"], "last_status": row["last_status"],
                  "running": row["id"] in workers, "queued": row["id"] in queued_set}
                 for row in next_rows]
+    # 观看保号有独立账号表，排期不在 automations 里；把已启用账号的下次观看一并并入总览。
+    emby_live = {}
+    try:
+        for job in emby_keepalive.queue_snapshot(db):
+            emby_live[int(job["account_id"])] = job
+    except (sqlite3.OperationalError, TypeError, ValueError):
+        pass
+    try:
+        emby_rows = db.execute(
+            "SELECT id,name,next_run_at,retry_at,circuit_until,last_run_at,last_result "
+            "FROM emby_accounts WHERE enabled=1 ORDER BY id").fetchall()
+    except sqlite3.OperationalError:
+        emby_rows = []
+    for row in emby_rows:
+        aid = int(row["id"])
+        next_at = max(int(row["next_run_at"] or 0), int(row["retry_at"] or 0),
+                      int(row["circuit_until"] or 0))
+        job = emby_live.get(aid)
+        if not next_at and (not row["last_run_at"] or job):
+            next_at = now_ts
+        if next_at <= 0:
+            continue
+        # 已过期超过一小时的孤立排期不再占用「接下来」；正在排队/执行的仍保留。
+        if next_at <= now_ts - 3600 and not job:
+            continue
+        status = "running" if job and job["status"] == "running" else \
+                 "waiting" if job else (row["last_result"] or "")
+        upcoming.append({"id": aid, "name": row["name"], "type": "emby",
+                         "type_label": _dashboard_type_label("emby"), "target": "",
+                         "next_run_at": next_at, "last_status": status,
+                         "running": bool(job and job["status"] == "running"),
+                         "queued": bool(job and job["status"] == "waiting")})
+    upcoming.sort(key=lambda item: (int(item.get("next_run_at") or 0), str(item.get("name") or "")))
+    upcoming = upcoming[:6]
 
     issue_rows = db.execute(
         "SELECT * FROM automations WHERE enabled=1 AND (last_status IN ('failed','unconfirmed','interrupted') "

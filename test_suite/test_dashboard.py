@@ -106,6 +106,37 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(signin, [item['id'] for item in data['upcoming']])
         self.assertIn(scheduled, [item['id'] for item in data['upcoming']])
 
+    async def test_upcoming_includes_scheduled_emby_keepalive(self):
+        cur = self.b['conn'].execute(
+            "INSERT INTO emby_accounts(name,base_url,username,enabled,interval_days,next_run_at) "
+            "VALUES(?,?,?,1,3,?)",
+            ('Emby 小号', 'https://emby.example', 'demo', self.now_ts + 1800))
+        emby_id = int(cur.lastrowid)
+        self.b['conn'].execute(
+            "INSERT INTO emby_jobs(account_id,kind,status,updated_at) VALUES(?,?,?,?)",
+            (emby_id, 'manual', 'waiting', self.now_ts))
+        self.b['conn'].commit()
+        data = await self.b['dashboard']()
+        item = next(x for x in data['upcoming'] if x['type'] == 'emby')
+        self.assertEqual(item['id'], emby_id)
+        self.assertEqual(item['name'], 'Emby 小号')
+        self.assertEqual(item['type_label'], '观看保号')
+        self.assertEqual(item['next_run_at'], self.now_ts + 1800)
+        self.assertTrue(item['queued'])
+        self.assertFalse(item['running'])
+        cur = self.b['conn'].execute(
+            "INSERT INTO emby_accounts(name,base_url,username,enabled,last_run_at) VALUES(?,?,?,1,?)",
+            ('Emby 手动', 'https://emby2.example', 'demo2', self.now_ts - 120))
+        manual_id = int(cur.lastrowid)
+        self.b['conn'].execute(
+            "INSERT INTO emby_jobs(account_id,kind,status,updated_at) VALUES(?,?,?,?)",
+            (manual_id, 'manual', 'running', self.now_ts))
+        self.b['conn'].commit()
+        data = await self.b['dashboard']()
+        manual = next(x for x in data['upcoming'] if x['type'] == 'emby' and x['id'] == manual_id)
+        self.assertEqual(manual['next_run_at'], self.now_ts)
+        self.assertTrue(manual['running'])
+
     async def test_ack_hides_until_new_attempt_and_marks_pending_failed(self):
         signin = await self.create(name='已阅签到')
         self.update(signin, last_status='failed', retry_count=2, last_attempt=self.now_ts - 600)
