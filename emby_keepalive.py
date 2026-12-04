@@ -37,6 +37,14 @@ PLAN_STEP_SEC = 10            # 播放计划粒度（与心跳间隔独立，测
 STALL_RANGE = (2.0, 5.0)      # 模拟网络卡顿时多等几秒
 SEGMENT_MB = 20               # 每跳拉流分段
 CLEAN_DELAY_SEC = 1.5          # Stopped 落库后再清观看记录
+# 真实 SenPlayer 起播时携带的会话查询参数；只用于 Sessions/Playing，不带到进度/停止。
+SESSION_PLAYING_QUERY = (
+    "StartIndex=0&Limit=30&Fields=BasicSyncInfo,ProviderIds,MediaSources,MediaStreams,"
+    "Chapters,Overview,Genres,People,ParentId,SortName,DateCreated,CanDelete,CanDownload,"
+    "UserData,UserDataLastPlayedDate,ProductionYear,EndDate,CollectionType,"
+    "PrimaryImageAspectRatio,CommunityRating,Container,OfficialRating,ChildCount,Studios,"
+    "AlternateMediaSources&Recursive=true&EnableImageTypes=Primary,Backdrop,Thumb,Logo"
+)
 ZOMBIE_SEC = 300              # running 任务超过该时长无更新 → 判僵尸
 DEVICE_ID_RE = re.compile(r"^[0-9a-zA-Z-]{8,64}$")
 
@@ -2051,7 +2059,9 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
             body = _session_body(state, user_id, profile, state["start_ticks"])
             start_ok = False
             try:
-                r = await _json_call(client, "POST", _with_key(base + "/emby/Sessions/Playing", token),
+                r = await _json_call(client, "POST",
+                                     _with_key(base + "/emby/Sessions/Playing?" + SESSION_PLAYING_QUERY,
+                                               token),
                                      dict(headers, **{"Content-Type": "application/json"}), body)
                 start_ok = r["status"] in (200, 204)
                 step("开始观看", start_ok, "《%s》 · 从 %s 起播" % (

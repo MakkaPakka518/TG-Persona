@@ -1,5 +1,13 @@
 # 更新日志
 
+## 2.9.3 · 2026-12-04
+
+### 修复
+- `Sessions/Playing` 起播请求补齐真实 SenPlayer 携带的 `StartIndex`、`Limit`、`Fields`、`Recursive`、`EnableImageTypes` 查询参数；进度和停止请求保持原样，不额外携带这些字段。
+
+### 测试
+- 观看保号、取流与版本策略 90 项通过。
+
 ## 2.9.2 · 2026-12-04
 
 ### 修复

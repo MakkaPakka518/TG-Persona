@@ -1093,6 +1093,17 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('Token="tok-new"', stream_headers[0]["x-emby-authorization"])
         self.assertIn('Emby UserId="u1"', stream_headers[0]["x-emby-authorization"])
 
+        start_queries = [q for m, p, q in self.fake.requests
+                         if m == "POST" and p == "/emby/Sessions/Playing"]
+        self.assertTrue(start_queries)
+        for part in ("StartIndex=0", "Limit=30", "Fields=BasicSyncInfo", "Recursive=true",
+                     "EnableImageTypes=Primary"):
+            self.assertIn(part, start_queries[0])
+        progress_queries = [q for m, p, q in self.fake.requests
+                            if m == "POST" and p == "/emby/Sessions/Playing/Progress"]
+        self.assertTrue(progress_queries)
+        self.assertNotIn("StartIndex=", progress_queries[0])
+
         playing = [json.loads(body) for path, body in self.fake.bodies
                    if path == "/emby/Sessions/Playing"]
         self.assertTrue(playing)
