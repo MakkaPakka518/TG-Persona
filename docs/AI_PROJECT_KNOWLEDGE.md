@@ -27,7 +27,7 @@
 | 设置 | `tab-settings` | 设置分组入口 |
 | 账号AI与工具 | 设置分组 `账号与行为` / `API 与用量` / `不懂就问我` / `服务器管理` | 账号切换、AI 服务商、AI 助手、VPS 管理 |
 | AI 助手 · 生成/试跑 | `ai_assistant.py` | 六个标签：生成任务、AI 试跑、全局体检、批量改配置、升级管家、人格调音台 |
-| 不懂就问我（旧称「问问 AI」） | `ai_ops.py` | 三种方式：问答、巡检、代维；巡检可读完整任务配置和规则页关键词，并在用户确认后受控修改；入口在设置 →「账号AI与工具」→「不懂就问我」 |
+| 不懂就问我（旧称「问问 AI」） | `ai_ops.py` | 三种方式：问答、巡检、代维；巡检按账号权限读取任务、规则、运行日志和项目文件，并在用户确认后受控修改；入口在设置 →「账号AI与工具」→「不懂就问我」 |
 | 服务器管理 | `server_console.py`、`host_agent.py` | VPS 文件、命令与 root 交互式终端；含「文件」「命令」「终端」页签 |
 | VPS 文件与命令 | `/api/server/files*`、`/api/server/exec` | 文件浏览/上传/下载/编辑，root 非交互命令 |
 | VPS 终端 | `/api/server/pty`、`/v1/pty` | root 交互式 shell，支持方向键、Tab、Ctrl+C、粘贴、重连；锁定或断线会清理进程；手机端提供 Esc、Tab、Ctrl 组合键、nano 保存/退出、倒 T 形方向键、Home/End、PgUp/PgDn 快捷键栏，按键为 3D 键帽样式（Uiverse good-dingo-46，含渐变侧壁、底部高光与按压回弹）；终端窗口、屏幕、状态栏和键帽都跟随面板 `--panel` / `--acc` 主题变量，xterm 前景、光标和选区随浅色/深色及调色板切换，深色主题键帽固定为深色键面配浅色字；WebSocket 同源校验优先信任 `Sec-Fetch-Site`，兼容 Cloudflare/反代改写 Host |
@@ -74,7 +74,7 @@
 - 观看任务可选动作：`emby_accounts.weak_net_mode` / `seek_mode` 取 `on`、`random`、`off`，`ending_action` 取 `clean`、`mark`、`keep`、`random`。`next_weak_net` / `next_seek` / `next_ending_action` 保存排期下一次实际会执行的结果，排期列表和保活中心直接展示这组值；任务结束后由 `_finish` 重掷（连通测试 `probe` 不重掷）。`clean_userdata` 只作为旧客户端兼容字段，新代码以 `ending_action` 为准。保活中心启动阶段也会读取任务关闭项，关闭的「模拟弱网」「拉进度条」从启动开始即显示 ×；运行中再按 `live` 的实际命中和结尾动作刷新。保留 10 秒启动预演走步骤，但预演不推进度条；预演结束后提交任务并接续步骤，进度从真实起播后开始计算。保活中心 `progress` 只按 `watched_sec / plan_sec` 计算，准备阶段保持 0；步骤完成度只通过 `kaFlow` 状态展示，不能用步骤数量推百分比。
 - 观看结尾请求：`clean` 用 `POST /Users/{UserId}/Items/{ItemId}/UserData` 重置播放状态、播放次数和续播进度；`mark` 用 Emby 官方 `POST /Users/{UserId}/PlayedItems/{ItemId}`；`keep` 只停止会话，不写 UserData。所有请求复用 `build_headers(profile)`（登录后传 `token` / `user_id`）的 UA、Client、Device、Version、DeviceId，禁止另拼请求头。
 - 观看取流与身份：`_stream_variants()` 优先真实客户端使用的 `/emby/videos/{ItemId}/original.{ext}`（容器为 `mov,mp4,...` 时收敛为 `mp4`），失败才退回官方 `Static=true` 的 `/emby/Videos/{ItemId}/stream.{ext}`；不再先发 `Static=false` 触发 ffmpeg 500。`_pull()` 使用开放式 `Range: bytes=N-`，URL 带 `DeviceId`、`MediaSourceId`、`PlaySessionId`、`api_key`、`X-Emby-Token`；登录后 `build_headers(profile, token, user_id)` 补 `X-Emby-Token` 和 `X-Emby-Authorization` 的 `Token` / `Emby UserId`，不再发送 `x-emby-client` 等自定义头；原文件直连的 `PlayMethod` 为 `DirectPlay`。SenPlayer 6.4.1 与 Rex-Standard 1.2 是内置模板版本，模板 `device_id` 留空；新账号套用模板时由 `new_device_id()` 随机生成，编辑已有账号时保留原 DeviceId，禁止写入真实设备号。缓存 `access_token` 也先进入请求头，并用 `/Users/{UserId}` 校验（不再调用会 500 的 `/Users/Me`）。`Sessions/Playing` 起播查询参数与真实 SenPlayer 对齐（`StartIndex` / `Limit` / `Fields` / `Recursive` / `EnableImageTypes`），进度和停止请求不重复携带。
-- AI：`ai_assistant.py` 只做两件事：生成任务草稿、根据脱敏日志做排障建议；不直接写库、不发 Telegram、不上传图片。`ai_ops.py` 提供「不懂就问我」（旧称「问问 AI」）的问答/巡检/代维三种工作方式：问答只读快照，巡检可执行只读命令、读取完整任务配置和规则页关键词，并在用户明确确认后受控修改配置，代维代理本机 opencode；除巡检的两阶段确认修改外，不会自动改任务或凭据。
+- AI：`ai_assistant.py` 只做两件事：生成任务草稿、根据脱敏日志做排障建议；不直接写库、不发 Telegram、不上传图片。`ai_ops.py` 提供「不懂就问我」（旧称「问问 AI」）的问答/巡检/代维三种工作方式：问答只读快照，巡检按账号权限执行只读命令、读取任务/规则/运行日志/项目文件，并在用户明确确认后受控修改配置或项目文件，代维代理本机 opencode；除巡检的两阶段确认修改外，不会自动改任务、文件或凭据。
 
 ## 3. 全局执行模型
 
@@ -402,6 +402,7 @@ AI 风格学习的记忆蒸馏默认 1600 Token，截断时用 3 倍预算重试
 
 - **问答**：只读取运行快照，不装依赖、不执行命令。服务端自动收集 `/proc` 内存、Swap、磁盘、Docker 挂载、supervisor 状态、更新状态、每个账号的 `tg.session` 元数据、最近任务和脱敏日志，交给当前 AI API 分析。低配 VPS 默认用这个。
 - **巡检**：按需安装 `psutil`（很小），AI 通过受限工具循环执行只读诊断命令，最多 6 步。shell 仍只允许 `free/df/du/ls/cat/head/tail/grep/journalctl/systemctl status/docker ps/docker logs/docker inspect/ss/ps/vmstat/swapon/sysctl` 等，禁止重启、删除、写文件、安装包。巡检另有一条结构化任务通道：`tasks` 按关键词列**自动化任务**摘要，`task_get` 读取完整任务字段（含关键词、命令、回复文本、步骤、触发条件等）；`rules` 读取**「规则」页关键词回复**（`id/keywords/regex/action/value/reaction/groups/enabled`），运行快照里的 `keyword_rules` 也会直接带出同一份数据，两者不能混用。`task_update` 只生成待确认预案，用户明确回复「确认」后 `task_apply` 才写库，且统一走修改前完整快照。每一步工具和结果都会在聊天里展开成证据。
+- **巡检权限**：配置里的「权限与项目文件」按账号保存到 `ai_ops_permissions`。共 8 项：读取任务、修改任务、读取规则页、读取运行日志、读取项目文件、修改项目文件、只读诊断命令、只读查数据库。「开放全部权限」会一次打开全部读取项；但写操作仍受访问模式约束：`read` 只读，`ask` 询问改动。默认只读任务/规则/日志/项目文件和 shell，项目文件修改与数据库查询默认关闭。`files` 只允许 `base_dir` 内的相对路径，隔离 `data`、`.git`、`venv`、`node_modules`、`relay`、备份目录、session/db/密钥/压缩包；大文件默认返回前 500 行，用 `offset` 翻页；日志走 `logs`，数据库走只读 `db`，不允许 AI 用 shell 的 grep/重定向/sqlite3 绕过。项目文件写入必须先 `file_write` 生成 pending 和 diff，用户明确确认后才 `file_apply`，写入前把旧文件备份到 `data/ops-file-backups/`，再原子替换。自然语言回答会在服务端清洗掉 `{"tool":"answer"}` 包装、字面量 `\n`、`**`、`#` 和代码围栏，前端不再显示原始 JSON。
 - **代维**：连接用户 VPS 上已有的 opencode HTTP 服务（默认 `http://127.0.0.1:4096`，Basic Auth），由 opencode 自己读文件、跑命令、排查。面板只做代理，不在本地安装 opencode；地址、用户名、密码、模型和 agent 在「配置」里保存，密码只写不读。代维暂不接收图片。
 
 同一 `chat_id` 内保留最近 40 条消息，问答、巡检、代维都会把此前的 user/assistant 消息注入提示词，追问不会丢失上文。输入框可发送最多 4 张 PNG/JPG/WebP 截图，单张不超过 6MB；图片存入 `data/ops-images/`，只保留 24 小时，后台每小时清理过期文件，读取对话时也会过滤过期图片。空窗口的快捷示例保持不变，输入框占位文案是「发送消息，寻求AI帮助」。聊天请求在服务端以 `ai_ops_jobs` 后台任务执行：`POST /api/ai/ops/chat/jobs` 立即返回 `job_id`，前端轮询 `GET /api/ai/ops/jobs/{job_id}`；离开浏览器、切后台或锁屏不会中断服务端任务，重新打开面板会从最后一次对话的 `job` 字段恢复轮询；如果任务已经失败，会直接显示失败原因。面板进程重启时，遗留的 `running` 任务会标记为 `error`（「面板重启，后台任务已中断，请重新发送」），不会无限等待。
@@ -411,7 +412,7 @@ AI 风格学习的记忆蒸馏默认 1600 Token，截断时用 3 倍预算重试
 「规则」页普通关键词（`rules.regex=0`）现在按 ASCII 词边界匹配，并跳过链接、域名、`@用户名` 片段：`epx` 不会再命中 `xxx.com/hd...epx...`、`https://x.com/epx`、`epx_bot` 或 `snowman`；中文关键词仍按短语匹配。正则规则（`regex=1`）保持用户表达式原样，要屏蔽链接需在正则里自行加边界。现有 `snow,epx,eplayerx,雪佬` 可用：
 `(?i)(?<![A-Za-z0-9_@./?&=#%+\-])(?:snow|epx|eplayerx|雪佬)(?![A-Za-z0-9_@./?&=#%+\-])`。
 
-设置 →「账号AI与工具」→「不懂就问我」的配置入口使用原生顶层 `dialog`，背景页面锁定且不可滚动；「配置」里 opencode 连接设置默认折叠，点标题才展开。未安装巡检依赖时点「巡检」会提示先安装 psutil；代维未通过连接测试时点「代维」会提示先测试连接，并自动展开 opencode 配置。`GET /api/ai/ops` 的 `pro.ready` 只反映最近一次成功测试，保存代维配置会重置为 false，需重新测试。
+设置 →「账号AI与工具」→「不懂就问我」的配置入口使用原生顶层 `dialog`，背景页面锁定且不可滚动；「配置」里权限设置和 opencode 连接设置都默认折叠，点标题才展开。权限区提供「开放全部权限」总开关、只读/询问改动单选和 8 个逐项开关，保存后立即影响当前账号的巡检工具；写操作始终需要用户在对话里明确确认。未安装巡检依赖时点「巡检」会提示先安装 psutil；代维未通过连接测试时点「代维」会提示先测试连接，并自动展开 opencode 配置。`GET /api/ai/ops` 的 `pro.ready` 只反映最近一次成功测试，保存代维配置会重置为 false，需重新测试。
 
 设置首页会主动刷新入口摘要，不再要求先进入详情再退出：共享图标库摘要显示当前启用图标库的备注（多个用「、」连接，默认 `TFEL`），只请求 `/api/icon-libraries` 配置而不加载图标；「不懂就问我」通过摘要接口读取当前工作方式；服务器管理读取宿主 Agent 状态并显示「未安装 / 需升级 / 异常 / 已锁定 / 已解锁」。打开任务图标选择器时才自动加载已启用图标库的图标，普通浏览设置页不预加载图标。
 
@@ -421,17 +422,17 @@ AI 风格学习的记忆蒸馏默认 1600 Token，截断时用 3 倍预算重试
 
 接口：
 
-- `GET /api/ai/ops`：工作方式、巡检依赖状态、代维配置（密码只回 `password_present`，`pro.ready` 为最近一次连接测试结果）、最近对话。
-- `GET /api/ai/ops/summary`：只返回当前 `mode`（`base/plus/pro`）和巡检/代维就绪标记，供设置首页摘要使用，不加载对话和示例。
+- `GET /api/ai/ops`：工作方式、巡检依赖状态、代维配置（密码只回 `password_present`，`pro.ready` 为最近一次连接测试结果）、当前账号权限和最近对话。
+- `GET /api/ai/ops/summary`：只返回当前 `mode`（`base/plus/pro`）、巡检/代维就绪标记和当前账号的 `access_mode/full_access`，供设置首页摘要使用，不加载对话和示例。
 - `POST /api/ai/ops/chat/jobs`：`{chat_id?, message, mode, images?}`，`images` 是最多 4 个已上传图片 id；立即返回 `job_id`、`chat_id`，后台执行同一套问答/巡检/代维流程。
 - `GET /api/ai/ops/jobs/{job_id}`：返回 `job.status`（`running/done/error`）、`answer`、`error` 和 `steps`；任务不属于当前账号时 404。
 - `POST /api/ai/ops/chat`：同步兼容接口，参数同上，返回 `answer`、`chat_id`、`steps` 和本次快照摘要；前端正常路径已改用后台任务。
 - `POST /api/ai/ops/images`：`{data: dataURL, chat_id?}` 保存一张截图，返回 `id/url/expires_in`；只接受 PNG/JPG/WebP，单张不超过 6MB。
 - `GET /api/ai/ops/images/{id}`：当前账号读回未过期截图；不属于当前账号或已过期返回 404。
-- `POST /api/ai/ops/config`：保存默认工作方式和代维配置；空密码表示沿用。
+- `POST /api/ai/ops/config`：保存默认工作方式、代维配置和 `permissions`（`access_mode/full_access/toggles`）；空密码表示沿用。
 - `POST /api/ai/ops/deps/install`：后台安装巡检依赖，状态写入 `data/ops-deps.json`。
 - `POST /api/ai/ops/pro/test`：测试 opencode 连接（不创建会话）。
-- 对话落库在根 `config.db` 的 `ai_ops_chats`，按账号隔离，默认保留最近 40 条消息；后台任务落库在同库的 `ai_ops_jobs`，按账号校验归属；图片元数据在同库 `ai_ops_images`，待确认修改在同库 `ai_ops_pending`；不写入任务日志。
+- 对话落库在根 `config.db` 的 `ai_ops_chats`，按账号隔离，默认保留最近 40 条消息；后台任务落库在同库的 `ai_ops_jobs`，按账号校验归属；图片元数据在同库 `ai_ops_images`，待确认修改在同库 `ai_ops_pending`；权限在 `ai_ops_permissions`，文件待确认在 `ai_ops_file_pending`；不写入任务日志。
 - `GET /api/diagnostics/tail?lines=200`：最近运行日志 + 结构化事件 + session 元数据。
 - `GET /api/diagnostics/export`：下载诊断 zip，包含 `system.json`、`docker.json`、`runtime.log`、`diagnostic.jsonl`、`sessions.json`、`update-state.json`、`docker-repair.json`；不包含 session 文件本体、数据库、API Key、面板密码或手机号。
 

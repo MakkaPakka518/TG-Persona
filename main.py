@@ -21393,19 +21393,22 @@ def _ops_task_tool(action, payload):
         if action == "list":
             query = str(payload.get("query") or "").strip()
             like = "%" + query.replace("%", "\\%").replace("_", "\\_") + "%"
+            flock_query = query.lower()
             rows = db.execute(
-                "SELECT id,name,type,enabled,target,groups,keywords,last_at,last_status "
+                "SELECT id,name,type,enabled,target,groups,keywords,last_at,last_status,"
+                "ai_flock_enabled,ai_flock_minutes "
                 "FROM automations WHERE ?='' OR name LIKE ? ESCAPE '\\' OR target LIKE ? ESCAPE '\\' "
                 "OR keywords LIKE ? ESCAPE '\\' OR CAST(id AS TEXT)=? "
+                "OR (COALESCE(ai_flock_enabled,0)=1 AND (? LIKE '%水群%' OR ? LIKE '%flock%')) "
                 "ORDER BY id DESC LIMIT 80",
-                (query, like, like, like, query)).fetchall()
+                (query, like, like, like, query, flock_query, flock_query)).fetchall()
             items = []
             for row in rows:
                 item = dict(row)
                 item["type_label"] = _dashboard_type_label(item.get("type"))
                 items.append(item)
             return {"ok": True, "count": len(items), "items": items,
-                    "hint": "需要完整字段时用 task_get，不要凭摘要猜。"}
+                    "hint": "需要完整字段时用 task_get，不要凭摘要猜。ai_flock_enabled=1 表示该任务挂了 AI 水群。"}
         if action == "get":
             aid = int(payload.get("id") or 0)
             row = db.execute("SELECT * FROM automations WHERE id=?", (aid,)).fetchone()
@@ -21462,12 +21465,29 @@ def _ops_task_tool(action, payload):
     except Exception as error:
         return {"ok": False, "error": str(error)[:800]}
 
+def _ops_readonly_query(sql):
+    """给巡检 AI 的只读数据库查询；用文件 URI 的 ro 模式，双保险。"""
+    db = get_account_db()
+    row = db.execute("PRAGMA database_list").fetchone()
+    path = str(row[2] if row else "")
+    if not path or path == ":memory:":
+        raise ValueError("当前账号数据库不是文件库，不能用只读查询")
+    conn = sqlite3.connect("file:%s?mode=ro" % quote(path, safe="/"), uri=True, timeout=5)
+    try:
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA query_only=ON")
+        rows = conn.execute(str(sql)).fetchmany(ai_ops.MAX_DB_ROWS)
+        return [dict(item) for item in rows]
+    finally:
+        conn.close()
+
+
 ops_service = ai_ops.OpsService(
     BASE, DATA, conn, _ops_call_ai, BASE / "docs" / "AI_PROJECT_KNOWLEDGE.md",
     lambda: [r for r in account_registry.accounts.values() if not r.closing],
     lambda: [dict(row) for row in get_account_db().execute(
         "SELECT a.id,a.name,a.type,a.enabled,a.last_at,a.target,a.groups,a.keywords,"
-        "a.win_start,a.win_end,a.poll_interval,"
+        "a.win_start,a.win_end,a.poll_interval,a.ai_flock_enabled,a.ai_flock_minutes,"
         "(SELECT ok FROM hits h WHERE h.rule_id=-a.id ORDER BY h.id DESC LIMIT 1) AS last_ok,"
         "(SELECT content FROM hits h WHERE h.rule_id=-a.id ORDER BY h.id DESC LIMIT 1) AS last_result "
         "FROM automations a ORDER BY a.id DESC LIMIT 60").fetchall()],
@@ -21476,6 +21496,7 @@ ops_service = ai_ops.OpsService(
     rules_provider=lambda: [dict(row) for row in get_account_db().execute(
         "SELECT id,keywords,regex,action,value,reaction,groups,enabled,created_at "
         "FROM rules ORDER BY id DESC LIMIT 200").fetchall()],
+    db_query=_ops_readonly_query,
 )
 
 
@@ -21494,12 +21515,13 @@ class OpsImageIn(BaseModel):
 class OpsConfigIn(BaseModel):
     mode: str = Field(default="", max_length=16)
     pro: dict = Field(default_factory=dict)
+    permissions: dict = Field(default_factory=dict)
 
 
 @app.get("/api/ai/ops")
 async def get_ops_ai():
     account_id = get_current_account_id()
-    return {"ok": True, "config": ops_service.config(),
+    return {"ok": True, "config": ops_service.config(account_id),
             "chats": ops_service.list_chats(account_id, 20),
             "examples": ai_ops.build_prompt_examples()}
 
@@ -21507,17 +21529,21 @@ async def get_ops_ai():
 @app.get("/api/ai/ops/summary")
 async def get_ops_ai_summary():
     """设置入口只需要当前工作方式，不加载对话和提示词示例。"""
-    cfg = ops_service.config()
+    account_id = get_current_account_id()
+    cfg = ops_service.config(account_id)
     return {"ok": True, "mode": str(cfg.get("mode") or "base"),
             "plus_ready": bool((cfg.get("plus") or {}).get("ready")),
-            "pro_ready": bool((cfg.get("pro") or {}).get("ready"))}
+            "pro_ready": bool((cfg.get("pro") or {}).get("ready")),
+            "access_mode": (cfg.get("permissions") or {}).get("access_mode"),
+            "full_access": bool((cfg.get("permissions") or {}).get("full_access"))}
 
 
 @app.post("/api/ai/ops/config")
 async def save_ops_ai_config(body: OpsConfigIn):
     try:
-        cfg = ops_service.save_config(body.model_dump())
-        diagnostics.event("ops_ai_config", mode=cfg.get("mode"), pro=cfg.get("pro", {}).get("url"))
+        cfg = ops_service.save_config(body.model_dump(), get_current_account_id())
+        diagnostics.event("ops_ai_config", mode=cfg.get("mode"), pro=cfg.get("pro", {}).get("url"),
+                          permissions=cfg.get("permissions", {}).get("effective"))
         return {"ok": True, "config": cfg}
     except ValueError as error:
         raise HTTPException(422, str(error)) from None

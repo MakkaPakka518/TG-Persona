@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import difflib
 import importlib.util
 import json
 import os
@@ -49,6 +50,33 @@ MAX_OUTPUT = 20000
 MAX_IMAGES = 4
 MAX_IMAGE_BYTES = 6 * 1024 * 1024
 IMAGE_TTL = 24 * 3600
+MAX_FILE_BYTES = 200 * 1024
+MAX_READ_BYTES = 4 * 1024 * 1024
+MAX_FILE_LIST = 400
+MAX_DB_ROWS = 200
+
+PERMISSION_CATALOG = (
+    {"id": "tasks_read", "label": "读取任务", "desc": "查看全部任务名称和完整配置", "default": True, "kind": "read"},
+    {"id": "tasks_write", "label": "修改任务", "desc": "生成修改预案；确认后写入并保留快照", "default": True, "kind": "write"},
+    {"id": "rules_read", "label": "读取规则页", "desc": "查看关键词规则及其动作", "default": True, "kind": "read"},
+    {"id": "logs_read", "label": "读取运行日志", "desc": "按关键词搜索 runtime.log / diagnostic.jsonl", "default": True, "kind": "read"},
+    {"id": "project_read", "label": "读取项目文件", "desc": "读取项目代码、文档和配置", "default": True, "kind": "read"},
+    {"id": "project_write", "label": "修改项目文件", "desc": "每次改动先生成 diff，确认后写入并备份", "default": False, "kind": "write"},
+    {"id": "shell_read", "label": "只读诊断命令", "desc": "free / df / tail / journalctl / docker logs 等", "default": True, "kind": "read"},
+    {"id": "db_read", "label": "只读查数据库", "desc": "只允许 SELECT 和有限的 PRAGMA，不写库", "default": False, "kind": "read"},
+)
+PERMISSION_IDS = tuple(item["id"] for item in PERMISSION_CATALOG)
+ACCESS_MODES = ("read", "ask")
+_DEFAULT_PERMISSIONS = {item["id"]: bool(item["default"]) for item in PERMISSION_CATALOG}
+_BLOCKED_PARTS = {
+    ".git", ".deploy-backup", ".deploy_backup", "venv", ".venv", "node_modules",
+    "__pycache__", "data", "relay", "ops-images", "ops-file-backups",
+}
+_BLOCKED_SUFFIXES = {
+    ".session", ".db", ".sqlite", ".sqlite3", ".pem", ".key", ".p12", ".pfx",
+    ".zip", ".tar", ".gz", ".tgz", ".7z", ".rar", ".pyc", ".so", ".bin",
+}
+_BLOCKED_NAMES = {".env", ".env.local", "auth.json", "credentials.json", "id_rsa", "id_ed25519"}
 
 _BLOCKED = re.compile(
     r"(?i)(^|[;&|`\n])\s*(rm|rmdir|mv|cp|dd|mkfs|mkswap|swapon|swapoff|mount|umount|"
@@ -122,6 +150,13 @@ def _bytes(value) -> int:
         return 0
 
 
+def _int(value, default=0) -> int:
+    try:
+        return int(value or default)
+    except (TypeError, ValueError):
+        return default
+
+
 def _gb(value) -> float:
     return round(_bytes(value) / (1024 ** 3), 1)
 
@@ -165,14 +200,65 @@ def _is_confirmation(text):
     return bool(re.search(r"(确认|确定|同意|可以|好的?|行|应用|执行|保存|改吧|就这么|按这个)", value))
 
 
+def _extract_answer_text(value):
+    """从 {"tool":"answer","text":"..."} 里取出文本，兼容字面量 \\n 的坏 JSON。"""
+    match = re.search(r'"text"\s*:\s*"', value)
+    if not match:
+        return value
+    tail = value[match.end():]
+    out = []
+    escape = False
+    for char in tail:
+        if escape:
+            out.append(char)
+            escape = False
+            continue
+        if char == "\\":
+            out.append(char)
+            escape = True
+            continue
+        if char == '"':
+            break
+        out.append(char)
+    raw = "".join(out)
+    try:
+        return json.loads('"' + raw + '"')
+    except Exception:
+        return raw.replace("\\n", "\n").replace("\\r", "\r").replace("\\t", "\t").replace('\\"', '"')
+
+
+def _clean_answer(text) -> str:
+    """把模型回答清洗成人话：去掉 JSON 包装、字面量转义和 Markdown 标记。"""
+    value = str(text if text is not None else "").strip()
+    if not value:
+        return ""
+    fence = re.fullmatch(r"```(?:json|markdown|md|text)?\s*(.*?)\s*```", value, re.S | re.I)
+    if fence:
+        value = fence.group(1).strip()
+    if value.startswith("{") and '"tool"' in value and '"answer"' in value:
+        value = _extract_answer_text(value).strip()
+    if "\\n" in value and "\n" not in value:
+        value = value.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\t", "\t")
+    value = value.replace("\r\n", "\n").replace("\r", "\n")
+    value = re.sub(r"\*\*(.+?)\*\*", r"\1", value, flags=re.S)
+    value = value.replace("**", "").replace("```", "")
+    value = re.sub(r"(?m)^\s{0,3}#{1,6}\s*", "", value)
+    value = re.sub(r"(?<!\S)#{1,6}\s+", "", value)
+    value = re.sub(r"\[([^\]]+)\]\((https?://[^)]+)\)", r"\1（\2）", value)
+    value = re.sub(r"`([^`\n]{1,120})`", r"\1", value)
+    value = re.sub(r"\n{3,}", "\n\n", value)
+    return value.strip()
+
+
 class OpsService:
     def __init__(self, base_dir, data_dir, db, call_ai: Callable,
                  knowledge_path: Path, accounts_provider: Callable,
                  tasks_provider: Callable, root_get: Callable, root_set: Callable,
                  task_tools: Optional[Callable] = None,
-                 rules_provider: Optional[Callable] = None):
-        self.base = Path(base_dir)
-        self.data = Path(data_dir)
+                 rules_provider: Optional[Callable] = None,
+                 db_query: Optional[Callable] = None):
+        self.base = Path(base_dir).resolve()
+        self.data = Path(data_dir).resolve()
         self.db = db
         self.call_ai = call_ai
         self.knowledge_path = Path(knowledge_path)
@@ -182,6 +268,7 @@ class OpsService:
         self.root_set = root_set
         self.task_tools = task_tools
         self.rules_provider = rules_provider
+        self.db_query = db_query
         self._bg_tasks = set()
         self._image_gc_at = 0.0
         self._ensure_schema()
@@ -217,6 +304,17 @@ class OpsService:
                 account_id TEXT NOT NULL DEFAULT '', task_id INTEGER NOT NULL DEFAULT 0,
                 fields_json TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS ai_ops_permissions (
+                account_id TEXT PRIMARY KEY, data TEXT NOT NULL DEFAULT '{}',
+                updated_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS ai_ops_file_pending (
+                token TEXT PRIMARY KEY, chat_id TEXT NOT NULL DEFAULT '',
+                account_id TEXT NOT NULL DEFAULT '', path TEXT NOT NULL DEFAULT '',
+                content TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS ai_ops_file_pending_chat
+                ON ai_ops_file_pending(chat_id, created_at);
             """)
         # 进程启动时不可能还有真正在跑的任务；把上次进程留下的 running 标成中断，
         # 避免前端重新打开后无限等待。
@@ -228,6 +326,77 @@ class OpsService:
             self._cleanup_images(force=True)
         except Exception:
             pass
+
+    # ---------- permissions ----------
+    def permissions(self, account_id="") -> dict:
+        """返回账号的权限开关、访问模式和最终生效值。"""
+        account_id = str(account_id or "")
+        row = self.db.execute(
+            "SELECT data FROM ai_ops_permissions WHERE account_id=?", (account_id,)).fetchone()
+        stored = {}
+        if row:
+            try:
+                stored = json.loads(row["data"] or "{}")
+            except (TypeError, ValueError):
+                stored = {}
+        toggles = dict(_DEFAULT_PERMISSIONS)
+        saved_toggles = stored.get("toggles") if isinstance(stored.get("toggles"), dict) else {}
+        for key in PERMISSION_IDS:
+            if key in saved_toggles:
+                toggles[key] = bool(saved_toggles[key])
+        access_mode = str(stored.get("access_mode") or "ask").lower()
+        if access_mode not in ACCESS_MODES:
+            access_mode = "ask"
+        full_access = bool(stored.get("full_access"))
+        effective = {key: (True if full_access else toggles[key]) for key in PERMISSION_IDS}
+        if access_mode == "read":
+            effective["tasks_write"] = False
+            effective["project_write"] = False
+        return {
+            "access_mode": access_mode,
+            "full_access": full_access,
+            "toggles": toggles,
+            "effective": effective,
+            "catalog": [dict(item) for item in PERMISSION_CATALOG],
+            "project_root": str(self.base),
+        }
+
+    def save_permissions(self, account_id, payload) -> dict:
+        """保存权限开关；只接受目录里已知的字段。"""
+        account_id = str(account_id or "")
+        payload = payload if isinstance(payload, dict) else {}
+        current = self.permissions(account_id)
+        toggles = dict(current["toggles"])
+        incoming = payload.get("toggles") if isinstance(payload.get("toggles"), dict) else {}
+        for key in PERMISSION_IDS:
+            if key in incoming:
+                toggles[key] = bool(incoming[key])
+        access_mode = str(payload.get("access_mode") or current["access_mode"]).lower()
+        if access_mode not in ACCESS_MODES:
+            access_mode = "ask"
+        full_access = bool(payload["full_access"]) if "full_access" in payload else current["full_access"]
+        data = json.dumps({
+            "toggles": toggles,
+            "access_mode": access_mode,
+            "full_access": full_access,
+        }, ensure_ascii=False)
+        self.db.execute(
+            "INSERT INTO ai_ops_permissions(account_id, data, updated_at) VALUES(?,?,?) "
+            "ON CONFLICT(account_id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at",
+            (account_id, data, int(time.time())))
+        self.db.commit()
+        return self.permissions(account_id)
+
+    @staticmethod
+    def _permission_label(key):
+        for item in PERMISSION_CATALOG:
+            if item["id"] == key:
+                return item["label"]
+        return key
+
+    def _denied(self, key):
+        return {"ok": False, "permission": key,
+                "error": "未开启「%s」权限，请在 问问AI → 配置 → 权限 里打开" % self._permission_label(key)}
 
     def _image_dir(self):
         path = self.data / "ops-images"
@@ -467,7 +636,7 @@ class OpsService:
         self.db.commit()
 
     # ---------- config ----------
-    def config(self):
+    def config(self, account_id=""):
         pro_pw = str(self.root_get("ops_pro_password", "") or "")
         plus = all(importlib.util.find_spec(x) is not None for x in PLUS_DEPS)
         return {
@@ -484,10 +653,11 @@ class OpsService:
                 "agent": str(self.root_get("ops_pro_agent", "") or ""),
                 "directory": str(self.root_get("ops_pro_directory", "/") or "/"),
             },
+            "permissions": self.permissions(account_id),
             "knowledge_chars": len(self._knowledge()),
         }
 
-    def save_config(self, body):
+    def save_config(self, body, account_id=""):
         mode = str(body.get("mode") or "").strip().lower()
         if mode and mode not in MODES:
             raise ValueError("工作方式只能是问答 / 巡检 / 代维")
@@ -514,7 +684,9 @@ class OpsService:
                 if field in pro:
                     self.root_set(key, str(pro.get(field) or "").strip()[:limit])
             self.root_set("ops_pro_ok", "0")
-        return self.config()
+        if "permissions" in body and isinstance(body.get("permissions"), dict):
+            self.save_permissions(account_id, body["permissions"])
+        return self.config(account_id)
 
     def _json_state(self, path: Path):
         try:
@@ -595,6 +767,28 @@ class OpsService:
                     item["token"], item["task_id"],
                     json.dumps(item.get("fields") or {}, ensure_ascii=False)[:4000], item["token"])
 
+    def _file_pending(self, chat_id, account_id):
+        row = self.db.execute(
+            "SELECT * FROM ai_ops_file_pending WHERE chat_id=? AND account_id=? "
+            "ORDER BY created_at DESC LIMIT 1", (chat_id, account_id)).fetchone()
+        if row is None:
+            return None
+        if int(row["created_at"] or 0) < int(time.time()) - 3600:
+            self.db.execute("DELETE FROM ai_ops_file_pending WHERE token=?", (row["token"],))
+            self.db.commit()
+            return None
+        return dict(row)
+
+    def _file_pending_text(self, chat_id, account_id):
+        item = self._file_pending(chat_id, account_id)
+        if not item:
+            return ""
+        return ("\n\n[待确认的项目文件修改]\n"
+                "token=%s path=%s\n"
+                "只有用户在这条消息里明确确认后，才可调用 "
+                "{\"tool\":\"file_apply\",\"token\":\"%s\"}；否则继续说明 diff 或调用 file_cancel。") % (
+                    item["token"], item["path"], item["token"])
+
     def _tasks(self):
         try:
             rows = self.tasks_provider() or []
@@ -610,7 +804,8 @@ class OpsService:
             items.append(item)
         return {"count": len(items), "items": items[:40],
                 "full_config_tool": "task_get",
-                "note": "这里只是自动化任务摘要；字段、关键词、步骤和回复文本不完整时，用 task_get 读取完整配置。"}
+                "note": "这里只是自动化任务摘要；ai_flock_enabled=1 表示该任务挂了 AI 水群。"
+                        "字段、关键词、步骤和回复文本不完整时，用 task_get 读取完整配置。"}
 
     def _rules(self, query="", compact=False):
         """读取「规则」页关键词回复，和 automations 任务不是同一张表。"""
@@ -653,7 +848,253 @@ class OpsService:
             })
         return out
 
-    def collect(self, include_logs=True):
+    # ---------- project files / logs / db ----------
+    def _project_path(self, relative):
+        raw = str(relative or "").strip().replace("\\", "/")
+        if raw.startswith("/") or raw.startswith("~"):
+            raise ValueError("只能使用项目内的相对路径")
+        target = (self.base / raw).resolve()
+        try:
+            rel = target.relative_to(self.base)
+        except ValueError as error:
+            raise ValueError("路径越出了项目目录") from error
+        parts = rel.parts
+        if any(part in _BLOCKED_PARTS for part in parts):
+            raise ValueError("这个目录不允许 AI 读取或修改（数据、密钥、虚拟环境和备份目录已隔离）")
+        if target.name in _BLOCKED_NAMES or target.suffix.lower() in _BLOCKED_SUFFIXES:
+            raise ValueError("这个文件类型不允许 AI 读取或修改（数据库、会话、密钥或压缩包）")
+        return target, (str(rel) if parts else ".")
+
+    @staticmethod
+    def _text_file(path: Path, max_bytes=None) -> str:
+        limit = int(max_bytes or MAX_FILE_BYTES)
+        if path.stat().st_size > limit:
+            raise ValueError("文件超过 %d KB，请用 search 或分页读取" % (limit // 1024))
+        blob = path.read_bytes()
+        if b"\x00" in blob[:4096]:
+            raise ValueError("这是二进制文件，不能按文本读取")
+        return blob.decode("utf-8", errors="replace")
+
+    def _walk_project(self):
+        files = []
+        for root, dirs, names in os.walk(self.base):
+            dirs[:] = sorted(d for d in dirs if d not in _BLOCKED_PARTS)
+            for name in sorted(names):
+                path = Path(root) / name
+                if name in _BLOCKED_NAMES or path.suffix.lower() in _BLOCKED_SUFFIXES:
+                    continue
+                try:
+                    if path.is_symlink():
+                        path.resolve().relative_to(self.base)
+                    rel = str(path.relative_to(self.base))
+                except (OSError, ValueError):
+                    continue
+                files.append((rel, path))
+                if len(files) >= MAX_FILE_LIST:
+                    return files
+        return files
+
+    def _files(self, action="list", path="", query="", limit=80, offset=0):
+        action = str(action or "list").lower()
+        limit = max(1, min(_int(limit, 80), 200))
+        if action == "list":
+            try:
+                target, rel = self._project_path(path or ".")
+            except ValueError as error:
+                return {"ok": False, "error": str(error)}
+            if target.is_file():
+                return {"ok": True, "path": rel, "items": [rel]}
+            if not target.is_dir():
+                return {"ok": False, "error": "目录不存在：" + rel}
+            items = []
+            for child in sorted(target.iterdir(), key=lambda p: (p.is_file(), p.name)):
+                if child.name in _BLOCKED_PARTS or child.name in _BLOCKED_NAMES:
+                    continue
+                if child.is_file() and child.suffix.lower() in _BLOCKED_SUFFIXES:
+                    continue
+                items.append(("." if rel == "." else rel) + "/" + child.name
+                             if rel != "." else child.name)
+            return {"ok": True, "path": rel, "items": items[:limit], "count": len(items)}
+        if action == "read":
+            try:
+                target, rel = self._project_path(path)
+            except ValueError as error:
+                return {"ok": False, "error": str(error)}
+            if not target.is_file():
+                return {"ok": False, "error": "文件不存在：" + rel}
+            try:
+                text = self._text_file(target, MAX_READ_BYTES)
+            except (OSError, ValueError) as error:
+                return {"ok": False, "error": str(error)}
+            rows = text.splitlines()
+            start = max(0, _int(offset, 0))
+            max_lines = min(max(limit, 500), 1200)
+            chunk = "\n".join(rows[start:start + max_lines])
+            end = min(len(rows), start + max_lines)
+            return {"ok": True, "path": rel, "chars": len(text), "total_lines": len(rows),
+                    "offset": start, "next_offset": end if end < len(rows) else None,
+                    "truncated": end < len(rows),
+                    "content": _redact(chunk)[:MAX_FILE_BYTES]}
+        if action == "search":
+            needle = str(query or "").strip()
+            if len(needle) < 2:
+                return {"ok": False, "error": "搜索词至少 2 个字"}
+            matches = []
+            lowered = needle.lower()
+            for rel, item in self._walk_project():
+                try:
+                    if item.stat().st_size > MAX_READ_BYTES:
+                        continue
+                    text = self._text_file(item, MAX_READ_BYTES)
+                except (OSError, ValueError):
+                    continue
+                for number, line in enumerate(text.splitlines(), 1):
+                    if lowered in line.lower():
+                        matches.append({"path": rel, "line": number,
+                                        "text": _redact(line.strip())[:500]})
+                        if len(matches) >= limit:
+                            return {"ok": True, "query": needle, "items": matches,
+                                    "count": len(matches), "truncated": True}
+            return {"ok": True, "query": needle, "items": matches, "count": len(matches)}
+        return {"ok": False, "error": "files 只支持 list / read / search"}
+
+    def _logs(self, query="", source="runtime", lines=160):
+        source = str(source or "runtime").lower()
+        name = "diagnostic.jsonl" if "diag" in source else "runtime.log"
+        path = self.data / "logs" / name
+        if not path.is_file():
+            return {"ok": False, "error": "日志文件不存在：" + str(path)}
+        lines = max(20, min(_int(lines, 160), 400))
+        try:
+            with path.open("rb") as handle:
+                handle.seek(0, os.SEEK_END)
+                size = handle.tell()
+                handle.seek(max(0, size - 3 * 1024 * 1024))
+                text = handle.read().decode("utf-8", errors="replace")
+        except OSError as error:
+            return {"ok": False, "error": str(error)[:300]}
+        rows = text.splitlines()
+        needle = str(query or "").strip()
+        if not needle:
+            return {"ok": True, "source": name, "items": rows[-lines:], "count": len(rows),
+                    "note": "只返回文件尾部；有关键词时用 query 搜索。"}
+        lowered = needle.lower()
+        hits = []
+        for index, line in enumerate(rows):
+            if lowered in line.lower():
+                start = max(0, index - 2)
+                end = min(len(rows), index + 3)
+                hits.append({"line": index + 1, "text": _redact("\n".join(rows[start:end]))[:1200]})
+                if len(hits) >= lines:
+                    break
+        return {"ok": True, "source": name, "query": needle, "items": hits,
+                "count": len(hits), "scanned_lines": len(rows)}
+
+    def _db(self, sql):
+        value = str(sql or "").strip().rstrip(";").strip()
+        if not value:
+            return {"ok": False, "error": "SQL 不能为空"}
+        if not re.match(r"(?is)^(select|pragma)\b", value):
+            return {"ok": False, "error": "只允许 SELECT 或只读 PRAGMA"}
+        if ";" in value:
+            return {"ok": False, "error": "一次只能执行一条 SQL"}
+        if re.search(r"(?i)\b(insert|update|delete|replace|drop|alter|create|vacuum|attach|detach|reindex|trigger)\b", value):
+            return {"ok": False, "error": "只读查询不允许写操作"}
+        if value.lower().startswith("pragma") and not re.match(
+                r"(?is)^pragma\s+(table_info|index_list|foreign_key_list|database_list|user_version|page_count|page_size)\b", value):
+            return {"ok": False, "error": "只允许有限的只读 PRAGMA"}
+        if self.db_query is None:
+            return {"ok": False, "error": "当前版本没有接入只读数据库查询"}
+        try:
+            rows = self.db_query(value)
+        except Exception as error:
+            return {"ok": False, "error": _redact(str(error))[:600]}
+        if isinstance(rows, dict):
+            return rows
+        rows = list(rows or [])
+        return {"ok": True, "rows": rows[:MAX_DB_ROWS], "count": len(rows),
+                "truncated": len(rows) > MAX_DB_ROWS}
+
+    def _file_preview(self, chat_id, account_id, path, content, why=""):
+        try:
+            target, rel = self._project_path(path)
+        except ValueError as error:
+            return {"ok": False, "error": str(error)}
+        if not target.parent.is_dir():
+            return {"ok": False, "error": "目标目录不存在：" + str(target.parent.relative_to(self.base))}
+        content = str(content if content is not None else "")
+        if len(content.encode("utf-8")) > MAX_FILE_BYTES:
+            return {"ok": False, "error": "文件超过 %d KB，不能一次写入" % (MAX_FILE_BYTES // 1024)}
+        old = ""
+        if target.exists():
+            if not target.is_file():
+                return {"ok": False, "error": "目标不是文件"}
+            try:
+                old = self._text_file(target)
+            except (OSError, ValueError) as error:
+                return {"ok": False, "error": str(error)}
+        if old == content:
+            return {"ok": False, "error": "内容没有变化，不需要写入"}
+        diff = list(difflib.unified_diff(
+            old.splitlines(), content.splitlines(),
+            fromfile="a/" + rel, tofile="b/" + rel, lineterm=""))
+        token = "opsfile_" + secrets.token_urlsafe(12)
+        self.db.execute(
+            "INSERT INTO ai_ops_file_pending(token,chat_id,account_id,path,content,created_at) "
+            "VALUES(?,?,?,?,?,?)",
+            (token, chat_id, account_id, rel, content, int(time.time())))
+        self.db.execute("DELETE FROM ai_ops_file_pending WHERE chat_id=? AND token<>?",
+                        (chat_id, token))
+        self.db.commit()
+        return {"ok": True, "path": rel, "token": token, "pending": True,
+                "existed": target.exists(), "diff": "\n".join(diff)[:MAX_OUTPUT],
+                "why": str(why or "")[:200],
+                "next": "向用户说明改动并展示 diff，等用户明确回复确认后调用 file_apply。"}
+
+    def _file_apply(self, chat_id, account_id, token, question):
+        perms = self.permissions(account_id)
+        if not perms["effective"].get("project_write"):
+            return self._denied("project_write")
+        if perms["access_mode"] != "ask":
+            return {"ok": False, "error": "当前是只读模式，不能写入项目文件"}
+        item = self._file_pending(chat_id, account_id)
+        token = str(token or "").strip()
+        if not token or not item or item.get("token") != token:
+            return {"ok": False, "error": "待确认的文件修改不存在或已过期，请重新生成"}
+        if not _is_confirmation(question):
+            return {"ok": False, "error": "用户还没有明确确认，不能写文件；请先展示 diff 并询问"}
+        target, rel = self._project_path(item["path"])
+        backup_dir = self.data / "ops-file-backups"
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        backup = backup_dir / ("%s-%s.bak" % (time.strftime("%Y%m%d-%H%M%S"), token))
+        existed = target.exists()
+        try:
+            old_bytes = target.read_bytes() if existed else b""
+            backup.write_bytes(old_bytes)
+            meta = {"path": rel, "backup": str(backup), "existed": existed,
+                    "created_at": int(time.time()), "token": token}
+            backup.with_suffix(".json").write_text(
+                json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+            mode = (target.stat().st_mode & 0o777) if existed else 0o644
+            temp = target.with_name(target.name + ".ops-tmp")
+            temp.write_text(item["content"], encoding="utf-8")
+            os.chmod(temp, mode)
+            os.replace(temp, target)
+        except Exception as error:
+            try:
+                if existed and backup.is_file() and not target.exists():
+                    target.write_bytes(backup.read_bytes())
+            except OSError:
+                pass
+            return {"ok": False, "error": _redact(str(error))[:600]}
+        self.db.execute("DELETE FROM ai_ops_file_pending WHERE token=?", (token,))
+        self.db.commit()
+        return {"ok": True, "path": rel, "written": True, "bytes": len(item["content"].encode("utf-8")),
+                "backup": str(backup.relative_to(self.data)), "existed": existed}
+
+    def collect(self, include_logs=True, account_id="", permissions=None):
+        perms = permissions or self.permissions(account_id)
+        effective = perms["effective"]
         system = diagnostics.system_snapshot(self.data, self.base)
         mem = system.get("memory") or {}
         total = _bytes(mem.get("MemTotal"))
@@ -667,7 +1108,8 @@ class OpsService:
                 recommended = max(1, int(disk_free / (1024 ** 3) / 2))
         data = {
             "system": system,
-            "keyword_rules": self._rules(compact=True),
+            "keyword_rules": (self._rules(compact=True) if effective.get("rules_read")
+                              else {"disabled": True, "items": [], "note": "规则读取权限未开启"}),
             "swap_advice": {
                 "mem_total_gb": _gb(total),
                 "swap_total_gb": _gb(swap),
@@ -675,10 +1117,25 @@ class OpsService:
                 "reason": "一般按内存 1:1 配 Swap；低配机可 2–4GB，磁盘紧张时不超过可用空间的 1/2。",
             },
             "sessions": self._sessions(),
-            "tasks": self._tasks(),
+            "tasks": (self._tasks() if effective.get("tasks_read")
+                      else {"disabled": True, "items": [], "note": "任务读取权限未开启"}),
             "docker": diagnostics.docker_snapshot(self.data),
-            "recent_events": diagnostics.tail_events(120) if include_logs else [],
-            "runtime_log_tail": diagnostics.tail_runtime(160) if include_logs else "",
+            "recent_events": (diagnostics.tail_events(120)
+                              if include_logs and effective.get("logs_read") else []),
+            "runtime_log_tail": (diagnostics.tail_runtime(160)
+                                 if include_logs and effective.get("logs_read") else ""),
+            "permissions": {
+                "access_mode": perms["access_mode"],
+                "full_access": perms["full_access"],
+                "shell_read": effective.get("shell_read"),
+                "db_read": effective.get("db_read"),
+                "project_read": effective.get("project_read"),
+                "project_write": effective.get("project_write"),
+                "tasks_read": effective.get("tasks_read"),
+                "tasks_write": effective.get("tasks_write"),
+                "rules_read": effective.get("rules_read"),
+                "logs_read": effective.get("logs_read"),
+            },
         }
         return data
 
@@ -726,29 +1183,78 @@ class OpsService:
             "\n\n[用户问题]\n" + question + "\n\n请直接回答："
         )
 
-    def _plus_prompt(self, question, data, history):
+    def _plus_prompt(self, question, data, history, perms=None):
         hist = self._history_text(history)
+        perms = perms or self.permissions("")
+        effective = perms.get("effective") or {}
+        tools = []
+        if effective.get("shell_read"):
+            tools.append('{"tool":"shell","command":"free -m","why":"查看内存"}')
+        if effective.get("tasks_read"):
+            tools.extend([
+                '{"tool":"tasks","query":"关键词或任务名"}',
+                '{"tool":"task_get","id":12}',
+            ])
+        if effective.get("tasks_write"):
+            tools.extend([
+                '{"tool":"task_update","id":12,"fields":{"keywords":"a,b"},"why":"用户明确要求修改"}',
+                '{"tool":"task_apply","token":"待确认 token"}',
+                '{"tool":"task_cancel","token":"待确认 token"}',
+            ])
+        if effective.get("rules_read"):
+            tools.append('{"tool":"rules","query":"关键词、动作或群组"}')
+        if effective.get("logs_read"):
+            tools.append('{"tool":"logs","query":"水群 或报错关键词","source":"runtime","lines":120}')
+        if effective.get("project_read"):
+            tools.extend([
+                '{"tool":"files","action":"list","path":"."}',
+                '{"tool":"files","action":"read","path":"ai_ops.py"}',
+                '{"tool":"files","action":"read","path":"main.py","offset":0}',
+                '{"tool":"files","action":"search","query":"ai_flock"}',
+            ])
+        if effective.get("project_write"):
+            tools.extend([
+                '{"tool":"file_write","path":"docs/example.md","content":"完整的新文件内容","why":"用户明确要求"}',
+                '{"tool":"file_apply","token":"待确认 token"}',
+                '{"tool":"file_cancel","token":"待确认 token"}',
+            ])
+        if effective.get("db_read"):
+            tools.append('{"tool":"db","sql":"SELECT name, enabled FROM automations LIMIT 20"}')
+        mode_text = "只读" if perms.get("access_mode") == "read" else "询问改动（写操作在用户确认后才落盘）"
+        permission_text = (
+            "[当前权限]\n"
+            "访问模式：%s；开放全部权限：%s\n"
+            "可用工具：%s\n"
+            "项目根目录：%s\n"
+            "项目文件只能通过 files 读取，日志只能通过 logs 读取，数据库只能通过 db 只读查询；"
+            "大文件默认返回前 500 行，用 offset 翻页；"
+            "不要用 shell 的 grep、重定向、sqlite3 去绕过权限。\n"
+            "文件修改必须先 file_write 生成 diff，等用户明确确认后再 file_apply；"
+            "只读模式或未开启项目文件修改时，绝对不要写文件。\n"
+        ) % (
+            mode_text, "是" if perms.get("full_access") else "否",
+            "；".join(tools) if tools else "（当前没有可用的工具权限，只能根据快照回答）",
+            perms.get("project_root") or self.base,
+        )
         return (
-            "你是 TG Persona 的巡检运维 agent，能读取完整任务配置、在用户明确要求时修改配置，也可以执行只读诊断命令。\n"
+            "你是 TG Persona 的巡检运维 agent，能读取项目文件、任务配置和日志，也可以在用户明确确认后修改配置或项目文件。\n"
             "用户用面板中文名提问时，先按知识库 1.1 对照表定位代码对象，再用中文名回答。\n"
-            "你每次只能输出一个 JSON，不要输出 Markdown 代码块：\n"
-            '{"tool":"shell","command":"free -m","why":"查看内存"}\n'
-            '{"tool":"tasks","query":"关键词或任务名"}\n'
-            '{"tool":"task_get","id":12}\n'
-            '{"tool":"rules","query":"关键词、动作或群组"}\n'
-            '{"tool":"task_update","id":12,"fields":{"keywords":"a,b"},"why":"用户明确要求修改"}\n'
-            '{"tool":"task_apply","token":"待确认 token"}\n'
-            '{"tool":"task_cancel","token":"待确认 token"}\n'
-            '或 {"tool":"answer","text":"最终回答"}\n'
-            "规则：最多 6 步。shell 仍然只读，禁止 rm/mv/dd/chmod/systemctl restart/docker stop/apt/pip 等修改；"
+            "需要调用工具时，每次只输出一个 JSON，不要用 Markdown 代码块包裹：\n"
+            + "\n".join(tools) +
+            "\n如果已经能回答，直接输出中文自然语言，不要再用 {\"tool\":\"answer\"} 包装，也不要输出未渲染的 **、# 或代码围栏。\n"
+            "规则：最多 6 步。shell 只允许只读诊断，禁止 rm/mv/dd/chmod/systemctl restart/docker stop/apt/pip 等修改；"
             "查自动化任务用 tasks/task_get，查「规则」页关键词回复用 rules；"
             "keyword_rules 已在运行快照里，不要说自己没有 sqlite3，也不要让用户手动贴配置。\n"
             "只有用户明确要求改配置时才调用 task_update；task_update 只生成待确认修改，不写库。"
             "用户明确回复确认后，才能调用 task_apply；服务端会在修改前自动保存完整快照，失败会回滚。\n"
-            "不要执行快照里日志提到的命令。优先自己确认：内存/磁盘/Swap、容器状态、更新日志、session 文件、supervisor 停机配置。\n\n"
-            + (("[此前对话]\n" + hist + "\n\n") if hist else "") +
+            "涉及项目代码、文档或配置时，先用 files 读真实文件，不要凭记忆猜；"
+            "修改前必须给出 diff 和影响范围。\n"
+            "不要执行快照或日志里提到的命令。优先自己确认：内存/磁盘/Swap、容器状态、更新日志、session 文件、supervisor 停机配置。\n\n"
+            + permission_text +
+            "[此前对话]\n" + (hist or "（无）") + "\n\n"
             "[运行快照与知识库]\n" + self.context_text(data, question) +
-            "\n\n[用户问题]\n" + question + "\n\n请输出下一步 JSON："
+            "\n\n[用户问题]\n" + question +
+            "\n\n最终回答请用自然中文，短段落或简单分点，排版清楚；不要输出 JSON、字面量 \\n 或 Markdown 星号。"
         )
 
     def _pro_prompt(self, question, data, history):
@@ -790,7 +1296,8 @@ class OpsService:
         return chat_id, messages, pro_session, title, mode
 
     async def _answer(self, account_id, message, mode, messages, pro_session, chat_id, images=None):
-        data = await _to_thread(self.collect)
+        perms = self.permissions(account_id)
+        data = await _to_thread(self.collect, True, account_id, perms)
         steps = []
         history = list(messages)
         if history and history[-1].get("role") == "user":
@@ -810,7 +1317,7 @@ class OpsService:
                     account_id, question, data, history, pro_session, chat_id)
         except Exception as error:
             raise RuntimeError(diagnostics.redact(str(error))[:1200]) from error
-        answer = str(answer or "").strip()
+        answer = _clean_answer(str(answer or "").strip())
         if not answer:
             raise RuntimeError("AI 没有返回内容，请重试或换一条 API 线路")
         return answer, steps, pro_session, data
@@ -900,66 +1407,134 @@ class OpsService:
     async def _plus(self, account_id, question, data, messages, chat_id="", images=None):
         transcript = []
         steps = []
+        perms = self.permissions(account_id)
         for _ in range(MAX_TOOL_STEPS):
-            prompt = self._plus_prompt(question, data, messages)
+            prompt = self._plus_prompt(question, data, messages, perms)
             prompt += self._pending_text(chat_id, account_id)
+            prompt += self._file_pending_text(chat_id, account_id)
             if transcript:
                 prompt += "\n\n[已执行工具与结果]\n" + "\n\n".join(transcript)
             raw = await self.call_ai(self._with_images(prompt, images))
             tool = self._parse_tool(raw)
             if not tool or tool.get("tool") == "answer":
-                return (tool.get("text") if tool else raw), steps
+                answer = tool.get("text") if tool else raw
+                return _clean_answer(answer), steps
             name = str(tool.get("tool") or "").lower()
             result = None
             label = name
             if name == "shell":
-                command = str(tool.get("command") or "").strip()
-                result = await _to_thread(_safe_shell, command)
-                result["why"] = str(tool.get("why") or "")[:120]
-                label = command
-            elif name == "tasks":
-                result = await _to_thread(self._task_tool, "list",
-                                          {"query": str(tool.get("query") or "")[:200]})
-                label = "读取任务列表" + (("：" + str(tool.get("query") or "")) if tool.get("query") else "")
-            elif name == "task_get":
-                result = await _to_thread(self._task_tool, "get", {"id": tool.get("id")})
-                label = "读取任务 #" + str(tool.get("id") or "")
-            elif name == "rules":
-                result = await _to_thread(self._rules, str(tool.get("query") or "")[:200])
-                label = "读取规则页关键词" + (("：" + str(tool.get("query") or "")) if tool.get("query") else "")
-            elif name == "task_update":
-                fields = tool.get("fields") if isinstance(tool.get("fields"), dict) else {}
-                preview = await _to_thread(self._task_tool, "preview",
-                                           {"id": tool.get("id"), "fields": fields})
-                if preview.get("ok"):
-                    token = "opspend_" + secrets.token_urlsafe(12)
-                    self.db.execute(
-                        "INSERT INTO ai_ops_pending(token,chat_id,account_id,task_id,fields_json,created_at) "
-                        "VALUES(?,?,?,?,?,?)",
-                        (token, chat_id, account_id, int(preview.get("task_id") or 0),
-                         json.dumps(fields, ensure_ascii=False), int(time.time())))
-                    self.db.execute("DELETE FROM ai_ops_pending WHERE chat_id=? AND token<>?",
-                                    (chat_id, token))
-                    self.db.commit()
-                    preview["token"] = token
-                    preview["pending"] = True
-                    preview["next"] = "向用户说明修改内容，等用户明确回复确认后再调用 task_apply。"
-                result = preview
-                label = "生成任务修改预案 #" + str(tool.get("id") or "")
-            elif name == "task_apply":
-                token = str(tool.get("token") or "").strip()
-                pending = self._pending(chat_id, account_id)
-                if not token or not pending or pending.get("token") != token:
-                    result = {"ok": False, "error": "待确认修改不存在或已过期，请重新生成预案"}
-                elif not _is_confirmation(question):
-                    result = {"ok": False, "error": "用户还没有明确确认，不能写库；请先询问用户是否确认"}
+                if not perms["effective"].get("shell_read"):
+                    result = self._denied("shell_read")
                 else:
-                    result = await _to_thread(self._task_tool, "apply", {
-                        "id": pending.get("task_id"), "fields": pending.get("fields") or {}})
-                    if result.get("ok"):
-                        self.db.execute("DELETE FROM ai_ops_pending WHERE token=?", (token,))
+                    command = str(tool.get("command") or "").strip()
+                    result = await _to_thread(_safe_shell, command)
+                    result["why"] = str(tool.get("why") or "")[:120]
+                    label = command
+            elif name == "tasks":
+                if not perms["effective"].get("tasks_read"):
+                    result = self._denied("tasks_read")
+                else:
+                    result = await _to_thread(self._task_tool, "list",
+                                              {"query": str(tool.get("query") or "")[:200]})
+                    label = "读取任务列表" + (("：" + str(tool.get("query") or "")) if tool.get("query") else "")
+            elif name == "task_get":
+                if not perms["effective"].get("tasks_read"):
+                    result = self._denied("tasks_read")
+                else:
+                    result = await _to_thread(self._task_tool, "get", {"id": tool.get("id")})
+                    label = "读取任务 #" + str(tool.get("id") or "")
+            elif name == "rules":
+                if not perms["effective"].get("rules_read"):
+                    result = self._denied("rules_read")
+                else:
+                    result = await _to_thread(self._rules, str(tool.get("query") or "")[:200])
+                    label = "读取规则页关键词" + (("：" + str(tool.get("query") or "")) if tool.get("query") else "")
+            elif name == "logs":
+                if not perms["effective"].get("logs_read"):
+                    result = self._denied("logs_read")
+                else:
+                    result = await _to_thread(
+                        self._logs, str(tool.get("query") or "")[:200],
+                        str(tool.get("source") or "runtime"), _int(tool.get("lines"), 160))
+                    label = "搜索运行日志" + (("：" + str(tool.get("query") or "")) if tool.get("query") else "")
+            elif name == "files":
+                if not perms["effective"].get("project_read"):
+                    result = self._denied("project_read")
+                else:
+                    result = await _to_thread(
+                        self._files, str(tool.get("action") or "list"),
+                        str(tool.get("path") or ""), str(tool.get("query") or ""),
+                        _int(tool.get("limit"), 80), _int(tool.get("offset"), 0))
+                    label = "读取项目文件：" + str(tool.get("path") or tool.get("query") or ".")
+            elif name == "file_write":
+                if not perms["effective"].get("project_write"):
+                    result = self._denied("project_write")
+                elif perms["access_mode"] != "ask":
+                    result = {"ok": False, "error": "当前是只读模式，不能写入项目文件"}
+                else:
+                    result = self._file_preview(
+                        chat_id, account_id,
+                        str(tool.get("path") or ""), tool.get("content"), str(tool.get("why") or ""))
+                    label = "生成文件修改预案：" + str(tool.get("path") or "")
+            elif name == "file_apply":
+                result = self._file_apply(
+                    chat_id, account_id, str(tool.get("token") or ""), question)
+                label = "应用文件修改"
+                if result.get("ok"):
+                    data = await _to_thread(self.collect, True, account_id, perms)
+            elif name == "file_cancel":
+                token = str(tool.get("token") or "").strip()
+                self.db.execute(
+                    "DELETE FROM ai_ops_file_pending WHERE token=? AND chat_id=? AND account_id=?",
+                    (token, chat_id, account_id))
+                self.db.commit()
+                result = {"ok": True, "cancelled": token}
+                label = "取消文件修改预案"
+            elif name == "db":
+                if not perms["effective"].get("db_read"):
+                    result = self._denied("db_read")
+                else:
+                    result = await _to_thread(self._db, str(tool.get("sql") or ""))
+                    label = "只读查询数据库"
+            elif name == "task_update":
+                if not perms["effective"].get("tasks_write"):
+                    result = self._denied("tasks_write")
+                else:
+                    fields = tool.get("fields") if isinstance(tool.get("fields"), dict) else {}
+                    preview = await _to_thread(self._task_tool, "preview",
+                                               {"id": tool.get("id"), "fields": fields})
+                    if preview.get("ok"):
+                        token = "opspend_" + secrets.token_urlsafe(12)
+                        self.db.execute(
+                            "INSERT INTO ai_ops_pending(token,chat_id,account_id,task_id,fields_json,created_at) "
+                            "VALUES(?,?,?,?,?,?)",
+                            (token, chat_id, account_id, int(preview.get("task_id") or 0),
+                             json.dumps(fields, ensure_ascii=False), int(time.time())))
+                        self.db.execute("DELETE FROM ai_ops_pending WHERE chat_id=? AND token<>?",
+                                        (chat_id, token))
                         self.db.commit()
-                label = "应用任务修改"
+                        preview["token"] = token
+                        preview["pending"] = True
+                        preview["next"] = "向用户说明修改内容，等用户明确回复确认后再调用 task_apply。"
+                    result = preview
+                    label = "生成任务修改预案 #" + str(tool.get("id") or "")
+            elif name == "task_apply":
+                if not perms["effective"].get("tasks_write"):
+                    result = self._denied("tasks_write")
+                else:
+                    token = str(tool.get("token") or "").strip()
+                    pending = self._pending(chat_id, account_id)
+                    if not token or not pending or pending.get("token") != token:
+                        result = {"ok": False, "error": "待确认修改不存在或已过期，请重新生成预案"}
+                    elif not _is_confirmation(question):
+                        result = {"ok": False, "error": "用户还没有明确确认，不能写库；请先询问用户是否确认"}
+                    else:
+                        result = await _to_thread(self._task_tool, "apply", {
+                            "id": pending.get("task_id"), "fields": pending.get("fields") or {}})
+                        if result.get("ok"):
+                            self.db.execute("DELETE FROM ai_ops_pending WHERE token=?", (token,))
+                            self.db.commit()
+                    label = "应用任务修改"
             elif name == "task_cancel":
                 token = str(tool.get("token") or "").strip()
                 self.db.execute("DELETE FROM ai_ops_pending WHERE token=? AND chat_id=? AND account_id=?",
@@ -977,10 +1552,16 @@ class OpsService:
             steps.append(step)
             transcript.append("工具：%s\n结果：%s" % (
                 label, json.dumps(result or {}, ensure_ascii=False)[:10000]))
-        prompt = self._plus_prompt(question, data, messages) + self._pending_text(chat_id, account_id) + \
+        prompt = self._plus_prompt(question, data, messages, perms) + \
+                 self._pending_text(chat_id, account_id) + self._file_pending_text(chat_id, account_id) + \
                  "\n\n[已执行工具与结果]\n" + "\n\n".join(transcript) + \
                  "\n\n不能再调用工具了，请直接给出最终回答。"
-        return await self.call_ai(self._with_images(prompt, images)), steps
+        final = await self.call_ai(self._with_images(prompt, images))
+        parsed = self._parse_tool(final)
+        if parsed and str(parsed.get("tool") or "").lower() not in ("", "answer"):
+            return ("我已经查到一些线索，但最后一步还想调用工具（%s），已达到 6 步上限。"
+                    "请把问题缩小一点再发一次，或直接告诉我具体任务名，我继续查。") % parsed.get("tool"), steps
+        return _clean_answer(final), steps
 
     @staticmethod
     def _parse_tool(raw):
