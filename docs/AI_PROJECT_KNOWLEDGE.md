@@ -146,6 +146,7 @@
 - 活动中心「全部已读」放在卡片标题栏，点击时先 `stopPropagation()`，不能触发标题栏的折叠。
 - 观看保号的自动化账号卡片和保活中心都支持搜索；账号卡默认只显示图标、标题、状态和下次观看，展开后才渲染设备、参数、最近详情和操作按钮。保活中心队列/排期同样默认折叠，排期头保留状态和下次观看；排期按 `next_run_at` 由近到远排列。
 - 保活中心排期卡「立即执行」走 `POST /api/emby/accounts/{id}/immediate`：并发未满时以 `emby_jobs.priority=1` 入队并立即 `advance`；并发已满时先返回 `needs_confirm`，不写任何状态，前端复用 `pcConfirm` 自定义弹窗。确认后把账号 `next_run_at` 提前到当前时间、任务优先级提到等待队列最前；取消则数据库完全不变。任务结束会主动 `advance`，不用再等 20 秒调度。
+- 面板时间控件约定：纯 `HH:MM` / `HH:MM:SS` 统一用 `#tpOverlay` 居中滚轮；带年月日的日期时间统一用 `<dt-picker>` 日历组件。自定义任务拆成「日期」`<dt-picker type="date">` 与「时:分:秒」两个控件；新增时间字段不要再使用原生 `input[type=time]` 或 `datetime-local`，否则 iOS 会撑开手机端布局。
 - 「只测连通」使用 `emby_jobs.kind='probe'`，只写 `emby_runs` 历史，不更新 `last_run_at`、`last_result`、`last_detail`、`next_run_at`、`retry_at`、`fail_count`、`circuit_until`，也不重掷下一次弱网/拉进度/结尾选项；探测成功和失败都不能改变原排期。
 
 ## 4. 任务类型总表

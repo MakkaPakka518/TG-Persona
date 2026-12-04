@@ -612,20 +612,24 @@ html[data-theme="light"] .ai-orb{color:var(--acc);background:radial-gradient(cir
 .ka-fold-head:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
 .ka-fold-head .grow{flex:1;min-width:0}
 .ka-now-btn{flex:none;padding:5px 9px;font-size:10px;line-height:1.2;border-radius:8px;min-height:28px}
-/* 保活中心时间范围：避开 iOS Safari 原生 time 控件的最小宽度与系统样式 */
-.time-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-.time-row>*{min-width:0}
-.time-btn{width:100%;height:44px;padding:0 8px;border:1px solid var(--hair2);border-radius:12px;background:var(--panel2);color:var(--txt);font:inherit;font-size:16px;font-variant-numeric:tabular-nums;appearance:none;-webkit-appearance:none}
-.time-btn:active{background:var(--acc-soft);border-color:var(--acc-border,var(--acc))}
-.time-mask{position:fixed;inset:0;z-index:1210;display:flex;align-items:flex-end;justify-content:center;background:rgba(4,6,12,.62);backdrop-filter:blur(6px)}
-.time-box{width:min(420px,100%);padding:16px 16px calc(16px + env(safe-area-inset-bottom));border:1px solid var(--hair2);border-radius:18px 18px 0 0;background:var(--panel);display:grid;grid-template-columns:1fr 1fr;gap:10px;box-shadow:var(--sh-lg)}
-.time-col{height:220px;min-width:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:none}
-.time-col::before,.time-col::after{content:"";display:block;height:90px}
-.time-col::-webkit-scrollbar{display:none;width:0;height:0}
-.time-col button,.time-ok{width:100%;height:40px;border:0;border-radius:10px;background:none;color:var(--sub);font:inherit;font-size:16px;font-variant-numeric:tabular-nums;appearance:none;-webkit-appearance:none}
-.time-col button.on{background:var(--acc);color:var(--on-acc);font-weight:700}
-.time-ok{grid-column:1/-1;height:44px;background:var(--acc);color:var(--on-acc);font-weight:700}
-.time-ok:active{filter:brightness(.94)}
+/* 自绘日期 / 日期时间选择 */
+dt-picker{display:block;min-width:0}
+.dt-btn{width:100%;height:44px;padding:0 10px;border:1px solid var(--hair);border-radius:var(--r-sm);background:var(--panel2);color:var(--txt);font:inherit;font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;appearance:none;-webkit-appearance:none}
+.dt-btn:focus-visible{outline:none;border-color:var(--acc-border-strong,var(--acc));box-shadow:0 0 0 3px var(--acc-soft)}
+.dt-mask{position:fixed;inset:0;z-index:1300;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(4,6,12,.55);backdrop-filter:blur(4px)}
+.dt-box{width:min(92vw,360px);max-height:calc(100dvh - 36px);overflow:auto;box-sizing:border-box;background:var(--panel);color:var(--txt);border:1px solid var(--hair2);border-radius:20px;padding:14px;box-shadow:var(--sh-lg)}
+.dt-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center;gap:2px}
+.dt-grid span{height:28px;line-height:28px;font-size:11px;color:var(--dim)}
+.dt-box button,.dt-box select{height:38px;border:0;border-radius:10px;background:none;color:var(--txt);font:inherit;font-size:15px;padding:0}
+.dt-box button{appearance:none;-webkit-appearance:none}
+.dt-box button.on,.dt-box button.ok{background:var(--acc);color:var(--on-acc)}
+.dt-bar{display:flex;justify-content:space-between;gap:8px;margin:8px 0;align-items:center}
+.dt-bar select{flex:1;min-width:0;background:var(--panel2);border:1px solid var(--hair);padding:0 7px;font-variant-numeric:tabular-nums}
+.dt-bar .ok{flex:1}
+.dt-bar .cancel{flex:0 0 auto;padding:0 14px;color:var(--sub)}
+.time-triple{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.time-triple>div,.ka-window-row>div{min-width:0}
+.ka-window-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .ka-fold-arrow{width:15px;height:15px;stroke:var(--dim);fill:none;stroke-width:2;flex:none;transition:transform .18s}
 .ka-fold-card.open .ka-fold-arrow{transform:rotate(90deg)}
 .ka-fold-body{border-top:1px solid var(--hair);margin-top:8px;padding-top:7px}
@@ -838,6 +842,7 @@ body.reorder-active .card.fold>.fold-h{cursor:grabbing}
   display:flex;align-items:center;justify-content:center;padding:24px}
 .tp-sheet{width:300px;background:var(--panel);border:1px solid var(--hair2);border-radius:22px;
   padding:18px 18px 16px;box-shadow:var(--sh-lg)}
+.tp-sheet.tp-wide{width:min(340px,calc(100vw - 24px))}
 .tp-title{text-align:center;font-size:13px;font-weight:600;color:var(--sub);margin-bottom:6px}
 .tp-wheels{position:relative;display:flex;align-items:center;justify-content:center}
 .tp-wheel{position:relative;z-index:2;height:220px;flex:1;overflow-y:scroll;scroll-snap-type:y mandatory;
@@ -1027,7 +1032,7 @@ label{color:var(--sub)}.hint{color:var(--dim)}.search svg{stroke:var(--dim)}
 #af-custom input:not([type=checkbox]),#af-custom textarea,#af-custom select,#af-custom button,#af-custom summary{min-height:44px}
 #af-custom .hint{color:var(--sub);font-size:12px;line-height:1.55;overflow-wrap:anywhere}
 .custom-trigger-seg{overflow:visible;padding-bottom:0}.custom-trigger-seg button{flex:1;min-width:0;white-space:nowrap}
-.custom-time-grid{display:grid;grid-template-columns:1.5fr 1fr minmax(82px,.55fr);gap:8px}.custom-time-grid>div{min-width:0}
+.custom-time-grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:8px}.custom-time-grid>div{min-width:0}
 .custom-checks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px}
 label.custom-check{display:flex;align-items:center;gap:9px;min-height:44px;margin:0;padding:7px 10px;border:1px solid var(--hair);border-radius:8px;background:var(--panel2);font-size:12px;font-weight:500;cursor:pointer}
 label.custom-check input{width:20px;height:20px;flex:none}
@@ -1090,7 +1095,6 @@ label.custom-check input{width:20px;height:20px;flex:none}
   #btnPanelOut::before{font-size:10.5px}
 }
 @media(max-width:430px){
-  .custom-time-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.custom-time-grid>div:first-child{grid-column:1/-1}
   .custom-add-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.custom-template-row{grid-template-columns:minmax(0,1fr)}
   #flockLearningCard .water-ai-toolbar,#flockLearningCard .water-ai-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}#flockLearningCard .water-ai-toolbar button,#flockLearningCard .water-ai-stats span{min-width:0;min-height:44px;max-width:100%}
 }
@@ -2712,6 +2716,8 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       <div class="tp-wheel" id="tpHour"></div>
       <div class="tp-colon">:</div>
       <div class="tp-wheel" id="tpMin"></div>
+      <div class="tp-colon hidden" id="tpSecColon">:</div>
+      <div class="tp-wheel hidden" id="tpSec"></div>
       <div class="tp-bar"></div>
     </div>
     <div class="tp-btns">
@@ -3848,8 +3854,8 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <label style="display:flex;align-items:center;gap:8px;margin-top:20px"><input type="checkbox" id="kWinOn" style="width:auto"> 按时间段随机发（默认关闭，关闭就是到期立刻发）</label>
           <div id="kWinWrap" class="hidden" style="margin-top:20px">
             <div class="flex">
-              <div style="flex:1"><label for="kWinStart">随机时间段开始</label><input type="time" id="kWinStart" value="09:00"></div>
-              <div style="flex:1"><label for="kWinEnd">随机时间段结束</label><input type="time" id="kWinEnd" value="11:00"></div>
+              <div style="flex:1"><label for="kWinStart">随机时间段开始</label><input type="text" id="kWinStart" value="09:00" readonly onclick="openTimePicker('kWinStart')"></div>
+              <div style="flex:1"><label for="kWinEnd">随机时间段结束</label><input type="text" id="kWinEnd" value="11:00" readonly onclick="openTimePicker('kWinEnd')"></div>
             </div>
             <div class="hint">按「间隔」算出到期的那一天，再在这天的这段时间里随机挑一个时刻发送；间隔单位要用天（至少 1 天）。</div>
           </div>
@@ -4032,10 +4038,10 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         <div style="flex:1"><label for="kaConc">并发</label><input type="number" id="kaConc" min="1" max="3" value="1"></div>
         <div style="flex:1"><label for="kaRetry">失败重试（小时）</label><input type="number" id="kaRetry" min="0.5" max="48" step="0.5" value="4"></div>
       </div>
-      <div class="time-row" style="margin-top:8px">
+      <div class="ka-window-row" style="margin-top:8px">
         <div><label for="kaWindowOn">总时间范围</label><select id="kaWindowOn"><option value="0">不限时间</option><option value="1">只在时间段内</option></select></div>
-        <div><label for="kaWindowStartBtn">开始</label><input type="hidden" id="kaWindowStart" value="01:00"><button type="button" class="time-btn" id="kaWindowStartBtn" data-time-for="kaWindowStart" aria-label="开始时间">01:00</button></div>
-        <div><label for="kaWindowEndBtn">结束</label><input type="hidden" id="kaWindowEnd" value="06:00"><button type="button" class="time-btn" id="kaWindowEndBtn" data-time-for="kaWindowEnd" aria-label="结束时间">06:00</button></div>
+        <div><label for="kaWindowStart">开始</label><input type="text" id="kaWindowStart" value="01:00" readonly onclick="openTimePicker('kaWindowStart')"></div>
+        <div><label for="kaWindowEnd">结束</label><input type="text" id="kaWindowEnd" value="06:00" readonly onclick="openTimePicker('kaWindowEnd')"></div>
       </div>
       <div class="hint">开启后只在这个时间段内自动保号，适合和人工观看错开，避免同一账号同时播放被服务端判定多端。支持跨午夜，例如 01:00–06:00；手动「立即观看 / 只测连通」不受限制。</div>
       <div class="hint">拉流上限和观看时长都在每个任务自己身上设置，这里只管同时跑几个、失败多久重试。</div>
@@ -4068,9 +4074,8 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           </div>
           <div id="cTriggerScheduleFields" class="hidden">
             <div class="custom-time-grid">
-              <div><label for="cTriggerDate">日期</label><input type="date" id="cTriggerDate"></div>
-              <div><label for="cTriggerTime">时分</label><input type="time" id="cTriggerTime" step="60" value="00:00"></div>
-              <div><label for="cTriggerSecond">秒</label><input type="number" id="cTriggerSecond" min="0" max="59" step="1" inputmode="numeric" value="0"></div>
+              <div><label>日期</label><dt-picker id="date" type="date" aria-label="触发日期"></dt-picker></div>
+              <div><label for="time">时:分:秒</label><input type="text" id="time" value="00:00:00" readonly onclick="openTimePicker('time', true)"></div>
             </div>
           </div>
           <div id="cTriggerGroupFields" class="hidden">
@@ -4575,7 +4580,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <h4 style="margin:0 0 8px">各文件统一上传</h4>
           <label class="check"><input type="checkbox" id="unifiedBackupEnabled" onchange="syncUnifiedBackupForm()"> 开启统一上传（一条消息发送全部备份）</label>
           <div id="unifiedBackupFields">
-            <div class="water-ai-time"><div><label for="unifiedBackupTime">每天统一上传时间（北京时间）</label><input type="time" id="unifiedBackupTime" value="03:30"></div><div><label for="unifiedBackupAccount">统一上传账号</label><select id="unifiedBackupAccount"></select></div></div>
+            <div class="water-ai-time"><div><label for="unifiedBackupTime">每天统一上传时间（北京时间）</label><input type="text" id="unifiedBackupTime" value="03:30" readonly onclick="openTimePicker('unifiedBackupTime')"></div><div><label for="unifiedBackupAccount">统一上传账号</label><select id="unifiedBackupAccount"></select></div></div>
             <div class="hint">开启后，skill.md、study.md、knowledge-auto.md、friends.md 与整机迁移包会在同一时间用一条消息一起发送到收藏夹；各文件原来的单独上传时间全部失效。整机迁移包需要已设置自动备份密码。每类文件仍只保留最近 3 份。</div>
             <div class="flex" style="margin-top:10px"><button class="btn" type="button" id="unifiedBackupSave" onclick="saveUnifiedBackup()">保存统一上传</button><button class="ghost" type="button" id="unifiedBackupNow" onclick="runUnifiedBackupNow()">立即统一上传</button></div>
             <div class="hint" id="unifiedBackupStatus" role="status" aria-live="polite"></div>
@@ -4584,7 +4589,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <h4 style="margin:0 0 8px">每日自动备份到收藏夹</h4>
           <label class="check"><input type="checkbox" id="autoBackupEnabled" onchange="syncAutoBackupForm()"> 启用每日自动整机备份</label>
           <div id="autoBackupFields">
-            <div class="water-ai-time"><div><label for="autoBackupTime">每天执行时间（北京时间）</label><input type="time" id="autoBackupTime" value="04:30"></div><div><label for="autoBackupAccount">上传到哪个账号的收藏夹</label><select id="autoBackupAccount"></select></div></div>
+            <div class="water-ai-time"><div><label for="autoBackupTime">每天执行时间（北京时间）</label><input type="text" id="autoBackupTime" value="04:30" readonly onclick="openTimePicker('autoBackupTime')"></div><div><label for="autoBackupAccount">上传到哪个账号的收藏夹</label><select id="autoBackupAccount"></select></div></div>
             <label for="autoBackupPassword">自动备份密码（至少 8 位，留空沿用已保存）</label><input type="password" id="autoBackupPassword" autocomplete="new-password" placeholder="留空不修改">
             <label class="check"><input type="checkbox" id="autoBackupCaptionPassword"> 在收藏夹消息中附带密码文字</label>
             <div class="hint">每次生成完整迁移包后上传到所选账号收藏夹，本地临时文件立即删除；收藏夹只保留最近 3 份自动备份，超出时删除更旧的。附带密码会把密码以明文保存在 Telegram 收藏夹。</div>
@@ -4662,10 +4667,10 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             </div>
             <div class="uiv-row"><div class="uiv-copy"><b>静默时段</b><small>这段时间不推自动化通知</small></div><button type="button" class="uiv-sw" id="sQuiet" role="switch" aria-checked="false" onclick="uivToggle(this)"></button></div>
           </div>
-          <div class="flex" style="margin-top:10px">
-            <div><label>汇总时间</label><input type="time" id="sDigestTime" value="22:00"></div>
-            <div><label>静默开始</label><input type="time" id="sQuietStart" value="23:30"></div>
-            <div><label>静默结束</label><input type="time" id="sQuietEnd" value="07:30"></div>
+          <div class="time-triple" style="margin-top:10px">
+            <div><label for="sDigestTime">汇总时间</label><input type="text" id="sDigestTime" value="22:00" readonly onclick="openTimePicker('sDigestTime')"></div>
+            <div><label for="sQuietStart">静默开始</label><input type="text" id="sQuietStart" value="23:30" readonly onclick="openTimePicker('sQuietStart')"></div>
+            <div><label for="sQuietEnd">静默结束</label><input type="text" id="sQuietEnd" value="07:30" readonly onclick="openTimePicker('sQuietEnd')"></div>
           </div>
           <button class="btn" style="margin-top:14px" onclick="saveSettings()">保存设置</button>
           <div class="hint">配置任一(Bark 或 TG Bot)即可;签到成功/失败、抢注命中、自定义任务结束时按开关推送。汇总与静默默认关闭，开启后才改变推送节奏。任务自己配了通知策略的（如观看保号的成功/失败都通知）按任务设置照常推，抢注命中、会话失效这类任务内直发通知也不受静默和汇总影响。更新推送控制新版本 Bark/TG 提醒，更新弹窗只控制进入面板时的日志弹窗；两者互不影响。</div>
@@ -5167,16 +5172,18 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <div class="hint">以上预算仅用于普通学习；数值会在鲸鱼模式结束后继续使用。</div>
           <div class="water-ai-subsection">
             <label class="check water-ai-cost-toggle"><input type="checkbox" id="waterAiSkillUnlimited" aria-describedby="waterAiSkillUnlimitedWarning" onchange="syncFlockLearningUnlimited()"> 鲸鱼模式</label>
-            <div class="water-ai-time"><div><label for="waterAiSkillUnlimitedStart">开始（北京时间）</label><input type="datetime-local" id="waterAiSkillUnlimitedStart" step="60"></div><div><label for="waterAiSkillUnlimitedEnd">结束（北京时间）</label><input type="datetime-local" id="waterAiSkillUnlimitedEnd" step="60"></div></div>
+            <div class="water-ai-time"><div><label>开始（北京时间）</label><dt-picker id="waterAiSkillUnlimitedStart" aria-label="鲸鱼模式开始时间"></dt-picker></div><div><label>结束（北京时间）</label><dt-picker id="waterAiSkillUnlimitedEnd" aria-label="鲸鱼模式结束时间"></dt-picker></div></div>
             <div class="hint water-ai-warning" id="waterAiSkillUnlimitedWarning">鲸鱼模式会产生高额 Token 费用：读取全部最多 200 条完整消息和完整 5 MiB skill.md，请求输出上限 32768 Token；实际仍受服务商与模型限制，到期后自动回到普通预算。</div>
             <label class="check water-ai-cost-toggle"><input type="checkbox" id="waterAiSkillDeepEnabled" aria-describedby="waterAiSkillDeepWarning"> 深度学习</label>
-            <div class="water-ai-time"><div><label for="waterAiSkillDeepStart">开始（北京时间）</label><input type="datetime-local" id="waterAiSkillDeepStart" step="60"></div><div><label for="waterAiSkillDeepEnd">结束（北京时间）</label><input type="datetime-local" id="waterAiSkillDeepEnd" step="60"></div></div>
+            <div class="water-ai-time"><div><label>开始（北京时间）</label><dt-picker id="waterAiSkillDeepStart" aria-label="深度学习开始时间"></dt-picker></div><div><label>结束（北京时间）</label><dt-picker id="waterAiSkillDeepEnd" aria-label="深度学习结束时间"></dt-picker></div></div>
             <div class="hint water-ai-warning" id="waterAiSkillDeepWarning">深度学习会额外读取所选群近期最多 200 条主人与群友消息，Token 消耗较高，到期自动关闭；上下文过长时会自动拆分。</div>
           </div>
           <label class="check"><input type="checkbox" id="waterAiSkillUploadEnabled"> 定时上传 skill.md 与 study.md 到 Telegram 收藏夹</label>
-          <label for="waterAiSkillUploadTime">上传时间（北京时间）</label><input type="time" id="waterAiSkillUploadTime" value="03:00">
-          <label class="check water-ai-distill"><input type="checkbox" id="waterAiSkillDistillEnabled"> 每日提炼生成记忆</label>
-          <label for="waterAiSkillDistillTime">提炼时间（北京时间）</label><input type="time" id="waterAiSkillDistillTime" value="04:00">
+          <label class="check"><input type="checkbox" id="waterAiSkillDistillEnabled"> 每日提炼生成记忆</label>
+          <div class="water-ai-time">
+            <div><label for="waterAiSkillUploadTime">上传时间（北京时间）</label><input type="text" id="waterAiSkillUploadTime" value="03:00" readonly onclick="openTimePicker('waterAiSkillUploadTime')"></div>
+            <div><label for="waterAiSkillDistillTime">提炼时间（北京时间）</label><input type="text" id="waterAiSkillDistillTime" value="04:00" readonly onclick="openTimePicker('waterAiSkillDistillTime')"></div>
+          </div>
           <div class="hint">学习总开关关闭时，定时提炼和定时上传都不会自动执行；手动「立即提炼 / 立即上传」仍可使用。</div>
           <div class="hint">学习只写入提炼后的详细记忆，不再保存原始消息副本。近期超过 40 条合并为详细记忆，详细超过 200 条合并为摘要，摘要超过 300 条转为淡化；淡化 3 次或长期无人引用后删除。单条记忆最多 700 字。淘汰时优先保留常被引用和固定内容，手动导入或固定的 Markdown 永远不会被自动删除。</div>
           <div id="waterAiSkillActiveStatus" class="learning-status state-waiting" role="status" aria-live="polite"><span class="learning-status-dot" aria-hidden="true"></span><div class="learning-status-main"><div class="learning-status-title" id="waterAiSkillStateTitle">未启用</div><div class="learning-status-meta" id="waterAiSkillStateMeta"></div><div class="learning-status-error" id="waterAiSkillStateError"></div></div></div>
@@ -5243,7 +5250,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <label class="check"><input type="checkbox" id="peopleProfileEnabled"> 为白名单人物蒸馏画像</label>
             <label class="check"><input type="checkbox" id="peopleAutoDistill"> 自动蒸馏：每攒够 10 条新发言合并一次</label>
             <label class="check"><input type="checkbox" id="peopleHistoryEnabled"> 历史蒸馏：在设定时间段内从近到远翻群历史</label>
-            <div class="water-ai-time"><div><label for="peopleHistoryStart">开始（北京时间）</label><input type="datetime-local" id="peopleHistoryStart" step="60"></div><div><label for="peopleHistoryEnd">结束（北京时间）</label><input type="datetime-local" id="peopleHistoryEnd" step="60"></div></div>
+            <div class="water-ai-time"><div><label>开始（北京时间）</label><dt-picker id="peopleHistoryStart" aria-label="历史蒸馏开始时间"></dt-picker></div><div><label>结束（北京时间）</label><dt-picker id="peopleHistoryEnd" aria-label="历史蒸馏结束时间"></dt-picker></div></div>
             <div class="hint">画像只写三块：性格、说话方式、近 3 天做过的事，每块 2-4 句、全文 400 字内；每次蒸馏会带上旧画像做合并，可无限叠加。历史蒸馏只在设定区间内跑，每轮往前翻 100 条群历史，谁攒够 5 条合并一次，翻到尽头或时段结束自动停。</div>
             <label>蒸馏使用的 AI API（可多选）</label><div id="peopleProviders" class="grp-pick"></div>
             <div class="hint" id="peopleProviderHint">不选表示使用全部已启用的 API；选了就只在这些里轮询。</div>
@@ -5292,7 +5299,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <button class="btn" id="knowledgeAutoSave" type="button" style="margin-top:10px" onclick="saveKnowledgeAuto()">保存自动知识</button>
             <div class="water-ai-toolbar" style="margin-top:14px">
               <label class="button-reply-toggle"><input type="checkbox" id="knowledgeUploadEnabled" onchange="saveKnowledgeUpload()"> 定时上传到我的 TG 收藏</label>
-              <input id="knowledgeUploadTime" type="time" value="23:50" onchange="saveKnowledgeUpload()">
+              <input id="knowledgeUploadTime" type="text" value="23:50" readonly onclick="openTimePicker('knowledgeUploadTime')" onchange="saveKnowledgeUpload()">
               <select id="knowledgeUploadAccount" onchange="saveKnowledgeUpload()"></select>
               <button class="ghost" id="knowledgeUploadNow" type="button" onclick="runKnowledgeUploadNow()">立即上传一次</button>
             </div>
@@ -7766,13 +7773,13 @@ function fallbackCopy(text){
 
 // ---------- 时间滚轮选择器 ----------
 const TP_IH=44;
-let tpTarget=null, tpOrig='08:00';
+let tpTarget=null, tpOrig='08:00', tpSeconds=false;
 function pad2(n){return String(n).padStart(2,'0')}
 function buildWheel(id, n){
   const el=$(id);
   el.innerHTML=Array.from({length:n},(_,i)=>`<div class="tp-opt" data-i="${i}">${pad2(i)}</div>`).join('');
 }
-buildWheel('#tpHour',24);buildWheel('#tpMin',60);
+buildWheel('#tpHour',24);buildWheel('#tpMin',60);buildWheel('#tpSec',60);
 function tpIndex(el){return Math.max(0,Math.round(el.scrollTop/TP_IH))}
 function tpSetIndex(el,i){el.scrollTop=i*TP_IH;tpPaint(el)}
 function tpPaint(el){
@@ -7786,88 +7793,126 @@ function tpBindScroll(el){
     raf=requestAnimationFrame(()=>tpPaint(el));
   });
 }
-tpBindScroll($('#tpHour'));tpBindScroll($('#tpMin'));
-function parseHM(v){
-  const m=/^(\d{1,2}):(\d{2})$/.exec((v||'').trim());
-  return m?[Math.min(23,+m[1]),Math.min(59,+m[2])]:[0,0];
+tpBindScroll($('#tpHour'));tpBindScroll($('#tpMin'));tpBindScroll($('#tpSec'));
+function parseHMS(v){
+  const m=/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec((v||'').trim());
+  return m?[Math.min(23,+m[1]),Math.min(59,+m[2]),Math.min(59,+(m[3]||0))]:[0,0,0];
 }
-function openTimePicker(id){
-  tpTarget=id;tpOrig=$('#'+id).value||'08:00';
-  const [h,m]=parseHM(tpOrig);
+function openTimePicker(id, seconds){
+  tpTarget=id;tpSeconds=!!seconds;
+  tpOrig=$('#'+id).value||(tpSeconds?'00:00:00':'08:00');
+  const [h,m,s]=parseHMS(tpOrig);
+  $('#tpSec').classList.toggle('hidden',!tpSeconds);
+  $('#tpSecColon').classList.toggle('hidden',!tpSeconds);
+  const sheet=document.querySelector('.tp-sheet');if(sheet)sheet.classList.toggle('tp-wide',tpSeconds);
   $('#tpOverlay').classList.remove('hidden');
   // 先显示再定位,避免布局未完成
-  requestAnimationFrame(()=>{tpSetIndex($('#tpHour'),h);tpSetIndex($('#tpMin'),m)});
+  requestAnimationFrame(()=>{tpSetIndex($('#tpHour'),h);tpSetIndex($('#tpMin'),m);if(tpSeconds)tpSetIndex($('#tpSec'),s)});
 }
 function tpClose(){$('#tpOverlay').classList.add('hidden');tpTarget=null}
 function tpReset(){
-  const [h,m]=parseHM(tpOrig);
-  tpSetIndex($('#tpHour'),h);tpSetIndex($('#tpMin'),m);
+  const [h,m,s]=parseHMS(tpOrig);
+  tpSetIndex($('#tpHour'),h);tpSetIndex($('#tpMin'),m);if(tpSeconds)tpSetIndex($('#tpSec'),s);
 }
 function tpConfirm(){
   if(!tpTarget)return tpClose();
-  const h=tpIndex($('#tpHour')),m=tpIndex($('#tpMin'));
+  const h=tpIndex($('#tpHour')),m=tpIndex($('#tpMin')),s=tpSeconds?tpIndex($('#tpSec')):0;
   const target=$('#'+tpTarget);
-  target.value=pad2(h)+':'+pad2(m);
+  target.value=pad2(h)+':'+pad2(m)+(tpSeconds?':'+pad2(s):'');
   target.dispatchEvent(new Event('change',{bubbles:true}));
   tpClose();
 }
 $('#tpOverlay').addEventListener('click',function(e){if(e.target===this)tpClose()});
 
-// 保活中心时间范围：用两列滚轮代替 iOS 原生 time 控件，避免最小宽度和系统样式。
-let kaTimeMask=null,kaTimeKeyHandler=null;
-function syncKaTimeButton(id){
-  const input=$('#'+id),btn=document.querySelector('[data-time-for="'+id+'"]');
-  if(input&&btn)btn.textContent=input.value||'00:00';
+// ---------- 日期 / 日期时间选择 ----------
+let dtMask=null,dtKeyHandler=null;
+function closeDtPicker(){
+  if(dtMask)dtMask.remove();
+  if(dtKeyHandler)document.removeEventListener('keydown',dtKeyHandler);
+  dtMask=null;dtKeyHandler=null;
 }
-function closeKaTimeSheet(){
-  if(kaTimeMask)kaTimeMask.remove();
-  if(kaTimeKeyHandler)document.removeEventListener('keydown',kaTimeKeyHandler);
-  kaTimeMask=null;kaTimeKeyHandler=null;
-}
-function openKaTimeSheet(id){
-  const input=$('#'+id);if(!input)return;
-  closeKaTimeSheet();
-  const [h,m]=parseHM(input.value||'00:00');
-  const picked=[pad2(h),pad2(m)];
-  const mask=document.createElement('div');mask.className='time-mask';
-  const box=document.createElement('div');box.className='time-box';box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');box.setAttribute('aria-label','选择时间');
-  const cols=[];
-  [24,60].forEach((count,index)=>{
-    const col=document.createElement('div');col.className='time-col';col.setAttribute('role','group');col.setAttribute('aria-label',index===0?'小时':'分钟');
-    for(let value=0;value<count;value++){
-      const text=pad2(value);
-      const option=document.createElement('button');
-      option.type='button';option.textContent=text;option.className=text===picked[index]?'on':'';
-      option.addEventListener('click',()=>{
-        const old=col.querySelector('.on');if(old)old.classList.remove('on');
-        option.classList.add('on');picked[index]=text;
-      });
-      col.appendChild(option);
+if(typeof customElements!=='undefined'&&!customElements.get('dt-picker'))customElements.define('dt-picker',class extends HTMLElement{
+  static get observedAttributes(){return ['value','type','seconds']}
+  connectedCallback(){
+    if(this.btn)return;
+    this.btn=document.createElement('button');
+    this.btn.type='button';this.btn.className='dt-btn';
+    this.btn.setAttribute('aria-haspopup','dialog');
+    this.btn.addEventListener('click',()=>this.open());
+    this.append(this.btn);this.render();
+  }
+  attributeChangedCallback(){this.render()}
+  get type(){return this.getAttribute('type')||'datetime'}
+  get value(){return this.getAttribute('value')||''}
+  set value(v){this.setAttribute('value',String(v==null?'':v));this.render()}
+  render(){
+    if(!this.btn)return;
+    const v=this.value.trim(),type=this.type;
+    let text='请选择';
+    if(v){
+      if(type==='time')text=v;
+      else{
+        const [date,time]=v.split('T'),short=date?date.slice(2).replace(/-/g,'/'):'';
+        text=type==='date'?short:(time?short+' '+time:short);
+      }
     }
-    cols.push(col);box.appendChild(col);
-  });
-  const ok=document.createElement('button');
-  ok.type='button';ok.className='time-ok';ok.textContent='确定';
-  ok.addEventListener('click',()=>{
-    input.value=picked[0]+':'+picked[1];
-    syncKaTimeButton(id);
-    input.dispatchEvent(new Event('input',{bubbles:true}));
-    input.dispatchEvent(new Event('change',{bubbles:true}));
-    closeKaTimeSheet();
-  });
-  box.appendChild(ok);mask.appendChild(box);document.body.appendChild(mask);
-  kaTimeMask=mask;
-  mask.addEventListener('click',event=>{if(event.target===mask)closeKaTimeSheet()});
-  kaTimeKeyHandler=event=>{if(event.key==='Escape')closeKaTimeSheet()};
-  document.addEventListener('keydown',kaTimeKeyHandler);
-  requestAnimationFrame(()=>{
-    cols.forEach(col=>{
-      const on=col.querySelector('.on');
-      if(on)col.scrollTop=Math.max(0,on.offsetTop-col.offsetTop-(col.clientHeight-on.offsetHeight)/2);
-    });
-  });
-}
-document.querySelectorAll('[data-time-for]').forEach(btn=>btn.addEventListener('click',()=>openKaTimeSheet(btn.dataset.timeFor)));
+    this.btn.textContent=text;this.btn.title=text;
+    this.btn.setAttribute('aria-label',this.getAttribute('aria-label')||('选择'+(type==='date'?'日期':type==='time'?'时间':'日期时间')));
+  }
+  open(){
+    const type=this.type,secs=this.hasAttribute('seconds');
+    const p=n=>String(n).padStart(2,'0');
+    const el=(tag,props)=>Object.assign(document.createElement(tag),props);
+    const now=new Date();
+    const today=`${now.getFullYear()}-${p(now.getMonth()+1)}-${p(now.getDate())}`;
+    const raw=this.value.trim(),[rawDate,rawTime]=raw.split('T');
+    let dateSource=type==='time'?today:(rawDate||today);
+    let [y,m,d]=dateSource.split('-').map(Number);
+    if(!Number.isFinite(y)||!Number.isFinite(m)||!Number.isFinite(d)){y=now.getFullYear();m=now.getMonth()+1;d=now.getDate()}
+    m=Math.min(12,Math.max(1,m||1));d=Math.max(1,d||1);
+    const timeSource=type==='date'?'':(type==='time'?rawDate:rawTime);
+    let [h,mi,s=0]=timeSource?timeSource.split(':').map(Number):[now.getHours(),now.getMinutes(),now.getSeconds()];
+    h=Number.isFinite(h)?Math.min(23,Math.max(0,h)):0;mi=Number.isFinite(mi)?Math.min(59,Math.max(0,mi)):0;s=Number.isFinite(s)?Math.min(59,Math.max(0,s)):0;
+    const days=()=>new Date(y,m,0).getDate();
+    d=Math.min(d,days());
+    const mask=el('div',{className:'dt-mask'});
+    const box=el('div',{className:'dt-box'});box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');box.setAttribute('aria-label',type==='date'?'选择日期':type==='time'?'选择时间':'选择日期时间');
+    const move=step=>{const t=new Date(y,m-1+step,1);y=t.getFullYear();m=t.getMonth()+1;d=Math.min(d,days());draw()};
+    const select=(max,val,unit,set)=>{const x=el('select',{});for(let i=0;i<max;i++)x.add(new Option(p(i)+unit,i));x.value=String(val);x.onchange=()=>set(+x.value);return x};
+    const draw=()=>{
+      box.textContent='';
+      if(type!=='time'){
+        const head=el('div',{className:'dt-bar'});
+        head.append(el('button',{type:'button',textContent:'〈 上月',onclick:()=>move(-1)}),el('b',{textContent:`${y}年${m}月`}),el('button',{type:'button',textContent:'下月 〉',onclick:()=>move(1)}));
+        const grid=el('div',{className:'dt-grid'});
+        for(const w of '一二三四五六日')grid.append(el('span',{textContent:w}));
+        for(let i=(new Date(y,m-1,1).getDay()+6)%7;i>0;i--)grid.append(el('span',{}));
+        for(let n=1;n<=days();n++)grid.append(el('button',{type:'button',textContent:String(n),className:n===d?'on':'',onclick:()=>{d=n;draw()}}));
+        box.append(head,grid);
+      }
+      if(type!=='date'){
+        const bar=el('div',{className:'dt-bar'});
+        bar.append(select(24,h,'时',v=>h=v),select(60,mi,'分',v=>mi=v));
+        if(secs)bar.append(select(60,s,'秒',v=>s=v));
+        box.append(bar);
+      }
+      const foot=el('div',{className:'dt-bar'});
+      foot.append(
+        el('button',{type:'button',className:'cancel',textContent:'取消',onclick:closeDtPicker}),
+        el('button',{type:'button',className:'ok',textContent:'确定',onclick:()=>{
+          const date=`${y}-${p(m)}-${p(d)}`,time=`${p(h)}:${p(mi)}`+(secs?':'+p(s):'');
+          this.value=type==='date'?date:type==='time'?time:`${date}T${time}`;
+          this.dispatchEvent(new Event('change',{bubbles:true}));closeDtPicker();
+        }})
+      );
+      box.append(foot);
+    };
+    closeDtPicker();draw();mask.append(box);
+    mask.addEventListener('click',e=>{if(e.target===mask)closeDtPicker()});
+    document.body.append(mask);dtMask=mask;
+    dtKeyHandler=e=>{if(e.key==='Escape')closeDtPicker()};document.addEventListener('keydown',dtKeyHandler);
+  }
+});
 
 // ---------- 自动化 (签到/抢注/抢红包/自定义) ----------
 // ---------- 安全图标与共享图标库 ----------
@@ -10248,7 +10293,6 @@ async function refreshKaCenter(){
   if(document.activeElement!==$('#kaWindowOn'))$('#kaWindowOn').value=cfg.window_enabled?'1':'0';
   if(document.activeElement!==$('#kaWindowStart'))$('#kaWindowStart').value=cfg.window_start||'01:00';
   if(document.activeElement!==$('#kaWindowEnd'))$('#kaWindowEnd').value=cfg.window_end||'06:00';
-  syncKaTimeButton('kaWindowStart');syncKaTimeButton('kaWindowEnd');
 }
 function onKaSearch(value){
   kaQuery=String(value||'').trim().toLowerCase();
@@ -10706,9 +10750,9 @@ function pickCustomTrigger(mode){
 }
 function setCustomTrigger(raw){
   const trigger=parseCustomTrigger(raw);pickCustomTrigger(trigger.mode);
-  autoGroupSel.custom.clear();renderAutoGroups('custom');$('#cTriggerDate').value='';$('#cTriggerTime').value='00:00';$('#cTriggerSecond').value='0';$('#cTriggerSender').value='any';$('#cTriggerLogic').value='any';$('#cTriggerText').value='';$('#cTriggerTextRegex').checked=false;$('#cTriggerButton').value='';$('#cTriggerButtonRegex').checked=false;$('#cTriggerCooldown').value='0';
+  autoGroupSel.custom.clear();renderAutoGroups('custom');$('#date').value='';$('#time').value='00:00:00';$('#cTriggerSender').value='any';$('#cTriggerLogic').value='any';$('#cTriggerText').value='';$('#cTriggerTextRegex').checked=false;$('#cTriggerButton').value='';$('#cTriggerButtonRegex').checked=false;$('#cTriggerCooldown').value='0';
   if(trigger.mode==='schedule'){
-    const [date,time='00:00:00']=trigger.at.split('T'),parts=time.split(':');$('#cTriggerDate').value=date;$('#cTriggerTime').value=parts.slice(0,2).join(':');$('#cTriggerSecond').value=parts[2]||'0';
+    const [date,time='00:00:00']=trigger.at.split('T');$('#date').value=date;$('#time').value=time;
   }else if(trigger.mode==='group'){
     autoGroupSel.custom=new Set(trigger.groups);renderAutoGroups('custom');$('#cTriggerSender').value=trigger.sender;$('#cTriggerLogic').value=trigger.logic;
     $('#cTriggerText').value=trigger.text;$('#cTriggerTextRegex').checked=trigger.text_regex;$('#cTriggerButton').value=trigger.button;$('#cTriggerButtonRegex').checked=trigger.button_regex;$('#cTriggerCooldown').value=trigger.cooldown;
@@ -10717,8 +10761,8 @@ function setCustomTrigger(raw){
 function buildCustomTrigger(){
   if(customTriggerMode==='manual')return {mode:'manual'};
   if(customTriggerMode==='schedule'){
-    const date=$('#cTriggerDate').value.trim(),time=$('#cTriggerTime').value.trim(),second=Number($('#cTriggerSecond').value);
-    const trigger={mode:'schedule',at:/^\d{4}-\d{2}-\d{2}$/.test(date)&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)&&Number.isInteger(second)&&second>=0&&second<=59?date+'T'+time+':'+String(second).padStart(2,'0'):''};
+    const date=String($('#date').value||'').trim(),time=String($('#time').value||'').trim();
+    const trigger={mode:'schedule',at:/^\d{4}-\d{2}-\d{2}$/.test(date)&&/^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(time)?date+'T'+time:''};
     const issue=triggerIssue(trigger);if(issue)throw new Error(issue);return trigger;
   }
   const trigger={mode:'group',groups:[...autoGroupSel.custom],sender:$('#cTriggerSender').value,logic:$('#cTriggerLogic').value,text:$('#cTriggerText').value, text_regex:$('#cTriggerTextRegex').checked,button:$('#cTriggerButton').value,button_regex:$('#cTriggerButtonRegex').checked,cooldown:Number($('#cTriggerCooldown').value)};

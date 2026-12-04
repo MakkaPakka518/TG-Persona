@@ -1256,7 +1256,7 @@ async function test(name,fn){
   });
   await test('手动、秒级定时和监听群触发完整往返',async()=>{
     ex("setCustomTrigger('{\"mode\":\"manual\"}')");assert.deepStrictEqual(copy(ex('buildCustomTrigger()')),{mode:'manual'});
-    const schedule={mode:'schedule',at:'2026-12-03T09:08:07'};app.fixture=schedule;ex('setCustomTrigger(JSON.stringify(fixture))');assert.strictEqual(q('#cTriggerDate').value,'2026-12-03');assert.strictEqual(q('#cTriggerTime').value,'09:08');assert.strictEqual(q('#cTriggerSecond').value,'07');assert.deepStrictEqual(copy(ex('buildCustomTrigger()')),schedule);
+    const schedule={mode:'schedule',at:'2026-12-03T09:08:07'};app.fixture=schedule;ex('setCustomTrigger(JSON.stringify(fixture))');assert.strictEqual(q('#date').value,'2026-12-03');assert.strictEqual(q('#time').value,'09:08:07');assert.deepStrictEqual(copy(ex('buildCustomTrigger()')),schedule);
     const group={mode:'group',groups:['-1001','-1002'],sender:'bot',logic:'all',text:'开放.*注册',text_regex:true,button:'立即注册',button_regex:false,cooldown:45};app.fixture=group;ex('setCustomTrigger(JSON.stringify(fixture))');assert.deepStrictEqual(copy(ex('[...autoGroupSel.custom]')),group.groups);assert.deepStrictEqual(copy(ex('buildCustomTrigger()')),group);
     assert(!q('#cTriggerGroupFields').classList.contains('hidden'));assert(q('#cTriggerScheduleFields').classList.contains('hidden'));
   });
@@ -2538,7 +2538,7 @@ async function test(name,fn){
     ex("renderFlockSkill({flock_learning_unlimited:'0'})");assert(!q('#waterAiSkillUnlimited').checked);assert(suffixes.every(s=>!q('#waterAiSkill'+s).disabled));
   });
   await test('鲸鱼和深度学习北京时间窗口严格校验，深度模式不禁用普通预算',async()=>{
-    const card=cardOf('flockLearningCard');for(const id of ['waterAiSkillUnlimitedStart','waterAiSkillUnlimitedEnd','waterAiSkillDeepEnabled','waterAiSkillDeepStart','waterAiSkillDeepEnd'])assert(card.includes('id="'+id+'"'));assert.strictEqual((card.match(/type="datetime-local"/g)||[]).length,4);assert((card.match(/北京时间/g)||[]).length>=8);for(const text of ['近期最多 200 条主人与群友消息','Token 消耗较高','到期自动关闭','上下文过长时会自动拆分','主人风格写入 skill.md','群内知识、话题与氛围写入 study.md'])assert(card.includes(text));
+    const card=cardOf('flockLearningCard');for(const id of ['waterAiSkillUnlimitedStart','waterAiSkillUnlimitedEnd','waterAiSkillDeepEnabled','waterAiSkillDeepStart','waterAiSkillDeepEnd'])assert(card.includes('id="'+id+'"'));assert.strictEqual((card.match(/<dt-picker /g)||[]).length,4);assert((card.match(/北京时间/g)||[]).length>=8);for(const text of ['近期最多 200 条主人与群友消息','Token 消耗较高','到期自动关闭','上下文过长时会自动拆分','主人风格写入 skill.md','群内知识、话题与氛围写入 study.md'])assert(card.includes(text));
     ex("resetFlockSkillForm();watchedGroups=[{chat_id:'-1001',name:'群'}];aiProviders=[{id:'0123456789abcdef',enabled:true}];waterAISkillGroupSel=new Set(['-1001'])");const suffixes=['BatchSize','MessageChars','SkillChars','MaxTokens'];q('#waterAiSkillDeepEnabled').checked=true;q('#waterAiSkillDeepStart').value='2026-12-01T10:00';q('#waterAiSkillDeepEnd').value='2026-12-01T11:00';assert(suffixes.every(s=>!q('#waterAiSkill'+s).disabled));let sent=0;app.api=async()=>{sent++;return {ok:true}};app.loadFlockSkill=async()=>{};
     for(const [prefix,start,end] of [['Unlimited','2026-12-01T10:00:30','2026-12-01T11:00'],['Unlimited','2026-02-30T10:00','2026-12-01T11:00'],['Deep','2026-12-01T11:00','2026-12-01T11:00'],['Deep','2026-12-01T12:00','2026-12-01T11:00']]){ex('resetFlockSkillForm()');ex("waterAISkillGroupSel=new Set(['-1001'])");q(prefix==='Unlimited'?'#waterAiSkillUnlimited':'#waterAiSkillDeepEnabled').checked=true;q('#waterAiSkill'+prefix+'Start').value=start;q('#waterAiSkill'+prefix+'End').value=end;await ex('saveFlockSkill()');assert.strictEqual(sent,0);assert(q('#toast').textContent.includes('开始早于结束')||q('#toast').textContent.includes('精确到分钟'))}
   });
@@ -3571,10 +3571,21 @@ async function test(name,fn){
     assert(!html.includes('introItem=targetName||await kaLastItem(id)'),'预演不能用上一次的旧片名');
     assert(html.includes('正在打开资源库')&&html.includes('正在打开剧集'),'预演固定文案要改成打开资源库和打开剧集');
     assert(html.includes('id="kaWindowOn"')&&html.includes('id="kaWindowStart"')&&html.includes('id="kaWindowEnd"'),'保活中心要有总时间范围');
-    assert(html.includes('class="time-row"')&&html.includes('type="hidden" id="kaWindowStart"')&&html.includes('data-time-for="kaWindowEnd"'),'保活中心时间范围要换成自绘滚轮，不能再依赖 iOS 原生 time 控件');
-    assert(html.includes('function openKaTimeSheet(')&&html.includes("syncKaTimeButton('kaWindowStart')"),'自绘时间滚轮要回写隐藏字段并同步按钮文字');
+    assert(html.includes('class="ka-window-row"')&&html.includes('id="kaWindowStart"')&&html.includes("openTimePicker('kaWindowStart')")&&html.includes("openTimePicker('kaWindowEnd')"),'保活中心时间范围要复用现有自绘时间滚轮');
+    assert(!html.includes('openKaTimeSheet(')&&!html.includes('class="time-row"'),'保活中心不再保留旧版底部双列时间组件');
     assert(html.includes("window_enabled:Number")&&html.includes("window_start:$('#kaWindowStart').value"),'总时间范围要随设置保存');
     assert(backend.includes('def in_watch_window(')&&backend.includes('def next_window_start('),'后端要按总时间范围判断并推迟排期');
+  });
+  await test('面板时间与日期控件统一复用自绘组件',async()=>{
+    assert(html.includes("customElements.define('dt-picker'")&&html.includes('function openTimePicker(id, seconds)'),'要同时提供日期时间组件和带秒的时间滚轮');
+    for(const id of ['waterAiSkillUnlimitedStart','waterAiSkillUnlimitedEnd','waterAiSkillDeepStart','waterAiSkillDeepEnd','peopleHistoryStart','peopleHistoryEnd'])assert(html.includes('id="'+id+'"')&&html.includes(`<dt-picker id="${id}"`),'日期时间字段要使用 dt-picker：'+id);
+    assert(html.includes('id="date" type="date"')&&html.includes('id="time" value="00:00:00"')&&html.includes("openTimePicker('time', true)"),'自定义任务要改成日期和时分秒两个控件');
+    assert(!html.includes('id="cTriggerDate"')&&!html.includes('id="cTriggerTime"')&&!html.includes('id="cTriggerSecond"'),'自定义任务旧的三段触发控件要全部移除');
+    assert(html.includes("$('#date').value")&&html.includes("$('#time').value"),'自定义任务保存要直接读 date 和 time');
+    for(const id of ['kWinStart','kWinEnd','kaWindowStart','kaWindowEnd','unifiedBackupTime','autoBackupTime','sDigestTime','sQuietStart','sQuietEnd','waterAiSkillUploadTime','waterAiSkillDistillTime','knowledgeUploadTime'])assert(html.includes(`id="${id}"`)&&html.includes(`openTimePicker('${id}')`),'纯时间字段要复用时间滚轮：'+id);
+    assert(html.includes('class="time-triple"')&&html.includes('class="ka-window-row"'),'推送和保活中心的时间行要使用窄屏三列布局');
+    assert(html.includes('id="waterAiSkillUploadEnabled"')&&html.includes('id="waterAiSkillDistillEnabled"')&&html.indexOf('id="waterAiSkillUploadTime"')>html.indexOf('id="waterAiSkillDistillEnabled"'),'上传和提炼要先排两个开关，再排两个时间');
+    assert(!html.includes('type="datetime-local"'),'目标日期时间字段不能再保留原生 datetime-local');
   });
   await test('观看保号编辑已有账号时先加载并回填身份模板',async()=>{
     // 前面的用例把 loadEmbyTemplates 替换成空实现，这里恢复真实实现。
