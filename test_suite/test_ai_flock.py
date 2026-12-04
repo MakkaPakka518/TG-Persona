@@ -204,6 +204,25 @@ class AIFlockTests(unittest.IsolatedAsyncioTestCase):
         skill_part=prompt.split('字：\n',1)[1].split('\n以下是该水群任务的人格补充',1)[0];self.assertEqual(len(skill_part),70);self.assertNotIn('TAIL_MARKER',prompt)
         self.assertEqual(self.b['_call_ai_any'].await_args.kwargs['max_tokens'],333)
 
+    async def test_ai_flock_sends_to_resolved_entity_not_raw_chat_id(self):
+        provider = await self.provider()
+        db = self.b['conn']
+        db.execute("INSERT INTO watched_groups VALUES('-1004406303336','REX 模块研讨',0)")
+        db.commit()
+        await self.b['create_ai_flock_job'](self.b['AIFlockJobInput'](
+            name='水群', groups='-1004406303336', start_time='09:00', end_time='11:00',
+            prompt='短聊', provider_ids=provider))
+        runtime = self.b['get_runtime']()
+        entity = object()
+        self.b['_flock_ensure_entity'] = AsyncMock(return_value=entity)
+        runtime.client.get_messages = AsyncMock(return_value=[message(1, '今天真热')])
+        runtime.client.send_message = AsyncMock(return_value=message(2, out=True))
+        self.b['_call_ai_any'] = AsyncMock(return_value='确实挺热')
+        with patch('asyncio.sleep', new=AsyncMock()):
+            await self.b['_run_ai_flock']('-1004406303336', '今天真热')
+        runtime.client.get_messages.assert_awaited_once_with(entity, limit=15)
+        runtime.client.send_message.assert_awaited_once_with(entity, '确实挺热', parse_mode=None)
+
     async def test_automatic_flock_switches_input_only_and_stalled_apis_then_sends_once(self):
         db, runtime = self.b['conn'], self.b['get_runtime']()
         db.execute("INSERT INTO watched_groups VALUES('-1','测试群',0)")

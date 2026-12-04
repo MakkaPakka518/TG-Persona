@@ -4789,7 +4789,7 @@ async def _run_ai_flock_body(chat_id, trigger_text, direct_to_self=False, *, tes
         _flock_stage(progress, "sending", "正在发送到 Telegram")
         split_ratio = BUBBLE_SPLIT_RATIO_AFTER_GRAB if registration else BUBBLE_SPLIT_RATIO
         sent, bubbles = await asyncio.wait_for(
-            _send_bubbled_reply(chat_id, key, reply, "ai_flock", split_ratio, dedupe=True), timeout=30)
+            _send_bubbled_reply(entity, key, reply, "ai_flock", split_ratio, dedupe=True), timeout=30)
         if sent is None:
             _flock_stage(progress, "skipped", "内容与最近发送重复，已跳过")
             add_hit("ai_flock", False, chat_id=key, content=trigger[:120],
@@ -4817,7 +4817,7 @@ async def _run_ai_flock_body(chat_id, trigger_text, direct_to_self=False, *, tes
         _flock_stage(progress, "sent", "消息已发送")
         if source["reaction"] and getattr(sent, "id", None) is not None:
             try:
-                peer = await runtime.client.get_input_entity(chat_id) if hasattr(runtime.client, "get_input_entity") else chat_id
+                peer = await runtime.client.get_input_entity(entity) if hasattr(runtime.client, "get_input_entity") else entity
                 await runtime.client(SendReactionRequest(peer=peer, msg_id=sent.id,
                     reaction=[ReactionEmoji(emoticon=source["reaction"].replace("\ufe0f", ""))]))
             except Exception as error:
