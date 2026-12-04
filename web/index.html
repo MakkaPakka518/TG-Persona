@@ -604,6 +604,15 @@ html[data-theme="light"] .ai-orb{color:var(--acc);background:radial-gradient(cir
 .search-ep-code{flex:none;min-width:42px;text-align:center;font-size:10px;font-weight:700;line-height:1.5;color:var(--acc);background:var(--acc-soft);border-radius:6px;padding:3px 5px;font-variant-numeric:tabular-nums}
 .search-ep-name{flex:1;min-width:0;font-size:12px;color:var(--txt);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .search-ep button{flex:none;min-height:30px;padding:4px 9px;font-size:11.5px}
+.search-ep-multi{align-items:flex-start}
+.search-ep-multi>.search-ep-code{margin-top:2px}
+.search-ep-main{flex:1;min-width:0}
+.search-ep-main>.search-ep-name{flex:none;overflow:visible;white-space:normal}
+.search-ep-versions{display:flex;flex-direction:column;gap:5px;margin-top:6px}
+.search-version-row{display:flex;align-items:center;gap:7px;min-width:0;padding:5px 7px;border:1px solid var(--hair);border-radius:7px;background:var(--panel2)}
+.search-version-quality{flex:none;min-width:46px;text-align:center;font-size:9.5px;font-weight:700;line-height:1.5;color:var(--acc);background:var(--acc-soft);border-radius:5px;padding:2px 5px;font-variant-numeric:tabular-nums}
+.search-version-meta{flex:1;min-width:0;font-size:10.5px;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.search-version-row button{flex:none;min-height:26px;padding:3px 8px;font-size:11px}
 .auto-top .tag{flex:none;font-size:10px;padding:3px 6px}.auto-top button{flex:none;min-height:32px;padding:5px 8px;font-size:12px}
 .auto-chevron{width:28px;color:var(--dim)}.auto-chevron[aria-expanded="true"]{transform:rotate(90deg)}
 .auto-details{border-top:1px solid var(--hair);padding:11px 12px;font-size:12px;overflow-wrap:anywhere}
@@ -3850,7 +3859,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <div style="flex:1;min-width:0"><input type="search" id="embySearchQ" placeholder="输入片名、剧名或集名" autocomplete="off" enterkeyhint="search"></div>
           <button class="btn" type="submit" id="embySearchBtn">搜索</button>
         </div>
-        <div class="hint">支持片名、剧名或集名；剧名展开前几集，电影按版本列出画质和大小，选中后立即用该片启动一次手动观看。</div>
+        <div class="hint">支持片名、剧名或集名；剧名展开前几集，电影和单集按版本列出画质和大小，选中后立即用该片启动一次手动观看。</div>
         <div class="hint" id="embySearchState"></div>
         <div id="embySearchResults"></div>
       </form>
@@ -9173,14 +9182,29 @@ function embySearchMovieGroupHtml(group){
     ${overview}<div class="search-eps">${group.versions.map(v=>embySearchVersionHtml(v,group)).join('')}</div>
   </div>`;
 }
+function embySearchEpisodeVersionHtml(version,item){
+  const quality=version.quality||version.name||'默认';
+  const details=[embySearchBytes(version.size),embySearchBitrate(version.bitrate),version.codec?String(version.codec).toUpperCase():'',version.container?String(version.container).toUpperCase():''].filter(Boolean).join(' · ');
+  const name=(item.display_name||item.name||'')+(quality?' · '+quality:'');
+  return `<div class="search-version-row"><span class="search-version-quality">${esc(quality)}</span><span class="search-version-meta">${esc(details||'参数未返回')}</span><button type="button" class="ghost" data-search-play="${esc(version.item_id||item.id)}" data-search-source="${esc(version.media_source_id||'')}" data-search-name="${esc(name)}" onclick="playEmbySearchItem(this)">观看</button></div>`;
+}
 function embySearchEpisodeHtml(item){
   const code=item.episode_code||'集';
   const title=item.episode_title||item.name||code;
+  const versions=Array.isArray(item.versions)&&item.versions.length?item.versions:[{item_id:item.id,media_source_id:'',quality:'默认'}];
   const meta=[item.runtime_sec?kaDurationText(item.runtime_sec):'',item.played?'已看':'未看'].filter(Boolean).join(' · ');
-  return `<div class="search-ep"><span class="search-ep-code">${esc(code)}</span><span class="search-ep-name">${esc(title)}${meta?`<i style="font-style:normal;color:var(--dim);font-size:10px;margin-left:6px">${esc(meta)}</i>`:''}</span><button type="button" class="ghost" data-search-play="${esc(item.id)}" data-search-name="${esc(item.display_name||item.name||'')}" onclick="playEmbySearchItem(this)">观看</button></div>`;
+  const extra=meta?`<i style="font-style:normal;color:var(--dim);font-size:10px;margin-left:6px">${esc(meta)}</i>`:'';
+  if(versions.length<=1){
+    const version=versions[0]||{};
+    const quality=version.quality&&version.quality!=='默认'?String(version.quality):'';
+    const qlabel=quality?`<i style="font-style:normal;color:var(--acc);font-size:10px;margin-left:6px">${esc(quality)}</i>`:'';
+    return `<div class="search-ep"><span class="search-ep-code">${esc(code)}</span><span class="search-ep-name">${esc(title)}${qlabel}${extra}</span><button type="button" class="ghost" data-search-play="${esc(version.item_id||item.id)}" data-search-source="${esc(version.media_source_id||'')}" data-search-name="${esc(item.display_name||item.name||'')}" onclick="playEmbySearchItem(this)">观看</button></div>`;
+  }
+  return `<div class="search-ep search-ep-multi"><span class="search-ep-code">${esc(code)}</span><div class="search-ep-main"><div class="search-ep-name">${esc(title)}<i style="font-style:normal;color:var(--dim);font-size:10px;margin-left:6px">${versions.length} 个版本</i>${extra}</div><div class="search-ep-versions">${versions.map(v=>embySearchEpisodeVersionHtml(v,item)).join('')}</div></div></div>`;
 }
 function embySearchGroupHtml(group){
-  const meta=['剧集',group.year?String(group.year)+' 年':'',group.items.length+' 集'].filter(Boolean).join(' · ');
+  const versionCount=(group.items||[]).reduce((n,item)=>n+Math.max(1,(item.versions||[]).length),0);
+  const meta=['剧集',group.year?String(group.year)+' 年':'',group.items.length+' 集',versionCount>group.items.length?versionCount+' 个版本':''].filter(Boolean).join(' · ');
   return `<div class="card auto-card search-group" style="margin-top:8px">
     <div class="auto-top"><div class="grow"><div class="auto-title">${esc(group.name)}</div>
       <div class="s" style="font-size:10px">${esc(meta)}</div></div></div>
@@ -9222,7 +9246,7 @@ async function searchEmbyItems(){
     const groups=embySearchGroups(items);
     const seriesCount=groups.filter(g=>g.type==='series').length;
     const movieCount=groups.filter(g=>g.type==='movie').length;
-    const variants=groups.reduce((n,g)=>n+(g.type==='movie'?(g.versions||[]).length:(g.type==='series'?g.items.length:1)),0);
+    const variants=groups.reduce((n,g)=>n+(g.type==='movie'?(g.versions||[]).length:(g.type==='series'?(g.items||[]).reduce((n,item)=>n+Math.max(1,(item.versions||[]).length),0):1)),0);
     const summary=[movieCount?movieCount+' 部电影':'',seriesCount?seriesCount+' 部剧':''].filter(Boolean).join('、');
     state.textContent='找到 '+(summary||'0 个结果')+'，共 '+variants+' 个可观看版本/条目';
     box.innerHTML=groups.map(g=>g.type==='series'?embySearchGroupHtml(g):(g.type==='movie'?embySearchMovieGroupHtml(g):embySearchItemHtml(g.item))).join('');

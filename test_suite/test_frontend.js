@@ -2155,6 +2155,10 @@ async function test(name,fn){
     const rendered=vm.runInContext('embySearchGroupHtml(embySearchGroups([{id:"e1",type:"Episode",series:"斗破苍穹",series_id:"s1",episode_code:"S02E01",episode_title:"第 1 集",name:"斗破苍穹 S02E01"}])[0])',ctx);
     assert(rendered.includes('class="search-eps"')&&rendered.includes('search-ep-code')&&rendered.includes('S02E01'));
     assert(!rendered.includes('斗破苍穹 S02E01 · 斗破苍穹 S02E01'),'合集行不能重复剧名');
+    const episodeMulti=vm.runInContext('embySearchGroupHtml(embySearchGroups([{id:"e1",type:"Episode",series:"斗破苍穹",series_id:"s1",episode_code:"S02E01",episode_title:"第 1 集",name:"斗破苍穹 S02E01",versions:[{item_id:"e1",media_source_id:"ems4k",quality:"4K HDR",size:3*1024*1024*1024,bitrate:20000000,codec:"hevc",container:"mkv"},{item_id:"e1",media_source_id:"ems1080",quality:"1080p",size:900*1024*1024,bitrate:4000000,codec:"h264",container:"mp4"}]}])[0])',ctx);
+    assert(episodeMulti.includes('2 个版本'),'单集多版本要标出版本数');
+    assert(episodeMulti.includes('4K HDR')&&episodeMulti.includes('3.0 GB')&&episodeMulti.includes('20 Mbps'),'单集版本也要显示画质、体积和码率');
+    assert(episodeMulti.includes('data-search-source="ems4k"')&&episodeMulti.includes('data-search-source="ems1080"'),'单集每个版本按钮要带 MediaSourceId');
     const movieHtml=vm.runInContext('embySearchMovieGroupHtml(embySearchGroups([{id:"m1",type:"Movie",name:"沙丘2",display_name:"沙丘2",movie_key:"tmdb:42",versions:[{item_id:"m1",media_source_id:"ms1",quality:"4K HDR",size:10*1024*1024*1024,bitrate:50000000,codec:"hevc",container:"mkv"}]},{id:"m2",type:"Movie",name:"沙丘2",display_name:"沙丘2",movie_key:"tmdb:42",versions:[{item_id:"m2",media_source_id:"ms2",quality:"1080p",size:5*1024*1024*1024,bitrate:8000000,codec:"h264",container:"mp4"}]}])[0])',ctx);
     assert(movieHtml.includes('4K HDR')&&movieHtml.includes('10 GB')&&movieHtml.includes('50 Mbps'),'电影版本要显示画质、体积和码率');
     assert(movieHtml.includes('data-search-source="ms1"')&&movieHtml.includes('data-search-source="ms2"'));

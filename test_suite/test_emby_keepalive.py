@@ -535,6 +535,38 @@ class SearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(item["versions"][0]["media_source_id"], "ms4k")
         self.assertEqual(item["versions"][1]["quality"], "1080p")
 
+    async def test_episode_versions_come_from_media_sources(self):
+        self.fake = FakeEmby(search_items=[{
+            "Id": "e9", "Name": "斗破苍穹 S02E01", "Type": "Episode",
+            "SeriesId": "s2", "SeriesName": "斗破苍穹",
+            "ParentIndexNumber": 2, "IndexNumber": 1,
+            "RunTimeTicks": 15 * 60 * 10000000, "ProductionYear": 2024,
+            "MediaSources": [
+                {"Id": "ems4k", "Name": "4K", "Size": 3 * 1024 ** 3,
+                 "Container": "mkv", "Bitrate": 20000000,
+                 "MediaStreams": [{"Type": "Video", "Height": 2160, "Width": 3840,
+                                   "BitRate": 20000000, "Codec": "hevc",
+                                   "VideoRange": "HDR10"}]},
+            ],
+            "AlternateMediaSources": [
+                {"Id": "ems1080", "Name": "1080p", "Size": 900 * 1024 ** 2,
+                 "Container": "mp4", "Bitrate": 4000000,
+                 "MediaStreams": [{"Type": "Video", "Height": 1080, "Width": 1920,
+                                   "BitRate": 4000000, "Codec": "h264",
+                                   "VideoRange": "SDR"}]},
+            ],
+        }])
+        account = account_row(self.db)
+        with patch.object(ka.httpx, "AsyncClient", self.fake.factory):
+            data = await ka.search_items(self.db, account, "斗破苍穹")
+        item = data["items"][0]
+        self.assertEqual(item["series_id"], "s2")
+        self.assertEqual(len(item["versions"]), 2)
+        self.assertEqual(item["versions"][0]["media_source_id"], "ems4k")
+        self.assertEqual(item["versions"][0]["quality"], "4K HDR")
+        self.assertEqual(item["versions"][1]["media_source_id"], "ems1080")
+        self.assertEqual(item["versions"][1]["quality"], "1080p")
+
     async def test_empty_search_term_is_rejected(self):
         account = account_row(self.db)
         with self.assertRaises(ValueError):

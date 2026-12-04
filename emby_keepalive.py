@@ -1931,26 +1931,26 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
                 if title and title != code and label != title:
                     label += " · " + title
             runtime_sec = max(0, _as_int(raw.get("RunTimeTicks"), 0) // 10000000)
-            versions = []
             movie_key = ""
             if item_type == "Movie":
                 movie_key = movie_provider_key(raw, item_id)
-                sources = []
-                seen_sources = set()
-                for source in list(raw.get("MediaSources") or []) + list(
-                        raw.get("AlternateMediaSources") or []):
-                    if not isinstance(source, dict):
-                        continue
-                    source_id = str(source.get("Id") or "").strip()
-                    if source_id and source_id in seen_sources:
-                        continue
-                    if source_id:
-                        seen_sources.add(source_id)
-                    sources.append(source)
-                versions = [version_from_source(source, item_id, label, runtime_sec)
-                            for source in sources]
-                if not versions:
-                    versions = [version_from_source({}, item_id, label, runtime_sec)]
+            # 电影和单集都可能有多个 MediaSource；只按 Emby 返回的源列表展开，不从文件名猜版本。
+            sources = []
+            seen_sources = set()
+            for source in list(raw.get("MediaSources") or []) + list(
+                    raw.get("AlternateMediaSources") or []):
+                if not isinstance(source, dict):
+                    continue
+                source_id = str(source.get("Id") or "").strip()
+                if source_id and source_id in seen_sources:
+                    continue
+                if source_id:
+                    seen_sources.add(source_id)
+                sources.append(source)
+            versions = [version_from_source(source, item_id, label, runtime_sec)
+                        for source in sources]
+            if not versions:
+                versions = [version_from_source({}, item_id, label, runtime_sec)]
             return {
                 "id": item_id,
                 "name": name,
