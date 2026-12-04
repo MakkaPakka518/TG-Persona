@@ -2011,11 +2011,14 @@ async function test(name,fn){
     assert(html.includes("title.textContent=running?(live.account||'保活中心'):(kaPendingAccount||'保活中心')"));
     assert(html.includes('class="ka-flow" id="kaFlow"'));
     assert(html.includes('grid-template-columns:repeat(4,minmax(0,1fr))'),'保活步骤要按 4 列 3 行排布');
-    assert(html.includes('var KA_OUTRO_MS=5000'),'收尾动画保留 5 秒');
+    assert(html.includes('var KA_INTRO_MS=10000,KA_OUTRO_MS=5000'),'启动预演 10 秒、收尾 5 秒');
+    assert(html.includes('function kaPlayIntro(account,item,accountData)'));
+    assert(html.includes('function kaIntroStates(a,idx)'));
     assert(html.includes('function kaBridge(account,item,accountData)'));
     assert(html.includes("kaBridge(account.name||'当前任务',introItem,account)"));
-    assert(!html.includes('KA_INTRO_MS'),'不再用假预演推进度条');
-    assert(!html.includes('function kaPlayIntro'));
+    assert(html.includes("pctBox.innerHTML='0<i>%</i>'")&&html.includes("bar.style.width='0%'"),'预演只能走步骤，不能推进度条');
+    assert(html.includes('kaPreviewStep=7')&&html.includes('kaFlowStates(live,preview)'),'播放要接续预演步骤');
+    assert(html.includes('!(previewFloor&&index<minStep)'),'预演已走完的可选步骤不能误判为跳过');
     assert(html.includes('function kaStartOutro(account,item,endingAction)'));
     assert(html.includes('function kaEndingLabel(action)'));
     assert(html.includes('function kaScheduleStates(a)'));
@@ -2024,7 +2027,7 @@ async function test(name,fn){
     assert(html.includes("if((index===6&&!weakOn)||(index===8&&!seekOn))state='skip';"));
     assert(html.includes("label:index===10?kaEndingLabel(ending):item[0]"));
     assert(html.includes("已观看 ${watched} / 本次任务 ${plan}"));
-    assert(html.includes("if(!live.running&&!kaOutro&&!kaPendingAccount&&sched.length)kaScheduleSync(sched[0]);"));
+    assert(html.includes("if(!live.running&&!kaIntro&&!kaOutro&&!kaPendingAccount&&sched.length)kaScheduleSync(sched[0]);"));
     assert(html.includes("开始执行 '+embyFmt(a.next_run_at)"));
     assert(html.includes("if(idx===3)return '选择播放哪部剧'"),'浏览片库时顶部要显示选择播放哪部剧');
     assert(html.includes("if(idx>=5&&idx<=8)return item?('正在播放：'+item)"),'加载播放后才显示正在播放');
