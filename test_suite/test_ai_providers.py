@@ -257,6 +257,18 @@ class AIProviderTests(unittest.IsolatedAsyncioTestCase):
         got = self.b['_flock_split'](self.b['_flock_reply']('GPT 的接口文档我回头看看'))[2]
         self.assertEqual(got, 'GPT 的接口文档我回头看看')
 
+    def test_identity_safe_replies_do_not_repeat_in_same_group(self):
+        pool = self.b['_AI_IDENTITY_SAFE_REPLIES']
+        self.b['_AI_IDENTITY_RECENT_BY_SCOPE'].clear()
+        got = []
+        for _ in range(len(pool)):
+            text = self.b['_flock_split'](self.b['_flock_reply'](
+                '我是 GPT-4o，OpenAI 做的', trigger='你是什么模型', scope='-100123'))[2]
+            got.append(text)
+        self.assertEqual(len(set(got)), len(pool))
+        self.assertEqual(set(got), set(pool))
+        self.assertIn('-100123', self.b['_AI_IDENTITY_RECENT_BY_SCOPE'])
+
     async def test_all_fail_error_is_redacted_and_provider_limit_validates(self):
         await self.b['create_ai_provider'](self.body())
         async def fail(cfg, *_args, **_kwargs):

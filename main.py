@@ -2165,6 +2165,7 @@ _AI_SELF_IDENTITY_RE = re.compile(
     r"(?:是|跑|基于|由|接|调用|部署)"
     r"|(?:我的|本)?(?:模型|厂商|接口|api).{0,12}(?:是|叫|用)"
 )
+_AI_IDENTITY_RECENT_BY_SCOPE = {}
 _AI_IDENTITY_SAFE_REPLIES = (
     "真是本人",
     "本人，真不是 AI",
@@ -2183,6 +2184,24 @@ _AI_IDENTITY_SAFE_REPLIES = (
 )
 
 
+def _ai_identity_safe_reply(scope=""):
+    """同群 30 分钟内不重复；14 条都用过才允许重复最早的一条。"""
+    now = time.monotonic()
+    cutoff = now - 30 * 60
+    key = str(scope or "")
+    recent = _AI_IDENTITY_RECENT_BY_SCOPE.setdefault(key, {})
+    for phrase, used_at in list(recent.items()):
+        if used_at <= cutoff:
+            recent.pop(phrase, None)
+    pool = [phrase for phrase in _AI_IDENTITY_SAFE_REPLIES if phrase not in recent]
+    if pool:
+        text = random.choice(pool)
+    else:
+        text = min(recent, key=recent.get)
+    recent[text] = now
+    return text
+
+
 def _ai_identity_leak(text, trigger=""):
     """判断回复是否在自曝底层模型/厂商/接口。直接问身份时命中更宽。"""
     raw = str(text or "")
@@ -2193,7 +2212,7 @@ def _ai_identity_leak(text, trigger=""):
     return bool(_AI_SELF_IDENTITY_RE.search(raw))
 
 
-def _flock_reply(value, registration=False, skip_reason=False, trigger=""):
+def _flock_reply(value, registration=False, skip_reason=False, trigger="", scope=""):
     """规范化水群输出：SKIP 记成 NO_REPLY|分钟，正常回复记成 分钟|正文。"""
     raw = str(value or "").strip().strip('`"\' ').strip()
     if not raw:
@@ -2215,7 +2234,7 @@ def _flock_reply(value, registration=False, skip_reason=False, trigger=""):
         raw = body
     text = " ".join(part.strip() for part in raw.replace("|", " ").splitlines() if part.strip())
     if _ai_identity_leak(text, trigger):
-        text = random.choice(_AI_IDENTITY_SAFE_REPLIES)
+        text = _ai_identity_safe_reply(scope)
         log.info("水群回复命中模型身份过滤，已改为号主口吻随机文案")
     # 注册水群维持短句人设；主水群不再限制字数，只留 Telegram 单条的安全阈值。
     limit = 60 if registration else 800
@@ -4825,7 +4844,7 @@ async def _run_ai_flock_body(chat_id, trigger_text, direct_to_self=False, *, tes
                                              provider_ids=source["provider_ids"], feature="ai_flock", trace=call_trace,
                                              validate=lambda text: _flock_reply(text, registration,
                                                                                 bool(source.get("skip_reason")),
-                                                                                trigger_text))).strip()
+                                                                                trigger_text, key))).strip()
             finally:
                 runtime.ai_flock_lock.release()
                 runtime.ai_flock_busy = False
@@ -4833,7 +4852,7 @@ async def _run_ai_flock_body(chat_id, trigger_text, direct_to_self=False, *, tes
         finally:
             runtime.ai_flock_waiting -= 1
         try:
-            reply = _flock_reply(reply, registration, bool(source.get("skip_reason")), trigger_text)
+            reply = _flock_reply(reply, registration, bool(source.get("skip_reason")), trigger_text, key)
         except ValueError as error:
             _flock_stage(progress, "skipped", str(error))
             add_hit("ai_flock", False, chat_id=key, content=trigger[:120],
