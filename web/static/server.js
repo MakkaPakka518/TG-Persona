@@ -20,7 +20,7 @@
     trash: [],
     trashOpen: false
   };
-  const T = { term: null, fit: null, ws: null, seq: 0, connected: false, ro: null };
+  const T = { term: null, fit: null, ws: null, seq: 0, connected: false, ro: null, themeObserver: null };
   const I = { job: null, timer: null, seq: 0 };
 
   function el(id) { return document.getElementById(id); }
@@ -730,6 +730,50 @@
     try { T.fit.fit(); syncTermDims(); } catch (e) {}
   }
 
+  function termCssVar(style, name, fallback) {
+    const value = style.getPropertyValue(name);
+    return (value || '').trim() || fallback;
+  }
+
+  function termTheme() {
+    const root = document.documentElement;
+    const light = root.dataset.theme === 'light';
+    const style = getComputedStyle(root);
+    const palette = light ? {
+      black: '#495057', red: '#c92a2a', green: '#087f5b', yellow: '#a16207',
+      blue: '#1864ab', magenta: '#862e9c', cyan: '#0b7285', white: '#343a40',
+      brightBlack: '#868e96', brightRed: '#e03131', brightGreen: '#0ca678',
+      brightYellow: '#d9820b', brightBlue: '#4263eb', brightMagenta: '#7048e8',
+      brightCyan: '#1098ad', brightWhite: '#14171f'
+    } : {
+      black: '#3b4252', red: '#ff6b81', green: '#3ddc97', yellow: '#f7c948',
+      blue: '#61afef', magenta: '#c678dd', cyan: '#56d4dd', white: '#d7dde8',
+      brightBlack: '#6b7688', brightRed: '#ff8fa1', brightGreen: '#6ee7b7',
+      brightYellow: '#fde68a', brightBlue: '#93c5fd', brightMagenta: '#d8b4fe',
+      brightCyan: '#a5f3fc', brightWhite: '#f8fafc'
+    };
+    return Object.assign(palette, {
+      background: termCssVar(style, '--panel', light ? '#ffffff' : '#11131a'),
+      foreground: termCssVar(style, '--txt', light ? '#14171f' : '#dbe4ef'),
+      cursor: termCssVar(style, '--acc', '#5b8cff'),
+      cursorAccent: light ? '#ffffff' : '#080b11',
+      selectionBackground: termCssVar(style, '--acc-soft2', light ? 'rgba(66,99,235,.18)' : 'rgba(91,140,255,.22)')
+    });
+  }
+
+  function syncTermTheme() {
+    if (!T.term || !T.term.options) return;
+    const light = document.documentElement.dataset.theme === 'light';
+    T.term.options.minimumContrastRatio = light ? 4.5 : 1;
+    T.term.options.theme = termTheme();
+  }
+
+  function watchTermTheme() {
+    if (T.themeObserver || typeof MutationObserver !== 'function') return;
+    T.themeObserver = new MutationObserver(syncTermTheme);
+    T.themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-palette'] });
+  }
+
   function ensureTerm() {
     if (T.term) return true;
     if (typeof window.Terminal !== 'function' || !window.FitAddon || typeof window.FitAddon.FitAddon !== 'function') {
@@ -744,21 +788,16 @@
       fontFamily: 'SFMono-Regular, SF Mono, Menlo, Monaco, "Cascadia Code", Consolas, monospace',
       fontSize: compact ? 9 : 13,
       lineHeight: compact ? 1.35 : 1.3,
+      minimumContrastRatio: document.documentElement.dataset.theme === 'light' ? 4.5 : 1,
       scrollback: 2000,
       allowTransparency: true,
-      theme: {
-        background: 'rgba(0,0,0,0)', foreground: '#dbe4ef', cursor: '#5eead4',
-        cursorAccent: '#080b11', selectionBackground: 'rgba(56,189,248,.28)',
-        black: '#3b4252', red: '#ff6b81', green: '#3ddc97', yellow: '#f7c948',
-        blue: '#61afef', magenta: '#c678dd', cyan: '#56d4dd', white: '#d7dde8',
-        brightBlack: '#6b7688', brightRed: '#ff8fa1', brightGreen: '#6ee7b7',
-        brightYellow: '#fde68a', brightBlue: '#93c5fd', brightMagenta: '#d8b4fe',
-        brightCyan: '#a5f3fc', brightWhite: '#f8fafc'
-      }
+      theme: termTheme()
     });
     T.fit = new window.FitAddon.FitAddon();
     T.term.loadAddon(T.fit);
     T.term.open(el('serverTerm'));
+    watchTermTheme();
+    syncTermTheme();
     syncTermDims();
     T.term.onData(data => {
       if (!T.ws || T.ws.readyState !== WebSocket.OPEN) return;
@@ -780,8 +819,13 @@
   }
 
   function sendTermKey(name) {
+    const activeKey = document.activeElement;
+    if (activeKey && activeKey.classList && activeKey.classList.contains('svc-key')) activeKey.blur();
     if (name === 'pgup' || name === 'pgdn') {
-      if (T.term) T.term.scrollPages(name === 'pgup' ? -1 : 1);
+      if (T.term) {
+        T.term.scrollPages(name === 'pgup' ? -1 : 1);
+        T.term.focus({ preventScroll: true });
+      }
       return;
     }
     const seq = {
@@ -798,6 +842,30 @@
     }
     T.ws.send(new TextEncoder().encode(seq));
     if (T.term) T.term.focus({ preventScroll: true });
+  }
+
+  function bindTermKeyPress() {
+    const bar = document.querySelector('.svc-term-keys');
+    if (!bar || bar.dataset.pressBound) return;
+    bar.dataset.pressBound = '1';
+    let releaseTimer = 0;
+    const clearPressed = () => {
+      clearTimeout(releaseTimer);
+      document.querySelectorAll('.svc-key.is-pressed').forEach(node => node.classList.remove('is-pressed'));
+    };
+    bar.addEventListener('pointerdown', (event) => {
+      const key = event.target && event.target.closest ? event.target.closest('.svc-key') : null;
+      if (!key) return;
+      clearTimeout(releaseTimer);
+      document.querySelectorAll('.svc-key.is-pressed').forEach(node => node.classList.remove('is-pressed'));
+      key.classList.add('is-pressed');
+    });
+    const release = () => {
+      clearTimeout(releaseTimer);
+      releaseTimer = setTimeout(clearPressed, 70);
+    };
+    window.addEventListener('pointerup', release, true);
+    window.addEventListener('pointercancel', release, true);
   }
 
   function closeTerm() {
@@ -1087,6 +1155,7 @@
     }
   }
 
+  bindTermKeyPress();
   window.loadServerConsole = loadServerConsole;
   window.unlockServerConsole = unlockServerConsole;
   window.lockServerConsole = lockServerConsole;
