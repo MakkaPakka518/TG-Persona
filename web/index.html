@@ -2044,42 +2044,40 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 .ka-head b{font-size:18px;letter-spacing:-.02em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ka-close{width:34px;height:34px;flex:none;padding:0;border-radius:10px;border:1px solid var(--hair2);background:var(--panel2);color:var(--dim);font:400 22px/1 ui-monospace,SFMono-Regular,Menlo,monospace;display:grid;place-items:center;cursor:pointer;transition:.18s ease}
 .ka-close:hover{color:var(--txt);border-color:var(--acc-border);background:var(--acc-soft)}
-.ka-console{--ka-gold:#ffc46b;--ka-amber:#ff9b5e;--ka-coral:#ff7188;--ka-green:#54d6a0;--ka-ink:#0b0910;--ka-panel:#15111d;--ka-text:#f7f1e7;--ka-sub:#b2a9ba;--ka-dim:#827a90;--ka-line:rgba(255,255,255,.10);
-  position:relative;overflow:hidden;margin:10px 0 14px;padding:18px;border-radius:22px;color:var(--ka-text);
-  border:1px solid rgba(255,196,107,.30);
+.ka-console{position:relative;overflow:hidden;margin:10px 0 14px;padding:18px;border-radius:22px;color:var(--txt);
+  border:1px solid var(--acc-border,var(--hair2));
   background:
-    radial-gradient(95% 135% at 100% 0,rgba(255,155,94,.25),transparent 56%),
-    radial-gradient(80% 110% at 0 100%,rgba(84,214,160,.13),transparent 58%),
-    radial-gradient(75% 100% at 0 0,rgba(137,106,255,.18),transparent 62%),
-    linear-gradient(155deg,#191321 0%,#100d17 58%,#09080d 100%);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 30px 80px -46px #000,0 0 0 1px rgba(255,196,107,.04)}
-.ka-console::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:.20;
-  background:repeating-linear-gradient(180deg,rgba(255,255,255,.05) 0 1px,transparent 1px 4px)}
+    radial-gradient(120% 150% at 0 0,var(--acc-soft),transparent 58%),
+    radial-gradient(100% 130% at 100% 0,var(--violet-soft),transparent 62%),
+    linear-gradient(155deg,var(--panel2),var(--panel) 58%,var(--bg));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 28px 70px -48px rgba(0,0,0,.9),0 0 46px -32px var(--tg-glow)}
+.ka-console::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:.50;
+  background:repeating-linear-gradient(180deg,var(--hair) 0 1px,transparent 1px 4px)}
 .ka-console>*{position:relative;z-index:1}
 .ka-console-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
-.ka-beacon{width:9px;height:9px;flex:none;border-radius:50%;background:#5f586a;box-shadow:0 0 0 4px rgba(255,255,255,.06)}
-.ka-beacon.on{background:var(--ka-gold);box-shadow:0 0 0 4px rgba(255,196,107,.16),0 0 18px rgba(255,155,94,.55);animation:hudPulse 1.6s ease-in-out infinite}
+.ka-beacon{width:9px;height:9px;flex:none;border-radius:50%;background:var(--dim);box-shadow:0 0 0 4px var(--hair)}
+.ka-beacon.on{background:var(--acc);box-shadow:0 0 0 4px var(--acc-soft),0 0 18px var(--tg-glow);animation:hudPulse 1.6s ease-in-out infinite}
 .ka-chip,.ka-state{font-size:10px;font-weight:600;line-height:1;padding:5px 8px;border-radius:999px;white-space:nowrap}
-.ka-chip{color:var(--ka-sub);border:1px solid var(--ka-line);background:rgba(255,255,255,.035)}
-.ka-state{color:var(--ka-dim);border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.04)}
-.ka-state.on{color:#241306;border-color:rgba(255,196,107,.62);background:linear-gradient(135deg,#ffd27a,#ff9b5e);box-shadow:0 0 20px rgba(255,155,94,.28)}
-.ka-pct{margin-left:auto;font:700 28px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ka-gold);letter-spacing:-.05em;white-space:nowrap;text-shadow:0 0 22px rgba(255,155,94,.45)}
-.ka-pct i{font-style:normal;font-size:11px;opacity:.6;margin-left:1px}
-.ka-meta{margin-top:7px;color:var(--ka-dim);font-size:10.5px;letter-spacing:.04em}
-.ka-progress{height:8px;margin:14px 0 13px;border-radius:999px;overflow:hidden;background:rgba(255,255,255,.09);box-shadow:inset 0 1px 3px rgba(0,0,0,.45)}
-.ka-progress i{position:relative;display:block;height:100%;width:0;border-radius:inherit;background:linear-gradient(90deg,#ffd27a 0%,#ff9b5e 52%,var(--ka-coral) 100%);box-shadow:0 0 20px rgba(255,155,94,.40);transition:width .5s cubic-bezier(.2,.8,.2,1);overflow:hidden}
-.ka-progress i::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.42),transparent);transform:translateX(-120%);animation:kaShine 2.8s ease-in-out infinite}
-.ka-now{font-size:14px;line-height:1.55;color:var(--ka-text);font-weight:600;letter-spacing:.01em;overflow-wrap:anywhere}
-.ka-flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px 10px;margin-top:15px;padding-top:15px;border-top:1px solid var(--ka-line)}
-.ka-step{display:flex;align-items:center;gap:7px;min-width:0;font-size:12px;color:var(--ka-dim);line-height:1.3}
-.ka-step-mark{width:20px;height:20px;flex:none;border-radius:50%;border:1.5px solid rgba(255,255,255,.16);background:rgba(255,255,255,.035);display:grid;place-items:center;font-size:11px;line-height:1;color:transparent;transition:.22s ease}
+.ka-chip{color:var(--dim);border:1px solid var(--hair2);background:var(--panel)}
+.ka-state{color:var(--dim);border:1px solid var(--hair);background:var(--panel2)}
+.ka-state.on{color:var(--on-acc,#fff);border-color:var(--acc);background:var(--acc);box-shadow:0 0 20px -8px var(--tg-glow)}
+.ka-pct{margin-left:auto;font:700 28px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--acc);letter-spacing:-.05em;white-space:nowrap;text-shadow:0 0 22px var(--tg-glow)}
+.ka-pct i{font-style:normal;font-size:11px;opacity:.62;margin-left:1px}
+.ka-meta{margin-top:7px;color:var(--dim);font-size:10.5px;letter-spacing:.04em}
+.ka-progress{height:8px;margin:14px 0 13px;border-radius:999px;overflow:hidden;background:var(--hair);box-shadow:inset 0 1px 3px rgba(0,0,0,.24)}
+.ka-progress i{position:relative;display:block;height:100%;width:0;border-radius:inherit;background:linear-gradient(90deg,var(--acc),var(--violet));box-shadow:0 0 20px var(--tg-glow);transition:width .5s cubic-bezier(.2,.8,.2,1);overflow:hidden}
+.ka-progress i::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.38),transparent);transform:translateX(-120%);animation:kaShine 2.8s ease-in-out infinite}
+.ka-now{font-size:14px;line-height:1.55;color:var(--txt);font-weight:600;letter-spacing:.01em;overflow-wrap:anywhere}
+.ka-flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px 10px;margin-top:15px;padding-top:15px;border-top:1px solid var(--hair)}
+.ka-step{display:flex;align-items:center;gap:7px;min-width:0;font-size:12px;color:var(--dim);line-height:1.3}
+.ka-step-mark{width:20px;height:20px;flex:none;border-radius:50%;border:1.5px solid var(--hair2);background:var(--panel);display:grid;place-items:center;font-size:11px;line-height:1;color:transparent;transition:.22s ease}
 .ka-step-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ka-step.done .ka-step-mark{color:var(--on-acc,#fff);border-color:var(--acc);background:var(--acc);box-shadow:0 0 14px var(--acc-soft2)}
-.ka-step.done .ka-step-label{color:#cfc7d7}
-.ka-step.active .ka-step-mark{color:var(--ka-gold);border-color:var(--ka-gold);background:rgba(255,196,107,.08);box-shadow:0 0 0 4px rgba(255,196,107,.13),0 0 18px rgba(255,155,94,.34);animation:hudPulse 1.3s ease-in-out infinite}
-.ka-step.active .ka-step-label{color:#fff4dc;font-weight:700;text-shadow:0 0 14px rgba(255,196,107,.24)}
-.ka-step.skip .ka-step-mark{color:var(--ka-dim);border-style:dashed;background:transparent}
-.ka-step.skip .ka-step-label{color:var(--ka-dim);opacity:.7}
+.ka-step.done .ka-step-label{color:var(--sub)}
+.ka-step.active .ka-step-mark{color:var(--acc);border-color:var(--acc);background:var(--acc-soft);box-shadow:0 0 0 4px var(--acc-soft),0 0 18px var(--tg-glow);animation:hudPulse 1.3s ease-in-out infinite}
+.ka-step.active .ka-step-label{color:var(--txt);font-weight:700;text-shadow:0 0 14px var(--tg-glow)}
+.ka-step.skip .ka-step-mark{color:var(--dim);border-style:dashed;background:transparent}
+.ka-step.skip .ka-step-label{color:var(--dim);opacity:.7}
 @keyframes kaShine{0%,45%{transform:translateX(-120%)}70%,100%{transform:translateX(120%)}}
 @media(max-width:520px){
   .ka-console{padding:14px;border-radius:18px}
