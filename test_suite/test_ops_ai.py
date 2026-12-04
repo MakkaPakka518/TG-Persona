@@ -285,6 +285,36 @@ class OpsServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result["steps"][0]["ok"])
         self.assertEqual(result["steps"][0]["command"], "free -m")
 
+    async def test_plus_reads_flock_hits_without_screenshot(self):
+        detail = json.dumps({"error": 'Cannot find any entity corresponding to "-1004406303336"'})
+
+        def fake(sql):
+            if "ai_flock_jobs" in sql:
+                return [{"id": 3, "name": "1", "enabled": 1, "groups": "-1004406303336"}]
+            if "GROUP BY chat_id" in sql:
+                return [{"chat_id": "-1004406303336", "grp_name": "REX 模块研讨"}]
+            if "COUNT(*) AS total" in sql:
+                return [{"total": 57, "failed": 57, "last_failed": 1796393910}]
+            return [{"id": 2386, "ts": 1796393910, "chat_id": "-1004406303336",
+                     "grp_name": "REX 模块研讨", "ok": 0, "content": "没拿到",
+                     "reply": "", "detail": detail}]
+
+        self.service.db_query = fake
+        replies = iter([
+            '{"tool":"flock","query":"REX","failed_only":true,"limit":5}',
+            '{"tool":"answer","text":"REX 群的水群记录在持续失败，原因是找不到群实体。"}',
+        ])
+
+        async def answer(prompt):
+            return next(replies)
+
+        self.service.call_ai = answer
+        result = await self.service.chat("acct", "", "看看 REX 水群为什么失败", "plus")
+        self.assertEqual(len(result["steps"]), 1)
+        self.assertIn("AI 水群", result["steps"][0]["command"])
+        self.assertEqual(result["steps"][0]["failed"], 57)
+        self.assertIn("找不到群实体", result["answer"])
+
     def test_permissions_defaults_and_full_access_respect_read_only(self):
         perms = self.service.permissions("acct")
         self.assertEqual(perms["access_mode"], "ask")
@@ -337,6 +367,41 @@ class OpsServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result["ok"])
         self.assertEqual(result["count"], 1)
         self.assertIn("水群任务开始", result["items"][0]["text"])
+
+    def test_logs_search_returns_newest_hits(self):
+        logs = self.service.data / "logs"
+        logs.mkdir(parents=True, exist_ok=True)
+        lines = ["水群 old-%02d" % index for index in range(25)]
+        lines.append("2026-12-04 22:18:30 WARNING AI 水群失败: newest warning")
+        (logs / "runtime.log").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        result = self.service._logs("水群", lines=20)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["count"], 20)
+        self.assertIn("newest warning", result["items"][-1]["text"])
+
+    def test_flock_reads_jobs_and_failed_hits(self):
+        detail = json.dumps({"error": 'Cannot find any entity corresponding to "-1004406303336"'})
+
+        def fake(sql):
+            if "ai_flock_jobs" in sql:
+                return [{"id": 3, "name": "1", "enabled": 1,
+                         "groups": "-1004406303336", "start_time": "07:30",
+                         "end_time": "01:30"}]
+            if "GROUP BY chat_id" in sql:
+                return [{"chat_id": "-1004406303336", "grp_name": "REX 模块研讨"}]
+            if "COUNT(*) AS total" in sql:
+                return [{"total": 57, "failed": 57, "last_failed": 1796393910}]
+            return [{"id": 2386, "ts": 1796393910, "chat_id": "-1004406303336",
+                     "grp_name": "REX 模块研讨", "ok": 0, "content": "没拿到",
+                     "reply": "", "detail": detail}]
+
+        self.service.db_query = fake
+        result = self.service._flock("REX", failed_only=True, limit=10)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["failed"], 57)
+        self.assertEqual(result["items"][0]["error"], 'Cannot find any entity corresponding to "-1004406303336"')
+        self.assertTrue(result["items"][0]["at"])
+        self.assertEqual(result["jobs"][0]["group_names"], ["REX 模块研讨"])
 
     def test_db_tool_is_read_only_and_limited(self):
         self.service.db_query = lambda sql: [{"name": "任务A"}]

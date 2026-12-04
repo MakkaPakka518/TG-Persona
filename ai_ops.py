@@ -980,15 +980,89 @@ class OpsService:
                     "note": "只返回文件尾部；有关键词时用 query 搜索。"}
         lowered = needle.lower()
         hits = []
-        for index, line in enumerate(rows):
+        # 从最新一行往前找，避免旧 INFO 把 lines 配额占满后看不到刚发生的 WARNING。
+        for index in range(len(rows) - 1, -1, -1):
+            line = rows[index]
             if lowered in line.lower():
                 start = max(0, index - 2)
                 end = min(len(rows), index + 3)
                 hits.append({"line": index + 1, "text": _redact("\n".join(rows[start:end]))[:1200]})
                 if len(hits) >= lines:
                     break
+        hits.reverse()
         return {"ok": True, "source": name, "query": needle, "items": hits,
-                "count": len(hits), "scanned_lines": len(rows)}
+                "count": len(hits), "scanned_lines": len(rows),
+                "note": "有关键词时返回最新的 %d 条命中（含上下文），按时间正序排列。" % len(hits)}
+
+    def _flock(self, query="", failed_only=False, limit=20):
+        """读取 AI 水群的独立任务和 hits 执行记录，不依赖用户截图。"""
+        if self.db_query is None:
+            return {"ok": False, "error": "当前版本没有接入只读数据库查询"}
+        limit = max(1, min(_int(limit, 20), 50))
+        needle = str(query or "").strip()
+        clauses = ["action='ai_flock'"]
+        if failed_only:
+            clauses.append("ok=0")
+        if needle:
+            escaped = needle.replace("'", "''")
+            like = "%" + escaped + "%"
+            clauses.append(
+                "(COALESCE(grp_name,'') LIKE '%s' OR COALESCE(content,'') LIKE '%s' "
+                "OR COALESCE(reply,'') LIKE '%s' OR COALESCE(detail,'') LIKE '%s')"
+                % (like, like, like, like))
+        where = " AND ".join(clauses)
+        try:
+            jobs = self.db_query(
+                "SELECT id,name,enabled,groups,start_time,end_time,min_messages,max_messages "
+                "FROM ai_flock_jobs ORDER BY id")
+            rows = self.db_query(
+                "SELECT id,ts,chat_id,grp_name,ok,content,reply,detail FROM hits "
+                "WHERE %s ORDER BY id DESC LIMIT %d" % (where, limit))
+            stats = self.db_query(
+                "SELECT COUNT(*) AS total, SUM(CASE WHEN ok=0 THEN 1 ELSE 0 END) AS failed, "
+                "MAX(CASE WHEN ok=0 THEN ts END) AS last_failed FROM hits WHERE action='ai_flock'")
+            group_rows = self.db_query(
+                "SELECT chat_id,grp_name,MAX(ts) AS last_ts FROM hits "
+                "WHERE action='ai_flock' AND COALESCE(grp_name,'')<>'' GROUP BY chat_id")
+        except Exception as error:
+            return {"ok": False, "error": _redact(str(error))[:600]}
+        group_names = {}
+        for row in group_rows or []:
+            if row.get("chat_id") is not None and row.get("grp_name"):
+                group_names[str(row.get("chat_id"))] = row.get("grp_name")
+        items = []
+        for row in rows or []:
+            item = dict(row)
+            detail = item.pop("detail", "")
+            error_text = ""
+            if detail:
+                try:
+                    parsed = json.loads(detail)
+                    error_text = (parsed.get("error") or parsed.get("reason")
+                                  or parsed.get("stage") or "")
+                except (TypeError, ValueError):
+                    error_text = str(detail)[:300] if "error" in str(detail).lower() else ""
+            item["error"] = _redact(str(error_text))[:500] if error_text else ""
+            item["at"] = (time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(float(item.get("ts") or 0)))
+                          if item.get("ts") else "")
+            items.append(item)
+        job_items = []
+        for row in jobs or []:
+            item = dict(row)
+            item["group_names"] = [
+                group_names.get(part) for part in str(item.get("groups") or "").split(",")
+                if group_names.get(part)]
+            job_items.append(item)
+        stat = (stats or [{}])[0] if stats else {}
+        last_failed = stat.get("last_failed")
+        return {
+            "ok": True, "source": "hits", "jobs": job_items, "items": items,
+            "count": len(items), "total": int(stat.get("total") or 0),
+            "failed": int(stat.get("failed") or 0),
+            "last_failed": (time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(float(last_failed)))
+                            if last_failed else ""),
+            "note": "AI 水群执行记录来自 hits；ok=0 是失败，error 取自 detail.error/reason。",
+        }
 
     def _db(self, sql):
         value = str(sql or "").strip().rstrip(";").strip()
@@ -1124,6 +1198,9 @@ class OpsService:
                               if include_logs and effective.get("logs_read") else []),
             "runtime_log_tail": (diagnostics.tail_runtime(160)
                                  if include_logs and effective.get("logs_read") else ""),
+            "flock": (self._flock(failed_only=True, limit=6)
+                      if include_logs and effective.get("logs_read")
+                      else {"disabled": True, "items": [], "note": "日志读取权限未开启"}),
             "permissions": {
                 "access_mode": perms["access_mode"],
                 "full_access": perms["full_access"],
@@ -1204,7 +1281,10 @@ class OpsService:
         if effective.get("rules_read"):
             tools.append('{"tool":"rules","query":"关键词、动作或群组"}')
         if effective.get("logs_read"):
-            tools.append('{"tool":"logs","query":"水群 或报错关键词","source":"runtime","lines":120}')
+            tools.extend([
+                '{"tool":"logs","query":"水群 或报错关键词","source":"runtime","lines":120}',
+                '{"tool":"flock","query":"群名或任务名","failed_only":true,"limit":20}',
+            ])
         if effective.get("project_read"):
             tools.extend([
                 '{"tool":"files","action":"list","path":"."}',
@@ -1226,7 +1306,7 @@ class OpsService:
             "访问模式：%s；开放全部权限：%s\n"
             "可用工具：%s\n"
             "项目根目录：%s\n"
-            "项目文件只能通过 files 读取，日志只能通过 logs 读取，数据库只能通过 db 只读查询；"
+            "项目文件只能通过 files 读取，运行日志只能通过 logs 读取，AI 水群执行记录只能通过 flock 读取，数据库只能通过 db 只读查询；"
             "大文件默认返回前 500 行，用 offset 翻页；"
             "不要用 shell 的 grep、重定向、sqlite3 去绕过权限。\n"
             "文件修改必须先 file_write 生成 diff，等用户明确确认后再 file_apply；"
@@ -1244,6 +1324,8 @@ class OpsService:
             "\n如果已经能回答，直接输出中文自然语言，不要再用 {\"tool\":\"answer\"} 包装，也不要输出未渲染的 **、# 或代码围栏。\n"
             "规则：最多 6 步。shell 只允许只读诊断，禁止 rm/mv/dd/chmod/systemctl restart/docker stop/apt/pip 等修改；"
             "查自动化任务用 tasks/task_get，查「规则」页关键词回复用 rules；"
+            "用户问 AI 水群、水群任务或最近失败时，先调 flock 查独立任务和 hits 执行记录（ok=0 即失败，error 是原始原因），"
+            "不要只搜 runtime.log，也不要让用户手动贴日志或截图；runtime.log 只用于补充运行告警。"
             "keyword_rules 已在运行快照里，不要说自己没有 sqlite3，也不要让用户手动贴配置。\n"
             "只有用户明确要求改配置时才调用 task_update；task_update 只生成待确认修改，不写库。"
             "用户明确回复确认后，才能调用 task_apply；服务端会在修改前自动保存完整快照，失败会回滚。\n"
@@ -1457,6 +1539,15 @@ class OpsService:
                         self._logs, str(tool.get("query") or "")[:200],
                         str(tool.get("source") or "runtime"), _int(tool.get("lines"), 160))
                     label = "搜索运行日志" + (("：" + str(tool.get("query") or "")) if tool.get("query") else "")
+            elif name == "flock":
+                if not perms["effective"].get("logs_read"):
+                    result = self._denied("logs_read")
+                else:
+                    result = await _to_thread(
+                        self._flock, str(tool.get("query") or "")[:200],
+                        str(tool.get("failed_only")).lower() in ("1", "true", "yes"),
+                        _int(tool.get("limit"), 20))
+                    label = "读取 AI 水群执行记录" + (("：" + str(tool.get("query") or "")) if tool.get("query") else "")
             elif name == "files":
                 if not perms["effective"].get("project_read"):
                     result = self._denied("project_read")
