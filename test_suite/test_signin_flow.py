@@ -416,6 +416,19 @@ class SigninFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.row(aid)['last_status'],'success')
         self.assertEqual(self.row(aid)['last_at'],'2026-10-30')
 
+    async def test_waits_for_delayed_buttons_instead_of_single_fixed_sleep(self):
+        # 机器人 6 秒后才发菜单时，必须持续轮询到按钮出现，不能只看一次。
+        menu=object();button=SimpleNamespace(text='签到');calls=[]
+        async def find(*args,**kwargs):
+            calls.append(1)
+            return (menu,[[button]]) if len(calls)>=3 else (None,[])
+        self.b['_find_latest_buttons']=find
+        with patch.object(asyncio,'sleep',new=AsyncMock()):
+            message,buttons=await self.b['_wait_signin_buttons']('entity',100,{},5)
+        self.assertIs(message,menu)
+        self.assertEqual(buttons,[[button]])
+        self.assertEqual(len(calls),3)
+
 
 if __name__ == '__main__':
     unittest.main()

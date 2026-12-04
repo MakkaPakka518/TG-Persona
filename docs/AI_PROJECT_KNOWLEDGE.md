@@ -173,7 +173,7 @@
 - `win_start` / `win_end`：每日窗口，`HH:MM`，同日、开始早于结束。
 - `click_btn`：发命令后是否点按钮；`btn_text` 按钮文字，`btn_emoji` 按钮表情。
 - `button_mode`：`script` 脚本匹配 / `ai` AI 选按钮 / `fallback` 脚本失败再 AI。
-- `command_delay` / `button_delay`：0–120 秒；`result_delay` 0–120 秒；`result_timeout` 1–300 秒。
+- `command_delay` / `button_delay`：0–120 秒；`result_delay` 0–120 秒；`result_timeout` 1–300 秒。需要点按钮时，发命令后至少等 `command_delay`，再在 `result_timeout` 内轮询等待本轮按钮出现；`command_delay` 不是“只看一次按钮”的固定等待。
 - `click_times` 1–20，`click_interval` 50–3000 毫秒，`refresh_buttons` 0/1。
 - `success_kw` / `fail_kw`：成功、失败关键词；`points_pat` 积分提取正则。
 - `signin_recognition_mode`：`none` / `captcha` / `image` / `poem` / `text` / `emoji`；AI 生成只允许 `none/captcha/text/emoji`，不要生成 `image` 或 `poem`。
@@ -181,7 +181,7 @@
 - `signin_independent`：1 表示不跟随全局统一签到窗口；`signin_second_enabled` + 第二时间段用于一天两次签到。
 - `retries` 0–5；`enabled` 只能由用户确认后开启。
 
-执行流程：到窗口 → 发命令 → 等 `command_delay` → 需要时找按钮/点按钮 → 等 `button_delay` → 等 `result_delay` → 在 `result_timeout` 内轮询回复/页面结果 → 成功写 `last_at`，失败按重试策略处理。
+执行流程：到窗口 → 发命令 → 至少等 `command_delay` → 需要时在 `result_timeout` 内轮询等待按钮出现并点击（慢响应 bot 不再只查一次） → 等 `button_delay` → 等 `result_delay` → 在 `result_timeout` 内轮询回复/页面结果 → 成功写 `last_at`，失败按重试策略处理。
 
 窗口只约束“发起时间”：窗口末尾才排到的任务，只要已经发起，至少保留 120 秒执行预算（`SIGNIN_MIN_RUN_BUDGET`），不能按窗口剩余秒数硬截断；否则会判 `unconfirmed`「执行超过窗口或等待上限」，当天不再自动重发。
 

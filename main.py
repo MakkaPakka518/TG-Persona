@@ -9107,7 +9107,8 @@ async def run_signin(a):
     if a["click_btn"]:
         try:
             button_ai_cache = {}
-            button_message, btns = await _find_latest_buttons(ent, min_id=min_id, baseline=captcha_baseline)
+            button_wait = max(15.0, min(120.0, float(a["result_timeout"] or 45)))
+            button_message, btns = await _wait_signin_buttons(ent, min_id, captcha_baseline, button_wait)
             if not btns and a["button_mode"] in ("ai", "fallback"):
                 # 部分 Bot 重复 /start 时不发新消息也不编辑菜单，只能复用最新一张菜单卡。
                 button_message, btns = await _find_latest_buttons(ent, min_id=0)
@@ -9821,6 +9822,20 @@ async def _find_latest_buttons(ent, limit=6, min_id=0, baseline=None):
                 return m, btns
     except Exception:
         pass
+    return None, []
+
+
+async def _wait_signin_buttons(ent, min_id: int, baseline, timeout: float,
+                               interval: float = 0.75):
+    """等待本轮签到按钮出现，而不是只睡固定 command_delay 后看一次。"""
+    attempts = max(1, int(math.ceil(max(1.0, float(timeout)) / interval)))
+    for attempt in range(attempts + 1):
+        message, buttons = await _find_latest_buttons(ent, min_id=min_id, baseline=baseline)
+        if buttons:
+            return message, buttons
+        if attempt >= attempts:
+            break
+        await asyncio.sleep(interval)
     return None, []
 
 
