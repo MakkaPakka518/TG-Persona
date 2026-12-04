@@ -3310,6 +3310,12 @@ async function test(name,fn){
     assert(html.includes('id="opsImageViewer"')&&html.includes('opsOpenImage(img.src)')&&!html.includes("window.open(img.src,'_blank'"),'聊天图片要用页内查看器，不能新开标签导致返回时页面上移');
     assert(html.includes('focus({preventScroll:true})')&&html.includes('st.position=\'fixed\''),'打开弹窗要锁住页面滚动并在关闭后恢复位置');
   });
+  await test('不懂就问我模式切换关闭配置并保留消息区',async()=>{
+    assert(html.includes('<div class="ops-msgs" id="opsMessages"></div>'),'聊天消息区不能被配置面板覆盖掉');
+    assert(html.includes('if(!quiet)opsToggleTools(false);'),'切换问答/巡检/代维时要自动收起配置面板');
+    assert(html.includes('.ops-access label{display:inline-flex;align-items:center;gap:7px;min-height:38px;margin:0!important'),'只读与询问改动要同高并在同一水平线');
+    assert(html.includes('.ops-access input[type="radio"]{appearance:none'),'只读与询问改动的单选圆点要固定尺寸');
+  });
   await test('网页滚动不再平滑跳位并保留列表阅读位置',async()=>{
     assert(html.includes('scroll-behavior:auto'),'全局平滑滚动会让截图和程序滚动停在上一段');
     assert(js.includes('const pageY=window.scrollY'),'列表重绘前要记录阅读位置');

@@ -1674,10 +1674,12 @@ html.ops-lock,html.ops-lock body{overflow:hidden!important;overscroll-behavior:n
 .ops-perm-master input{width:auto;margin:2px 0 0;flex:none}
 .ops-perm-master b{display:block;color:var(--txt);font-size:12.5px}
 .ops-perm-master span{display:block;color:var(--dim);font-size:11px;line-height:1.6;margin-top:3px}
-.ops-access{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}
-.ops-access label{display:flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--hair2);border-radius:999px;background:var(--panel);cursor:pointer;font-size:12px}
+.ops-access{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px;align-items:center}
+.ops-access label{display:inline-flex;align-items:center;gap:7px;min-height:38px;margin:0!important;padding:7px 12px;border:1px solid var(--hair2);border-radius:999px;background:var(--panel);cursor:pointer;font-size:12px;line-height:1.2}
 .ops-access label:has(input:checked){border-color:var(--acc-soft2);background:var(--acc-soft);color:var(--acc);font-weight:700}
-.ops-access input{width:auto;margin:0}
+.ops-access input[type="radio"]{appearance:none;-webkit-appearance:none;width:16px!important;height:16px!important;min-width:16px;margin:0!important;padding:0!important;border:2px solid var(--hair2);border-radius:50%;background:transparent;flex:none;display:inline-block;vertical-align:middle;box-shadow:none}
+.ops-access input[type="radio"]:checked{border-color:var(--acc);background:var(--acc);box-shadow:inset 0 0 0 3px var(--panel)}
+.ops-access input[type="radio"]:focus-visible{outline:none;box-shadow:0 0 0 3px var(--acc-soft2),inset 0 0 0 3px var(--panel)}
 .ops-perm-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:9px}
 .ops-perm{display:flex;gap:7px;align-items:flex-start;padding:8px;border:1px solid var(--hair);border-radius:9px;background:var(--panel);cursor:pointer}
 .ops-perm.disabled{opacity:.55}
@@ -16700,6 +16702,7 @@ function kaHudSync(live){
         </div>
       </details>
     </div>
+    <div class="ops-msgs" id="opsMessages"></div>
     <div class="ops-compose">
       <div class="ops-attachments" id="opsAttachments" hidden></div>
       <textarea id="opsInput" rows="2" maxlength="12000" placeholder="发送消息，寻求AI帮助" oninput="window.opsInputChanged&&opsInputChanged()" onkeydown="opsKey(event)"></textarea>
@@ -16995,12 +16998,16 @@ function kaHudSync(live){
       }
     }
     S.mode=mode;
+    if(!quiet)opsToggleTools(false);
     document.querySelectorAll('[data-ops-mode]').forEach(b=>b.classList.toggle('on',b.dataset.opsMode===mode));
     if($('opsModeBadge'))$('opsModeBadge').textContent=badge(mode);
     if($('opsHeadSub'))$('opsHeadSub').textContent={base:'只读诊断 · 不装依赖 · 额外内存≈0',plus:'读配置/文件 · 写前确认 · 自动备份',pro:'交给 opencode · 独立进程约 500MB'}[mode];
     if($('opsModeNote'))$('opsModeNote').textContent=note(mode);
     if($('msetOpsVal'))$('msetOpsVal').textContent=badge(mode);
-    if(!quiet)saveMode(mode);
+    setStatus(mode==='plus'?'巡检：读文件 · 写前确认':mode==='pro'?'代维：opencode 执行':'问答：只读诊断');
+    if(!quiet){
+      saveMode(mode);
+    }
   };
   async function saveMode(mode){
     try{await api('/api/ai/ops/config',{method:'POST',body:JSON.stringify({mode:mode})})}catch(e){setStatus('模式保存失败：'+e.message)}
