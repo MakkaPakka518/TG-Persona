@@ -4160,6 +4160,16 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <button type="button" class="btn" id="aiPersonaBtn" onclick="runAIPersona()">生成候选</button>
           </div>
           <div id="aiPersonaResult" class="hint" role="status" aria-live="polite" style="margin-top:10px;white-space:pre-wrap;overflow-wrap:anywhere"></div>
+          <div id="aiPersonaCorrect" class="hidden" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--hair)">
+            <label for="aiPersonaCorrection">我本人会这样回复</label>
+            <textarea id="aiPersonaCorrection" rows="3" maxlength="800" placeholder="把 AI 候选改成你真正会发的话。提交后立即蒸馏进 skill.md 和 study.md，不受学习开关影响。" style="width:100%;min-height:92px;font-size:16px"></textarea>
+            <div class="flex" style="gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">
+              <button type="button" class="btn" id="aiPersonaCorrectBtn" onclick="distillPersonaCorrection()">写入我的风格</button>
+              <span id="aiPersonaCandidateHint" class="hint">可先点候选上的「拿这条做对比」</span>
+            </div>
+            <div class="hint" style="margin-top:6px">手动蒸馏，不受学习/自动蒸馏开关影响；写入后下一次水群立即生效。</div>
+            <div id="aiPersonaCorrectResult" class="hint" role="status" aria-live="polite" style="margin-top:8px;white-space:pre-wrap;overflow-wrap:anywhere"></div>
+          </div>
         </div>
       </div>
     </div>
@@ -8122,7 +8132,7 @@ function applyAIToolView(tool=readUiPref('tgp_ai_tool','draft')){
   if(value==='persona'&&!aiPersonaLoaded)loadAIPersonaJobs();
 }
 function switchAITool(tool){const value=AI_TOOLS.includes(tool)?tool:'draft';writeUiPref('tgp_ai_tool',value);applyAIToolView(value)}
-let aiBulkPlan=null, aiUpgradeMode='pre', aiPersonaLoaded=false, aiFindings=[];
+let aiBulkPlan=null, aiUpgradeMode='pre', aiPersonaLoaded=false, aiFindings=[], aiPersonaCandidates=[], aiPersonaCandidateIndex=-1;
 function aiSeverityText(value){return value==='error'?'高风险':value==='warn'?'需注意':'提示'}
 function aiFindingHtml(f,i){
   const ask=Number.isSafeInteger(f.task_id)&&f.severity!=='info'?`<button class="ghost" type="button" style="margin-top:7px" onclick="askAIFix(${i})">需要 AI 帮你改吗？</button>`:'';
@@ -8241,14 +8251,48 @@ async function runAIPersona(){
   const sel=$('#aiPersonaJob'),jobId=Number(sel?.value||0);if(!jobId){toast('先选择一个 AI 水群任务',1);return}
   const groupLabel=sel?.selectedOptions?.[0]?.dataset.groupLabel||'';
   const btn=$('#aiPersonaBtn');btn.disabled=true;btn.textContent='生成中…';$('#aiPersonaResult').textContent='正在读取群最近消息并生成候选…';
+  $('#aiPersonaCorrect').classList.add('hidden');$('#aiPersonaCorrectResult').textContent='';
+  aiPersonaCandidates=[];aiPersonaCandidateIndex=-1;
   try{
     const d=await api('/api/ai/persona-preview',{method:'POST',body:JSON.stringify({job_id:jobId,limit:20}),_account:accountContext()});
+    aiPersonaCandidates=Array.isArray(d.candidates)?d.candidates:[];
     let html=`<div><b>${esc(d.job?.name||'候选回复')}</b>${groupLabel?' · '+esc(groupLabel):''} · 读取 ${esc(String(d.context_count||0))} 条群消息 · 未发送</div>`;
-    html+=(d.candidates||[]).map((c,i)=>`<div class="item" style="margin:8px 0;padding:10px 12px;border:1px solid var(--hair);border-radius:9px"><div class="s"><b>候选 ${i+1}</b> · ${esc(c.tone||'')} · 像主人 ${esc(String(c.owner_score??0))} · AI 味 ${esc(String(c.ai_score??0))} · 重复度 ${esc(String(c.repeat_score??0))} · 风险 ${esc(c.risk||'')}</div><div style="margin-top:5px;white-space:pre-wrap">${esc(c.text||'')}</div>${c.reason?`<div class="s" style="margin-top:4px;color:var(--dim)">${esc(c.reason)}</div>`:''}</div>`).join('');
+    html+=aiPersonaCandidates.map((c,i)=>`<div class="item" style="margin:8px 0;padding:10px 12px;border:1px solid var(--hair);border-radius:9px"><div class="s"><b>候选 ${i+1}</b> · ${esc(c.tone||'')} · 像主人 ${esc(String(c.owner_score??0))} · AI 味 ${esc(String(c.ai_score??0))} · 重复度 ${esc(String(c.repeat_score??0))} · 风险 ${esc(c.risk||'')}</div><div style="margin-top:5px;white-space:pre-wrap">${esc(c.text||'')}</div>${c.reason?`<div class="s" style="margin-top:4px;color:var(--dim)">${esc(c.reason)}</div>`:''}<button type="button" class="ghost" style="margin-top:8px" onclick="usePersonaCandidate(${i})">拿这条做对比</button></div>`).join('');
     html+=`<div class="s" style="margin-top:6px">引用记忆：${(d.used_memory||[]).map(esc).join('、')||'无'}</div>`;
     $('#aiPersonaResult').innerHTML=html;
+    $('#aiPersonaCorrect').classList.remove('hidden');
+    $('#aiPersonaCorrection').value='';
+    $('#aiPersonaCandidateHint').textContent='可先点候选上的「拿这条做对比」';
   }catch(e){$('#aiPersonaResult').textContent=e.message||'生成失败';toast(e.message,1)}
   finally{btn.disabled=false;btn.textContent='生成候选'}
+}
+function usePersonaCandidate(index){
+  const item=aiPersonaCandidates[index];if(!item)return;
+  aiPersonaCandidateIndex=index;
+  $('#aiPersonaCandidateHint').textContent=`正在对比候选 ${index+1}：在下面写你真正会发的话`;
+  const input=$('#aiPersonaCorrection');if(input){input.focus();input.scrollIntoView({block:'nearest'})}
+}
+async function distillPersonaCorrection(){
+  const sel=$('#aiPersonaJob'),jobId=Number(sel?.value||0),input=$('#aiPersonaCorrection'),btn=$('#aiPersonaCorrectBtn');
+  const text=String(input?.value||'').trim();
+  if(!jobId){toast('先选择一个 AI 水群任务',1);return}
+  if(text.length<2){toast('写一句你本人真正会发的话',1);input?.focus();return}
+  const candidate=aiPersonaCandidateIndex>=0?String(aiPersonaCandidates[aiPersonaCandidateIndex]?.text||''):'';
+  const c=accountContext();btn.disabled=true;btn.textContent='蒸馏中…';$('#aiPersonaCorrectResult').textContent='正在对比候选并写入记忆，约需几秒…';
+  try{
+    const d=await api('/api/ai/persona-correction',{method:'POST',_account:c,body:JSON.stringify({job_id:jobId,correction:text,candidate})});
+    if(!isCurrentAccount(c))return;
+    let html='';
+    if(d.distilled&&d.style)html+=`<div><b>已写入 skill.md</b></div><div style="white-space:pre-wrap;margin-top:4px">${esc(d.style)}</div>`;
+    if(d.correction_saved)html+=`<div style="margin-top:6px"><b>已写入 study.md</b> · 这条群纠正会优先于旧记忆</div>`;
+    if(d.error)html+=`<div style="margin-top:6px;color:var(--warn)">风格蒸馏未完成：${esc(d.error)}。群纠正${d.correction_saved?'已保存':'未重复写入'}，可稍后重试。</div>`;
+    if(!html)html='没有写入新内容：这条纠正和现有记忆重复。';
+    html+='<div class="s" style="margin-top:6px;color:var(--dim)">手动蒸馏不受学习/自动蒸馏开关影响，下一次水群立即生效。</div>';
+    $('#aiPersonaCorrectResult').innerHTML=html;
+    input.value='';aiPersonaCandidateIndex=-1;
+    toast(d.distilled?'已蒸馏进我的风格':'纠正已保存，风格蒸馏未完成',d.distilled?0:1);
+  }catch(e){$('#aiPersonaCorrectResult').textContent=e.message||'写入失败';toast(e.message,1)}
+  finally{btn.disabled=false;btn.textContent='写入我的风格'}
 }
 
 async function loadAutos(){

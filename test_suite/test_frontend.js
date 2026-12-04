@@ -3337,6 +3337,12 @@ async function test(name,fn){
     assert(personaJobs.includes('data-group-label='),'任务选项要带群名标签');
     assert(personaJobs.includes("names.get(id)||''"),'任务选项要优先显示群昵称');
     assert(!personaJobs.includes(".groups||'').slice(0,40)"),'任务选项不能只截断显示原始群 ID');
+    assert(card.includes('id="aiPersonaCorrection"'),'人格调音台要能输入号主真实回复');
+    assert(card.includes('id="aiPersonaCorrectBtn"'),'人格调音台要有写入风格按钮');
+    assert(card.includes('手动蒸馏')&&card.includes('不受学习开关影响'),'手动蒸馏要说明不受学习开关影响');
+    assert(js.includes("api('/api/ai/persona-correction'"),'真实回复要提交到手动蒸馏接口');
+    assert(js.includes('function distillPersonaCorrection()'),'要有人格纠正蒸馏函数');
+    assert(js.includes('usePersonaCandidate('),'候选回复要能拿来对比');
   });
   await test('体检每条 finding 都能先征求同意再出修改计划',async()=>{
     assert(js.includes('需要 AI 帮你改吗？'),'finding 上要有征求同意的入口');

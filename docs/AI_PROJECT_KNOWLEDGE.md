@@ -488,6 +488,8 @@ AI 助手卡片现在有六个标签：生成任务、AI 试跑、全局体检�
 - 入口 `POST /api/ai/persona-preview`，选择一个 AI 水群任务，读取该群最近 4–40 条文本消息，生成 3 条候选回复，**只展示不发送**。
 - 人格提示词来自任务的 `prompt`，语气参考来自 `skill.md` 的引用块和 `study.md` 的分层摘要；返回值记录引用了哪些 `skill.md#id` 和 `study.md`。
 - 每条候选带 `owner_score`（像主人程度）、`ai_score`（AI 味）、`repeat_score`（和最近群聊重复度）和 `risk`；这些只是辅助比较，不是自动发送依据。
+- 任务选择器显示监听群昵称（来自 `watched_groups`），群名缺失时才回退到群 ID；不要直接把 `ai_flock_jobs.groups` 的原始 ID 摊给用户。
+- 号主可在候选下输入“我本人会这样回复”，`POST /api/ai/persona-correction` 立即手动蒸馏：原始纠正以 `source=correction`、`pinned=1` 写入 `study.md`，AI 提炼的第一人称风格规则写入 `skill.md`。这条链路不检查 `flock_learning_enabled`、`flock_skill_distill_enabled`、`knowledge_auto_enabled`，属于手动蒸馏；AI 提炼失败也必须保留 `study.md` 纠正并明确提示。
 - 不要复用 AI 水群测试的真实发送链路；调音台永远不调用发送接口。
 
 ## 10. 症状 → 原因 → 处理

@@ -123,6 +123,36 @@ class AIFlockTests(unittest.IsolatedAsyncioTestCase):
         for start,end,next_day in [('22:00','00:00',1),('00:00','00:00',1),('10:00','10:00',1)]:
             self.assertTrue((await self.b['create_ai_flock_job'](model(name='边界',enabled=0,groups='-1',start_time=start,end_time=end,end_next_day=next_day)))['ok'])
 
+    async def test_persona_correction_distills_even_when_learning_switches_are_off(self):
+        provider=await self.provider();db=self.b['conn'];db.execute("INSERT INTO watched_groups VALUES('-1','一群',0)");db.commit()
+        job=dict(db.execute("SELECT * FROM ai_flock_jobs WHERE id=?",(
+            (await self.b['create_ai_flock_job'](self.b['AIFlockJobInput'](name='调音',groups='-1',start_time='09:00',end_time='11:00',prompt='聊',provider_ids=provider)))['id'],)).fetchone())
+        self.b['set_setting']('flock_learning_enabled','0');self.b['set_setting']('flock_skill_distill_enabled','0');self.b['set_setting']('knowledge_auto_enabled','0')
+        runtime=self.b['get_runtime']();old_skill,old_study=type(runtime).skill_file,type(runtime).study_file
+        with tempfile.TemporaryDirectory() as directory:
+            type(runtime).skill_file=Path(directory)/'skill.md';type(runtime).study_file=Path(directory)/'study.md'
+            type(runtime).skill_file.write_text('- 我以前说话偏长\n',encoding='utf-8');type(runtime).study_file.write_text('',encoding='utf-8')
+            self.b['_call_ai_any']=AsyncMock(return_value='- 我说话更短，不用“确实”开头\n- 我通常直接说结论')
+            result=await self.b['_distill_persona_correction'](job,'直接说：热死了','确实挺热')
+            skill=type(runtime).skill_file.read_text(encoding='utf-8');study=type(runtime).study_file.read_text(encoding='utf-8')
+        type(runtime).skill_file,type(runtime).study_file=old_skill,old_study
+        self.assertTrue(result['distilled']);self.assertTrue(result['correction_saved']);self.assertEqual(result['files'],['skill.md','study.md'])
+        self.assertIn('我说话更短',skill);self.assertIn('直接说：热死了',study);self.assertIn('"source":"correction"',study)
+        prompt=self.b['_call_ai_any'].await_args.args[0];self.assertIn('直接说：热死了',prompt);self.assertIn('确实挺热',prompt)
+
+    async def test_persona_correction_keeps_group_correction_when_ai_fails(self):
+        provider=await self.provider();db=self.b['conn'];db.execute("INSERT INTO watched_groups VALUES('-1','一群',0)");db.commit()
+        job=dict(db.execute("SELECT * FROM ai_flock_jobs WHERE id=?",(
+            (await self.b['create_ai_flock_job'](self.b['AIFlockJobInput'](name='调音',groups='-1',start_time='09:00',end_time='11:00',prompt='聊',provider_ids=provider)))['id'],)).fetchone())
+        runtime=self.b['get_runtime']();old_study=type(runtime).study_file
+        with tempfile.TemporaryDirectory() as directory:
+            type(runtime).study_file=Path(directory)/'study.md';type(runtime).study_file.write_text('',encoding='utf-8')
+            self.b['_call_ai_any']=AsyncMock(side_effect=RuntimeError('线路失败'))
+            result=await self.b['_distill_persona_correction'](job,'别写“确实”')
+            study=type(runtime).study_file.read_text(encoding='utf-8')
+        type(runtime).study_file=old_study
+        self.assertFalse(result['distilled']);self.assertTrue(result['correction_saved']);self.assertIn('别写“确实”',study);self.assertIn('线路失败',result['error'])
+
     async def test_optional_persona_uses_skill_and_combines_when_present(self):
         provider=await self.provider();db=self.b['conn'];db.execute("INSERT INTO watched_groups VALUES('-1','群',0)");db.commit();model=self.b['AIFlockJobInput']
         with self.assertRaises(HTTPException):
