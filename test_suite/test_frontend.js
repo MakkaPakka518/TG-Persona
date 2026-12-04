@@ -3571,6 +3571,8 @@ async function test(name,fn){
     assert(!html.includes('introItem=targetName||await kaLastItem(id)'),'预演不能用上一次的旧片名');
     assert(html.includes('正在打开资源库')&&html.includes('正在打开剧集'),'预演固定文案要改成打开资源库和打开剧集');
     assert(html.includes('id="kaWindowOn"')&&html.includes('id="kaWindowStart"')&&html.includes('id="kaWindowEnd"'),'保活中心要有总时间范围');
+    assert(html.includes('class="time-row"')&&html.includes('type="hidden" id="kaWindowStart"')&&html.includes('data-time-for="kaWindowEnd"'),'保活中心时间范围要换成自绘滚轮，不能再依赖 iOS 原生 time 控件');
+    assert(html.includes('function openKaTimeSheet(')&&html.includes("syncKaTimeButton('kaWindowStart')"),'自绘时间滚轮要回写隐藏字段并同步按钮文字');
     assert(html.includes("window_enabled:Number")&&html.includes("window_start:$('#kaWindowStart').value"),'总时间范围要随设置保存');
     assert(backend.includes('def in_watch_window(')&&backend.includes('def next_window_start('),'后端要按总时间范围判断并推迟排期');
   });

@@ -612,6 +612,20 @@ html[data-theme="light"] .ai-orb{color:var(--acc);background:radial-gradient(cir
 .ka-fold-head:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
 .ka-fold-head .grow{flex:1;min-width:0}
 .ka-now-btn{flex:none;padding:5px 9px;font-size:10px;line-height:1.2;border-radius:8px;min-height:28px}
+/* 保活中心时间范围：避开 iOS Safari 原生 time 控件的最小宽度与系统样式 */
+.time-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.time-row>*{min-width:0}
+.time-btn{width:100%;height:44px;padding:0 8px;border:1px solid var(--hair2);border-radius:12px;background:var(--panel2);color:var(--txt);font:inherit;font-size:16px;font-variant-numeric:tabular-nums;appearance:none;-webkit-appearance:none}
+.time-btn:active{background:var(--acc-soft);border-color:var(--acc-border,var(--acc))}
+.time-mask{position:fixed;inset:0;z-index:1210;display:flex;align-items:flex-end;justify-content:center;background:rgba(4,6,12,.62);backdrop-filter:blur(6px)}
+.time-box{width:min(420px,100%);padding:16px 16px calc(16px + env(safe-area-inset-bottom));border:1px solid var(--hair2);border-radius:18px 18px 0 0;background:var(--panel);display:grid;grid-template-columns:1fr 1fr;gap:10px;box-shadow:var(--sh-lg)}
+.time-col{height:220px;min-width:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:none}
+.time-col::before,.time-col::after{content:"";display:block;height:90px}
+.time-col::-webkit-scrollbar{display:none;width:0;height:0}
+.time-col button,.time-ok{width:100%;height:40px;border:0;border-radius:10px;background:none;color:var(--sub);font:inherit;font-size:16px;font-variant-numeric:tabular-nums;appearance:none;-webkit-appearance:none}
+.time-col button.on{background:var(--acc);color:var(--on-acc);font-weight:700}
+.time-ok{grid-column:1/-1;height:44px;background:var(--acc);color:var(--on-acc);font-weight:700}
+.time-ok:active{filter:brightness(.94)}
 .ka-fold-arrow{width:15px;height:15px;stroke:var(--dim);fill:none;stroke-width:2;flex:none;transition:transform .18s}
 .ka-fold-card.open .ka-fold-arrow{transform:rotate(90deg)}
 .ka-fold-body{border-top:1px solid var(--hair);margin-top:8px;padding-top:7px}
@@ -4018,10 +4032,10 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         <div style="flex:1"><label for="kaConc">并发</label><input type="number" id="kaConc" min="1" max="3" value="1"></div>
         <div style="flex:1"><label for="kaRetry">失败重试（小时）</label><input type="number" id="kaRetry" min="0.5" max="48" step="0.5" value="4"></div>
       </div>
-      <div class="flex" style="gap:8px;margin-top:8px;flex-wrap:wrap">
-        <div style="flex:1;min-width:130px"><label for="kaWindowOn">总时间范围</label><select id="kaWindowOn"><option value="0">不限时间</option><option value="1">只在时间段内</option></select></div>
-        <div style="flex:1;min-width:110px"><label for="kaWindowStart">开始</label><input type="time" id="kaWindowStart" value="01:00"></div>
-        <div style="flex:1;min-width:110px"><label for="kaWindowEnd">结束</label><input type="time" id="kaWindowEnd" value="06:00"></div>
+      <div class="time-row" style="margin-top:8px">
+        <div><label for="kaWindowOn">总时间范围</label><select id="kaWindowOn"><option value="0">不限时间</option><option value="1">只在时间段内</option></select></div>
+        <div><label for="kaWindowStartBtn">开始</label><input type="hidden" id="kaWindowStart" value="01:00"><button type="button" class="time-btn" id="kaWindowStartBtn" data-time-for="kaWindowStart" aria-label="开始时间">01:00</button></div>
+        <div><label for="kaWindowEndBtn">结束</label><input type="hidden" id="kaWindowEnd" value="06:00"><button type="button" class="time-btn" id="kaWindowEndBtn" data-time-for="kaWindowEnd" aria-label="结束时间">06:00</button></div>
       </div>
       <div class="hint">开启后只在这个时间段内自动保号，适合和人工观看错开，避免同一账号同时播放被服务端判定多端。支持跨午夜，例如 01:00–06:00；手动「立即观看 / 只测连通」不受限制。</div>
       <div class="hint">拉流上限和观看时长都在每个任务自己身上设置，这里只管同时跑几个、失败多久重试。</div>
@@ -7799,6 +7813,62 @@ function tpConfirm(){
 }
 $('#tpOverlay').addEventListener('click',function(e){if(e.target===this)tpClose()});
 
+// 保活中心时间范围：用两列滚轮代替 iOS 原生 time 控件，避免最小宽度和系统样式。
+let kaTimeMask=null,kaTimeKeyHandler=null;
+function syncKaTimeButton(id){
+  const input=$('#'+id),btn=document.querySelector('[data-time-for="'+id+'"]');
+  if(input&&btn)btn.textContent=input.value||'00:00';
+}
+function closeKaTimeSheet(){
+  if(kaTimeMask)kaTimeMask.remove();
+  if(kaTimeKeyHandler)document.removeEventListener('keydown',kaTimeKeyHandler);
+  kaTimeMask=null;kaTimeKeyHandler=null;
+}
+function openKaTimeSheet(id){
+  const input=$('#'+id);if(!input)return;
+  closeKaTimeSheet();
+  const [h,m]=parseHM(input.value||'00:00');
+  const picked=[pad2(h),pad2(m)];
+  const mask=document.createElement('div');mask.className='time-mask';
+  const box=document.createElement('div');box.className='time-box';box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');box.setAttribute('aria-label','选择时间');
+  const cols=[];
+  [24,60].forEach((count,index)=>{
+    const col=document.createElement('div');col.className='time-col';col.setAttribute('role','group');col.setAttribute('aria-label',index===0?'小时':'分钟');
+    for(let value=0;value<count;value++){
+      const text=pad2(value);
+      const option=document.createElement('button');
+      option.type='button';option.textContent=text;option.className=text===picked[index]?'on':'';
+      option.addEventListener('click',()=>{
+        const old=col.querySelector('.on');if(old)old.classList.remove('on');
+        option.classList.add('on');picked[index]=text;
+      });
+      col.appendChild(option);
+    }
+    cols.push(col);box.appendChild(col);
+  });
+  const ok=document.createElement('button');
+  ok.type='button';ok.className='time-ok';ok.textContent='确定';
+  ok.addEventListener('click',()=>{
+    input.value=picked[0]+':'+picked[1];
+    syncKaTimeButton(id);
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+    input.dispatchEvent(new Event('change',{bubbles:true}));
+    closeKaTimeSheet();
+  });
+  box.appendChild(ok);mask.appendChild(box);document.body.appendChild(mask);
+  kaTimeMask=mask;
+  mask.addEventListener('click',event=>{if(event.target===mask)closeKaTimeSheet()});
+  kaTimeKeyHandler=event=>{if(event.key==='Escape')closeKaTimeSheet()};
+  document.addEventListener('keydown',kaTimeKeyHandler);
+  requestAnimationFrame(()=>{
+    cols.forEach(col=>{
+      const on=col.querySelector('.on');
+      if(on)col.scrollTop=Math.max(0,on.offsetTop-col.offsetTop-(col.clientHeight-on.offsetHeight)/2);
+    });
+  });
+}
+document.querySelectorAll('[data-time-for]').forEach(btn=>btn.addEventListener('click',()=>openKaTimeSheet(btn.dataset.timeFor)));
+
 // ---------- 自动化 (签到/抢注/抢红包/自定义) ----------
 // ---------- 安全图标与共享图标库 ----------
 function safeHttpUrl(value){
@@ -10178,6 +10248,7 @@ async function refreshKaCenter(){
   if(document.activeElement!==$('#kaWindowOn'))$('#kaWindowOn').value=cfg.window_enabled?'1':'0';
   if(document.activeElement!==$('#kaWindowStart'))$('#kaWindowStart').value=cfg.window_start||'01:00';
   if(document.activeElement!==$('#kaWindowEnd'))$('#kaWindowEnd').value=cfg.window_end||'06:00';
+  syncKaTimeButton('kaWindowStart');syncKaTimeButton('kaWindowEnd');
 }
 function onKaSearch(value){
   kaQuery=String(value||'').trim().toLowerCase();
