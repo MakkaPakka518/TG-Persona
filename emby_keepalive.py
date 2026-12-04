@@ -1849,6 +1849,16 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
             except Exception as error:
                 raise ValueError("搜索请求失败：%s" % type(error).__name__) from None
 
+        def is_strm_source(source: dict) -> bool:
+            """STRM 在 Emby 里可能只有壳、没有可播放的视频流；既然播放会失败，就不当版本展示。"""
+            for key in ("Container", "Path", "Name", "Protocol"):
+                value = str(source.get(key) or "").strip().lower()
+                if not value:
+                    continue
+                if value == "strm" or value.endswith(".strm") or value.endswith(" strm"):
+                    return True
+            return False
+
         def version_from_source(source: dict, item_id: str, item_name: str,
                                 fallback_runtime: int) -> dict:
             video = {}
@@ -1869,7 +1879,7 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
             elif height > 0:
                 quality = "%dp" % height
             else:
-                # MediaSource.Name 可能是 STRM 或文件名，不是画质；没有视频流高度就如实显示未知。
+                # MediaSource.Name 可能只是文件名，不是画质；没有视频流高度就如实显示未知。
                 quality = "未知" if source else "默认"
             video_range = str(video.get("VideoRange") or "").upper()
             if height > 0 and ("DOLBY" in video_range or "DV" in video_range):
@@ -1938,11 +1948,14 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
             if item_type == "Movie":
                 movie_key = movie_provider_key(raw, item_id)
             # 电影和单集都可能有多个 MediaSource；只按 Emby 返回的源列表展开，不从文件名猜版本。
+            raw_sources = [source for source in (
+                list(raw.get("MediaSources") or []) + list(
+                    raw.get("AlternateMediaSources") or []))
+                if isinstance(source, dict)]
             sources = []
             seen_sources = set()
-            for source in list(raw.get("MediaSources") or []) + list(
-                    raw.get("AlternateMediaSources") or []):
-                if not isinstance(source, dict):
+            for source in raw_sources:
+                if is_strm_source(source):
                     continue
                 source_id = str(source.get("Id") or "").strip()
                 if source_id and source_id in seen_sources:
@@ -1950,6 +1963,9 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
                 if source_id:
                     seen_sources.add(source_id)
                 sources.append(source)
+            # 只有 STRM 壳的条目没有任何可播放源，直接不返回，避免前端把它当正常版本。
+            if raw_sources and not sources:
+                return None
             versions = [version_from_source(source, item_id, label, runtime_sec)
                         for source in sources]
             if not versions:
@@ -1983,7 +1999,7 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
             "IncludeItemTypes": "Movie,Episode",
             "MediaTypes": "Video",
             "Limit": str(limit),
-            "Fields": "RunTimeTicks,ProductionYear,Overview,PrimaryImageAspectRatio,ProviderIds,MediaSources,AlternateMediaSources",
+            "Fields": "RunTimeTicks,ProductionYear,Overview,PrimaryImageAspectRatio,ProviderIds,Path,MediaSources,AlternateMediaSources",
             "SortBy": "SortName",
             "SortOrder": "Ascending",
             "EnableUserData": "true",
@@ -2012,7 +2028,7 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
                 "Recursive": "true",
                 "IncludeItemTypes": "Series",
                 "Limit": str(min(3, max(1, limit))),
-                "Fields": "RunTimeTicks,ProductionYear,Overview,PrimaryImageAspectRatio,ProviderIds,MediaSources,AlternateMediaSources",
+                "Fields": "RunTimeTicks,ProductionYear,Overview,PrimaryImageAspectRatio,ProviderIds,Path,MediaSources,AlternateMediaSources",
                 "SortBy": "SortName",
                 "SortOrder": "Ascending",
                 "EnableUserData": "true",
@@ -2037,7 +2053,7 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
                         "IncludeItemTypes": "Episode",
                         "MediaTypes": "Video",
                         "Limit": str(max(1, limit - len(items))),
-                        "Fields": "RunTimeTicks,ProductionYear,Overview,PrimaryImageAspectRatio,ProviderIds,MediaSources,AlternateMediaSources",
+                        "Fields": "RunTimeTicks,ProductionYear,Overview,PrimaryImageAspectRatio,ProviderIds,Path,MediaSources,AlternateMediaSources",
                         "SortBy": "ParentIndexNumber,IndexNumber",
                         "SortOrder": "Ascending,Ascending",
                         "EnableUserData": "true",

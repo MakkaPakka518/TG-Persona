@@ -2140,7 +2140,7 @@ async function test(name,fn){
   });
   await test('观看保号搜索把同剧单集聚合为一部剧',async()=>{
     const ctx=vm.createContext({esc:s=>String(s),kaDurationText:s=>String(s)});
-    vm.runInContext(slice('function embySearchGroups(items){','function openEmbySearch(id){'),ctx);
+    vm.runInContext(slice('function embyIsStrmVersion(version){','function openEmbySearch(id){'),ctx);
     const groups=vm.runInContext(`embySearchGroups([
       {id:'e1',type:'Episode',series:'斗破苍穹',series_id:'s1',episode_code:'S02E01',episode_title:'第 1 集',name:'斗破苍穹 S02E01'},
       {id:'e2',type:'Episode',series:'斗破苍穹',series_id:'s1',episode_code:'S02E02',episode_title:'第 2 集',name:'斗破苍穹 S02E02'},
@@ -2165,8 +2165,12 @@ async function test(name,fn){
     assert(episodeMulti.includes('2 个版本'),'单集多版本要标出版本数');
     assert(episodeMulti.includes('4K HDR')&&episodeMulti.includes('3.0 GB')&&episodeMulti.includes('20 Mbps'),'单集版本也要显示画质、体积和码率');
     assert(episodeMulti.includes('data-search-source="ems4k"')&&episodeMulti.includes('data-search-source="ems1080"'),'单集每个版本按钮要带 MediaSourceId');
-    const strm=vm.runInContext('embySearchMovieGroupHtml(embySearchGroups([{id:"m7",type:"Movie",name:"STRM 电影",display_name:"STRM 电影",movie_key:"item:m7",versions:[{item_id:"m7",media_source_id:"strm1",name:"STRM",quality:""}]}])[0])',ctx);
-    assert(strm.includes('未知')&&!strm.includes('>STRM<'),'STRM 不能占用画质位');
+    const strmOnly=vm.runInContext('embySearchGroups([{id:"m7",type:"Movie",name:"STRM 电影",display_name:"STRM 电影",movie_key:"item:m7",versions:[{item_id:"m7",media_source_id:"strm1",name:"STRM",container:"strm",quality:""}]}])',ctx);
+    assert.strictEqual(strmOnly.length,0,'只有 STRM 源的电影不能展示为可播放');
+    const mixed=vm.runInContext('embySearchGroups([{id:"m7",type:"Movie",name:"混合电影",display_name:"混合电影",movie_key:"item:m7",versions:[{item_id:"m7",media_source_id:"strm1",name:"STRM",container:"strm",quality:""},{item_id:"m7",media_source_id:"real1080",name:"1080p",container:"mp4",quality:"1080p",size:5*1024*1024*1024,bitrate:8000000,codec:"h264"}]}])',ctx);
+    assert.strictEqual(mixed[0].versions.length,1,'混合电影只保留可播放版本');
+    const mixedHtml=vm.runInContext('embySearchMovieGroupHtml(embySearchGroups([{id:"m7",type:"Movie",name:"混合电影",display_name:"混合电影",movie_key:"item:m7",versions:[{item_id:"m7",media_source_id:"strm1",name:"STRM",container:"strm",quality:""},{item_id:"m7",media_source_id:"real1080",name:"1080p",container:"mp4",quality:"1080p",size:5*1024*1024*1024,bitrate:8000000,codec:"h264"}]}])[0])',ctx);
+    assert(mixedHtml.includes('1080p')&&!mixedHtml.includes('STRM'),'STRM 版本不能出现在播放列表');
     const movieHtml=vm.runInContext('embySearchMovieGroupHtml(embySearchGroups([{id:"m1",type:"Movie",name:"沙丘2",display_name:"沙丘2",movie_key:"tmdb:42",versions:[{item_id:"m1",media_source_id:"ms1",quality:"4K HDR",size:10*1024*1024*1024,bitrate:50000000,codec:"hevc",container:"mkv"}]},{id:"m2",type:"Movie",name:"沙丘2",display_name:"沙丘2",movie_key:"tmdb:42",versions:[{item_id:"m2",media_source_id:"ms2",quality:"1080p",size:5*1024*1024*1024,bitrate:8000000,codec:"h264",container:"mp4"}]}])[0])',ctx);
     assert(movieHtml.includes('4K HDR')&&movieHtml.includes('10 GB')&&movieHtml.includes('50 Mbps'),'电影版本要显示画质、体积和码率');
     assert(movieHtml.includes('data-search-source="ms1"')&&movieHtml.includes('data-search-source="ms2"'));

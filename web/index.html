@@ -9146,10 +9146,26 @@ function embySearchItemHtml(item){
       <div class="auto-tail"><button type="button" class="btn" style="flex:none" data-search-play="${esc(item.id)}" data-search-name="${esc(item.display_name||item.name||'')}" onclick="playEmbySearchItem(this)">观看这部</button></div>
     </div></div>`;
 }
+function embyIsStrmVersion(version){
+  const values=[version&&version.container,version&&version.name];
+  return values.some(value=>{
+    const text=String(value||'').trim().toLowerCase();
+    return text==='strm'||text.endsWith('.strm')||text.endsWith(' strm');
+  });
+}
+function embySearchItemVersions(item){
+  const raw=Array.isArray(item&&item.versions)?item.versions:[];
+  const usable=raw.filter(v=>!embyIsStrmVersion(v));
+  if(raw.length&&!usable.length)return [];
+  return usable.length?usable:[{item_id:item&&item.id,media_source_id:'',quality:'默认',name:'',size:0,bitrate:0,codec:'',container:''}];
+}
 function embySearchGroups(items){
   const out=[],index={};
   (items||[]).forEach(item=>{
     if(!item)return;
+    const versions=embySearchItemVersions(item);
+    if(!versions.length)return;
+    item=Object.assign({},item,{versions});
     if(item.type==='Movie'){
       // 只信 Emby 的 ProviderIds（movie_key）；没有就按条目独立显示，不按片名猜。
       const key=item.movie_key||('item:'+item.id);
@@ -9157,7 +9173,6 @@ function embySearchGroups(items){
       if(!group){group={type:'movie',name:item.display_name||item.name||'未命名',year:item.year||0,overview:'',versions:[],versionKeys:{}};index[key]=group;out.push(group)}
       if(!group.year&&item.year)group.year=item.year;
       if(!group.overview&&item.overview)group.overview=item.overview;
-      const versions=Array.isArray(item.versions)&&item.versions.length?item.versions:[{item_id:item.id,media_source_id:'',quality:'默认',name:'',size:0,bitrate:0,codec:'',container:''}];
       versions.forEach(v=>{
         const version=Object.assign({},v,{item_id:v.item_id||item.id,display_name:item.display_name||item.name||''});
         const vk=String(version.item_id)+'|'+String(version.media_source_id||'');

@@ -572,32 +572,44 @@ class SearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(item["versions"][1]["media_source_id"], "ems1080")
         self.assertEqual(item["versions"][1]["quality"], "1080p")
 
-    async def test_strm_source_name_is_not_used_as_quality(self):
+    async def test_strm_only_movie_is_skipped(self):
         self.fake = FakeEmby(search_items=[{
             "Id": "m9", "Name": "STRM 电影", "Type": "Movie",
             "ProviderIds": {"Tmdb": "99"},
-            "MediaSources": [{"Id": "strm1", "Name": "STRM 电影 (2026) STRM"}],
-        }])
-        account = account_row(self.db)
-        with patch.object(ka.httpx, "AsyncClient", self.fake.factory):
-            data = await ka.search_items(self.db, account, "STRM")
-        version = data["items"][0]["versions"][0]
-        self.assertEqual(version["quality"], "未知")
-        self.assertNotIn("STRM", version["quality"])
-
-    async def test_strm_source_name_is_not_quality(self):
-        self.fake = FakeEmby(search_items=[{
-            "Id": "m7", "Name": "STRM 电影", "Type": "Movie",
-            "ProviderIds": {"Tmdb": "77"},
-            "MediaSources": [{"Id": "strm1", "Name": "STRM",
+            "MediaSources": [{"Id": "strm1", "Name": "STRM 电影 (2026) STRM",
                               "Container": "strm"}],
+        }, {
+            "Id": "m8", "Name": "可播放电影", "Type": "Movie",
+            "ProviderIds": {"Tmdb": "98"},
+            "MediaSources": [{"Id": "real1", "Name": "1080p", "Container": "mp4",
+                              "Size": 5 * 1024 ** 3,
+                              "MediaStreams": [{"Type": "Video", "Height": 1080,
+                                                "Width": 1920, "Codec": "h264"}]}],
         }])
         account = account_row(self.db)
         with patch.object(ka.httpx, "AsyncClient", self.fake.factory):
-            data = await ka.search_items(self.db, account, "STRM")
+            data = await ka.search_items(self.db, account, "电影")
+        self.assertEqual([item["id"] for item in data["items"]], ["m8"])
+
+    async def test_strm_source_is_skipped_but_real_source_kept(self):
+        self.fake = FakeEmby(search_items=[{
+            "Id": "m7", "Name": "混合电影", "Type": "Movie",
+            "ProviderIds": {"Tmdb": "77"},
+            "MediaSources": [
+                {"Id": "strm1", "Name": "STRM", "Container": "strm"},
+                {"Id": "real1080", "Name": "1080p", "Container": "mp4",
+                 "Size": 5 * 1024 ** 3,
+                 "MediaStreams": [{"Type": "Video", "Height": 1080,
+                                   "Width": 1920, "Codec": "h264"}]},
+            ],
+        }])
+        account = account_row(self.db)
+        with patch.object(ka.httpx, "AsyncClient", self.fake.factory):
+            data = await ka.search_items(self.db, account, "混合电影")
         item = data["items"][0]
-        self.assertEqual(item["versions"][0]["quality"], "未知")
-        self.assertNotEqual(item["versions"][0]["quality"], "STRM")
+        self.assertEqual(len(item["versions"]), 1)
+        self.assertEqual(item["versions"][0]["media_source_id"], "real1080")
+        self.assertEqual(item["versions"][0]["quality"], "1080p")
 
     async def test_empty_search_term_is_rejected(self):
         account = account_row(self.db)
