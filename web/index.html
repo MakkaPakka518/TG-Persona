@@ -9352,7 +9352,7 @@ var embyKaQuery='',embyKaExpanded=new Set(),embyKaAccount='';
 var embySearchAccountId=null,embySearchSeq=0,embySearchBusy=false,embySearchMode='play';
 var kaIntro=null,kaIntroSeq=0,kaPreviewStep=-1,kaOutro=null,kaOutroSeq=0,kaSeenRun=null;
 var kaPendingAccount='',kaPendingAt=0;
-var kaQuery='',kaData=null,kaSchedExpanded=new Set(),kaQueueExpanded=new Set();
+var kaQuery='',kaData=null,kaSchedExpanded=new Set(),kaQueueExpanded=new Set(),kaSchedRenderSig='',kaQueueRenderSig='';
 var KA_INTRO_MS=10000,KA_OUTRO_MS=5000;
 function embyFmt(ts){return ts?fmt(ts):'—'}
 function kaScheduleOrder(a,b){
@@ -10315,14 +10315,18 @@ function renderKaLists(){
   const allSched=accounts.filter(a=>a.enabled&&a.next_run_at).sort(kaScheduleOrder);
   const sched=allSched.filter(a=>hit([a.name,a.base_url,embyState(a)[1]]));
   const queue=q.filter(j=>hit([j.account_name,j.target_item_name,j.kind,j.status]));
+  const schedSig=JSON.stringify([query,sched.map(a=>[a.id,a.name,a.icon_url,a.enabled,a.next_run_at,a.last_result,a.retry_at,a.circuit_until,a.last_run_at,a.base_url,a.last_detail,kaSchedExpanded.has(String(a.id))])]);
+  const queueSig=JSON.stringify([query,queue.map(j=>[j.id,j.account_id,j.account_name,j.kind,j.status,j.target_item_name,j.started_at,kaQueueExpanded.has(String(j.id))])]);
   $('#kaScheduleCount').textContent=query?sched.length+'/'+allSched.length:allSched.length;
+  if(schedSig!==kaSchedRenderSig){
+    kaSchedRenderSig=schedSig;
   $('#kaSchedule').innerHTML=sched.length?sched.map(a=>{
     const [tone,label]=embyState(a),key=String(a.id),open=kaSchedExpanded.has(key);
     return `<div class="card auto-card ka-fold-card${open?' open':''}" style="padding:10px">
       <div class="ka-fold-head ka-sched-head" data-ka-sched-toggle="${a.id}" role="button" tabindex="0" aria-expanded="${open}">
         <span class="task-icon-static" data-ka-sched-icon="${a.id}" aria-hidden="true"></span>
         <div class="grow"><div class="auto-title">${esc(a.name)}</div>
-          <div class="s ka-sched-rel" style="font-size:10px">${embyRel(a.next_run_at)}</div>
+          <div class="s ka-sched-rel" data-ka-sched-rel="${a.id}" style="font-size:10px">${embyRel(a.next_run_at)}</div>
           <div class="ka-sched-next"><span class="tag ${tone}">${esc(label)}</span></div></div>
         <button type="button" class="ghost ka-now-btn" data-ka-run="${a.id}">立即执行</button>
         <span class="ka-sched-arrow"><svg class="ka-fold-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></span>
@@ -10337,7 +10341,14 @@ function renderKaLists(){
     const a=accounts.find(x=>x.id===Number(holder.dataset.kaSchedIcon));
     if(a)holder.appendChild(makeTaskIcon(a.name,a.icon_url));
   }
+  }
+  for(const node of $('#kaSchedule').querySelectorAll('[data-ka-sched-rel]')){
+    const a=accounts.find(x=>x.id===Number(node.dataset.kaSchedRel));
+    if(a)node.textContent=embyRel(a.next_run_at);
+  }
   $('#kaQueueCount').textContent=query?queue.length+'/'+q.length:q.length;
+  if(queueSig!==kaQueueRenderSig){
+    kaQueueRenderSig=queueSig;
   $('#kaQueue').innerHTML=queue.length?queue.map(j=>{
     const key=String(j.id),open=kaQueueExpanded.has(key);
     return `<div class="card auto-card ka-fold-card${open?' open':''}" style="padding:10px">
@@ -10353,6 +10364,7 @@ function renderKaLists(){
       </div>
     </div>`;
   }).join(''):`<div class="hint">${query&&q.length?'没有匹配的队列任务':'队列为空'}</div>`;
+  }
   const toggle=(e,attr,set)=>{
     const head=e.target.closest('['+attr+']');if(!head)return true;
     const key=String(head.getAttribute(attr));if(set.has(key))set.delete(key);else set.add(key);

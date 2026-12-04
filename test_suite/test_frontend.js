@@ -3631,6 +3631,7 @@ async function test(name,fn){
     assert(html.includes('.ka-sched-arrow{flex:0 0 26px;align-self:stretch;display:flex;align-items:center;justify-content:center;margin-left:2px}'),'展开三角要居中独占');
     assert(html.includes('.ka-sched-head .task-icon{width:32px;height:32px}'),'排期卡图标要略微放大');
     assert(html.includes("holder.appendChild(makeTaskIcon(a.name,a.icon_url))"),'排期卡要渲染账号图标');
+    assert(html.includes('if(schedSig!==kaSchedRenderSig)')&&html.includes('data-ka-sched-rel="${a.id}"'),'2 秒轮询要按签名跳过重绘，只原地更新相对时间');
     assert(html.includes('function requestEmbyImmediate(id,btn)'),'缺少立即执行交互函数');
     const code=slice('async function requestEmbyImmediate(id,btn){','async function kaLastItem(accountId){');
     assert(!/\bconfirm\(/.test(code),'立即执行不能使用原生 confirm');
