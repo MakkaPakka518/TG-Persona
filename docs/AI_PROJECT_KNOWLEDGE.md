@@ -115,6 +115,7 @@
 - `/api/version/changelog` 按最新 commit 拉取远程 `CHANGELOG.md`，返回当前版本到最新版本之间漏掉的条目；`/api/version/history` 只读本地 `CHANGELOG.md`，给更新中心展示最近 10 个版本。
 - Bark / TG 更新推送由 `notify_update_push` 控制，同一版本用 `notify_update_version` 去重；只有至少一个通道成功送达才落库，失败下一轮自动重试。`notify_update_popup` 只控制面板弹窗，不影响后台检查或推送。
 - 历史版本只做展示，不提供选择旧版本回溯更新。旧代码事务备份不含 `data`，数据库 schema 与依赖不能安全回退。
+- `data/backup-*` / `data/update-*` 代码备份满 6 份后，`backup_retention_loop()` 调 `updater.auto_cleanup_backups()` 保留最新 1 份；低于 6 份不动，更新/恢复持锁时 60 秒后重试。
 
 ## 4. 任务类型总表
 

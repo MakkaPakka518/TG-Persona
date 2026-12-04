@@ -12980,6 +12980,30 @@ async def update_watch_loop():
         await asyncio.sleep(60)
 
 
+async def backup_retention_loop():
+    """按 6 份阈值自动收敛更新备份，只保留最新一份可回滚代码。
+
+    服务重启时先等更新监督器完成健康检查，再清历史；如果更新仍在进行，
+    一分钟后再试。低于阈值时每小时检查一次，避免频繁遍历备份目录。
+    """
+    await asyncio.sleep(30)
+    while True:
+        delay = 3600
+        try:
+            result = await asyncio.get_running_loop().run_in_executor(
+                None, updater.auto_cleanup_backups)
+            if result.get("deleted"):
+                log.info("自动清理更新备份 %s 份，保留最新 1 份，释放 %s 字节",
+                         len(result["deleted"]), result.get("freed_bytes", 0))
+            elif result.get("skipped") == "blocked":
+                delay = 60
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            log.warning("自动清理更新备份失败，稍后重试: %s", exc)
+        await asyncio.sleep(delay)
+
+
 def _acquire_instance_lock(timeout=20.0):
     """Prevent two app instances from sharing one data volume/account sessions.
 
@@ -13116,6 +13140,7 @@ async def lifespan(app):
         pending_cleanup_task = asyncio.create_task(cleanup_pending_accounts())
         digest_task = asyncio.create_task(notify_digest_loop())
         proxy_task = asyncio.create_task(proxy_pro_watch_loop())
+        retention_task = asyncio.create_task(backup_retention_loop())
         # CF 签到定时器跟服务一起起：它只看「到点没到点」，不依赖手动登录那次 spawn，
         # 否则重启后自动签到会静默停掉。
         cf_task = asyncio.create_task(cf_schedule_loop())
@@ -13126,7 +13151,8 @@ async def lifespan(app):
                      locals().get("flock_task"),
                      locals().get("feedback_task"), locals().get("pending_cleanup_task"),
                      locals().get("digest_task"), locals().get("update_watch_task"),
-                     locals().get("proxy_task"), locals().get("cf_task")):
+                     locals().get("proxy_task"), locals().get("retention_task"),
+                     locals().get("cf_task")):
             try:
                 task.cancel()
             except AttributeError:

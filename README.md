@@ -9,7 +9,7 @@
   <sub>一个页面让你了解 TG Persona</sub>
 </p>
 
-![version](https://img.shields.io/badge/version-v2.8.19-blue) ![python](https://img.shields.io/badge/python-3.11-blue) ![docker](https://img.shields.io/badge/docker-supported-blue) ![license](https://img.shields.io/badge/license-AGPL--3.0-blue)
+![version](https://img.shields.io/badge/version-v2.8.20-blue) ![python](https://img.shields.io/badge/python-3.11-blue) ![docker](https://img.shields.io/badge/docker-supported-blue) ![license](https://img.shields.io/badge/license-AGPL--3.0-blue)
 
 [一键部署](#deploy) · [使用流程](#usage) · [常见问题](#faq) · [许可证](#license) · [更新日志](CHANGELOG.md)
 
@@ -216,7 +216,7 @@ sudo journalctl -u tg-persona -n 50 --no-pager
 2. 有新版本时点「立即更新」；版本号相同也可以确认后强制拉取 main 最新代码。
 3. 发现新版本时，面板会弹出当前版本的更新日志。可「当前关闭」下一次再弹，也可「今日不再显示」；主按钮跳到更新中心，不会在弹窗里直接更新。通知设置里可分别关闭更新弹窗和 Bark / TG 更新推送。
 4. 后台启动后先查一次，之后每分钟轻量检查更新，不需要打开面板。同一个新版本只向 Bark / TG 推送一次，内容带更新日志；推送失败会自动重试，完整日志在更新中心查看。
-5. 「系统更新」下方保留最近 10 个版本的历史更新日志，仅用于查看，不提供选择历史版本回滚。
+5. 「系统更新」下方保留最近 10 个版本的历史更新日志，仅用于查看，不提供选择历史版本回滚。更新产生的 `data/backup-*` / `data/update-*` 代码备份满 6 份后，后台会自动只保留最新 1 份，不需要手动清理；低于 6 份不会删除。
 3. 进度依次为下载、解包校验、备份、依赖、替换、重启、健康检查。只有新服务连续通过健康检查才显示成功；重启期间网页保持轮询，状态写入 `data/update-state.json`。
 4. 失败自动恢复原代码与 VERSION，新版新增的文件也会移除；若已重启则尝试恢复旧服务。回滚失败会明确显示需人工处理，不会误报成功。
 5. 准备线程/监督器意外退出后，下一次更新请求会检查进程身份与事务标记：未覆盖的旧任务解除状态，已覆盖但未确认的事务先恢复，不会直接覆盖另一份代码；恢复失败可重试恢复或按备份 manifest 人工处理。

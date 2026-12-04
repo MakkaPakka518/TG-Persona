@@ -316,6 +316,8 @@ def _release_lock(fd):
 # Only direct, historical updater directories are eligible. No caller paths.
 _BACKUP_NAMES = re.compile(r"(?:backup-[0-9]{8}-[0-9]{6}|update-[0-9a-f]{32})", re.ASCII)
 _BACKUP_DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+AUTO_BACKUP_LIMIT = 6
+AUTO_BACKUP_KEEP = 1
 
 
 def _backup_kind(name):
@@ -624,6 +626,29 @@ def cleanup_backups(mode="keep_latest", keep=1):
             _release_lock(lock_fd)
         if data_fd is not None:
             os.close(data_fd)
+
+
+def auto_cleanup_backups(limit=AUTO_BACKUP_LIMIT):
+    """Trim update history once it reaches the retention limit.
+
+    Keep the newest restorable code backup, matching the manual “保留最新一份”
+    action. A locked/active update is normal, not an error: return a skipped
+    result so the maintenance loop can retry shortly instead of deleting while
+    the updater is still using its transaction.
+    """
+    if type(limit) is not int or limit < 2:
+        raise ValueError("limit 必须是 >=2 的整数")
+    listing = list_backups()
+    count = listing["count"]
+    if count < limit:
+        return {"ok": True, "skipped": "below_limit", "count": count,
+                "deleted": [], "freed_bytes": 0, "remaining": count}
+    if not listing["cleanup_allowed"]:
+        return {"ok": False, "skipped": "blocked", "count": count,
+                "reason": listing["reason"], "deleted": [], "freed_bytes": 0,
+                "remaining": count}
+    result = cleanup_backups("keep_latest", AUTO_BACKUP_KEEP)
+    return dict(result, skipped=None, count_before=count)
 
 
 def _safe_extract(blob, destination):

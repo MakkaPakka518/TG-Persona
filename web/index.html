@@ -4267,7 +4267,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <div class="flex" style="margin-top:8px"><button class="ghost" type="button" id="dockerRepairCopy" onclick="copyDockerRepairCommand()">复制迁移命令</button></div>
             <div class="hint">修复会复制镜像里的 supervisord 配置并执行 reread/update；后台执行，离开面板也会继续。当前 supervisord 的内存参数要容器重启后才生效；匿名卷必须在宿主机迁移，面板不会读取 Docker socket。</div>
           </div>
-          <div class="hint">更新会自动备份当前文件到 data/backup-时间戳,再拉取仓库最新文件并重启服务;data 数据和 venv 不受影响。</div>
+          <div class="hint">更新会自动备份当前文件到 data/backup-时间戳,再拉取仓库最新文件并重启服务;data 数据和 venv 不受影响。备份满 6 份后会自动只保留最新 1 份。</div>
           <label for="ghToken">GitHub 访问令牌（私库更新用，只需对该仓库只读）</label>
           <input type="password" id="ghToken" autocomplete="off" placeholder="粘贴 token 后点保存；留空保存等于清除">
           <div class="hint" id="ghTokenState">令牌状态加载中…</div>

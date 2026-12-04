@@ -108,6 +108,57 @@ class BackupTest(unittest.TestCase):
         self.assertFalse((self.data / NEW).exists())
         self.assert_protected()
 
+    def auto_names(self, count):
+        names = ["update-" + char * 32 for char in "abcdef"[:count]]
+        for index, name in enumerate(names):
+            self.backup(name, timestamp=100 + index)
+        return names
+
+    def test_auto_cleanup_waits_until_six_backups(self):
+        names = self.auto_names(5)
+        result = u.auto_cleanup_backups()
+        self.assertEqual(result["ok"], True)
+        self.assertEqual(result["skipped"], "below_limit")
+        self.assertEqual(result["count"], 5)
+        self.assertEqual(result["deleted"], [])
+        self.assertTrue(all((self.data / name).is_dir() for name in names))
+
+    def test_auto_cleanup_at_six_keeps_only_newest(self):
+        names = self.auto_names(6)
+        result = u.auto_cleanup_backups()
+        self.assertEqual(result["ok"], True)
+        self.assertEqual(result["count_before"], 6)
+        self.assertEqual(result["remaining"], 1)
+        self.assertEqual(set(result["deleted"]), set(names[:-1]))
+        self.assertTrue((self.data / names[-1]).is_dir())
+        self.assertFalse(any((self.data / name).exists() for name in names[:-1]))
+        self.assert_protected()
+
+    def test_auto_cleanup_blocked_during_update_keeps_all(self):
+        names = self.auto_names(6)
+        u.STATE["running"] = True
+        result = u.auto_cleanup_backups()
+        self.assertEqual(result["ok"], False)
+        self.assertEqual(result["skipped"], "blocked")
+        self.assertEqual(result["deleted"], [])
+        self.assertTrue(all((self.data / name).is_dir() for name in names))
+
+    def test_auto_cleanup_rejects_invalid_limit_before_io(self):
+        with patch.object(u, "_open_backup_data", side_effect=AssertionError("unexpected IO")):
+            for limit in (1, 0, -1, True, False, 1.5, "6", None, [], {}):
+                with self.subTest(limit=limit), self.assertRaises(ValueError):
+                    u.auto_cleanup_backups(limit=limit)
+
+    def test_auto_cleanup_custom_limit_and_newest_restorable(self):
+        names = self.auto_names(3)
+        (self.data / names[-1] / "backup" / "main.py").unlink()
+        result = u.auto_cleanup_backups(limit=2)
+        self.assertEqual(result["count_before"], 3)
+        self.assertEqual(result["remaining"], 1)
+        self.assertTrue((self.data / names[1]).is_dir())
+        self.assertFalse((self.data / names[0]).exists())
+        self.assertFalse((self.data / names[2]).exists())
+
     def test_all(self):
         self.backups()
         self.assertEqual(u.cleanup_backups("all"),
