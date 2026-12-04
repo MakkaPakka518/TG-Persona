@@ -16116,14 +16116,17 @@ async def emby_account_run(account_id: int, body: dict):
     probe = str(body.get("mode") or "") == "probe"
     item_id = str(body.get("item_id") or "").strip()[:120]
     item_name = str(body.get("item_name") or "").strip()[:200]
+    media_source_id = str(body.get("media_source_id") or "").strip()[:120]
     try:
         job_id = emby_keepalive.enqueue(db, account_id, "probe" if probe else "manual",
-                                        item_id=item_id, item_name=item_name)
+                                        item_id=item_id, item_name=item_name,
+                                        media_source_id=media_source_id)
     except ValueError as error:
         raise _emby_error(error)
     await emby_keepalive.advance(db, get_runtime().id, _emby_ka_notify)
     return {"ok": True, "job_id": job_id, "mode": "probe" if probe else "play",
-            "item_id": item_id, "item_name": item_name}
+            "item_id": item_id, "item_name": item_name,
+            "media_source_id": media_source_id}
 
 
 @app.post("/api/emby/accounts/{account_id}/diagnose")

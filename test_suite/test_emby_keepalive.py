@@ -470,6 +470,24 @@ class SearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(headers["user-agent"], "SenPlayer/6.2.2")
         self.assertEqual(headers["x-emby-client"], "SenPlayer")
 
+    async def test_episode_name_is_deduped_and_has_group_key(self):
+        self.fake = FakeEmby(search_items=[
+            {"Id": "e2", "Name": "斗破苍穹 S02E01", "Type": "Episode",
+             "SeriesId": "s2", "SeriesName": "斗破苍穹",
+             "ParentIndexNumber": 2, "IndexNumber": 1,
+             "RunTimeTicks": 15 * 60 * 10000000, "ProductionYear": 2024,
+             "UserData": {"Played": False}},
+        ])
+        account = account_row(self.db)
+        with patch.object(ka.httpx, "AsyncClient", self.fake.factory):
+            data = await ka.search_items(self.db, account, "斗破苍穹")
+        item = data["items"][0]
+        self.assertEqual(item["display_name"], "斗破苍穹 S02E01 · 第 1 集")
+        self.assertEqual(item["series_id"], "s2")
+        self.assertEqual(item["episode_code"], "S02E01")
+        self.assertEqual(item["episode_title"], "第 1 集")
+        self.assertNotIn("· 斗破苍穹 S02E01", item["display_name"])
+
     async def test_series_name_expands_first_episodes(self):
         self.fake = FakeEmby(search_items=[], series_items=[
             {"Id": "s1", "Name": "示例长剧", "Type": "Series"},
@@ -485,6 +503,37 @@ class SearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data["items"][0]["display_name"], "示例长剧 S01E01 · 第一集")
         self.assertTrue(any("ParentId=s1" in q for _, p, q in self.fake.requests
                             if p == "/emby/Users/u1/Items"))
+
+    async def test_movie_versions_come_from_media_sources(self):
+        self.fake = FakeEmby(search_items=[{
+            "Id": "m1", "Name": "斗破苍穹剧场版", "Type": "Movie",
+            "ProductionYear": 2026, "RunTimeTicks": 2 * 3600 * 10000000,
+            "ProviderIds": {"Tmdb": "42"},
+            "MediaSources": [
+                {"Id": "ms4k", "Name": "4K", "Size": 10 * 1024 ** 3,
+                 "Container": "mkv", "Bitrate": 50000000,
+                 "MediaStreams": [{"Type": "Video", "Height": 2160, "Width": 3840,
+                                   "BitRate": 50000000, "Codec": "hevc",
+                                   "VideoRange": "HDR10"}]},
+            ],
+            "AlternateMediaSources": [
+                {"Id": "ms1080", "Name": "1080p", "Size": 5 * 1024 ** 3,
+                 "Container": "mp4", "Bitrate": 8000000,
+                 "MediaStreams": [{"Type": "Video", "Height": 1080, "Width": 1920,
+                                   "BitRate": 8000000, "Codec": "h264",
+                                   "VideoRange": "SDR"}]},
+            ],
+        }])
+        account = account_row(self.db)
+        with patch.object(ka.httpx, "AsyncClient", self.fake.factory):
+            data = await ka.search_items(self.db, account, "斗破苍穹")
+        item = data["items"][0]
+        self.assertEqual(item["movie_key"], "tmdb:42")
+        self.assertEqual(len(item["versions"]), 2)
+        self.assertEqual(item["versions"][0]["quality"], "4K HDR")
+        self.assertEqual(item["versions"][0]["size"], 10 * 1024 ** 3)
+        self.assertEqual(item["versions"][0]["media_source_id"], "ms4k")
+        self.assertEqual(item["versions"][1]["quality"], "1080p")
 
     async def test_empty_search_term_is_rejected(self):
         account = account_row(self.db)
@@ -505,6 +554,23 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
              patch.object(ka, "SEGMENT_MB", 1), \
              patch.object(ka, "STALL_RANGE", (0, 0)):
             return await ka.run_keepalive(self.db, account, key="test", **kwargs)
+
+    async def test_target_media_source_is_preferred(self):
+        self.fake = FakeEmby(
+            items=[{"Id": "i2", "Name": "指定电影", "RunTimeTicks": 45 * 60 * 10000000}],
+            media_sources=[
+                {"Id": "ms1", "Name": "1080p", "Size": self.fake.size,
+                 "MediaStreams": [{"Type": "Video", "BitRate": self.fake.bitrate}]},
+                {"Id": "ms2", "Name": "4K", "Size": self.fake.size,
+                 "MediaStreams": [{"Type": "Video", "BitRate": self.fake.bitrate}]},
+            ])
+        account = account_row(self.db)
+        result = await self._run(account, target_item={
+            "id": "i2", "name": "指定电影", "media_source_id": "ms2"})
+        self.assertTrue(result["ok"], result)
+        stream_queries = [q for m, p, q in self.fake.requests
+                          if p.endswith("/stream")]
+        self.assertTrue(any("MediaSourceId=ms2" in q for q in stream_queries), stream_queries)
 
     async def test_forced_item_ignores_quota_already_met(self):
         account = account_row(self.db, duration_mode="quota", quota_days=7,
@@ -780,7 +846,7 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
              patch.object(ka, "_finish") as finish:
             await ka._run_job(self.db, "test", job)
         self.assertEqual(run.call_args.kwargs["target_item"],
-                         {"id": "i2", "name": "指定电影"})
+                         {"id": "i2", "name": "指定电影", "media_source_id": ""})
         self.assertTrue(finish.called)
 
     async def test_enqueue_persists_target_item(self):

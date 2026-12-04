@@ -2138,6 +2138,33 @@ async function test(name,fn){
     assert(main.includes('@app.get("/api/emby/accounts/{account_id}/search")'));
     assert(main.includes('item_id=item_id, item_name=item_name'));
   });
+  await test('观看保号搜索把同剧单集聚合为一部剧',async()=>{
+    const ctx=vm.createContext({esc:s=>String(s),kaDurationText:s=>String(s)});
+    vm.runInContext(slice('function embySearchGroups(items){','function openEmbySearch(id){'),ctx);
+    const groups=vm.runInContext(`embySearchGroups([
+      {id:'e1',type:'Episode',series:'斗破苍穹',series_id:'s1',episode_code:'S02E01',episode_title:'第 1 集',name:'斗破苍穹 S02E01'},
+      {id:'e2',type:'Episode',series:'斗破苍穹',series_id:'s1',episode_code:'S02E02',episode_title:'第 2 集',name:'斗破苍穹 S02E02'},
+      {id:'m1',type:'Movie',name:'沙丘2',display_name:'沙丘2',movie_key:'tmdb:42',versions:[{item_id:'m1',media_source_id:'ms1',quality:'1080p',size:5*1024*1024*1024,bitrate:8000000,codec:'h264',container:'mp4'}]},
+      {id:'m2',type:'Movie',name:'沙丘2',display_name:'沙丘2',movie_key:'tmdb:42',versions:[{item_id:'m2',media_source_id:'ms2',quality:'4K HDR',size:10*1024*1024*1024,bitrate:50000000,codec:'hevc',container:'mkv'}]}
+    ])`,ctx);
+    assert.strictEqual(groups.length,2,'同剧两集只应聚合出一个剧集组');
+    assert.strictEqual(groups[0].type,'series');
+    assert.strictEqual(groups[0].items.length,2);
+    assert.strictEqual(groups[1].type,'movie');
+    assert.strictEqual(groups[1].versions.length,2,'同一 ProviderId 的不同电影条目应合成多个版本');
+    const rendered=vm.runInContext('embySearchGroupHtml(embySearchGroups([{id:"e1",type:"Episode",series:"斗破苍穹",series_id:"s1",episode_code:"S02E01",episode_title:"第 1 集",name:"斗破苍穹 S02E01"}])[0])',ctx);
+    assert(rendered.includes('class="search-eps"')&&rendered.includes('search-ep-code')&&rendered.includes('S02E01'));
+    assert(!rendered.includes('斗破苍穹 S02E01 · 斗破苍穹 S02E01'),'合集行不能重复剧名');
+    const movieHtml=vm.runInContext('embySearchMovieGroupHtml(embySearchGroups([{id:"m1",type:"Movie",name:"沙丘2",display_name:"沙丘2",movie_key:"tmdb:42",versions:[{item_id:"m1",media_source_id:"ms1",quality:"4K HDR",size:10*1024*1024*1024,bitrate:50000000,codec:"hevc",container:"mkv"}]},{id:"m2",type:"Movie",name:"沙丘2",display_name:"沙丘2",movie_key:"tmdb:42",versions:[{item_id:"m2",media_source_id:"ms2",quality:"1080p",size:5*1024*1024*1024,bitrate:8000000,codec:"h264",container:"mp4"}]}])[0])',ctx);
+    assert(movieHtml.includes('4K HDR')&&movieHtml.includes('10 GB')&&movieHtml.includes('50 Mbps'),'电影版本要显示画质、体积和码率');
+    assert(movieHtml.includes('data-search-source="ms1"')&&movieHtml.includes('data-search-source="ms2"'));
+    const noIds=vm.runInContext(`embySearchGroups([
+      {id:'e3',type:'Episode',series:'同名剧'},
+      {id:'m3',type:'Movie',name:'同名电影',display_name:'同名电影'},
+      {id:'m4',type:'Movie',name:'同名电影',display_name:'同名电影'}
+    ])`,ctx);
+    assert.strictEqual(noIds.length,3,'没有 SeriesId / ProviderIds 时不能按名字猜聚合');
+  });
   await test('观看保号最近执行与账号详情左对齐',async()=>{
     const code=slice('function renderEmbyAccounts(){','box.onclick=e=>');
     assert(code.indexOf('最近执行')<code.indexOf('auto-actions'));

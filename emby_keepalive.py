@@ -263,6 +263,7 @@ def _ensure_account_task_option_cols(db) -> None:
 _JOB_TARGET_COLS = (
     ("target_item_id", "TEXT NOT NULL DEFAULT ''"),
     ("target_item_name", "TEXT NOT NULL DEFAULT ''"),
+    ("target_media_source_id", "TEXT NOT NULL DEFAULT ''"),
 )
 
 
@@ -939,18 +940,20 @@ def delete_account(db, account_id: int) -> None:
 
 # ---------------------------------------------------------------- 队列
 def enqueue(db, account_id: int, kind: str = "manual",
-            item_id: str = "", item_name: str = "") -> int:
-    """入队；手动任务可带指定影片，指定项随队列落库，异步执行时不会丢。"""
+            item_id: str = "", item_name: str = "",
+            media_source_id: str = "") -> int:
+    """入队；手动任务可带指定影片及版本，指定项随队列落库，异步执行时不会丢。"""
     row = db.execute("SELECT 1 FROM emby_jobs WHERE account_id=? AND status IN ('waiting','running')",
                      (account_id,)).fetchone()
     if row:
         raise ValueError("该账号已有保活任务在排队或执行")
     kind = kind if kind in ("manual", "auto", "probe") else "manual"
     cur = db.execute(
-        "INSERT INTO emby_jobs(account_id,kind,status,updated_at,target_item_id,target_item_name) "
-        "VALUES(?,?,'waiting',?,?,?)",
+        "INSERT INTO emby_jobs(account_id,kind,status,updated_at,"
+        "target_item_id,target_item_name,target_media_source_id) "
+        "VALUES(?,?,'waiting',?,?,?,?)",
         (account_id, kind, _now(), str(item_id or "").strip()[:120],
-         str(item_name or "").strip()[:200]))
+         str(item_name or "").strip()[:200], str(media_source_id or "").strip()[:120]))
     db.commit()
     return int(cur.lastrowid)
 
@@ -1109,7 +1112,8 @@ async def _run_job(db, key: str, job_id: int, notify=None) -> None:
     cfg = get_config(db)
     manual = row["kind"] == "manual"
     options = task_options(account, manual=manual)
-    target_item = ({"id": row["target_item_id"], "name": row["target_item_name"]}
+    target_item = ({"id": row["target_item_id"], "name": row["target_item_name"],
+                    "media_source_id": row["target_media_source_id"]}
                    if row["target_item_id"] and row["kind"] != "probe" else None)
     _set_live(key, running=True, job_id=job_id, account=account["name"], mode=row["kind"],
               current="准备开始", progress=3, steps=[], item="", bytes=0, started_at=_now(),
@@ -1191,6 +1195,8 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
     options = options or task_options(account, manual=manual)
     target_id = str((target_item or {}).get("id") or (target_item or {}).get("Id") or "").strip()
     target_name = str((target_item or {}).get("name") or (target_item or {}).get("Name") or "").strip()
+    target_source_id = str((target_item or {}).get("media_source_id")
+                           or (target_item or {}).get("MediaSourceId") or "").strip()
     steps: List[dict] = []
     state = {"item": "", "play_sec": 0, "bytes": 0, "start_ticks": 0, "end_ticks": 0,
              "item_id": "", "media_source_id": "", "play_session_id": "", "cap": 0,
@@ -1337,6 +1343,16 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
             # 5) 首段拉流校验：同一影片可能返回多个媒体源，按顺序找到第一个能播的；
             # 全都失败才判不可播，避免首源失效时整次保活直接失败。
             candidates = info.get("sources") or [info]
+            if target_source_id:
+                matched = [c for c in candidates
+                           if str(c.get("media_source_id") or "") == target_source_id]
+                if not matched:
+                    step("指定版本不可用", False,
+                         "该影片当前没有可播放的指定版本，已停止，不会偷偷换成其它版本")
+                    return {"ok": False, "msg": "指定版本不存在或当前不可播放",
+                            "reason": "no_content", "play_sec": 0, "bytes": 0,
+                            "item": state["item"]}
+                candidates = matched
             selected = None
             ms_id = ""
             container = ""
@@ -1831,34 +1847,127 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
             except Exception as error:
                 raise ValueError("搜索请求失败：%s" % type(error).__name__) from None
 
-        def normalize(raw: dict, fallback_series: str = "") -> Optional[dict]:
+        def version_from_source(source: dict, item_id: str, item_name: str,
+                                fallback_runtime: int) -> dict:
+            video = {}
+            for stream in (source.get("MediaStreams") or []):
+                if isinstance(stream, dict) and str(stream.get("Type") or "").lower() == "video":
+                    video = stream
+                    break
+            height = _as_int(video.get("Height"))
+            width = _as_int(video.get("Width"))
+            if height >= 2000:
+                quality = "4K"
+            elif height >= 1400:
+                quality = "2K"
+            elif height >= 1000:
+                quality = "1080p"
+            elif height >= 700:
+                quality = "720p"
+            elif height > 0:
+                quality = "%dp" % height
+            else:
+                quality = str(source.get("Name") or "默认")
+            video_range = str(video.get("VideoRange") or "").upper()
+            if "DOLBY" in video_range or "DV" in video_range:
+                quality += " DV"
+            elif video_range in ("HDR", "HDR10", "HDR10+", "HLG"):
+                quality += " HDR"
+            runtime_ticks = _as_int(source.get("RunTimeTicks"))
+            return {
+                "item_id": item_id,
+                "media_source_id": str(source.get("Id") or "").strip()[:120],
+                "name": str(source.get("Name") or item_name or "").strip()[:120],
+                "quality": quality[:40],
+                "size": _as_int(source.get("Size")),
+                "bitrate": _as_int(source.get("Bitrate")) or _as_int(source.get("BitRate"))
+                           or _as_int(video.get("BitRate")),
+                "codec": str(video.get("Codec") or "").strip()[:40],
+                "container": str(source.get("Container") or "").strip()[:40],
+                "video_range": video_range[:40],
+                "height": height,
+                "width": width,
+                "runtime_sec": max(0, int(runtime_ticks / 10000000)) if runtime_ticks else fallback_runtime,
+            }
+
+        def movie_provider_key(raw: dict, item_id: str) -> str:
+            ids = raw.get("ProviderIds") or {}
+            if isinstance(ids, dict):
+                values = {str(k).lower(): str(v).strip() for k, v in ids.items()
+                          if str(v or "").strip()}
+                for key in ("tmdb", "tvdb", "imdb"):
+                    if values.get(key):
+                        return key + ":" + values[key]
+            # 没有 Emby 提供的 ProviderIds 时不能按标题猜同一部电影，只能按条目独立显示。
+            return "item:" + item_id
+
+        def normalize(raw: dict, fallback_series: str = "",
+                      fallback_series_id: str = "") -> Optional[dict]:
             item_id = str(raw.get("Id") or "").strip()
             item_type = str(raw.get("Type") or "").strip()
             if not item_id or item_type not in ("Movie", "Episode"):
                 return None
             name = str(raw.get("Name") or item_id).strip()[:160]
             series = str(raw.get("SeriesName") or fallback_series or "").strip()
+            series_id = str(raw.get("SeriesId") or fallback_series_id or "").strip()
             season = _as_int(raw.get("ParentIndexNumber"), 0)
             episode = _as_int(raw.get("IndexNumber"), 0)
+            code = "S%02dE%02d" % (season, episode) if season > 0 and episode > 0 else ""
+            title = name
+            if series and title.lower().startswith(series.lower()):
+                title = title[len(series):].strip(" -·:：")
+            if code and title.lower().startswith(code.lower()):
+                title = title[len(code):].strip(" -·:：")
+            if not title and episode > 0:
+                title = "第 %d 集" % episode
             label = name
-            if series:
-                label = series
-                if season > 0 and episode > 0:
-                    label += " S%02dE%02d" % (season, episode)
-                label += " · " + name
+            if item_type == "Episode":
+                if series and code:
+                    label = series + " " + code
+                elif series:
+                    label = series
+                elif code:
+                    label = code
+                if title and title != code and label != title:
+                    label += " · " + title
             runtime_sec = max(0, _as_int(raw.get("RunTimeTicks"), 0) // 10000000)
+            versions = []
+            movie_key = ""
+            if item_type == "Movie":
+                movie_key = movie_provider_key(raw, item_id)
+                sources = []
+                seen_sources = set()
+                for source in list(raw.get("MediaSources") or []) + list(
+                        raw.get("AlternateMediaSources") or []):
+                    if not isinstance(source, dict):
+                        continue
+                    source_id = str(source.get("Id") or "").strip()
+                    if source_id and source_id in seen_sources:
+                        continue
+                    if source_id:
+                        seen_sources.add(source_id)
+                    sources.append(source)
+                versions = [version_from_source(source, item_id, label, runtime_sec)
+                            for source in sources]
+                if not versions:
+                    versions = [version_from_source({}, item_id, label, runtime_sec)]
             return {
                 "id": item_id,
                 "name": name,
                 "display_name": label[:240],
                 "type": item_type,
                 "series": series[:160],
+                "series_id": series_id[:120],
                 "season": season,
                 "episode": episode,
+                "episode_code": code,
+                "episode_title": title[:160],
                 "year": _as_int(raw.get("ProductionYear"), 0),
                 "runtime_sec": runtime_sec,
                 "overview": str(raw.get("Overview") or "").strip()[:240],
                 "played": bool((raw.get("UserData") or {}).get("Played")),
+                "movie_key": movie_key,
+                "versions": versions,
             }
 
         def raw_items(data) -> list:
@@ -1871,7 +1980,7 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
             "IncludeItemTypes": "Movie,Episode",
             "MediaTypes": "Video",
             "Limit": str(limit),
-            "Fields": "RunTimeTicks,ProductionYear,Overview,PrimaryImageAspectRatio",
+            "Fields": "RunTimeTicks,ProductionYear,Overview,PrimaryImageAspectRatio,ProviderIds,MediaSources,AlternateMediaSources",
             "SortBy": "SortName",
             "SortOrder": "Ascending",
             "EnableUserData": "true",
@@ -1900,7 +2009,7 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
                 "Recursive": "true",
                 "IncludeItemTypes": "Series",
                 "Limit": str(min(3, max(1, limit))),
-                "Fields": "RunTimeTicks,ProductionYear,Overview,PrimaryImageAspectRatio",
+                "Fields": "RunTimeTicks,ProductionYear,Overview,PrimaryImageAspectRatio,ProviderIds,MediaSources,AlternateMediaSources",
                 "SortBy": "SortName",
                 "SortOrder": "Ascending",
                 "EnableUserData": "true",
@@ -1925,7 +2034,7 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
                         "IncludeItemTypes": "Episode",
                         "MediaTypes": "Video",
                         "Limit": str(max(1, limit - len(items))),
-                        "Fields": "RunTimeTicks,ProductionYear,Overview,PrimaryImageAspectRatio",
+                        "Fields": "RunTimeTicks,ProductionYear,Overview,PrimaryImageAspectRatio,ProviderIds,MediaSources,AlternateMediaSources",
                         "SortBy": "ParentIndexNumber,IndexNumber",
                         "SortOrder": "Ascending,Ascending",
                         "EnableUserData": "true",
@@ -1939,7 +2048,7 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
                     for raw in raw_items(er.get("data")):
                         if len(items) >= limit:
                             break
-                        item = normalize(raw, series_name) if isinstance(raw, dict) else None
+                        item = normalize(raw, series_name, series_id) if isinstance(raw, dict) else None
                         if item and item["id"] not in seen_ids:
                             items.append(item)
                             seen_ids.add(item["id"])
