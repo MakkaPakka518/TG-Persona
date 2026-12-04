@@ -36,6 +36,7 @@ class FakeEmby:
                  play_session="ps-1", size=900 * 1024 * 1024, bitrate=8 * 1000 * 1000,
                  items=None, media_sources=None, fail_sources=None):
         self.requests = []
+        self.request_headers = []
         self.bodies = []
         self.stream_status = stream_status
         self.login_ok = login_ok
@@ -54,6 +55,7 @@ class FakeEmby:
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
         self.requests.append((request.method, path, request.url.query.decode()))
+        self.request_headers.append(dict(request.headers))
         body = b""
         if request.content:
             body = request.content
@@ -88,6 +90,8 @@ class FakeEmby:
         if path == "/emby/Sessions/Playing/Progress":
             return httpx.Response(204)
         if path == "/emby/Sessions/Playing/Stopped":
+            return httpx.Response(204)
+        if "/PlayedItems/" in path:
             return httpx.Response(204)
         if path.endswith("/UserData"):
             return httpx.Response(204)
@@ -177,6 +181,14 @@ class RhythmTests(unittest.TestCase):
         self.assertTrue(meta["buffer_ticks"] >= 1)
         self.assertTrue(meta["seeks"])
 
+    def test_build_plan_can_disable_weak_net_and_seek(self):
+        start, play = 100 * 10000000, 190
+        end = start + play * 10000000
+        plan, meta = ka.build_plan(start, end, play, weak_net=False, seek=False)
+        self.assertEqual(plan[-1], end)
+        self.assertEqual(meta["buffer_ticks"], 0)
+        self.assertEqual(meta["seeks"], [])
+
     def test_cap_bytes(self):
         cap = ka.cap_bytes(4096 * 1024 * 1024, 8 * 1000 * 1000, 90, 400)
         self.assertEqual(cap, 400 * 1024 * 1024)
@@ -199,6 +211,29 @@ class RhythmTests(unittest.TestCase):
 
 
 class DurationTests(unittest.TestCase):
+    def test_task_options_are_per_account(self):
+        db = make_db()
+        fixed = account_row(db, name='固定', weak_net_mode='off', seek_mode='on',
+                            ending_action='mark')
+        random_task = account_row(db, name='随机', weak_net_mode='random',
+                                  seek_mode='random', ending_action='random')
+        a = ka.task_options(fixed)
+        self.assertFalse(a['weak_net'])
+        self.assertTrue(a['seek'])
+        self.assertEqual(a['ending'], 'mark')
+        db.execute("UPDATE emby_accounts SET next_weak_net=0,next_seek=1,"
+                   "next_ending_action='keep' WHERE id=?", (random_task['id'],))
+        db.commit()
+        b = ka.task_options(ka.get_account(db, random_task['id']))
+        self.assertFalse(b['weak_net'])
+        self.assertTrue(b['seek'])
+        self.assertEqual(b['ending'], 'keep')
+        # 固定 endings 同步兼容旧 clean_userdata
+        updated = ka.update_account(db, fixed['id'], {'ending_action': 'keep'})
+        self.assertEqual(updated['clean_userdata'], 0)
+        updated = ka.update_account(db, fixed['id'], {'clean_userdata': 0})
+        self.assertEqual(updated['ending_action'], 'keep')
+
     def test_global_config_has_no_cap_or_duration(self):
         db = make_db()
         cfg = ka.get_config(db)
@@ -518,6 +553,40 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
         paths = [p for _m, p, _q in self.fake.requests]
         self.assertNotIn("/emby/Sessions/Playing", paths)
         self.assertEqual([s["name"] for s in result["steps"]].count("切换媒体源"), 1)
+
+    async def test_mark_uses_official_played_items_endpoint(self):
+        account = account_row(self.db, ending_action="mark")
+        result = await self._run(account)
+        self.assertTrue(result["ok"], result["msg"])
+        paths = [p for _m, p, _q in self.fake.requests]
+        self.assertIn("/emby/Users/u1/PlayedItems/i1", paths)
+        self.assertNotIn("/emby/Users/u1/Items/i1/UserData", paths)
+        self.assertIn("已标记看完", [s["name"] for s in result["steps"]])
+        mark_headers = [h for h, (_m, p, _q) in zip(self.fake.request_headers, self.fake.requests)
+                        if p == "/emby/Users/u1/PlayedItems/i1"]
+        self.assertTrue(mark_headers)
+        self.assertEqual(mark_headers[-1]["user-agent"], "SenPlayer/6.2.2")
+        self.assertEqual(mark_headers[-1]["x-emby-client"], "SenPlayer")
+
+    async def test_keep_leaves_userdata_untouched(self):
+        account = account_row(self.db, ending_action="keep")
+        result = await self._run(account)
+        self.assertTrue(result["ok"], result["msg"])
+        paths = [p for _m, p, _q in self.fake.requests]
+        self.assertNotIn("/emby/Users/u1/PlayingItems/i1/UserData", paths)
+        self.assertNotIn("/emby/Users/u1/Items/i1/UserData", paths)
+        self.assertNotIn("/emby/Users/u1/PlayedItems/i1", paths)
+        self.assertIn("保留观看进度", [s["name"] for s in result["steps"]])
+
+    async def test_disabled_options_are_skipped(self):
+        account = account_row(self.db, weak_net_mode="off", seek_mode="off",
+                              ending_action="keep")
+        result = await self._run(account)
+        self.assertTrue(result["ok"], result["msg"])
+        names = [s["name"] for s in result["steps"]]
+        self.assertNotIn("起播缓冲中，网络有点慢", names)
+        self.assertNotIn("拖动进度条", " ".join(names))
+        self.assertNotIn("网络卡顿", names)
 
     async def test_clean_disabled_skips_userdata(self):
         account = account_row(self.db, clean_userdata=0)

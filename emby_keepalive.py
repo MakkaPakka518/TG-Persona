@@ -96,6 +96,10 @@ CREATE TABLE IF NOT EXISTS emby_accounts (
     duration_mode TEXT NOT NULL DEFAULT 'bytes', dur_min_sec INTEGER NOT NULL DEFAULT 180,
     dur_max_sec INTEGER NOT NULL DEFAULT 300, quota_days INTEGER NOT NULL DEFAULT 14,
     quota_minutes INTEGER NOT NULL DEFAULT 20,
+    weak_net_mode TEXT NOT NULL DEFAULT 'on', seek_mode TEXT NOT NULL DEFAULT 'on',
+    ending_action TEXT NOT NULL DEFAULT 'clean',
+    next_weak_net INTEGER NOT NULL DEFAULT 1, next_seek INTEGER NOT NULL DEFAULT 1,
+    next_ending_action TEXT NOT NULL DEFAULT 'clean',
     next_run_at INTEGER NOT NULL DEFAULT 0, retry_at INTEGER NOT NULL DEFAULT 0,
     fail_count INTEGER NOT NULL DEFAULT 0, circuit_until INTEGER NOT NULL DEFAULT 0,
     last_run_at INTEGER NOT NULL DEFAULT 0, last_result TEXT NOT NULL DEFAULT '',
@@ -155,6 +159,104 @@ _ACCOUNT_DURATION_COLS = (
     ("quota_minutes", "INTEGER NOT NULL DEFAULT 20"),
 )
 
+FEATURE_MODES = ("on", "random", "off")
+ENDING_ACTIONS = ("clean", "mark", "keep", "random")
+_ACCOUNT_TASK_OPTION_COLS = (
+    ("weak_net_mode", "TEXT NOT NULL DEFAULT 'on'"),
+    ("seek_mode", "TEXT NOT NULL DEFAULT 'on'"),
+    ("ending_action", "TEXT NOT NULL DEFAULT 'clean'"),
+    ("next_weak_net", "INTEGER NOT NULL DEFAULT 1"),
+    ("next_seek", "INTEGER NOT NULL DEFAULT 1"),
+    ("next_ending_action", "TEXT NOT NULL DEFAULT 'clean'"),
+)
+
+
+def normalize_feature_mode(value, default: str = "on") -> str:
+    value = str(value or "").strip().lower()
+    return value if value in FEATURE_MODES else default
+
+
+def normalize_ending_action(value, default: str = "clean") -> str:
+    value = str(value or "").strip().lower()
+    return value if value in ENDING_ACTIONS else default
+
+
+def random_ending_action() -> str:
+    return random.choice(("clean", "mark", "keep"))
+
+
+def resolve_feature(mode: str, next_value, manual: bool = False) -> bool:
+    """固定模式直接决定；随机模式排期沿用已落库的下一次结果，手动任务现场掷一次。"""
+    mode = normalize_feature_mode(mode)
+    if mode == "on":
+        return True
+    if mode == "off":
+        return False
+    if manual:
+        return random.random() < 0.5
+    return bool(_as_int(next_value, 1))
+
+
+def task_options(account: dict, manual: bool = False) -> dict:
+    """解析本次真正执行的可选动作；排期与卡片预览共用同一份 next_*。"""
+    weak_mode = normalize_feature_mode(account.get("weak_net_mode"))
+    seek_mode = normalize_feature_mode(account.get("seek_mode"))
+    ending_mode = normalize_ending_action(account.get("ending_action"))
+    if ending_mode == "random":
+        ending = random_ending_action() if manual else normalize_ending_action(
+            account.get("next_ending_action"), "clean")
+    else:
+        ending = ending_mode
+    return {
+        "weak_net_mode": weak_mode,
+        "seek_mode": seek_mode,
+        "ending_mode": ending_mode,
+        "weak_net": resolve_feature(weak_mode, account.get("next_weak_net"), manual),
+        "seek": resolve_feature(seek_mode, account.get("next_seek"), manual),
+        "ending": ending,
+    }
+
+
+def refresh_next_options(db, account_id: int) -> None:
+    """任务结束后重新掷下一轮；排期列表展示的 next_* 就是下一次真正会用的值。"""
+    row = db.execute("SELECT * FROM emby_accounts WHERE id=?", (account_id,)).fetchone()
+    if not row:
+        return
+    weak_mode = normalize_feature_mode(row["weak_net_mode"])
+    seek_mode = normalize_feature_mode(row["seek_mode"])
+    ending_mode = normalize_ending_action(row["ending_action"])
+    next_weak = (1 if random.random() < 0.5 else 0) if weak_mode == "random" \
+        else (1 if weak_mode == "on" else 0)
+    next_seek = (1 if random.random() < 0.5 else 0) if seek_mode == "random" \
+        else (1 if seek_mode == "on" else 0)
+    next_ending = random_ending_action() if ending_mode == "random" else ending_mode
+    db.execute("UPDATE emby_accounts SET next_weak_net=?, next_seek=?, next_ending_action=? "
+               "WHERE id=?", (next_weak, next_seek, next_ending, account_id))
+    db.commit()
+
+
+def _ensure_account_task_option_cols(db) -> None:
+    """老库补列 + 只迁移一次旧 clean_userdata 语义，避免每次启动重掷随机状态。"""
+    try:
+        have = {row[1] for row in db.execute("PRAGMA table_info(emby_accounts)").fetchall()}
+        for name, decl in _ACCOUNT_TASK_OPTION_COLS:
+            if name not in have:
+                db.execute("ALTER TABLE emby_accounts ADD COLUMN %s %s" % (name, decl))
+        db.commit()
+        marker = db.execute("SELECT value FROM settings WHERE key='emby_task_options_v1'").fetchone()
+        if marker:
+            return
+        db.execute("UPDATE emby_accounts SET ending_action="
+                   "CASE WHEN clean_userdata=1 THEN 'clean' ELSE 'keep' END")
+        db.commit()
+        for row in db.execute("SELECT id FROM emby_accounts").fetchall():
+            refresh_next_options(db, int(row["id"]))
+        db.execute("INSERT OR REPLACE INTO settings(key,value) "
+                   "VALUES('emby_task_options_v1','1')")
+        db.commit()
+    except Exception:
+        log.warning("观看任务可选功能字段迁移失败", exc_info=True)
+
 
 def _ensure_account_duration_cols(db) -> None:
     """老库补列：0 / 空串表示沿用全局默认，不改变老账号既有行为。"""
@@ -212,6 +314,7 @@ def init_schema(db) -> None:
     """建表 + 播种内置身份模板（幂等，不覆盖用户改过的自定义模板）"""
     db.executescript(SCHEMA_SQL)
     _ensure_account_duration_cols(db)
+    _ensure_account_task_option_cols(db)
     _migrate_per_task_config(db)
     for key, name, client, version, device, ua in BUILTIN_TEMPLATES:
         db.execute(
@@ -331,15 +434,15 @@ def play_sec_by_runtime(runtime_ticks: int) -> int:
 
 
 def build_plan(start_ticks: int, end_ticks: int, play_sec: int,
-               step_sec: int = PLAN_STEP_SEC) -> Tuple[List[int], dict]:
-    """把播放切成每 10 秒一跳：前 1~2 跳按 45% 速度（起播缓冲）、中段 1~2 次快进，
-    位置序列严格单调、总和等于 end_ticks。"""
+               step_sec: int = PLAN_STEP_SEC, weak_net: bool = True,
+               seek: bool = True) -> Tuple[List[int], dict]:
+    """把播放切成每 10 秒一跳：可选起播缓冲 / 中段快进，位置序列严格单调、总和等于 end_ticks。"""
     n = max(1, int(round((play_sec or step_sec) / float(step_sec))))
     total = max(10000000, int(end_ticks) - int(start_ticks))
     base = total / float(n)
     delta = [base] * n
     meta = {"buffer_ticks": 0, "seeks": []}
-    buffer_n = min(n - 1, 2 if n >= 5 else 1)
+    buffer_n = min(n - 1, 2 if n >= 5 else 1) if weak_net else 0
     if buffer_n > 0:
         meta["buffer_ticks"] = buffer_n
         cut = base * 0.55 * buffer_n
@@ -349,7 +452,9 @@ def build_plan(start_ticks: int, end_ticks: int, play_sec: int,
         if rest > 0:
             for i in range(buffer_n, n):
                 delta[i] += cut / rest
-    seek_count = (2 if random.random() < 0.5 else 1) if n >= 8 else (1 if n >= 5 else 0)
+    seek_count = 0
+    if seek:
+        seek_count = (2 if random.random() < 0.5 else 1) if n >= 8 else (1 if n >= 5 else 0)
     for s in range(seek_count):
         lo = int(n * (0.3 + s * 0.32))
         hi = max(lo, int(n * (0.45 + s * 0.3)))
@@ -636,6 +741,14 @@ def list_accounts(db) -> List[dict]:
                             "max_sec": dur["dur_max_sec"], "quota_days": dur["quota_days"],
                             "quota_minutes": dur["quota_minutes"]}
         data["cap_mb_effective"] = effective_cap_mb(data)
+        data["weak_net_mode"] = normalize_feature_mode(data.get("weak_net_mode"))
+        data["seek_mode"] = normalize_feature_mode(data.get("seek_mode"))
+        data["ending_action"] = normalize_ending_action(data.get("ending_action"))
+        data["next_weak_net"] = 1 if _as_int(data.get("next_weak_net"), 1) else 0
+        data["next_seek"] = 1 if _as_int(data.get("next_seek"), 1) else 0
+        data["next_ending_action"] = normalize_ending_action(
+            data.get("next_ending_action"),
+            "clean" if data["ending_action"] == "clean" else data["ending_action"])
         data["quota"] = quota_progress(db, row["id"], dur["quota_days"], dur["quota_minutes"])
         data["quota"]["mode"] = dur["mode"]
         out.append(data)
@@ -671,25 +784,33 @@ def create_account(db, payload: dict) -> dict:
     interval = max(0.1, min(60, _as_float(payload.get("interval_days"), 3)))
     cap_mb = _cap_payload(payload.get("stream_cap_mb"))
     dur = duration_columns(payload)
+    weak_mode = normalize_feature_mode(payload.get("weak_net_mode"))
+    seek_mode = normalize_feature_mode(payload.get("seek_mode"))
+    ending = normalize_ending_action(
+        payload.get("ending_action"),
+        "clean" if payload.get("clean_userdata") not in (0, False, "0") else "keep")
     now = _now()
     cur = db.execute(
         "INSERT INTO emby_accounts(name,base_url,username,password,api_key,user_id,access_token,"
         "client,device,version,ua,device_id,template_key,mode,enabled,interval_days,stream_cap_mb,"
         "clean_userdata,notify_mode,duration_mode,dur_min_sec,dur_max_sec,quota_days,quota_minutes,"
+        "weak_net_mode,seek_mode,ending_action,"
         "next_run_at,created_at) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (name, base, str(payload.get("username") or "").strip()[:120],
          str(payload.get("password") or ""), str(payload.get("api_key") or "").strip()[:400],
          str(payload.get("user_id") or "").strip()[:120], "",
          profile["client"], profile["device"], profile["version"], profile["ua"], profile["device_id"],
          template_key, mode, 0 if payload.get("enabled") in (0, False, "0") else 1,
-         interval, cap_mb, 0 if payload.get("clean_userdata") in (0, False, "0") else 1,
+         interval, cap_mb, 0 if ending in ("mark", "keep") else 1,
          payload.get("notify_mode") if payload.get("notify_mode") in ("all", "fail", "off") else "all",
          dur["duration_mode"], dur["dur_min_sec"], dur["dur_max_sec"],
          dur["quota_days"], dur["quota_minutes"],
+         weak_mode, seek_mode, ending,
          now if payload.get("enabled") not in (0, False, "0") else 0, now),
     )
     db.commit()
+    refresh_next_options(db, int(cur.lastrowid))
     return public_account(db.execute("SELECT * FROM emby_accounts WHERE id=?", (cur.lastrowid,)).fetchone())
 
 
@@ -750,6 +871,17 @@ def update_account(db, account_id: int, payload: dict) -> dict:
     if any(k in payload for k in ("duration_mode", "dur_min_sec", "dur_max_sec",
                                   "quota_days", "quota_minutes")):
         changes.update(duration_columns(payload, dict(row)))
+    if "weak_net_mode" in payload:
+        changes["weak_net_mode"] = normalize_feature_mode(payload.get("weak_net_mode"))
+    if "seek_mode" in payload:
+        changes["seek_mode"] = normalize_feature_mode(payload.get("seek_mode"))
+    if "ending_action" in payload:
+        ending = normalize_ending_action(payload.get("ending_action"))
+        changes["ending_action"] = ending
+        changes["clean_userdata"] = 0 if ending in ("mark", "keep") else 1
+    elif "clean_userdata" in payload:
+        # 兼容旧客户端：只传 clean_userdata 时等价于选结尾动作
+        changes["ending_action"] = "clean" if changes["clean_userdata"] else "keep"
 
     profile_fields = ("client", "version", "device", "ua", "device_id", "template_key")
     if payload.get("template_key"):
@@ -773,6 +905,8 @@ def update_account(db, account_id: int, payload: dict) -> dict:
     db.execute("UPDATE emby_accounts SET " + ",".join("%s=?" % k for k in keys) + " WHERE id=?",
                [changes[k] for k in keys] + [account_id])
     db.commit()
+    if any(k in changes for k in ("weak_net_mode", "seek_mode", "ending_action")):
+        refresh_next_options(db, account_id)
     return public_account(db.execute("SELECT * FROM emby_accounts WHERE id=?", (account_id,)).fetchone())
 
 
@@ -930,7 +1064,9 @@ def cancel_all(key: str) -> None:
 def _set_live(key: str, **fields) -> None:
     live = _LIVE.setdefault(key, {"running": False, "current": "", "progress": 0,
                                  "steps": [], "item": "", "bytes": 0, "account": "",
-                                 "job_id": 0, "started_at": 0})
+                                 "job_id": 0, "started_at": 0, "plan_sec": 0,
+                                 "watched_sec": 0, "weak_net_on": True, "seek_on": True,
+                                 "ending_action": "clean", "task_started_at": 0})
     live.update(fields)
 
 
@@ -944,12 +1080,17 @@ async def _run_job(db, key: str, job_id: int, notify=None) -> None:
         db.commit()
         return
     cfg = get_config(db)
+    manual = row["kind"] == "manual"
+    options = task_options(account, manual=manual)
     _set_live(key, running=True, job_id=job_id, account=account["name"], mode=row["kind"],
-              current="准备开始", progress=3, steps=[], item="", bytes=0, started_at=_now())
+              current="准备开始", progress=3, steps=[], item="", bytes=0, started_at=_now(),
+              plan_sec=0, watched_sec=0, task_started_at=_now(),
+              weak_net_on=bool(options["weak_net"]), seek_on=bool(options["seek"]),
+              ending_action=options["ending"])
     try:
-        result = await run_keepalive(db, account, job_id, manual=(row["kind"] == "manual"),
+        result = await run_keepalive(db, account, job_id, manual=manual,
                                      probe=(row["kind"] == "probe"),
-                                     notify=None, key=key)
+                                     notify=None, key=key, options=options)
     except asyncio.CancelledError:
         raise
     except Exception as error:                     # 兜底：别让异常把队列堵死
@@ -957,14 +1098,16 @@ async def _run_job(db, key: str, job_id: int, notify=None) -> None:
         result = {"ok": False, "msg": "执行异常: %s" % type(error).__name__, "steps": [],
                   "reason": "exception", "item": "", "play_sec": 0, "bytes": 0}
     try:
-        _finish(db, key, account, job_id, result, cfg, notify)
+        _finish(db, key, account, job_id, result, cfg, notify,
+                probe=(row["kind"] == "probe"))
     finally:
         # 完成后清空实时快照：历史在 emby_runs，保活中心不该一直挂着上一次任务的步骤
         _set_live(key, running=False, current="", progress=0, steps=[], item="",
                   bytes=0, job_id=0, started_at=0, mode="")
 
 
-def _finish(db, key: str, account: dict, job_id: int, result: dict, cfg: dict, notify) -> None:
+def _finish(db, key: str, account: dict, job_id: int, result: dict, cfg: dict,
+            notify, probe: bool = False) -> None:
     now = _now()
     ok = bool(result.get("ok"))
     msg = str(result.get("msg") or "")[:300]
@@ -996,6 +1139,8 @@ def _finish(db, key: str, account: dict, job_id: int, result: dict, cfg: dict, n
                     account["id"]))
     db.execute("DELETE FROM emby_jobs WHERE id=?", (job_id,))
     db.commit()
+    if not probe:
+        refresh_next_options(db, account["id"])
 
     mode = account.get("notify_mode") or cfg.get("notify_mode")
     should_notify = mode == "all" or (mode == "fail" and not ok)
@@ -1009,12 +1154,17 @@ def _finish(db, key: str, account: dict, job_id: int, result: dict, cfg: dict, n
 # ---------------------------------------------------------------- 执行链路
 async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                         manual: bool = False, probe: bool = False,
-                        notify=None, key: str = "") -> dict:
+                        notify=None, key: str = "", options: Optional[dict] = None) -> dict:
     """执行一次保活/观看；返回 {ok,msg,steps,reason,item,play_sec,bytes}"""
     key = key or str(id(db))
+    options = options or task_options(account, manual=manual)
     steps: List[dict] = []
     state = {"item": "", "play_sec": 0, "bytes": 0, "start_ticks": 0, "end_ticks": 0,
-             "item_id": "", "media_source_id": "", "play_session_id": "", "cap": 0}
+             "item_id": "", "media_source_id": "", "play_session_id": "", "cap": 0,
+             "task_total_sec": 0, "task_watched_before": 0}
+    _set_live(key, weak_net_on=bool(options["weak_net"]), seek_on=bool(options["seek"]),
+              ending_action=options["ending"], plan_sec=0, watched_sec=0,
+              task_started_at=_now())
 
     def step(name: str, ok: bool, detail: str = "") -> None:
         steps.append({"name": name, "ok": bool(ok), "detail": str(detail)[:220]})
@@ -1113,6 +1263,8 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                 step("已达标", True, msg)
                 return {"ok": True, "msg": msg, "steps": steps, "reason": "",
                         "item": "", "play_sec": 0, "bytes": 0}
+            state["task_total_sec"] = int(quota["remaining_sec"])
+            _set_live(key, plan_sec=state["task_total_sec"], watched_sec=0)
 
         async def watch_one(seq: int, budget_sec, used_ids) -> dict:
             """看一部片：取片 → PlaybackInfo → 起播 → 心跳 → 停止，返回本次实际观看秒数。"""
@@ -1173,6 +1325,10 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
             bit_rate = _as_int(selected.get("bitrate"))
             play_sec = target_play_sec(duration_mode, dur, runtime_sec, bit_rate,
                                        cap_total, remaining_sec=budget_sec)
+            if duration_mode != "quota" or not state.get("task_total_sec"):
+                state["task_total_sec"] = play_sec
+                state["task_watched_before"] = 0
+                _set_live(key, plan_sec=play_sec, watched_sec=0)
             step("规划本次观看", True, "%s：计划 %ss（%s）" % (
                 duration_mode_label(duration_mode), play_sec, fmt_pos(play_sec * 10000000)))
             start_ticks = int(runtime_ticks * (0.02 + random.random() * 0.08)) if runtime_ticks else \
@@ -1185,7 +1341,9 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                 if end_ticks > cap_ticks:
                     end_ticks = cap_ticks
                     play_sec = max(1, int((end_ticks - start_ticks) / 10000000))
-            plan, plan_meta = build_plan(start_ticks, end_ticks, play_sec)
+            plan, plan_meta = build_plan(start_ticks, end_ticks, play_sec,
+                                         weak_net=bool(options["weak_net"]),
+                                         seek=bool(options["seek"]))
             state.update(play_sec=play_sec, start_ticks=start_ticks, end_ticks=end_ticks,
                          media_source_id=ms_id, play_session_id=play_session,
                          cap=cap_bytes(size_bytes, bit_rate, play_sec, cap_mb),
@@ -1256,7 +1414,7 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                         stall = True
                         steps.append({"name": "网络卡顿", "ok": True,
                                       "detail": "拉流中断（HTTP %s），缓冲一下再继续" % status})
-                    elif index > 2 and random.random() < 0.15:
+                    elif options["weak_net"] and index > 2 and random.random() < 0.15:
                         stall = True
                         steps.append({"name": "网络卡顿", "ok": True, "detail": "网络抖动，缓冲一下"})
                     if state["bytes"] >= state["cap"]:
@@ -1278,20 +1436,23 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                 except Exception:
                     hb_fail += 1
                 elapsed = (index + 1) * HEARTBEAT_SEC
+                watched_total = _as_int(state.get("task_watched_before")) + elapsed
                 _update_job(db, job_id, steps=steps, elapsed=elapsed, bytes_read=state["bytes"])
                 _set_live(key,
                           current="%s · 《%s》 %s%s" % (
                               label, state["item"], fmt_pos(pos),
                               " · 已拉流 %.1fMB" % (state["bytes"] / 1048576.0) if state["bytes"] else ""),
                           steps=list(steps), progress=min(96, 50 + (index + 1) * 45 // max(1, len(plan))),
-                          item=state["item"], bytes=state["bytes"])
+                          item=state["item"], bytes=state["bytes"], watched_sec=watched_total)
             step("本次观看结束", hb_ok > 0,
                  "已看 %ss（心跳 %d/%d）%s" % (play_sec, hb_ok, len(plan),
                                            "，中途被取消" if cancelled else ""))
+            state["task_watched_before"] = _as_int(state.get("task_watched_before")) \
+                + min(play_sec, hb_ok * HEARTBEAT_SEC)
 
-            # 8) 停止 + 清观看记录（取消/异常也走这里；清记录默认开启，可在账号上关）
+            # 8) 停止 + 结尾操作（取消/异常也走这里；清理/标记/保留由任务配置决定）
             await _stop(client, base, headers, token, state, user_id, profile,
-                        step, cancelled, bool(account.get("clean_userdata", 1)))
+                        step, cancelled, options["ending"])
 
             if cancelled:
                 return {"ok": False, "msg": "任务已被取消（会话已收尾）", "reason": "cancelled",
@@ -1369,7 +1530,15 @@ def _session_body(state: dict, user_id: str, profile: dict, pos_ticks: int) -> d
 
 
 async def _stop(client, base: str, headers: dict, token: str, state: dict, user_id: str,
-                profile: dict, step, cancelled: bool, clean: bool) -> None:
+                profile: dict, step, cancelled: bool, ending: str = "clean") -> None:
+    """停止播放后按结尾操作收尾：清理进度 / 标记看完 / 保留进度。
+
+    三条路径都复用 build_headers(profile) 生成的同一套 UA / Client / Device / DeviceId，
+    不在这里另拼请求头。
+    """
+    ending = normalize_ending_action(ending)
+    if ending == "random":
+        ending = random_ending_action()
     try:
         r = await _json_call(client, "POST", _with_key(base + "/emby/Sessions/Playing/Stopped", token),
                              dict(headers, **{"Content-Type": "application/json"}),
@@ -1378,7 +1547,19 @@ async def _stop(client, base: str, headers: dict, token: str, state: dict, user_
              "Stopped → %s%s" % (r["status"], "（任务取消）" if cancelled else ""))
     except Exception as error:
         step("正在退出播放", False, type(error).__name__)
-    if not clean:
+    if ending == "keep":
+        step("保留观看进度", True, "已停止播放，保留当前续播位置（未修改 UserData）")
+        return
+    if ending == "mark":
+        try:
+            r = await _json_call(
+                client, "POST",
+                _with_key(base + "/emby/Users/%s/PlayedItems/%s" % (user_id, state["item_id"]), token),
+                dict(headers, **{"Content-Type": "application/json"}))
+            step("已标记看完", r["status"] in (200, 204),
+                 "PlayedItems → %s（Emby 官方标记已看接口）" % r["status"])
+        except Exception as error:
+            step("已标记看完", False, type(error).__name__)
         return
     # 等 Stopped 异步落库后再清，避免把刚写进去的记录又留下
     await asyncio.sleep(CLEAN_DELAY_SEC)
@@ -1423,7 +1604,9 @@ async def _abort_job(db, job_row, note: str) -> None:
                     return
             await _json_call(client, "POST", _with_key(base + "/emby/Sessions/Playing/Stopped", token),
                              dict(headers, **{"Content-Type": "application/json"}), body)
-            if account.get("clean_userdata") and account.get("user_id"):
+            # 自愈只补 Stopped；保留进度 / 标记看完不在异常恢复里擅自改 UserData
+            if normalize_ending_action(account.get("ending_action")) == "clean" \
+                    and account.get("user_id"):
                 await asyncio.sleep(1.2)
                 await _json_call(client, "POST",
                                  _with_key(base + "/emby/Users/%s/Items/%s/UserData"

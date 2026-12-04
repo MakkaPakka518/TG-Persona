@@ -63,6 +63,8 @@
 - 自定义工作流：`custom_workflow.py` 负责触发条件、步骤规范化、变量校验、嵌套限制和浏览器步骤连续性校验。
 - 网页/小程序签到：`cf_signin.py` 负责取 MiniApp 地址、启动 Chrome/Playwright、等 CF、点按钮、判断结果、截图和日志。
 - 观看保号：`emby_keepalive.py` 负责 Emby 账号观看任务；与 Telegram 任务卡不同，但同属面板自动化能力。
+- 观看任务可选动作：`emby_accounts.weak_net_mode` / `seek_mode` 取 `on`、`random`、`off`，`ending_action` 取 `clean`、`mark`、`keep`、`random`。`next_weak_net` / `next_seek` / `next_ending_action` 保存排期下一次实际会执行的结果，排期列表和保活中心直接展示这组值；任务结束后由 `_finish` 重掷（连通测试 `probe` 不重掷）。`clean_userdata` 只作为旧客户端兼容字段，新代码以 `ending_action` 为准。保活中心启动预演也会读取任务关闭项，关闭的「模拟弱网」「拉进度条」从预演开始即显示 ×；运行中再按 `live` 的实际命中和结尾动作刷新。
+- 观看结尾请求：`clean` 用 `POST /Users/{UserId}/Items/{ItemId}/UserData` 重置播放状态、播放次数和续播进度；`mark` 用 Emby 官方 `POST /Users/{UserId}/PlayedItems/{ItemId}`；`keep` 只停止会话，不写 UserData。所有请求复用 `build_headers(profile)` 的 UA、Client、Device、Version、DeviceId，禁止另拼请求头。
 - AI：`ai_assistant.py` 只做两件事：生成任务草稿、根据脱敏日志做排障建议；不直接写库、不发 Telegram、不上传图片。`ai_ops.py` 提供「不懂就问我」（旧称「问问 AI」）的问答/巡检/代维三种工作方式：问答只读快照，巡检只执行只读命令，代维代理本机 opencode；三者都不自动改任务或凭据。
 
 ## 3. 全局执行模型

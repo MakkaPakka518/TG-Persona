@@ -2005,18 +2005,34 @@ async function test(name,fn){
     assert(html.includes('function kaPlaySync(live)'));
     assert(html.includes('kaPlaySync(live);'));
     ['准备观看','登录账号','连接服务','浏览片库','看详情页','加载播放',
-     '模拟弱网','开始播放','快进播放','断开播放','清理进度','结束任务'].forEach(label=>{
+     '模拟弱网','开始播放','快进播放','断开播放','结尾操作','结束任务'].forEach(label=>{
       assert(html.includes(`['${label}',`), '保活步骤缺少：'+label);
     });
-    assert(html.includes("title.textContent=running?(live.account||'保活中心'):'保活中心'"));
+    assert(html.includes("title.textContent=running?(live.account||'保活中心'):(kaPendingAccount||'保活中心')"));
     assert(html.includes('class="ka-flow" id="kaFlow"'));
     assert(html.includes('grid-template-columns:repeat(4,minmax(0,1fr))'),'保活步骤要按 4 列 3 行排布');
     assert(html.includes('var KA_INTRO_MS=10000,KA_OUTRO_MS=5000'),'保活启动预演 10 秒、收尾动画 5 秒');
-    assert(html.includes('function kaPlayIntro(account,item)'));
-    assert(html.includes('function kaStartOutro(account,item)'));
+    assert(html.includes('function kaPlayIntro(account,item,accountData)'));
+    assert(html.includes('function kaIntroStates(a,idx)'));
+    assert(html.includes('function kaStartOutro(account,item,endingAction)'));
+    assert(html.includes('function kaEndingLabel(action)'));
+    assert(html.includes('function kaScheduleStates(a)'));
+    assert(html.includes('function kaScheduleSync(a)'));
+    assert(html.includes('const optional=new Set([6,8])'));
+    assert(html.includes("if((index===6&&!weakOn)||(index===8&&!seekOn))state='skip';"));
+    assert(html.includes("label:index===10?kaEndingLabel(ending):item[0]"));
+    assert(html.includes("已观看 ${watched} / 本次任务 ${plan}"));
+    assert(html.includes("if(!live.running&&!kaIntro&&!kaOutro&&!kaPendingAccount&&sched.length)kaScheduleSync(sched[0]);"));
+    assert(html.includes("开始执行 '+embyFmt(a.next_run_at)"));
     assert(html.includes("if(idx===3)return '选择播放哪部剧'"),'浏览片库时顶部要显示选择播放哪部剧');
     assert(html.includes("if(idx>=5&&idx<=8)return item?('正在播放：'+item)"),'加载播放后才显示正在播放');
     assert(!html.includes('快速 · 25 秒'));
+    assert(html.includes('id="eWeakNet"')&&html.includes('id="eSeek"')&&html.includes('id="eEnding"'));
+    assert(html.includes('<option value="random">随机</option>')&&html.includes('<option value="mark">标记看完</option>'));
+    assert(html.includes('<option value="keep">保留进度</option>')&&html.includes('<option value="random">随机一种</option>'));
+    assert(!html.includes('id="eClean"'),'旧清除记录复选框应被结尾操作替代');
+    assert(html.includes("weak_net_mode:$('#eWeakNet').value"));
+    assert(html.includes("ending_action:$('#eEnding').value"));
     assert(!html.includes('id="kaLiveTitle"'));
     assert(html.includes('@media(min-width:901px) and (hover:hover)'));
     assert(html.includes('class="empty empty-wf"'));

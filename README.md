@@ -9,7 +9,7 @@
   <sub>一个页面让你了解 TG Persona</sub>
 </p>
 
-![version](https://img.shields.io/badge/version-v2.8.21-blue) ![python](https://img.shields.io/badge/python-3.11-blue) ![docker](https://img.shields.io/badge/docker-supported-blue) ![license](https://img.shields.io/badge/license-AGPL--3.0-blue)
+![version](https://img.shields.io/badge/version-v2.8.22-blue) ![python](https://img.shields.io/badge/python-3.11-blue) ![docker](https://img.shields.io/badge/docker-supported-blue) ![license](https://img.shields.io/badge/license-AGPL--3.0-blue)
 
 [一键部署](#deploy) · [使用流程](#usage) · [常见问题](#faq) · [许可证](#license) · [更新日志](CHANGELOG.md)
 
@@ -80,6 +80,7 @@
 - **AI 测试**:在「自动化 → AI 测试」切换验证码识别或图片识别，上传 PNG/JPG/WebP 测试图(最大 2MB)；图片模式可测试自由回答，或手工填写候选项验证模型能否严格选中按钮原文。
 - **群聊保号**:每隔自定义时间(分钟/小时/天)在指定群发一条内容(支持 `||` 多条随机与占位符),可设置发送后 N 秒自动删除(Emby 保号常用);有「执行」按钮可立即发一条
 - **观看保号独立出口**:「出口IP设置」顶部的「观看保号使用的IP」可单独选本机直连、跟随当前出口或指定节点，默认折叠、默认直连。适合 Telegram 必须用日本 IP、但 Emby 服限制日本 IP 的情况；节点失效时观看任务会明确报错，不会悄悄改回直连。
+- **观看任务可选动作**:每个 Emby 任务可分别设置「模拟弱网」「拉进度条」为开启 / 随机 / 关闭，以及结尾操作为清理进度 / 标记看完 / 保留进度 / 随机一种。随机项会在排期时提前决定下一次是否执行，排期列表和保活中心展示的就是真实结果；保活中心空闲时显示最近一条排期任务，运行时显示已观看时长与本次任务目标时长。
 - **通知推送**:签到成功/失败、抢注命中、自定义任务结束可选推送到 Bark 或 Telegram Bot(成功/失败分别开关)
 - **自动水群(从众)**:默认关闭;开启后,监听群里同一句话短时间(默认 5 分钟)出现多人(默认 5 条)时,你也随机跟一条话术,像真人融入群聊;命令类消息不跟
 - **AI 水群**：每个账号可创建多个独立任务，分别配置群、时段、API 多选轮询、上下文预算、skill 引用预算、可选人格和标记表情；人格留空时完全模仿账号 `skill.md`。群消息只作为聊天数据，命令、操作要求和提示词注入一律不执行。
