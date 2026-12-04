@@ -4155,7 +4155,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <div class="hint">读取 AI 水群任务对应群的最近上下文，生成 3 条候选回复，只展示不发送。候选会标注像主人程度、AI 味/风险和引用到的 skill.md / study.md 记忆。</div>
           <label for="aiPersonaJob">选择 AI 水群任务</label>
           <div class="flex" style="gap:8px;flex-wrap:wrap;align-items:end">
-            <select id="aiPersonaJob" style="flex:1;min-width:180px"></select>
+            <select id="aiPersonaJob" style="flex:1;min-width:180px" onchange="resetPersonaCorrection()"></select>
             <button type="button" class="ghost" onclick="loadAIPersonaJobs(true)">刷新任务</button>
             <button type="button" class="btn" id="aiPersonaBtn" onclick="runAIPersona()">生成候选</button>
           </div>
@@ -8271,6 +8271,12 @@ function usePersonaCandidate(index){
   aiPersonaCandidateIndex=index;
   $('#aiPersonaCandidateHint').textContent=`正在对比候选 ${index+1}：在下面写你真正会发的话`;
   const input=$('#aiPersonaCorrection');if(input){input.focus();input.scrollIntoView({block:'nearest'})}
+}
+function resetPersonaCorrection(){
+  aiPersonaCandidates=[];aiPersonaCandidateIndex=-1;
+  const box=$('#aiPersonaCorrect');if(box)box.classList.add('hidden');
+  const input=$('#aiPersonaCorrection');if(input)input.value='';
+  const result=$('#aiPersonaCorrectResult');if(result)result.textContent='';
 }
 async function distillPersonaCorrection(){
   const sel=$('#aiPersonaJob'),jobId=Number(sel?.value||0),input=$('#aiPersonaCorrection'),btn=$('#aiPersonaCorrectBtn');
