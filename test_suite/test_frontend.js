@@ -3715,6 +3715,7 @@ async function test(name,fn){
     assert(html.includes('new MutationObserver(function(){syncSelect(select)})'),'动态 options 必须同步自绘控件');
     assert(html.includes('.cs-sheet-search input{width:100%;min-height:43px;border:0!important'),'搜索框不能被全局 input 边框撑成双层');
     assert(html.includes('document.addEventListener(\'reset\''),'表单 reset 后要恢复自绘控件显示');
+    assert(html.includes('<option value="0">不限制时间段</option><option value="1">只在时间段内</option>'),'保活时间范围两个选项文案必须等长，避免窄列换行不均');
   });
   await test('自绘选择器修复顶栏皮肤、面板方角与自动弹原生菜单',async()=>{
     assert(!html.includes('<header class="cs-sheet-head">'),'面板头不能使用 header 标签，否则会继承全局深色矩形底');
