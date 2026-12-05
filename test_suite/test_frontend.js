@@ -3270,6 +3270,16 @@ async function test(name,fn){
     assert(js.includes("t.auto?('自动 '"),'卡片要显示自动窗口');
     assert(html.includes('当天成功后不再重复'),'要说明当天不重复与重试规则');
   });
+  await test('MiniApp 签到支持独立 AI 操控模式',async()=>{
+    assert(html.includes('id="cfAiMode"'),'表单要有 AI 操控模式开关');
+    assert(html.includes('两种模式互不影响'),'要说明 AI 与原脚本互相独立');
+    const save=js.slice(js.indexOf('async function saveCfTarget('),js.indexOf('async function delCfTarget('));
+    assert(save.includes("control_mode:$('#cfAiMode').checked?'ai':'script'"),'保存要带独立的 control_mode');
+    const open=js.slice(js.indexOf('function openCfForm('),js.indexOf('function closeCfForm('));
+    assert(open.includes("control_mode==='ai'"),'编辑时要回填 AI 操控模式');
+    assert(js.includes("t.control_mode==='ai'?'AI 操控':'脚本点击'"),'任务卡要标明当前是 AI 还是脚本模式');
+    assert(html.includes('AI 失败不会偷偷回退脚本点击'),'前端要明确不回退');
+  });
   await test('CF 签到最近一次详情与页内看图',async()=>{
     assert(html.includes('data-cf-action="detail"'),'任务卡要有「最近一次」按钮');
     assert(js.includes('function cfDetailHtml('),'要能把最近一次结果渲染成详情块');
@@ -3827,6 +3837,7 @@ async function test(name,fn){
     assert(items.every(x=>x.name&&x.path&&x.tab&&x.target&&x.icon&&Array.isArray(x.aliases)&&x.aliases.length),'每项必须有名称、路径、页面、目标、图标和别名');
     assert(items.some(x=>x.name==='定时签到'&&x.aliases.includes('打卡')&&x.py.includes('qd')),'签到必须支持打卡和拼音 qd');
     assert(items.some(x=>x.name==='观看保号'&&x.aliases.includes('Emby'.toLowerCase())&&x.py.includes('bh')),'观看保号必须支持 Emby 和拼音 bh');
+    assert(items.some(x=>x.name==='MiniApp AI 操控'&&x.aliases.includes('turnstile')&&x.open==='openCfForm'),'MiniApp AI 操控必须登记并能打开表单');
     assert(items.some(x=>x.name==='CF 验证环境'&&x.aliases.includes('swap')&&x.aliases.includes('虚拟内存')),'CF 环境必须支持 swap / 虚拟内存');
     assert(items.some(x=>x.name==='保活中心'&&x.path.join(' › ')==='自动 › 观看保号 › 保活中心'),'保活中心路径必须为面包屑格式');
     assert(items.some(x=>x.name==='服务器管理'&&x.locked===true),'服务器管理必须标记为需解锁');

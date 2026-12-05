@@ -66,6 +66,21 @@ class CfConfigTests(unittest.TestCase):
         self.assertEqual(row['btn_kw'], '签到')
         self.assertEqual(row['confirm'], '立即签到')
 
+    def test_control_mode_defaults_to_script(self):
+        row = cf_signin.normalize_target({'bot': '@Levildebot'})
+        self.assertEqual(row['control_mode'], 'script')
+        self.assertEqual(cf_signin.control_mode({}), 'script')
+        self.assertEqual(cf_signin.control_mode({'control_mode': 'bad'}), 'script')
+
+    def test_control_mode_ai_is_kept_without_changing_steps(self):
+        row = cf_signin.normalize_target({
+            'bot': '@Levildebot', 'control_mode': 'ai',
+            'steps': [{'type': 'click', 'text': '立即签到'}],
+        })
+        self.assertEqual(row['control_mode'], 'ai')
+        self.assertEqual(row['steps'], [{'type': 'click', 'text': '立即签到'}])
+        self.assertEqual(cf_signin.control_mode(row), 'ai')
+
     def test_existing_id_is_kept(self):
         row = cf_signin.normalize_target({'bot': '@Levildebot'}, existing_id='abc123')
         self.assertEqual(row['id'], 'abc123')
@@ -149,6 +164,7 @@ class CfPayloadTests(unittest.TestCase):
         self.assertIn('env', payload)
         self.assertIn('presets', payload)
         self.assertFalse(payload['busy'])
+        self.assertEqual(payload['targets'][0]['control_mode'], 'script')
 
     def test_payload_maps_shot_names_to_urls(self):
         self.b['set_setting']('cf_targets', '[]')

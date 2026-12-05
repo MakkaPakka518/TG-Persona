@@ -3991,6 +3991,8 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <div id="cfSteps" class="cf-steps"></div>
           <div class="flex ui-actions" style="gap:8px;margin-top:8px"><button class="ghost" type="button" onclick="cfStepAddMenu()">＋ 添加步骤</button></div>
           <div class="hint" id="cfStepHint">等人机验证=等 Turnstile 过；点击按钮=点页面上的那个按钮；等签到结果=盯页面上的成功关键词；回机器人=等验证接口返回 t.me 链接后，用当前账号给机器人发 /start 并等回执。不需要验证的站，把「等人机验证」删掉即可；月饼这类验证完自己签到的站，把「点击按钮」删掉即可。</div>
+          <label class="check"><input type="checkbox" id="cfAiMode"> AI 操控模式（AI 看页面，自己点 CF 验证和签到按钮）</label>
+          <div class="hint" id="cfAiHint">开启后，流程里的「等人机验证」「点击按钮」不再由脚本按文字点位执行，而是把页面截图和可见按钮交给已启用的多模态 AI，由它判断并点击；「等签到结果」「回机器人」和原步骤顺序不变。关闭时完全按原脚本运行，两种模式互不影响，AI 失败不会偷偷回退脚本点击。需要设置里有支持图片输入的 AI API。</div>
           <label class="check"><input type="checkbox" id="cfAuto"> 每天在窗口内自动签到</label>
           <div class="hint">窗口内随机一个时刻执行，同一天固定、重启不漂移；当天成功后不再重复，失败最多再试 1 次。结束要晚于开始，不支持跨天。</div>
           <div class="hint">支持直接带小程序地址的 webview 按钮，也支持「先点回调按钮、bot 再回一条新面板」的链式流程；纯文字回复或点了直接签到型的站仍用上面的「BOT 签到」。验证 token 一次性，失败请重跑一次，不要连点。</div>
@@ -9094,10 +9096,11 @@ function renderCf(){
     const when=l.ts?fmt(l.ts):'尚未执行';
     const state=l.ts?(l.ok?'<span class="tag ok">成功</span>':'<span class="tag off">失败</span>'):'';
     const detail=l.text?String(l.text).slice(0,90):'';
+    const driver=t.control_mode==='ai'?'AI 操控':'脚本点击';
     return `<div class="card auto-card">
       <div class="auto-top">
         <div class="grow" style="cursor:pointer" onclick="cfToggleDetail('${esc(t.id)}')"><div class="auto-title">${esc(t.name||t.bot)}</div>
-          <div class="s" style="font-size:10px">${esc(t.bot)} · ${t.auto?('自动 '+esc(t.run_at||'08:30')+'–'+esc(t.run_end||'09:00')):'手动'} · 按钮「${esc(t.btn_chain||t.btn_kw)}」${t.confirm?('→「'+esc(t.confirm)+'」'):''}</div>
+          <div class="s" style="font-size:10px">${esc(t.bot)} · ${driver} · ${t.auto?('自动 '+esc(t.run_at||'08:30')+'–'+esc(t.run_end||'09:00')):'手动'} · 按钮「${esc(t.btn_chain||t.btn_kw)}」${t.confirm?('→「'+esc(t.confirm)+'」'):''}</div>
           <div class="s" style="font-size:10px">${when} ${state}${detail?(' · '+esc(detail)):''}</div>
         </div>
         <button type="button" class="cf-exp" data-cf-action="detail" data-cf-id="${esc(t.id)}" aria-expanded="false" aria-label="展开最近一次详情"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
@@ -9230,6 +9233,7 @@ function openCfForm(id){
   $('#cfRunAt').value=t?(t.run_at||'08:30'):'08:30';
   $('#cfRunEnd').value=t?(t.run_end||'09:00'):'09:00';
   $('#cfAuto').checked=!!(t&&t.auto);
+  $('#cfAiMode').checked=!!(t&&t.control_mode==='ai');
   cfStepData=cfStepsOf(t||{});
   renderCfSteps();
   $('#af-cf').classList.add('show');
@@ -9252,6 +9256,7 @@ function fillCfPreset(index){
   $('#cfRunAt').value=t.run_at||'08:30';
   $('#cfRunEnd').value=t.run_end||'09:00';
   $('#cfAuto').checked=!!t.auto;
+  $('#cfAiMode').checked=t.control_mode==='ai';
   cfStepData=cfStepsOf(t);
   renderCfSteps();
 }
@@ -9387,6 +9392,7 @@ async function saveCfTarget(){
     success_kw:$('#cfSuccess').value.trim(),
     steps:cfStepData,
     auto_sign:!cfStepData.some(s=>s.type==='click'),
+    control_mode:$('#cfAiMode').checked?'ai':'script',
     run_at:$('#cfRunAt').value.trim()||'08:30',
     run_end:$('#cfRunEnd').value.trim()||'09:00',
     auto:$('#cfAuto').checked

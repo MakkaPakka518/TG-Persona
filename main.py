@@ -16988,6 +16988,11 @@ def _cf_run_snapshot():
             "started": job["started"], "finished": job["finished"]}
 
 
+async def _cf_ai_click(content):
+    """把 MiniApp 签到页面截图/元素摘要交给已启用的多模态 AI，返回它选的下一步。"""
+    return await _call_ai_any(content, max_tokens=700, feature="cf_ai")
+
+
 async def _cf_run_worker(target, target_id, dry, emit, runtime=None):
     """真正的签到流程，跑在后台任务里：关掉网页也不会中断。"""
     job = _cf_run_state()
@@ -17000,6 +17005,10 @@ async def _cf_run_worker(target, target_id, dry, emit, runtime=None):
             job["phase_started"] = int(time.time())
             emit("开始：%s（%s）" % (target.get("name") or target["bot"], target["bot"]))
             emit("使用账号：%s" % ((runtime.tg_state.get("me") or {}).get("username") or runtime.id))
+            if cf_signin.control_mode(target) == "ai":
+                emit("模式：AI 操控（CF 验证和签到按钮由 AI 看截图点击；原脚本点击不执行）")
+            else:
+                emit("模式：脚本（按配置步骤点击）")
             async with runtime.lifecycle():
                 with use_runtime(runtime):
                     prepared = await asyncio.wait_for(
@@ -17050,7 +17059,8 @@ async def _cf_run_worker(target, target_id, dry, emit, runtime=None):
                     cf_signin.run_browser(prepared["url"], target, proxy, emit,
                                            shot_dir=str(CF_SHOTS), state=job,
                                            refresh_url=refresh_url,
-                                           follow_return=follow_return),
+                                           follow_return=follow_return,
+                                           ai_click=_cf_ai_click),
                     timeout=CF_RUN_TIMEOUT)
     except asyncio.TimeoutError:
         phase = str(job.get("phase") or "未知")

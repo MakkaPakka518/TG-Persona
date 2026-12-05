@@ -70,6 +70,7 @@
     f('auto-poem-signin', '群诗词签到', ['自动', '定时签到', '群诗词签到'], 'autos', 'poemSigninCard', 'book', ['诗词', '古诗', '签到', 'poem'], 'qscqd', {autoCat: 'signin'}),
     f('auto-guard', '防群验证', ['自动', '定时签到', '防群验证'], 'autos', 'guardFold', 'shield', ['防验证', '群验证', 'guard'], 'fqyz', {autoCat: 'signin'}),
     f('auto-cf-signin', 'MiniApp 签到', ['自动', '定时签到', 'MiniApp 签到'], 'autos', 'cfFold', 'monitor', ['cf', 'miniapp', '小程序', '签到'], 'miniappqd', {autoCat: 'signin'}),
+    f('auto-cf-ai', 'MiniApp AI 操控', ['自动', '定时签到', 'MiniApp 签到', 'AI 操控'], 'autos', 'cfAiMode', 'spark', ['ai签到', 'ai 操控', 'cf验证', 'turnstile', '小程序签到'], 'ai miniapp', {autoCat: 'signin', open: 'openCfForm'}),
     f('auto-web-signin', 'WEB 签到', ['自动', '定时签到', 'WEB 签到'], 'autos', 'webSigninCard', 'web', ['web', '网页签到', '账号密码', '签到'], 'webqd', {autoCat: 'signin'}),
     f('auto-batch', '批量操作', ['自动', '定时签到', '批量操作'], 'autos', 'batchOpsCard', 'list', ['批量', '批量改', 'batch'], 'plcz', {autoCat: 'signin'}),
 
