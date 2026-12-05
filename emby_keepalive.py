@@ -810,6 +810,38 @@ def next_window_start(cfg: dict, ts: Optional[int] = None) -> int:
     return int(target.timestamp())
 
 
+def reschedule_outside_window(db, cfg: dict, ts: Optional[int] = None) -> int:
+    """把启用中、但下次排期落在时间范围外的账号移到下一次窗口开始。
+
+    只改自动排期，不碰正在执行/排队的任务。已到期的账号如果当前就在
+    窗口内，保持原值交给 tick 立即入队；否则推到下一次窗口开始。
+    返回实际更新的账号数。
+    """
+    if not _as_int((cfg or {}).get("window_enabled"), 0):
+        return 0
+    now = int(ts if ts is not None else _now())
+    changed = 0
+    rows = db.execute(
+        "SELECT id,next_run_at FROM emby_accounts WHERE enabled=1 AND next_run_at>0"
+    ).fetchall()
+    for row in rows:
+        next_at = int(row["next_run_at"] or 0)
+        if next_at <= now:
+            if in_watch_window(cfg, now):
+                continue
+            target = next_window_start(cfg, now)
+        else:
+            if in_watch_window(cfg, next_at):
+                continue
+            target = next_window_start(cfg, next_at)
+        if target == next_at:
+            continue
+        db.execute("UPDATE emby_accounts SET next_run_at=? WHERE id=? AND enabled=1",
+                   (target, row["id"]))
+        changed += 1
+    return changed
+
+
 def account_duration(account: dict) -> dict:
     """单个任务自己的观看时长配置（不再有全局默认）。"""
     def pick(field: str, default: int, lo: int, hi: int) -> int:
@@ -871,6 +903,8 @@ def save_config(db, patch: dict) -> dict:
         }
     db.execute("INSERT INTO settings(key,value) VALUES('emby_ka_config',?) "
                "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (json.dumps(cfg),))
+    # 保存时间范围后立即纠正已存在的未来排期，避免列表里继续显示窗口外时间。
+    reschedule_outside_window(db, cfg)
     db.commit()
     return cfg
 
@@ -1376,6 +1410,9 @@ async def tick(db, key: str, notify=None) -> None:
     """到期入队 + 僵尸清理；真正的启动在 advance()"""
     await cleanup_zombies(db)
     cfg = get_config(db)
+    # 兼容旧数据/外部改库：先纠正所有窗口外的未来排期，再处理到期任务。
+    if reschedule_outside_window(db, cfg):
+        db.commit()
     if not in_watch_window(cfg):
         # 范围外不启动自动任务；把到期的排期推到下一个窗口开始，避免每 20 秒空转。
         start = next_window_start(cfg)

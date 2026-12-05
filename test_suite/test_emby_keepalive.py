@@ -841,6 +841,39 @@ class WatchWindowTests(unittest.IsolatedAsyncioTestCase):
         jobs = self.db.execute("SELECT * FROM emby_jobs WHERE account_id=?", (account["id"],)).fetchall()
         self.assertEqual(len(jobs), 0)
 
+    async def test_save_config_reschedules_future_runs_into_window(self):
+        account = account_row(self.db)
+        now = int(datetime(2026, 12, 5, 9, 51).timestamp())
+        future = int(datetime(2026, 12, 9, 21, 12).timestamp())
+        inside = int(datetime(2026, 12, 6, 5, 13).timestamp())
+        self.db.execute("UPDATE emby_accounts SET next_run_at=? WHERE id=?", (future, account["id"]))
+        self.db.commit()
+        with patch.object(ka, "_now", return_value=now):
+            ka.save_config(self.db, {"window_enabled": 1, "window_start": "01:00", "window_end": "06:00"})
+        row = ka.get_account(self.db, account["id"])
+        self.assertEqual(row["next_run_at"], int(datetime(2026, 12, 10, 1, 0).timestamp()))
+
+        self.db.execute("UPDATE emby_accounts SET next_run_at=? WHERE id=?", (inside, account["id"]))
+        self.db.commit()
+        with patch.object(ka, "_now", return_value=now):
+            ka.save_config(self.db, {"window_enabled": 1, "window_start": "01:00", "window_end": "06:00"})
+        row = ka.get_account(self.db, account["id"])
+        self.assertEqual(row["next_run_at"], inside)
+
+    async def test_tick_reschedules_future_runs_outside_window(self):
+        account = account_row(self.db)
+        now = int(datetime(2026, 12, 5, 9, 51).timestamp())
+        future = int(datetime(2026, 12, 5, 15, 57).timestamp())
+        self.db.execute("UPDATE emby_accounts SET next_run_at=? WHERE id=?", (future, account["id"]))
+        self.db.commit()
+        ka.save_config(self.db, {"window_enabled": 1, "window_start": "01:00", "window_end": "06:00"})
+        with patch.object(ka, "_now", return_value=now):
+            await ka.tick(self.db, "test-window-future")
+        row = ka.get_account(self.db, account["id"])
+        self.assertEqual(row["next_run_at"], int(datetime(2026, 12, 6, 1, 0).timestamp()))
+        jobs = self.db.execute("SELECT * FROM emby_jobs WHERE account_id=?", (account["id"],)).fetchall()
+        self.assertEqual(len(jobs), 0)
+
     async def test_advance_outside_window_keeps_auto_job_waiting(self):
         account = account_row(self.db)
         ka.enqueue(self.db, account["id"], "auto")
