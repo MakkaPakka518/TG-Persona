@@ -1925,6 +1925,36 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ka.queue_snapshot(self.db)[0]["status"], "running")
         self.assertEqual(run.await_count, 1)
 
+    async def test_finishing_one_job_keeps_the_other_live(self):
+        first = account_row(self.db, name="A")
+        second = account_row(self.db, name="B")
+        ka.save_config(self.db, {"concurrency": 2})
+        first_id = ka.enqueue(self.db, first["id"], "manual")
+        second_id = ka.enqueue(self.db, second["id"], "manual")
+        key = "concurrent-live-fixture"
+        gates = {job: asyncio.Event() for job in (first_id, second_id)}
+
+        async def play(_db, _account, job_id, **_kwargs):
+            await gates[job_id].wait()
+            return {"ok": True, "msg": "fixture", "play_sec": 60}
+
+        with patch.object(ka, "run_keepalive", play):
+            await ka.advance(self.db, key)
+            first_task, second_task = (ka._TASKS[key][job] for job in (first_id, second_id))
+            try:
+                await asyncio.sleep(0)
+                self.assertEqual(ka.live_snapshot(key)["job_id"], first_id)
+                gates[first_id].set()
+                await first_task
+                live = ka.live_snapshot(key)
+                self.assertEqual((live["job_id"], live["account"], live["running"]), (second_id, "B", True))
+                self.assertFalse(second_task.done())
+            finally:
+                for gate in gates.values():
+                    gate.set()
+                await asyncio.gather(first_task, second_task)
+        self.assertFalse(ka.live_snapshot(key).get("running"))
+
     async def test_immediate_with_free_slot_enqueues_priority_and_starts(self):
         account = account_row(self.db)
         future = int(time.time()) + 3600

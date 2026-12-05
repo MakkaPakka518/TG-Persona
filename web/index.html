@@ -6892,6 +6892,8 @@ function resetAccountCaches(){
   $('#sTaskConcurrency').value='2';signinAIProviderSel.clear();renderSigninAIProviders();
   resetWaterAIState();
   resetKnowledge();
+  if(typeof resetAIBulkState==='function')resetAIBulkState();
+  if(typeof resetCfAccountState==='function')resetCfAccountState();
   syncAutoSelection();
 }
 function switchAccount(id){
@@ -8780,7 +8782,7 @@ function applyAIToolView(tool=readUiPref('tgp_ai_tool','draft')){
   if(value==='persona'&&!aiPersonaLoaded)loadAIPersonaJobs();
 }
 function switchAITool(tool){const value=AI_TOOLS.includes(tool)?tool:'draft';writeUiPref('tgp_ai_tool',value);applyAIToolView(value)}
-let aiBulkPlan=null, aiUpgradeMode='pre', aiPersonaLoaded=false, aiFindings=[], aiPersonaCandidates=[], aiPersonaCandidateIndex=-1;
+let aiBulkPlan=null, aiBulkUndo=null, aiUpgradeMode='pre', aiPersonaLoaded=false, aiFindings=[], aiPersonaCandidates=[], aiPersonaCandidateIndex=-1;
 function aiSeverityText(value){return value==='error'?'高风险':value==='warn'?'需注意':'提示'}
 function aiFindingHtml(f,i){
   const ask=Number.isSafeInteger(f.task_id)&&f.severity!=='info'?`<button class="ghost" type="button" style="margin-top:7px" onclick="askAIFix(${i})">需要 AI 帮你改吗？</button>`:'';
@@ -8810,10 +8812,19 @@ function renderAIAudit(d){
 }
 async function runAIAudit(){
   const btn=$('#aiAuditBtn');if(!btn)return;btn.disabled=true;btn.textContent='体检中…';
+  const c=accountContext();
   $('#aiAuditSummary').textContent='正在扫描全部任务…';$('#aiAuditList').innerHTML='';
-  try{renderAIAudit(await api('/api/ai/audit',{method:'POST',body:'{}',_account:accountContext()}))}
-  catch(e){$('#aiAuditSummary').textContent=e.message||'体检失败';toast(e.message,1)}
-  finally{btn.disabled=false;btn.textContent='重新体检'}
+  try{const d=await api('/api/ai/audit',{method:'POST',body:'{}',_account:c});if(isCurrentAccount(c))renderAIAudit(d)}
+  catch(e){if(isCurrentAccount(c)){$('#aiAuditSummary').textContent=e.message||'体检失败';toast(e.message,1)}}
+  finally{if(isCurrentAccount(c)){btn.disabled=false;btn.textContent='重新体检'}}
+}
+function resetAIBulkState(){
+  aiBulkPlan=null;aiBulkUndo=null;aiFindings=[];
+  for(const id of ['#aiBulkSummary','#aiBulkList','#aiAuditSummary','#aiAuditList'])$(id).textContent='';
+  $('#aiBulkText').value='';$('#aiBulkDirect').checked=false;
+  const preview=$('#aiBulkPreviewBtn');preview.disabled=false;preview.textContent='生成变更计划';
+  const apply=$('#aiBulkApplyBtn');apply.disabled=true;apply.textContent='应用变更';
+  const audit=$('#aiAuditBtn');audit.disabled=false;audit.textContent='开始全局体检';
 }
 function aiBulkFieldDiff(taskId,field,after){
   const task=autos.find(a=>a.id===taskId);
@@ -8821,42 +8832,54 @@ function aiBulkFieldDiff(taskId,field,after){
   const fmt=v=>v===undefined||v===null||v===''?'空':String(v);
   return `<div class="s" style="margin-top:3px"><b>${esc(field)}</b>：${esc(fmt(before))} → <span style="color:var(--ok)">${esc(fmt(after))}</span></div>`;
 }
-function renderAIBulkPlan(d){
-  aiBulkPlan=d;
+function renderAIBulkPlan(d,c){
+  aiBulkPlan={...d,account:c};
   const changes=Array.isArray(d.changes)?d.changes:[];
   $('#aiBulkSummary').innerHTML=`<div><b>${esc(d.summary||'变更计划')}</b></div><div class="s" style="margin-top:5px">${changes.length} 个任务待修改；写入前会保留每个任务的完整快照。</div>`+(d.warnings?.length?`<div class="s" style="margin-top:5px">${d.warnings.map(esc).join('；')}</div>`:'');
   $('#aiBulkList').innerHTML=changes.map(c=>`<div class="item" style="margin:7px 0;padding:10px 12px;border:1px solid var(--hair);border-radius:9px"><b>#${esc(String(c.task_id))} ${esc(c.task_name||'')}</b>${Object.entries(c.fields||{}).map(([k,v])=>aiBulkFieldDiff(c.task_id,k,v)).join('')}${c.reason?`<div class="s" style="margin-top:4px;color:var(--dim)">${esc(c.reason)}</div>`:''}</div>`).join('')||'<div class="hint">没有可执行的修改。</div>';
-  $('#aiBulkApplyBtn').disabled=!changes.length;
+  const apply=$('#aiBulkApplyBtn');apply.disabled=!changes.length;apply.textContent='应用变更';
 }
 async function previewAIBulk(){
   const text=String($('#aiBulkText')?.value||'').trim();if(!text){toast('先描述要改什么',1);return}
-  const btn=$('#aiBulkPreviewBtn');btn.disabled=true;btn.textContent='生成中…';$('#aiBulkList').innerHTML='';$('#aiBulkSummary').textContent='AI 正在生成变更计划…';
+  const c=accountContext(),btn=$('#aiBulkPreviewBtn');if(btn.disabled)return;
+  aiBulkPlan=null;aiBulkUndo=null;$('#aiBulkApplyBtn').disabled=true;
+  btn.disabled=true;btn.textContent='生成中…';$('#aiBulkList').innerHTML='';$('#aiBulkSummary').textContent='AI 正在生成变更计划…';
   try{
-    const d=await api('/api/ai/bulk-preview',{method:'POST',body:JSON.stringify({text}),_account:accountContext()});
-    renderAIBulkPlan(d);
+    const d=await api('/api/ai/bulk-preview',{method:'POST',body:JSON.stringify({text}),_account:c});
+    if(!isCurrentAccount(c))return;
+    if(d.account_id!==c.id)throw new Error('变更计划属于其他账号，请在当前账号重新生成');
+    renderAIBulkPlan(d,c);
     if($('#aiBulkDirect')?.checked&&d.changes?.length)await applyAIBulk();
-  }catch(e){$('#aiBulkSummary').textContent=e.message||'生成失败';toast(e.message,1)}
-  finally{btn.disabled=false;btn.textContent='生成变更计划'}
+  }catch(e){if(isCurrentAccount(c)){$('#aiBulkSummary').textContent=e.message||'生成失败';toast(e.message,1)}}
+  finally{if(isCurrentAccount(c)){btn.disabled=false;btn.textContent='生成变更计划'}}
 }
 async function applyAIBulk(){
-  if(!aiBulkPlan?.changes?.length){toast('先生成变更计划',1);return}
-  if(!$('#aiBulkDirect')?.checked&&!confirm('应用这 '+aiBulkPlan.changes.length+' 个任务的修改？每个任务都会先保留快照。'))return;
-  const c=accountContext(),plan=aiBulkPlan,changes=plan.changes;
-  const btn=$('#aiBulkApplyBtn');btn.disabled=true;btn.textContent='应用中…';
+  const plan=aiBulkPlan,c=plan?.account;
+  if(!plan?.changes?.length||!c||!isCurrentAccount(c)||plan.account_id!==c.id){toast('请在当前账号生成变更计划',1);return}
+  const changes=plan.changes,btn=$('#aiBulkApplyBtn');if(btn.disabled)return;
+  if(!$('#aiBulkDirect')?.checked&&!confirm('应用这 '+changes.length+' 个任务的修改？每个任务都会先保留快照。'))return;
+  btn.disabled=true;btn.textContent='应用中…';
   try{
-    const d=await runBackground('/api/ai/bulk-apply',{changes,confirm:true},{_account:c});
+    const d=await runBackground('/api/ai/bulk-apply',{changes,confirm:true,account_id:plan.account_id},{_account:c});
     if(!isCurrentAccount(c))return;
     if(aiBulkPlan!==plan){toast('后台已应用上一份计划，任务列表已刷新');await loadAutos();return}
     const ok=d.applied||[],bad=d.failed||[];
-    $('#aiBulkSummary').innerHTML=`<div><b>已应用 ${ok.length} 个任务</b>${bad.length?'，失败 '+bad.length+' 个':''}</div>`+bad.map(x=>`<div class="s" style="color:var(--err)">#${esc(String(x.task_id))}：${esc(x.error||'')}</div>`).join('')+(d.undo_token?`<button class="ghost" type="button" style="margin-top:8px" onclick="undoAIBulk('${d.undo_token}')">撤销本批</button>`:'');
+    aiBulkUndo=d.undo_token?{token:d.undo_token,account:c}:null;
+    $('#aiBulkSummary').innerHTML=`<div><b>已应用 ${ok.length} 个任务</b>${bad.length?'，失败 '+bad.length+' 个':''}</div>`+bad.map(x=>`<div class="s" style="color:var(--err)">#${esc(String(x.task_id))}：${esc(x.error||'')}</div>`).join('')+(aiBulkUndo?'<button id="aiBulkUndoBtn" class="ghost" type="button" style="margin-top:8px" onclick="undoAIBulk()">撤销本批</button>':'');
     await loadAutos();
   }catch(e){if(isCurrentAccount(c)){$('#aiBulkSummary').textContent=e.message||'应用失败';toast(e.message,1)}}
-  finally{btn.disabled=false;btn.textContent='应用变更'}
+  finally{if(isCurrentAccount(c)&&aiBulkPlan===plan){btn.disabled=false;btn.textContent='应用变更'}}
 }
-async function undoAIBulk(token){
+async function undoAIBulk(){
+  const undo=aiBulkUndo,c=undo?.account;
+  if(!undo||!isCurrentAccount(c))return;
   if(!confirm('撤销这一批 AI 修改？会恢复到本批开始前的状态。'))return;
-  try{const d=await api('/api/ai/bulk-undo',{method:'POST',body:JSON.stringify({token}),_account:accountContext()});toast('已恢复 '+((d.restored||[]).length)+' 个任务');await loadAutos()}
-  catch(e){toast(e.message,1)}
+  try{
+    const d=await api('/api/ai/bulk-undo',{method:'POST',body:JSON.stringify({token:undo.token}),_account:c});
+    if(!isCurrentAccount(c))return;
+    if(aiBulkUndo===undo){aiBulkUndo=null;$('#aiBulkUndoBtn')?.remove()}
+    toast('已恢复 '+((d.restored||[]).length)+' 个任务');await loadAutos();
+  }catch(e){if(isCurrentAccount(c))toast(e.message,1)}
 }
 function setAIUpgradeMode(mode){
   aiUpgradeMode=['pre','post','incident'].includes(mode)?mode:'pre';
@@ -9062,11 +9085,20 @@ async function delWebSignin(id){
   catch(e){toast(e.message||'删除失败',1)}
 }
 // ---------- MiniApp 签到（小程序 + 可选 Turnstile） ----------
-var cfData={targets:[],last:{},env:{},presets:[]},cfBusy=false,cfEditingId=null,cfAiCache={},cfAiSuggestions={};var aiChats=new Map();
-async function loadCf(){
-  try{cfData=await api('/api/cf')}catch(e){renderCf();return}
+var cfData={targets:[],last:{},env:{},presets:[]},cfBusy=false,cfEditingId=null,cfAiCache={},cfAiSuggestions={},cfRunPolling=null;var aiChats=new Map();
+function resetCfAccountState(){
+  cfData={targets:[],last:{},env:{},presets:[]};cfBusy=false;cfRunPolling=null;cfAiCache={};cfAiSuggestions={};
+  closeCfForm();
+  $('#cfRunBox')?.classList.add('hidden');renderCfRun({});renderCf();
+}
+async function loadCf(c=accountContext()){
+  try{
+    const data=await api('/api/cf',{_account:c});
+    if(!isCurrentAccount(c))return;
+    cfData=data;
+  }catch(e){if(isCurrentAccount(c))renderCf();return}
   renderCf();
-  if((cfData.run||{}).running)resumeCfRun();
+  if((cfData.run||{}).running)resumeCfRun(c);
 }
 function cfEnvText(env){
   if(!env)return '环境未知';
@@ -9440,9 +9472,9 @@ function cfShotFail(img){
   const cap=box.querySelector('figcaption');
   box.innerHTML='<div class="cf-shot-miss">已过期</div>'+(cap?cap.outerHTML:'');
 }
-var cfRunPolling=false;
 async function runCf(id,dry,btn){
-  if(cfBusy||((cfData.run||{}).running)){toast('已有一次 CF 签到在跑',1);return}
+  if(cfBusy||cfRunPolling||((cfData.run||{}).running)){toast('已有一次 CF 签到在跑',1);return}
+  const c=accountContext();
   const t=(cfData.targets||[]).find(x=>x.id===id)||{};
   cfBusy=true;renderCf();
   const box=$('#cfRunBox');if(box)box.classList.remove('hidden');
@@ -9451,38 +9483,42 @@ async function runCf(id,dry,btn){
   const shots=$('#cfRunShots');if(shots)shots.innerHTML='';
   const st=btn?runButton(btn):null;
   try{
-    await api('/api/cf/run',{method:'POST',body:JSON.stringify({id,dry:!!dry})});
-    const job=await watchCfRun();
+    const data=await api('/api/cf/run',{method:'POST',body:JSON.stringify({id,dry:!!dry}),_account:c});
+    if(!isCurrentAccount(c))return;
+    const job=await watchCfRun(data.job?.run_id,c);
+    if(!isCurrentAccount(c)||!job)return;
     if(job&&job.ok){if(st)st.done(dry?'已取到':'成功');toast(dry?'已取到签名地址':'签到完成')}
     else{if(st)st.fail('失败');toast(String((job&&job.text)||'未签到成功').slice(0,60),1)}
-    await loadCf();
   }catch(e){
+    if(!isCurrentAccount(c))return;
     if(log)log.textContent+='\n失败：'+(e.message||'执行失败');
     if(st)st.fail('失败');toast(e.message||'执行失败',1);
-  }finally{cfBusy=false;renderCf()}
+  }finally{if(isCurrentAccount(c)){cfBusy=false;await loadCf(c)}}
 }
-async function watchCfRun(){
-  if(cfRunPolling)return null;
-  cfRunPolling=true;
+async function watchCfRun(runId,c){
+  if(!runId)throw new Error('本次签到不存在或已过期');
+  const poll={runId};
+  cfRunPolling=poll;
   try{
-    for(;;){
-      const d=await api('/api/cf/run/status');
+    while(cfRunPolling===poll&&isCurrentAccount(c)){
+      const d=await api('/api/cf/run/status?run_id='+encodeURIComponent(runId),{_account:c});
+      if(cfRunPolling!==poll||!isCurrentAccount(c))return null;
       const job=d.job||{};
+      if(job.run_id!==runId)throw new Error('本次签到不存在或已过期');
       renderCfRun({steps:job.steps||[],url:job.url||'',text:job.text||'',ok:job.ok,shot_urls:job.shot_urls||[]});
       const head=$('#cfRunHead');
       if(head&&job.running)head.textContent='正在后台执行…（可以离开页面）';
       if(!job.running)return job;
       await new Promise(r=>setTimeout(r,1500));
     }
-  }finally{cfRunPolling=false}
+  }finally{if(cfRunPolling===poll)cfRunPolling=null}
 }
-async function resumeCfRun(){
+async function resumeCfRun(c){
   const job=(cfData.run||{});
-  if(!job.running||cfRunPolling)return;
+  if(!isCurrentAccount(c)||!job.running||!job.run_id||cfRunPolling||cfBusy)return;
   const box=$('#cfRunBox');if(box)box.classList.remove('hidden');
   const head=$('#cfRunHead');if(head)head.textContent='正在后台执行…（可以离开页面）';
-  try{await watchCfRun()}catch(e){}
-  await loadCf();
+  try{if(await watchCfRun(job.run_id,c))await loadCf(c)}catch(e){}
 }
 // ---------- CF 验证环境（按需安装，带进度） ----------
 var cfEnvState={status:{},job:{}},cfEnvTimer=null;

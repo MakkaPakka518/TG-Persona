@@ -286,7 +286,7 @@ CREATE TABLE IF NOT EXISTS emby_cap_pings (
 );
 """
 
-_LIVE: Dict[str, dict] = {}       # key(账号上下文) -> 实时进度
+_LIVE: Dict[str, Dict[int, dict]] = {}  # 账号上下文 -> 执行编号 -> 实时进度
 _TASKS: Dict[str, dict] = {}      # key -> {job_id: task}
 _ADVANCING: set = set()
 _PROXY_RESOLVER = None            # 由宿主注册：给观看保号解析独立出口 URL
@@ -1846,7 +1846,8 @@ def cancel_job(db, job_id: int) -> bool:
 
 
 def live_snapshot(key: str) -> dict:
-    return dict(_LIVE.get(key) or {})
+    # 主卡保持在最早启动的任务；它结束后再显示仍在执行的下一项。
+    return dict(next(iter(_LIVE.get(key, {}).values()), {}))
 
 
 def history(db, account_id: Optional[int] = None, limit: int = 60) -> List[dict]:
@@ -2131,15 +2132,21 @@ def cancel_all(key: str) -> None:
     for task in list(_TASKS.get(key, {}).values()):
         task.cancel()
     _TASKS.pop(key, None)
+    _LIVE.pop(key, None)
 
 
-def _set_live(key: str, **fields) -> None:
-    live = _LIVE.setdefault(key, {"running": False, "current": "", "progress": 0,
-                                 "steps": [], "item": "", "bytes": 0, "account": "",
-                                 "job_id": 0, "started_at": 0, "plan_sec": 0,
-                                 "watched_sec": 0, "weak_net_on": True, "seek_on": True,
-                                 "ending_action": "clean", "task_started_at": 0})
-    live.update(fields)
+def _set_live(key: str, job_id: Optional[int], **fields) -> None:
+    if job_id is not None:
+        live = _LIVE.setdefault(key, {}).setdefault(job_id, {"job_id": job_id})
+        live.update(fields)
+
+
+def _clear_live(key: str, job_id: int) -> None:
+    jobs = _LIVE.get(key)
+    if jobs is not None:
+        jobs.pop(job_id, None)
+        if not jobs:
+            _LIVE.pop(key, None)
 
 
 def task_progress(watched_sec, plan_sec) -> int:
@@ -2165,7 +2172,7 @@ async def _run_job(db, key: str, job_id: int, notify=None) -> None:
     target_item = ({"id": row["target_item_id"], "name": row["target_item_name"],
                     "media_source_id": row["target_media_source_id"]}
                    if row["target_item_id"] and row["kind"] != "probe" else None)
-    _set_live(key, running=True, job_id=job_id, account=account["name"], mode=row["kind"],
+    _set_live(key, job_id, running=True, account=account["name"], mode=row["kind"],
               current="准备开始", progress=0, steps=[], item="", bytes=0, started_at=_now(),
               plan_sec=0, watched_sec=0, task_started_at=_now(),
               weak_net_on=bool(options["weak_net"]), seek_on=bool(options["seek"]),
@@ -2176,6 +2183,7 @@ async def _run_job(db, key: str, job_id: int, notify=None) -> None:
                                      notify=None, key=key, options=options,
                                      target_item=target_item)
     except asyncio.CancelledError:
+        _clear_live(key, job_id)
         raise
     except Exception as error:                     # 兜底：别让异常把队列堵死
         log.warning("观看保号异常 #%s: %s", job_id, type(error).__name__)
@@ -2185,9 +2193,7 @@ async def _run_job(db, key: str, job_id: int, notify=None) -> None:
         _finish(db, key, account, job_id, result, cfg, notify,
                 probe=(row["kind"] == "probe"))
     finally:
-        # 完成后清空实时快照：历史在 emby_runs，保活中心不该一直挂着上一次任务的步骤
-        _set_live(key, running=False, current="", progress=0, steps=[], item="",
-                  bytes=0, job_id=0, started_at=0, mode="")
+        _clear_live(key, job_id)
         # 当前任务一结束就尝试推进队列，避免等待中的「立即执行」再等下一轮 20 秒调度。
         try:
             await advance(db, key, notify)
@@ -2386,14 +2392,14 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
              "series_id": str(account.get("watch_series_id") or ""),
              "series_last_id": "", "series_finished": False,
              "series_finished_name": ""}
-    _set_live(key, weak_net_on=bool(options["weak_net"]), seek_on=bool(options["seek"]),
+    _set_live(key, job_id, weak_net_on=bool(options["weak_net"]), seek_on=bool(options["seek"]),
               ending_action=options["ending"], plan_sec=0, watched_sec=0,
               task_started_at=_now())
 
     def step(name: str, ok: bool, detail: str = "") -> None:
         steps.append({"name": name, "ok": bool(ok), "detail": str(detail)[:220]})
         _update_job(db, job_id, steps=steps)
-        _set_live(key, current=name, steps=list(steps), item=state["item"])
+        _set_live(key, job_id, current=name, steps=list(steps), item=state["item"])
 
     if httpx is None:
         return {"ok": False, "msg": "缺少 httpx 依赖", "steps": steps, "reason": "exception"}
@@ -2506,7 +2512,7 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                         "item": "", "play_sec": 0, "bytes": 0}
             state["task_total_sec"] = int(quota["remaining_sec"])
             state["task_target_sec"] = int(quota["remaining_sec"])
-            _set_live(key, plan_sec=state["task_total_sec"], watched_sec=0)
+            _set_live(key, job_id, plan_sec=state["task_total_sec"], watched_sec=0)
 
         series_episode_cache = {}
 
@@ -2830,7 +2836,7 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                 state["task_target_sec"] = task_target
                 state["task_total_sec"] = task_target
                 state["task_watched_before"] = 0
-                _set_live(key, plan_sec=task_target, watched_sec=0)
+                _set_live(key, job_id, plan_sec=task_target, watched_sec=0)
             elif not state.get("task_total_sec"):
                 state["task_total_sec"] = state["task_target_sec"]
             step("规划本次观看", True, "%s：计划 %ss（%s）" % (
@@ -2993,7 +2999,7 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                 elapsed = watched_steps * HEARTBEAT_SEC
                 watched_total = _as_int(state.get("task_watched_before")) + elapsed
                 _update_job(db, job_id, steps=steps, elapsed=elapsed, bytes_read=state["bytes"])
-                _set_live(key,
+                _set_live(key, job_id,
                           current="%s · 《%s》 %s%s" % (
                               label, state["item"], fmt_pos(beat_pos),
                               " · 已拉流 %.1fMB" % (state["bytes"] / 1048576.0) if state["bytes"] else ""),

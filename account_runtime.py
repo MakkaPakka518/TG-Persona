@@ -148,6 +148,7 @@ class AccountRuntime:
     generated_message_ids: set = field(default_factory=set)
     auto_last_ts: dict = field(default_factory=dict)
     signin_plans: dict = field(default_factory=dict)
+    cf_runs: dict = field(default_factory=dict)
     poll_last: dict = field(default_factory=dict)
     auto_tasks: dict = field(default_factory=dict)
     # Queue reservations live in auto_tasks for backwards-compatible guards;
@@ -382,6 +383,7 @@ class AccountRuntime:
             self.auto_last_ts.clear()
             self.poll_last.clear()
             self.signin_plans.clear()
+            self.cf_runs.clear()
             self.flock_buf.clear()
             self.ai_flock_busy = False
             self.ai_flock_busy_groups.clear()

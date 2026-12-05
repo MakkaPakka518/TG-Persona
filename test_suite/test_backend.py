@@ -163,7 +163,7 @@ def load_backend():
     aliases = {'db': 'conn', 'auto_tasks': '_auto_running', 'running': '_running',
                'session_alerted': '_session_alerted', 'cache': '_cache', 'dialog_cache': '_dialog_cache'}
     dict_fields = {'cache','dialog_cache','running','tg_state','hits_count','last_hit_ts','flock_buf',
-                    'auto_last_ts','signin_plans','poll_last','auto_tasks','ai_flock_last','ai_flock_blocked','ai_knowledge_last','ai_flock_status','ai_flock_tests','ai_flock_provider_retry_at','ai_flock_frequency'}
+                    'auto_last_ts','signin_plans','cf_runs','poll_last','auto_tasks','ai_flock_last','ai_flock_blocked','ai_knowledge_last','ai_flock_status','ai_flock_tests','ai_flock_provider_retry_at','ai_flock_frequency'}
     set_fields = {'tasks','ai_flock_busy_groups','generated_message_ids'}
     class RuntimeFixture:
         id = 'default'

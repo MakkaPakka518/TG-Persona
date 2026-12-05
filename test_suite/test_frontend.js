@@ -3396,6 +3396,45 @@ async function test(name,fn){
     assert(js.includes('const pageY=window.scrollY'),'列表重绘前要记录阅读位置');
     assert(js.includes('if(pageY)window.scrollTo(0,pageY)'),'列表重绘后要恢复阅读位置');
   });
+  await test('MiniApp 切账号后旧轮询不会显示或结束新账号的运行',async()=>{
+    const requests=[],shown=[];
+    const s=vm.createContext({id:'a',epoch:1,$:element,closeCfForm(){},renderCf(){},renderCfRun:d=>shown.push(d.url),
+      accountContext:()=>({id:s.id,epoch:s.epoch}),isCurrentAccount:c=>c.id===s.id&&c.epoch===s.epoch,
+      api:(path,options)=>new Promise(resolve=>requests.push({path,options,resolve})),encodeURIComponent});
+    const call=code=>vm.runInContext(code,s);
+    call(slice('var cfData=','function cfEnvText')+slice('async function watchCfRun(','// ---------- CF 验证环境'));
+    const first=call("watchCfRun('run-a',accountContext())");
+    call("id='b';epoch++;resetCfAccountState()");
+    const second=call("watchCfRun('run-b',accountContext())");
+    assert.deepStrictEqual(requests.map(x=>[x.path,x.options._account.id]),[
+      ['/api/cf/run/status?run_id=run-a','a'],['/api/cf/run/status?run_id=run-b','b']]);
+    requests[0].resolve({job:{run_id:'run-a',running:false,url:'https://example.com/a'}});
+    assert.strictEqual(await first,null);
+    assert.strictEqual(call('cfRunPolling.runId'),'run-b');
+    requests[1].resolve({job:{run_id:'run-b',running:false,url:'https://example.com/b'}});
+    assert.strictEqual((await second).run_id,'run-b');
+    assert.deepStrictEqual(shown.filter(Boolean),['https://example.com/b']);
+  });
+  await test('AI 批量旧账号计划和迟到预览均不能提交到新账号',async()=>{
+    const writes=[];let late;
+    const plan=id=>({account_id:id,changes:[{task_id:1,fields:{name:id+' fixture'}}]});
+    const s=vm.createContext({id:'a',epoch:1,$:element,autos:[],esc:String,toast(){},confirm:()=>true,loadAutos:async()=>{},
+      accountContext:()=>({id:s.id,epoch:s.epoch}),isCurrentAccount:c=>c.id===s.id&&c.epoch===s.epoch,
+      api:async(_path,o)=>o._account.id==='b'?new Promise(resolve=>{late=resolve}):plan(o._account.id),
+      runBackground:async(path,body,options)=>{writes.push({path,body,options});return {applied:[{}]}}});
+    const call=code=>vm.runInContext(code,s);
+    call(slice('let aiBulkPlan=','function setAIUpgradeMode('));
+    call('resetAIBulkState()');element('#aiBulkText').value='Rename A';await call('previewAIBulk()');
+    call("id='b';epoch++");await call('applyAIBulk()');assert.strictEqual(writes.length,0);
+    call('resetAIBulkState()');element('#aiBulkText').value='Rename B';const pending=call('previewAIBulk()');
+    call("id='a';epoch++;resetAIBulkState()");late(plan('b'));await pending;
+    assert.strictEqual(call('aiBulkPlan'),null);
+    assert(element('#aiBulkApplyBtn').disabled);
+    element('#aiBulkText').value='Rename A';await call('previewAIBulk()');await call('applyAIBulk()');
+    assert.strictEqual(writes.length,1);
+    assert.strictEqual(writes[0].body.account_id,'a');
+    assert.strictEqual(writes[0].options._account.id,'a');
+  });
   await test('AI 控制面四个标签、只读默认与直接执行开关都存在',async()=>{
     const card=html.slice(html.indexOf('id="aiAssistantCard"'),html.indexOf('<section id="tab-groups"'));
     for(const t of ['audit','bulk','upgrade','persona'])assert(card.includes('data-ai-tool="'+t+'"'),t);

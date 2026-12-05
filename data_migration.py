@@ -13,14 +13,17 @@ import uuid
 
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
+from account_runtime import MAX_ACCOUNTS
+
 MAGIC = b"TGPMIGRATION1\0"
 MAX_PACKAGE = 512 * 1024 * 1024
 MAX_EXTRACTED = 1024 * 1024 * 1024
-MAX_FILES = 128
 ACCOUNT_ID = re.compile(r"[0-9a-f]{32}")
 MARKDOWN_FILES = {"skill.md", "knowledge.md", "study.md", "knowledge-auto.md"}
 ROOT_FILES = {"config.db", "tg.session", "avatar.jpg"} | MARKDOWN_FILES
 ACCOUNT_FILES = set(ROOT_FILES)
+# 清单、data、accounts 与每个小号目录也占用 tar 条目。
+MAX_FILES = 2 + MAX_ACCOUNTS + len(ROOT_FILES) + (MAX_ACCOUNTS - 1) * len(ACCOUNT_FILES)
 SKILL_MAX_BYTES = 5 * 1024 * 1024
 
 
@@ -92,9 +95,17 @@ def create_package(base, data, account_ids, version, password):
                 source = directory / name
                 if name == "knowledge.md" and not source.exists(): source = Path(base) / "knowledge.md"
                 if source.is_file(): _snapshot_file(source, snapshot / "accounts" / account_id / name)
+        entries = sorted(snapshot.rglob("*"))
+        if len(entries) + 2 > MAX_FILES:
+            raise ValueError("备份文件数量超限")
         files = []
-        for path in sorted(snapshot.rglob("*")):
+        total_size = 0
+        for path in entries:
             if path.is_file():
+                size = path.stat().st_size
+                total_size += size
+                if size > MAX_PACKAGE or total_size > MAX_EXTRACTED:
+                    raise ValueError("备份解压大小超过限制，请先清理历史日志或头像后重试")
                 rel = "data/" + path.relative_to(snapshot).as_posix()
                 body = path.read_bytes()
                 files.append({"path": rel, "bytes": len(body), "sha256": hashlib.sha256(body).hexdigest()})
@@ -103,6 +114,8 @@ def create_package(base, data, account_ids, version, password):
                     "accounts": len(account_ids) + 1}
         manifest_path = work / "snapshot" / "manifest.json"
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+        if total_size + manifest_path.stat().st_size > MAX_EXTRACTED:
+            raise ValueError("备份解压大小超过限制，请先清理历史日志或头像后重试")
         tar_path = work / "payload.tar.gz"
         with tarfile.open(tar_path, "w:gz") as archive:
             archive.add(manifest_path, arcname="manifest.json", recursive=False)
@@ -262,14 +275,17 @@ def _clear_data_entries(data, keep):
             entry.unlink()
 
 
-def _move_tree_entries(source, target, keep=()):
+def _copy_tree_entries(source, target, keep=()):
     for entry in list(source.iterdir()):
         if entry.name in keep:
             continue
         destination = target / entry.name
-        if destination.exists():
+        if destination.exists() or destination.is_symlink():
             raise RuntimeError("迁移换入目录冲突")
-        shutil.move(str(entry), str(destination))
+        if entry.is_dir() and not entry.is_symlink():
+            shutil.copytree(entry, destination, symlinks=True)
+        else:
+            shutil.copy2(entry, destination, follow_symlinks=False)
 
 
 def prepare_startup_restore(base):
@@ -296,14 +312,16 @@ def prepare_startup_restore(base):
         if old.exists() or failed.exists() or not stage.is_dir() or not data.is_dir(): raise RuntimeError("迁移暂存数据无效")
         _atomic_json(marker,{"phase":"swapping","id":rid,"stage":stage_name});phase="swapping"
     if phase=="swapping":
-        if not stage.is_dir() or (mounted and not data.is_dir()): raise RuntimeError("迁移换入状态损坏")
         if mounted:
+            if not stage.is_dir() or not data.is_dir(): raise RuntimeError("迁移换入状态损坏")
             if not old.exists():
                 _copy_restore_backup(data,old,rid)
             _clear_data_entries(data,keep)
-            _move_tree_entries(stage,data,keep)
+            # 数据卷的逐项复制可中断，重复换入必须仍能读取完整暂存数据。
+            _copy_tree_entries(stage,data,keep)
         else:
             if not old.exists():
+                if not stage.is_dir() or not data.is_dir(): raise RuntimeError("迁移换入状态损坏")
                 os.replace(data,old)
             if stage.exists():
                 if data.exists(): raise RuntimeError("迁移换入目录冲突")
@@ -315,10 +333,10 @@ def prepare_startup_restore(base):
     if phase=="rolling_back":
         if mounted:
             if old.exists():
-                _copy_restore_backup(data,failed,rid)
+                if not failed.exists():
+                    _copy_restore_backup(data,failed,rid)
                 _clear_data_entries(data,keep)
-                _move_tree_entries(old,data,keep)
-                shutil.rmtree(old,ignore_errors=True)
+                _copy_tree_entries(old,data,keep)
             elif not failed.exists(): raise RuntimeError("迁移回滚数据缺失")
         else:
             if old.exists():

@@ -199,6 +199,37 @@ class AccountsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()['id']
 
+    async def test_ai_bulk_plan_and_undo_belong_to_the_account_that_created_them(self):
+        other = await self.create()
+        aid = await self.auto('default', name='Account A')
+        self.assertEqual(await self.auto(other, name='Account B'), aid)
+
+        def name(account):
+            return self.rt(account).db.execute('SELECT name FROM automations WHERE id=?', (aid,)).fetchone()[0]
+
+        changes = [{'task_id': aid, 'fields': {'name': 'AI renamed A'}}]
+        with patch.object(self.main, '_ai_control_call', AsyncMock(return_value=({'changes': changes}, []))):
+            preview = await self.req('POST', '/api/ai/bulk-preview', 'default', json={'text': 'Rename A'})
+        self.assertEqual(preview.status_code, 200, preview.text)
+        plan = preview.json()
+        self.assertEqual(plan['account_id'], 'default')
+        body = dict(changes=plan['changes'], account_id=plan['account_id'], confirm=True)
+        bounced = await self.req('POST', '/api/ai/bulk-apply', other, json=body, headers={'X-Background-Job': '1'})
+        self.assertEqual(bounced.status_code, 409, bounced.text)
+        self.assertEqual((name('default'), name(other)), ('Account A', 'Account B'))
+
+        applied = await self.req('POST', '/api/ai/bulk-apply', 'default', json=body)
+        self.assertEqual(applied.status_code, 200, applied.text)
+        self.assertEqual(name('default'), 'AI renamed A')
+        undo = {'token': applied.json()['undo_token']}
+        self.assertTrue(undo['token'])
+        rejected = await self.req('POST', '/api/ai/bulk-undo', other, json=undo)
+        self.assertEqual(rejected.status_code, 410, rejected.text)
+        self.assertEqual(name(other), 'Account B')
+        restored = await self.req('POST', '/api/ai/bulk-undo', 'default', json=undo)
+        self.assertEqual(restored.json()['restored'], [aid])
+        self.assertEqual((name('default'), name(other)), ('Account A', 'Account B'))
+
     async def test_profiles_contract_and_permissions(self):
         aid = await self.create('  新账号  ')
         self.assertRegex(aid, r'^[0-9a-f]{32}$')

@@ -2,10 +2,13 @@
 from types import SimpleNamespace
 import asyncio
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import AsyncMock, Mock
 
-from test_backend import load_backend, HTTPException, message
+from background_jobs import JobStore
+from test_backend import load_backend, HTTPException, message, request
 
 
 class ScheduledRegisterTests(unittest.IsolatedAsyncioTestCase):
@@ -120,12 +123,44 @@ class ScheduledRegisterTests(unittest.IsolatedAsyncioTestCase):
         aid = await self.create(**self.values())
         before = tuple(self.row(aid)[key] for key in ("enabled", "last_attempt", "last_status", "scheduled_at"))
         self.b["run_scheduled_register"] = AsyncMock(return_value=True)
-        result = await self.b["test_scheduled_auto"](aid)
+        result = await self.b["test_scheduled_auto"](aid, request())
         after = tuple(self.row(aid)[key] for key in ("enabled", "last_attempt", "last_status", "scheduled_at"))
         self.assertEqual(result, {"ok": True, "tested": True})
         self.assertEqual(after, before)
         self.b["run_scheduled_register"].assert_awaited_once()
         self.assertTrue(self.b["run_scheduled_register"].await_args.kwargs["test_only"])
+
+    async def test_background_flow_retry_uses_current_configuration(self):
+        aid = await self.create(**self.values())
+        with TemporaryDirectory() as tmp:
+            store = JobStore(Path(tmp) / 'jobs.db')
+            store.init()
+            self.b['bg_jobs'] = store
+            runner = AsyncMock(side_effect=[False, True, True])
+            self.b['run_scheduled_register'] = runner
+            req = request(**{'x-background-job': '1'})
+
+            async def submit():
+                return (await self.b['test_scheduled_auto'](aid, req))['job_id']
+
+            first = await submit()
+            self.assertEqual(await submit(), first)
+            await asyncio.sleep(0)
+            self.assertFalse(store.get(first, 'default')['result']['ok'])
+            retry = await submit()
+            self.assertNotEqual(retry, first)
+            await asyncio.sleep(0)
+            self.assertTrue(store.get(retry, 'default')['result']['ok'])
+            self.assertEqual(await submit(), retry)
+
+            self.b['conn'].execute('UPDATE automations SET command=? WHERE id=?', ('/changed', aid))
+            self.b['conn'].commit()
+            edited = await submit()
+            self.assertNotEqual(edited, retry)
+            await asyncio.sleep(0)
+            self.assertTrue(store.get(edited, 'default')['result']['ok'])
+            self.assertEqual(runner.await_count, 3)
+            self.assertEqual(runner.await_args.args[0]['command'], '/changed')
 
     async def test_unconfirmed_log_keeps_real_button_source(self):
         aid = await self.create(**self.values(history_first=1))

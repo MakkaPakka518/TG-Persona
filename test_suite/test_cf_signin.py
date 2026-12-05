@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from pathlib import Path
 
 import cf_signin
+from account_runtime import get_runtime, use_runtime
 from test_backend import load_backend
 
 
@@ -178,6 +179,91 @@ class CfPayloadTests(unittest.TestCase):
     def test_broken_last_json_does_not_crash(self):
         self.b['set_setting']('cf_last', 'not json')
         self.assertEqual(self.b['_cf_last'](), {})
+
+    def test_saved_probe_is_not_shown_as_a_signin(self):
+        self.b['set_setting']('cf_last', json.dumps({
+            'probe': {'ok': True, 'dry': True, 'tries': 2},
+            'signin': {'ok': True, 'dry': False, 'tries': 1},
+        }))
+        self.assertEqual(set(self.b['_cf_payload']()['last']), {'signin'})
+
+    def test_queue_only_lists_targets_owned_by_current_account(self):
+        self.b['CF_QUEUE'].update({('default', 'own'): time.time(), ('secondary', 'other'): time.time()})
+        self.assertEqual([row['id'] for row in self.b['_cf_payload']()['queue']], ['own'])
+
+
+class CfProbeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_successful_and_failed_probes_leave_signin_history_intact(self):
+        b = load_backend()
+        self.addCleanup(b['conn'].close)
+        target = cf_signin.normalize_target({'bot': '@example_bot'}, 't1')
+        previous = {'t1': {'day': '2026-12-02', 'ok': False, 'tries': 1,
+                           'shots': ['cf-20261202-091500-1-open.png']}}
+        b['set_setting']('cf_last', json.dumps(previous))
+        prepare = AsyncMock(side_effect=[{'url': 'https://example.com/miniapp', 'signed': True},
+                                         RuntimeError('没有找到小程序地址')])
+        browser = AsyncMock()
+        prune, hit = Mock(), Mock()
+        with patch.dict(b, {'use_runtime': use_runtime, '_cf_prune_shots': prune, 'add_hit': hit}), \
+             patch.object(cf_signin, 'prepare', prepare), patch.object(cf_signin, 'run_browser', browser):
+            for ok in (True, False):
+                job = b['_cf_start'](target, True, b['get_runtime']())
+                await job['task']
+                self.assertIs(job['ok'], ok)
+                self.assertEqual(json.loads(b['get_setting']('cf_last')), previous)
+        self.assertTrue(all(not call.kwargs['allow_click'] for call in prepare.await_args_list))
+        browser.assert_not_awaited()
+        prune.assert_not_called()
+        hit.assert_not_called()
+
+    async def test_polling_keeps_the_original_run_and_filters_other_accounts(self):
+        b = load_backend()
+        self.addCleanup(b['conn'].close)
+        owner = b['get_runtime']()
+        other = SimpleNamespace(id='secondary', closed=False, cf_runs={}, db=owner.db)
+        b.update(get_runtime=get_runtime, use_runtime=use_runtime)
+        target = cf_signin.normalize_target({'bot': '@example_bot'}, 't1')
+        prepare = AsyncMock(side_effect=[{'url': 'https://example.com/first', 'signed': True},
+                                         {'url': 'https://example.com/next', 'signed': True}])
+        with patch.object(cf_signin, 'prepare', prepare), use_runtime(owner):
+            first = b['_cf_start'](target, True, owner)
+            await first['task']
+            second = b['_cf_start'](target, True, owner)
+            await second['task']
+            self.assertNotEqual(second['run_id'], first['run_id'])
+            status = await b['cf_run_status'](first['run_id'])
+            self.assertEqual(status['job']['url'], 'https://example.com/first')
+            self.assertEqual(status['run']['run_id'], second['run_id'])
+        with use_runtime(other):
+            self.assertEqual((await b['cf_run_status']())['job'], {'running': False})
+            with self.assertRaises(b['HTTPException']) as error:
+                await b['cf_run_status'](first['run_id'])
+            self.assertEqual(error.exception.status_code, 404)
+
+    async def test_old_watchdog_does_not_cancel_next_run_after_screenshot(self):
+        b = load_backend()
+        self.addCleanup(b['conn'].close)
+        old, next_task = Mock(), Mock()
+        old.done.return_value = next_task.done.return_value = False
+        first = {'id': 'same-target', 'running': True, 'task': old}
+        next_job = {'id': 'same-target', 'running': True, 'task': next_task}
+        b['_cf_run_job'] = first
+
+        async def capture(_job):
+            first['running'] = False
+            old.done.return_value = True
+            b['_cf_run_job'] = next_job
+            return ''
+
+        clock = SimpleNamespace(monotonic=Mock(side_effect=[0, b['CF_HARD_TIMEOUT']]))
+        loop = SimpleNamespace(sleep=AsyncMock(), wait_for=asyncio.wait_for)
+        with patch.dict(b, {'time': clock, 'asyncio': loop}), \
+                patch.object(cf_signin, 'capture_timeout', capture), \
+                patch.object(cf_signin, 'sweep_stale_chrome') as sweep:
+            await b['_cf_watchdog'](first, old)
+        next_task.cancel.assert_not_called()
+        sweep.assert_not_called()
+        self.assertTrue(next_job['running'])
 
 
 class CfProxyTests(unittest.TestCase):
@@ -756,9 +842,11 @@ class CfScheduleTickTests(unittest.TestCase):
 
     def setUp(self):
         self.b = load_backend()
+        self.addCleanup(self.b['conn'].close)
         self.tick = self.b['cf_schedule_tick']
         self.globals = self.tick.__globals__
         self.started = []
+        self.owners = []
 
     class _Guard:
         def locked(self):
@@ -773,23 +861,34 @@ class CfScheduleTickTests(unittest.TestCase):
             return '2026-12-02'
 
     def _run(self, targets, last, nowm, running=False, started=0, busy=False, queue=None,
-             forced=None):
-        from unittest import mock
+             forced=None, secondary=None):
         self.queue = dict(queue or {})
-        self.skipped = []
         state = {'running': running, 'started': started, 'id': 'prev'}
         guard = self._Guard() if not busy else type('G', (), {'locked': lambda self: True})()
-        with mock.patch.dict(self.globals, {
-            'get_runtime': lambda: object(),
+        default = self.b['get_runtime']()
+        accounts = {'default': default}
+        data = {'default': (targets, last)}
+        if secondary is not None:
+            accounts['secondary'] = SimpleNamespace(id='secondary', client=object(), tg_state={'phase': 'ready'},
+                                                    closing=False, closed=False, stopping=False)
+            data['secondary'] = secondary
+
+        def start(target, dry, runtime):
+            self.started.append(target['id'])
+            self.owners.append((runtime.id, get_runtime().id))
+
+        with patch.dict(self.globals, {
+            'account_registry': SimpleNamespace(accounts=accounts),
+            'use_runtime': use_runtime,
             '_cf_guard': (lambda: guard),
             '_cf_run_state': lambda: state,
             'now_local': lambda: self._Now(nowm // 60, nowm % 60),
-            '_cf_targets': lambda: targets,
-            '_cf_last': lambda: last,
+            '_cf_targets': lambda: data[get_runtime().id][0],
+            '_cf_last': lambda: data[get_runtime().id][1],
             'CF_QUEUE': self.queue,
             'CF_HARD_TIMEOUT': 300,
             '_cf_force_stop': lambda reason: forced.append(reason) if forced is not None else None,
-            '_cf_start': lambda target, dry, runtime=None: self.started.append(target['id']),
+            '_cf_start': start,
         }):
             self.tick()
 
@@ -809,6 +908,25 @@ class CfScheduleTickTests(unittest.TestCase):
                                           'run_at': '08:00', 'run_end': '23:00'}, 't1')
         self._run([row], {}, 12 * 60)
         self.assertEqual(self.started, ['t1'])
+
+    def test_missed_window_still_runs_later_that_day(self):
+        row = cf_signin.normalize_target({'bot': '@example_bot', 'auto': True,
+                                          'run_at': '08:30', 'run_end': '09:00'}, 't1')
+        self._run([row], {}, 9 * 60 + 30)
+        self.assertEqual(self.started, ['t1'])
+
+    def test_second_account_runs_even_if_same_target_already_signed_on_default(self):
+        row = cf_signin.normalize_target({'bot': '@example_bot', 'auto': True}, 't1')
+        last = {'t1': {'day': '2026-12-02', 'ok': True, 'tries': 1}}
+        self._run([row], last, 12 * 60, secondary=([row], {}))
+        self.assertEqual(self.started, ['t1'])
+        self.assertEqual(self.owners, [('secondary', 'secondary')])
+
+    def test_logged_out_account_does_not_block_ready_account(self):
+        self.b['get_runtime']().client = None
+        row = cf_signin.normalize_target({'bot': '@example_bot', 'auto': True}, 't1')
+        self._run([row], {}, 12 * 60, secondary=([row], {}))
+        self.assertEqual(self.owners, [('secondary', 'secondary')])
 
     def test_success_today_skips(self):
         row = cf_signin.normalize_target({'bot': '@Levildebot', 'auto': True,
@@ -838,15 +956,16 @@ class CfScheduleTickTests(unittest.TestCase):
                                           'run_at': '08:00', 'run_end': '23:00'}, 't1')
         self._run([row], {}, 12 * 60, busy=True)
         self.assertEqual(self.started, [])
-        self.assertIn('t1', self.queue)
+        self.assertIn(('default', 't1'), self.queue)
 
     def test_busy_queue_cleared_once_idle(self):
         row = cf_signin.normalize_target({'bot': '@Levildebot', 'auto': True,
                                           'run_at': '08:00', 'run_end': '23:00'}, 't1')
-        self._run([row], {}, 12 * 60, busy=True)
-        self.assertIn('t1', self.queue)
-        self._run([row], {}, 12 * 60 + 1, busy=False)
-        self.assertNotIn('t1', self.queue)
+        self._run([row], {}, 12 * 60, busy=True, secondary=([row], {}))
+        self.assertEqual(set(self.queue), {('default', 't1'), ('secondary', 't1')})
+        waiting = self.queue[('secondary', 't1')]
+        self._run([row], {}, 12 * 60 + 1, queue=self.queue, secondary=([row], {}))
+        self.assertEqual(self.queue, {('secondary', 't1'): waiting})
         self.assertEqual(self.started, ['t1'])
 
     def test_stale_running_job_is_forced_stopped(self):
@@ -1739,20 +1858,22 @@ class CfShotRouteTests(unittest.TestCase):
 class ShotPruneTests(unittest.TestCase):
     """截图只保留每个目标最近一次，避免目录无限增长。"""
 
-    def test_keeps_only_latest_per_target(self):
-        import pathlib
-        import tempfile
+    def test_keeps_latest_per_target_for_each_account(self):
         b = load_backend()
+        self.addCleanup(b['conn'].close)
+        accounts = {'default': b['get_runtime'](),
+                    'secondary': SimpleNamespace(id='secondary', closed=False, db=object())}
+        latest = {'default': 'cf-20261201-091500-1-open.png',
+                  'secondary': 'cf-20261201-091600-3-result.png'}
         with tempfile.TemporaryDirectory() as tmp:
-            for name in ('cf-20261201-090000-1-open.png', 'cf-20261201-090001-3-result.png',
-                         'cf-20261201-091500-1-open.png'):
-                pathlib.Path(tmp, name).write_bytes(b'x')
-            b['CF_SHOTS'] = pathlib.Path(tmp)
-            b['_cf_last'] = lambda: {'a': {'shots': ['cf-20261201-091500-1-open.png']}}
+            for name in (*latest.values(), 'cf-20261201-090000-1-open.png'):
+                Path(tmp, name).write_bytes(b'x')
+            b.update(CF_SHOTS=Path(tmp), account_registry=SimpleNamespace(accounts=accounts),
+                     use_runtime=use_runtime, _cf_last=lambda: {'a': {'shots': [latest[get_runtime().id]]}})
             removed = b['_cf_prune_shots']()
-            left = sorted(p.name for p in pathlib.Path(tmp).glob('*.png'))
-        self.assertEqual(removed, 2)
-        self.assertEqual(left, ['cf-20261201-091500-1-open.png'])
+            left = {p.name for p in Path(tmp).glob('*.png')}
+        self.assertEqual(removed, 1)
+        self.assertEqual(left, set(latest.values()))
 
 
 

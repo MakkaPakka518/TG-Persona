@@ -1,9 +1,12 @@
 """后台任务存储：去重、完成态复用、失败和重启收尾。"""
 import asyncio
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import AsyncMock
 
+from account_runtime import AccountRuntime
 from background_jobs import JobStore
 
 
@@ -78,6 +81,43 @@ class BackgroundJobStoreTests(unittest.TestCase):
             failed = await self._wait(job["id"], "failed")
             self.assertIn("模拟失败", failed["error"])
             self.assertIsNone(self.store.get(job["id"], "other"))
+
+        asyncio.run(scenario())
+
+    def test_returned_failure_can_be_retried_without_waiting_for_cache(self):
+        async def scenario():
+            for kind, failed, success in (
+                ('auto_test', {'ok': False, 'tested': True}, {'ok': True, 'tested': True}),
+                ('web_signin', {'result': {'ok': False}}, {'result': {'ok': False, 'already': True}}),
+            ):
+                runner = AsyncMock(side_effect=[failed, success])
+                first = self.store.start(FakeRuntime(), kind, '1', {}, runner, dedupe_seconds=60)
+                self.assertEqual((await self._wait(first['id']))['result'], failed)
+                retry = self.store.start(FakeRuntime(), kind, '1', {}, runner, dedupe_seconds=60)
+                self.assertNotEqual(retry['id'], first['id'])
+                self.assertEqual((await self._wait(retry['id']))['result'], success)
+                duplicate = self.store.start(FakeRuntime(), kind, '1', {}, runner, dedupe_seconds=60)
+                self.assertEqual(duplicate['id'], retry['id'])
+                self.assertEqual(runner.await_count, 2)
+
+        asyncio.run(scenario())
+
+    def test_logout_clears_job_cancelled_before_worker_starts(self):
+        async def scenario():
+            db = sqlite3.connect(':memory:')
+            self.addCleanup(db.close)
+            runtime = AccountRuntime('default', 'Fixture', Path(self.tmp.name), db, 1)
+            runner = AsyncMock(return_value={'ok': True})
+            first = self.store.start(runtime, 'auto_test', '1', {}, runner)
+            self.assertEqual(first['status'], 'queued')
+            async with runtime.lifecycle():
+                await runtime.stop(logout=True)
+            runner.assert_not_awaited()
+            self.assertEqual((await self._wait(first['id'], 'failed'))['stage'], 'cancelled')
+            retry = self.store.start(runtime, 'auto_test', '1', {}, runner)
+            self.assertNotEqual(retry['id'], first['id'])
+            await self._wait(retry['id'])
+            runner.assert_awaited_once()
 
         asyncio.run(scenario())
 

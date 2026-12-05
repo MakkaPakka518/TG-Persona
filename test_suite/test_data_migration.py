@@ -147,4 +147,74 @@ class DataMigrationTests(unittest.TestCase):
         self.assertEqual(migration.prepare_startup_restore(self.base),'rolled_back');self.assertFalse(failed.exists());self.assertFalse(stage.exists());shutil.rmtree(export_work,ignore_errors=True)
 
 
+    def test_full_account_capacity_export_can_be_imported(self):
+        ids = [self.aid] + [f"{i:032x}" for i in range(migration.MAX_ACCOUNTS - 2)]
+        database(self.data / 'config.db', [
+            ("INSERT INTO accounts VALUES(?,?,?)", (aid, 'Fixture', 2)) for aid in ids[1:]
+        ])
+        for directory in [self.data, *(self.data / 'accounts' / aid for aid in ids)]:
+            directory.mkdir(parents=True, exist_ok=True)
+            for name in migration.ACCOUNT_FILES:
+                path = directory / name
+                if path.exists():
+                    continue
+                if name.endswith(('.db', '.session')):
+                    database(path, [("CREATE TABLE fixture(id INTEGER PRIMARY KEY)", ())])
+                else:
+                    path.write_text('fixture', encoding='utf-8')
+        package, _ = migration.create_package(self.base, self.data, ids, '2.9.10', 'backup-password')
+        _, preview, _ = migration.stage_package(self.base, package, 'backup-password', '2.9.10')
+        self.assertEqual(preview['accounts'], migration.MAX_ACCOUNTS)
+        self.assertEqual(preview['files'], migration.MAX_ACCOUNTS * len(migration.ACCOUNT_FILES))
+
+    def test_systemd_swap_resumes_after_directory_move_before_marker_write(self):
+        package, _ = migration.create_package(self.base, self.data, [self.aid], '2.9.10', 'backup-password')
+        rid, _, stage = migration.stage_package(self.base, package, 'backup-password', '2.9.10')
+        migration.arm_restore(self.base, rid, stage)
+        save = migration._atomic_json
+
+        def interrupted(marker, value):
+            if value['phase'] == 'booting':
+                raise OSError('marker write interrupted')
+            save(marker, value)
+
+        with patch.object(migration, '_atomic_json', interrupted):
+            with self.assertRaisesRegex(OSError, 'marker write interrupted'):
+                migration.prepare_startup_restore(self.base)
+        self.assertFalse((stage / 'new/data').exists())
+        self.assertEqual(migration.prepare_startup_restore(self.base), 'booting')
+        self.assertTrue((self.data / 'tg.session').is_file())
+        migration.finish_startup_restore(self.base)
+        self.assertEqual(migration.prepare_startup_restore(self.base), 'none')
+
+    def test_mount_swap_and_rollback_keep_sources_until_copy_completes(self):
+        package, _ = migration.create_package(self.base, self.data, [self.aid], '2.9.10', 'backup-password')
+        rid, _, stage = migration.stage_package(self.base, package, 'backup-password', '2.9.10')
+        session = self.data / 'tg.session'
+        database(session, [("INSERT INTO sessions VALUES(?)", (9,))])
+        expected_old = session.read_bytes()
+        expected_new = (stage / 'new/data/tg.session').read_bytes()
+        migration.arm_restore(self.base, rid, stage)
+
+        def copy_session_then_interrupt(source, destination, keep):
+            shutil.copy2(source / 'tg.session', destination / 'tg.session')
+            raise OSError('copy interrupted')
+
+        with patch.object(migration.os.path, 'ismount', return_value=True):
+            with patch.object(migration, '_copy_tree_entries', copy_session_then_interrupt):
+                with self.assertRaisesRegex(OSError, 'copy interrupted'):
+                    migration.prepare_startup_restore(self.base)
+            self.assertEqual(migration.prepare_startup_restore(self.base), 'booting')
+            self.assertEqual(session.read_bytes(), expected_new)
+            self.assertTrue((self.data / 'accounts' / self.aid / 'config.db').is_file())
+            with patch.object(migration, '_copy_tree_entries', copy_session_then_interrupt):
+                with self.assertRaisesRegex(OSError, 'copy interrupted'):
+                    migration.prepare_startup_restore(self.base)
+            self.assertEqual(migration.prepare_startup_restore(self.base), 'rolled_back')
+            self.assertEqual(session.read_bytes(), expected_old)
+            self.assertTrue((self.data / 'accounts' / self.aid / 'config.db').is_file())
+            migration.finish_startup_restore(self.base)
+            self.assertEqual(migration.prepare_startup_restore(self.base), 'none')
+
+
 if __name__=='__main__':unittest.main()

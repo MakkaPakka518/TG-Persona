@@ -158,12 +158,22 @@ def _background_requested(request):
 
 
 async def _background_or_run(request, *, kind, target, params, runner,
-                            dedupe_seconds=0, title=""):
+                             dedupe_seconds=0, title="", config=None):
     """面板要后台时登记 job；脚本/旧客户端不带请求头时保持原同步返回。"""
     if not _background_requested(request):
         return await runner()
-    job = bg_jobs.start(get_runtime(), kind, target, params, runner,
-                        dedupe_seconds=dedupe_seconds, title=title)
+    execute = runner
+    if config is not None:
+        submitted = config()
+        params = {**params, "config": submitted}
+
+        async def execute():
+            if config() != submitted:
+                raise HTTPException(409, "任务配置已变更，请重新执行")
+            return await runner()
+
+    job = bg_jobs.start(get_runtime(), kind, target, params, execute,
+                        dedupe_seconds=dedupe_seconds, title=title, active_by_target=config is not None)
     return {"ok": True, "queued": job.get("status") == "queued",
             "job_id": job.get("id"), "status": job.get("status"),
             "title": job.get("title") or title}
@@ -15994,10 +16004,23 @@ async def run_auto_now(aid: int):
     return {"ok": True, "running": False, "queued": True}
 
 
-async def _test_scheduled_auto_core(aid: int):
+def _testable_auto(aid):
     a = get_account_db().execute("SELECT * FROM automations WHERE id=? AND type IN ('scheduled_register','link_register','code_register')", (aid,)).fetchone()
     if not a:
         raise HTTPException(404, "可测试任务不存在")
+    return a
+
+
+def _auto_test_config(aid):
+    row = _testable_auto(aid)
+    config = {field: row[field] for field in _AUTO_COLS.split(",")}
+    if row["type"] in ("link_register", "code_register"):
+        config["credential"] = get_link_credential(aid)
+    return config
+
+
+async def _test_scheduled_auto_core(aid: int):
+    a = _testable_auto(aid)
     if get_runtime().client is None or get_runtime().tg_state["phase"] != "ready":
         raise HTTPException(409, "TG 尚未登录")
     runtime = _auto_runtime_state()
@@ -16027,7 +16050,7 @@ async def test_scheduled_auto(aid: int, request: Request):
         request, kind="auto_test", target=str(int(aid)),
         params={"aid": int(aid)},
         runner=lambda: _test_scheduled_auto_core(aid), dedupe_seconds=600,
-        title="测试任务流程")
+        title="测试任务流程", config=lambda: _auto_test_config(aid))
 
 
 def _replay_targets(a):
@@ -16725,11 +16748,20 @@ async def toggle_web_signin(wid: int):
     return {"ok": True, "enabled": enabled}
 
 
-async def _web_signin_run_core(wid: int):
-    db = get_account_db()
-    row = db.execute("SELECT * FROM web_signins WHERE id=?", (wid,)).fetchone()
+def _web_signin_row(wid):
+    row = get_account_db().execute("SELECT * FROM web_signins WHERE id=?", (wid,)).fetchone()
     if row is None:
         raise HTTPException(404, "任务不存在")
+    return row
+
+
+def _web_signin_config(wid):
+    row = _web_signin_row(wid)
+    return {field: row[field] for field in ("name", "site", "username", "password", "run_at", "run_end", "enabled")}
+
+
+async def _web_signin_run_core(wid: int):
+    row = _web_signin_row(wid)
     result = await asyncio.get_running_loop().run_in_executor(None, _web_signin_once, dict(row))
     _web_signin_record(wid, result)
     return {"result": result}
@@ -16740,7 +16772,7 @@ async def run_web_signin(wid: int, request: Request):
     return await _background_or_run(
         request, kind="web_signin", target=str(int(wid)), params={"wid": int(wid)},
         runner=lambda: _web_signin_run_core(wid), dedupe_seconds=600,
-        title="网页签到")
+        title="网页签到", config=lambda: _web_signin_config(wid))
 
 
 # ---------------- MiniApp 签到（Telegram 小程序 + 可选 Turnstile） ----------------
@@ -16771,7 +16803,10 @@ def _cf_last():
         data = json.loads(get_setting("cf_last") or "{}")
     except (TypeError, ValueError):
         return {}
-    return data if isinstance(data, dict) else {}
+    if not isinstance(data, dict):
+        return {}
+    # 旧版本会把地址探测写成签到结果，不能拿来判断当天是否已签或计重试。
+    return {key: value for key, value in data.items() if isinstance(value, dict) and not value.get("dry")}
 
 
 def cf_proxy_choice():
@@ -16846,10 +16881,11 @@ def _cf_payload():
         row = dict(target)
         row["last"] = last.get(target["id"]) or {}
         targets.append(row)
+    account_id = get_runtime().id
     return {"targets": targets, "last": last, "env": cf_signin.env_status(),
-            "presets": cf_signin.PRESETS, "busy": _cf_guard().locked(),
+            "presets": cf_signin.PRESETS, "busy": _cf_guard().locked() or bool(_cf_run_state().get("running")),
             "queue": [{"id": key, "waiting": int(time.time() - ts)}
-                      for key, ts in list(CF_QUEUE.items())],
+                      for (owner, key), ts in CF_QUEUE.items() if owner == account_id],
             "run": _cf_run_snapshot()}
 
 
@@ -16972,18 +17008,18 @@ async def cf_remove_target(body: dict):
 
 
 def _cf_run_state():
-    """一次签到任务的运行状态（懒加载，页面关掉也继续跑）。"""
-    job = globals().get("_cf_run_job")
+    """全局只用于串行调度当前浏览器，不用于向面板读取运行详情。"""
+    return globals().setdefault("_cf_run_job", {"running": False})
+
+
+def _cf_run_snapshot(runtime=None, run_id=""):
+    runs = (runtime or get_runtime()).cf_runs
+    job = runs.get(run_id) if run_id else next(reversed(runs.values()), None)
     if job is None:
-        job = {"running": False, "id": "", "dry": False, "ok": None, "steps": [], "text": "",
-               "url": "", "signed": False, "shots": [], "started": 0, "finished": 0}
-        globals()["_cf_run_job"] = job
-    return job
-
-
-def _cf_run_snapshot():
-    job = _cf_run_state()
-    return {"running": job["running"], "id": job["id"], "dry": job["dry"], "ok": job["ok"],
+        if run_id:
+            raise HTTPException(404, "本次签到不存在或已过期")
+        return {"running": False}
+    return {"running": job["running"], "id": job["id"], "run_id": job["run_id"], "dry": job["dry"], "ok": job["ok"],
             "steps": list(job["steps"]), "text": job["text"], "url": job["url"],
             "signed": job["signed"], "shots": list(job["shots"]),
             "shot_urls": ["/api/cf/shot/%s" % name for name in job["shots"]],
@@ -16995,14 +17031,14 @@ async def _cf_ai_click(content):
     return await _call_ai_any(content, max_tokens=700, feature="cf_ai")
 
 
-async def _cf_run_worker(target, target_id, dry, emit, runtime=None):
+async def _cf_run_worker(target, dry, emit, runtime, job):
     """真正的签到流程，跑在后台任务里：关掉网页也不会中断。"""
-    job = _cf_run_state()
+    target_id = target["id"]
     result = {"ok": False, "text": "", "shots": []}
     prepared = {}
+    cancelled = False
     try:
         async with _cf_guard():
-            runtime = runtime or get_runtime()
             job["phase"] = "取小程序地址"
             job["phase_started"] = int(time.time())
             emit("开始：%s（%s）" % (target.get("name") or target["bot"], target["bot"]))
@@ -17073,6 +17109,9 @@ async def _cf_run_worker(target, target_id, dry, emit, runtime=None):
         emit("超时：当前阶段「%s」超过限制，已中止（已用 %d 秒）"
              % (phase, int(time.time() - int(job.get("started") or time.time()))))
         result = {"ok": False, "text": "执行超时（卡在%s）" % phase, "shots": []}
+    except asyncio.CancelledError:
+        cancelled = True
+        raise
     except Exception as error:  # noqa: BLE001
         emit("失败：%s" % str(error))
         result = {"ok": False, "text": str(error)[:300], "shots": []}
@@ -17082,24 +17121,25 @@ async def _cf_run_worker(target, target_id, dry, emit, runtime=None):
             shots = [name for name in (job.get("shots") or []) if name]
         job["shots"] = shots
         forced = str(job.pop("forced", "") or "")
-        job["text"] = (forced or str(result.get("text") or ""))[:400]
+        job["text"] = (forced or ("账号已停止，签到已取消" if cancelled else str(result.get("text") or "")))[:400]
         job["ok"] = False if forced else bool(result.get("ok"))
         job["running"] = False
         job["finished"] = int(time.time())
-        try:
-            last = _cf_last()
-            prev = last.get(target_id) or {}
-            today = now_local().strftime("%Y-%m-%d")
-            tries = int(prev.get("tries") or 0) + 1 if prev.get("day") == today else 1
-            last[target_id] = {"ts": int(time.time()), "ok": bool(job.get("ok")),
-                               "text": str(job.get("text") or "")[:400], "shots": shots,
-                               "dry": dry, "day": today, "tries": tries,
-                               "steps": job["steps"][-12:]}
-            set_setting("cf_last", json.dumps(last, ensure_ascii=False))
-            _cf_prune_shots()
-        except Exception:  # noqa: BLE001
-            pass
-        if not dry:
+        if not dry and (not cancelled or forced):
+            try:
+                last = _cf_last()
+                prev = last.get(target_id) or {}
+                today = now_local().strftime("%Y-%m-%d")
+                tries = int(prev.get("tries") or 0) + 1 if prev.get("day") == today else 1
+                last[target_id] = {"ts": int(time.time()), "ok": bool(job.get("ok")),
+                                   "text": str(job.get("text") or "")[:400], "shots": shots,
+                                   "dry": False, "day": today, "tries": tries,
+                                   "steps": job["steps"][-12:]}
+                set_setting("cf_last", json.dumps(last, ensure_ascii=False))
+                _cf_prune_shots()
+            except Exception:  # noqa: BLE001
+                pass
+
             def _write_cf_hit():
                 if job.get("hit_written"):
                     return
@@ -17132,11 +17172,16 @@ async def _cf_run_worker(target, target_id, dry, emit, runtime=None):
 def _cf_prune_shots():
     """只保留每个目标最近一次的截图，避免截图目录无限增长。"""
     try:
-        keep = set()
-        for value in (_cf_last() or {}).values():
-            keep.update((value or {}).get("shots") or [])
         if not CF_SHOTS.exists():
             return 0
+        # 多账号共用截图目录，清理前要保留所有账号仍在引用的截图。
+        keep = set()
+        for runtime in account_registry.accounts.values():
+            if runtime.closed or runtime.db is None:
+                continue
+            with use_runtime(runtime):
+                for value in _cf_last().values():
+                    keep.update(value.get("shots") or [])
         removed = 0
         for path in CF_SHOTS.glob("cf-*.png"):
             if path.name in keep:
@@ -17153,22 +17198,23 @@ def _cf_prune_shots():
         return 0
 
 
-def _cf_force_stop(reason):
+def _cf_force_stop(reason, expected_job=None):
     """卡死兜底：结束当前任务、取消后台协程、清掉残留浏览器，别让它占着锁。"""
     job = _cf_run_state()
+    if not job.get("running") or (expected_job is not None and job is not expected_job):
+        return job
     phase = str(job.get("phase") or "未知")
     elapsed = max(0, int(time.time() - int(job.get("started") or time.time())))
     reason = "%s（卡在%s，已用 %d 秒）" % (str(reason), phase, elapsed)
     job["forced"] = str(reason)
-    if job.get("running"):
-        job["running"] = False
-        job["ok"] = False
-        job["text"] = str(reason)[:300]
-        job["finished"] = int(time.time())
-        steps = job.setdefault("steps", [])
-        steps.append({"t": time.strftime("%H:%M:%S"), "msg": str(reason)[:300]})
-        if len(steps) > 400:
-            del steps[:100]
+    job["running"] = False
+    job["ok"] = False
+    job["text"] = str(reason)[:300]
+    job["finished"] = int(time.time())
+    steps = job.setdefault("steps", [])
+    steps.append({"t": time.strftime("%H:%M:%S"), "msg": str(reason)[:300]})
+    if len(steps) > 400:
+        del steps[:100]
     if not job.get("dry") and not job.get("hit_written"):
         target = job.get("target") or {}
         if not target:
@@ -17200,7 +17246,7 @@ def _cf_force_stop(reason):
                     _write_forced_hit()
             except Exception as error:  # noqa: BLE001
                 log.warning("CF 签到超时写日志失败：%s", error)
-    task = globals().get("_cf_task")
+    task = job.get("task")
     if task is not None and not task.done():
         try:
             task.cancel()
@@ -17213,13 +17259,12 @@ def _cf_force_stop(reason):
     return job
 
 
-async def _cf_watchdog(target_id, task):
+async def _cf_watchdog(job, task):
     """独立看门狗：任务再久也不许无限占着，到点强杀并留痕。"""
     started = time.monotonic()
     while True:
         await asyncio.sleep(10)
-        job = _cf_run_state()
-        if job.get("id") != target_id or not job.get("running") or task.done():
+        if job is not _cf_run_state() or not job.get("running") or task.done():
             return
         if time.monotonic() - started >= CF_HARD_TIMEOUT:
             shot = ""
@@ -17227,25 +17272,26 @@ async def _cf_watchdog(target_id, task):
                 shot = await asyncio.wait_for(cf_signin.capture_timeout(job), timeout=10)
             except Exception:  # noqa: BLE001
                 pass
+            if job is not _cf_run_state() or not job.get("running") or task.done():
+                return
             reason = "超过 %d 秒没结束，判定卡死，已强制收尾" % CF_HARD_TIMEOUT
             if shot:
                 reason += "；已留现场截图"
             else:
                 reason += "；现场截图没拿到（页面卡死且 Xvfb 抓屏失败）"
-            _cf_force_stop(reason)
-            log.warning("CF 签到卡死强制收尾：%s", target_id)
+            _cf_force_stop(reason, job)
+            log.warning("CF 签到卡死强制收尾：%s", job["id"])
             return
 
 
-def _cf_start(target, dry, runtime=None):
-    """重置运行态并把签到交给后台任务；路由和定时都用这一个入口。"""
-    job = _cf_run_state()
-    job.update({"running": True, "id": target["id"], "dry": dry, "ok": None, "steps": [],
-                "text": "", "url": "", "signed": False, "shots": [],
-                "started": int(time.time()), "finished": 0,
-                "phase": "取小程序地址", "phase_started": int(time.time()),
-                "timeout_shot": "", "hit_written": False,
-                "target": target, "runtime": runtime})
+def _cf_start(target, dry, runtime):
+    """一次执行一份状态；浏览器串行，运行详情留在所属账号。"""
+    run_id = uuid.uuid4().hex
+    started = int(time.time())
+    job = {"running": True, "id": target["id"], "run_id": run_id, "dry": dry, "ok": None, "steps": [],
+           "text": "", "url": "", "signed": False, "shots": [], "started": started, "finished": 0,
+           "phase": "取小程序地址", "phase_started": started, "timeout_shot": "", "hit_written": False,
+           "target": target, "runtime": runtime}
 
     def emit(message):
         steps = job["steps"]
@@ -17253,31 +17299,20 @@ def _cf_start(target, dry, runtime=None):
         if len(steps) > 400:
             del steps[:100]
 
-    task = asyncio.create_task(_cf_run_worker(target, target["id"], dry, emit, runtime))
-    globals()["_cf_task"] = task
-    asyncio.create_task(_cf_watchdog(target["id"], task))
-    return job
+    task = runtime.spawn(_cf_run_worker(target, dry, emit, runtime, job))
+    job["task"] = task
+    globals()["_cf_run_job"] = job
+    runtime.cf_runs[run_id] = job
+    if len(runtime.cf_runs) > 8:
+        runtime.cf_runs.pop(next(iter(runtime.cf_runs)))
+    watchdog = asyncio.create_task(_cf_watchdog(job, task))
 
+    def finish(finished):
+        watchdog.cancel()
+        if finished.cancelled() and job["running"]:
+            job.update(running=False, ok=False, text="账号已停止，签到已取消", finished=int(time.time()))
 
-def _cf_start(target, dry, runtime=None):
-    """重置运行态并把签到交给后台任务；路由和定时都用这一个入口。"""
-    job = _cf_run_state()
-    job.update({"running": True, "id": target["id"], "dry": dry, "ok": None, "steps": [],
-                "text": "", "url": "", "signed": False, "shots": [],
-                "started": int(time.time()), "finished": 0,
-                "phase": "取小程序地址", "phase_started": int(time.time()),
-                "timeout_shot": "", "hit_written": False,
-                "target": target, "runtime": runtime})
-
-    def emit(message):
-        steps = job["steps"]
-        steps.append({"t": time.strftime("%H:%M:%S"), "msg": str(message)[:300]})
-        if len(steps) > 400:
-            del steps[:100]
-
-    task = asyncio.create_task(_cf_run_worker(target, target["id"], dry, emit, runtime))
-    globals()["_cf_task"] = task
-    asyncio.create_task(_cf_watchdog(target["id"], task))
+    task.add_done_callback(finish)
     return job
 
 
@@ -17302,51 +17337,58 @@ CF_MAX_TRIES = 2           # 一天最多自动试 2 次
 CF_PREPARE_TIMEOUT = 60    # 取小程序地址这一段的上限
 CF_RUN_TIMEOUT = 360       # 单次浏览器流程上限：给原生 + Playwright 兜底留足时间
 CF_HARD_TIMEOUT = 450      # 取地址 60 + 浏览器 360 + 30 秒收尾余量，超了才强杀
-CF_QUEUE = {}              # target_id -> 开始排队的时间戳（只用于面板显示，不设额外上限）
+CF_QUEUE = {}              # (account_id, target_id) -> 开始排队的时间戳
 
 
 def cf_schedule_tick():
-    """每分钟看一眼：到点的目标自动签一次。窗口内落点固定，重启不漂移。"""
-    if get_runtime() is None:
-        return
+    """到点后各账号轮流签到；窗口只选计划时刻，错过后当天补跑。"""
+    now = time.time()
     job = _cf_run_state()
     # 卡死自检：上一个跑超时了就先收尾，别让整天的排期都堵在它身上
     started = int(job.get("started") or 0)
-    if job.get("running") and started and (time.time() - started) > CF_HARD_TIMEOUT:
+    if job.get("running") and started and (now - started) > CF_HARD_TIMEOUT:
         _cf_force_stop("上一个任务超过 %d 秒没结束，已强制收尾" % CF_HARD_TIMEOUT)
         job = _cf_run_state()
     busy = _cf_guard().locked() or bool(job.get("running"))
     current = now_local()
     today = current.strftime("%Y-%m-%d")
     nowm = current.hour * 60 + current.minute
-    last = _cf_last()
-    for target in _cf_targets():
-        if not target.get("auto"):
+    due = []
+    for runtime in account_registry.accounts.values():
+        if (runtime.closing or runtime.closed or runtime.stopping
+                or runtime.client is None or runtime.tg_state["phase"] != "ready"):
             continue
-        rec = last.get(target["id"]) or {}
-        tries = int(rec.get("tries") or 0) if rec.get("day") == today else 0
-        if rec.get("day") == today:
-            if rec.get("ok"):
-                continue
-            if tries >= CF_MAX_TRIES:
-                continue
-            if (int(time.time()) - int(rec.get("ts") or 0)) < CF_RETRY_GAP:
-                continue
-        if nowm < cf_signin.plan_minute(target, today):
-            CF_QUEUE.pop(target["id"], None)
-            continue
-        if busy:
-            # 到点了但上一个还没跑完：排队等它结束。上一个最多 CF_HARD_TIMEOUT 秒必被强杀，
-            # 所以排队是有界的；这里只记开始时间给面板显示，不做额外跳过。
-            CF_QUEUE.setdefault(target["id"], time.time())
-            continue
-        CF_QUEUE.pop(target["id"], None)
         try:
-            _cf_start(target, False)
+            with use_runtime(runtime):
+                last = _cf_last()
+                targets = _cf_targets()
+        except sqlite3.Error:
+            log.exception("CF 签到读取账号排期失败：%s", runtime.id)
+            continue
+        for target in targets:
+            if not target.get("auto") or nowm < cf_signin.plan_minute(target, today):
+                continue
+            rec = last.get(target["id"]) or {}
+            if rec.get("day") == today:
+                if rec.get("ok") or int(rec.get("tries") or 0) >= CF_MAX_TRIES:
+                    continue
+                if now - int(rec.get("ts") or 0) < CF_RETRY_GAP:
+                    continue
+            due.append((runtime, target))
+    if due and not busy:
+        runtime, target = due.pop(0)
+        try:
+            with use_runtime(runtime):
+                _cf_start(target, False, runtime)
             log.info("CF 签到到点自动执行：%s", target.get("name") or target.get("bot"))
         except Exception:
             log.exception("CF 签到自动执行失败")
-        break
+    pending = {}
+    for runtime, target in due:
+        key = (runtime.id, target["id"])
+        pending[key] = CF_QUEUE.get(key, now)
+    CF_QUEUE.clear()
+    CF_QUEUE.update(pending)
 
 
 async def cf_schedule_loop():
@@ -17363,9 +17405,6 @@ async def cf_run(body: dict):
     body = body or {}
     target_id = str(body.get("id") or "")
     dry = bool(body.get("dry"))
-    target = next((item for item in _cf_targets() if item["id"] == target_id), None)
-    if not target:
-        raise HTTPException(404, "目标不存在，请先保存")
     runtime = get_runtime()
     account_id = str(body.get("account") or "")
     if account_id and account_id != runtime.id:
@@ -17373,6 +17412,10 @@ async def cf_run(body: dict):
         if picked is None or picked.closing:
             raise HTTPException(404, "账号不存在")
         runtime = picked
+    with use_runtime(runtime):
+        target = next((item for item in _cf_targets() if item["id"] == target_id), None)
+    if not target:
+        raise HTTPException(404, "目标不存在，请先保存")
     if runtime.client is None or runtime.tg_state["phase"] != "ready":
         raise HTTPException(409, "这个账号的 TG 还没登录")
     if _cf_guard().locked():
@@ -17381,13 +17424,13 @@ async def cf_run(body: dict):
     if job["running"]:
         raise HTTPException(409, "已有一次 CF 签到在执行")
 
-    _cf_start(target, dry, runtime)
-    return {"started": True, "job": _cf_run_snapshot()}
+    job = _cf_start(target, dry, runtime)
+    return {"started": True, "job": _cf_run_snapshot(runtime, job["run_id"])}
 
 
 @app.get("/api/cf/run/status")
-async def cf_run_status():
-    return {"job": _cf_run_snapshot(), **_cf_payload()}
+async def cf_run_status(run_id: str = ""):
+    return {"job": _cf_run_snapshot(run_id=run_id), **_cf_payload()}
 
 
 def _cf_env_job():
@@ -22116,6 +22159,7 @@ class AIBulkInput(BaseModel):
 class AIBulkApplyInput(BaseModel):
     changes: List[dict] = Field(default_factory=list)
     confirm: bool = False
+    account_id: str = Field("", max_length=32)
 
 
 @app.post("/api/ai/bulk-preview")
@@ -22143,7 +22187,8 @@ async def ai_control_bulk_preview(body: AIBulkInput):
                 warnings.append("任务 #%s 的名称长度不合法，已跳过" % change["task_id"])
     summary = ai_redact((obj or {}).get("summary", "") if isinstance(obj, dict) else "", secrets_list, None)
     return {"ok": True, "summary": summary or ("生成 %d 条修改" % len(changes)),
-            "changes": changes, "warnings": warnings, "task_count": len(tasks)}
+            "changes": changes, "warnings": warnings, "task_count": len(tasks),
+            "account_id": get_runtime().id}
 
 
 def _save_ai_snapshot(task_id, row, source, commit=True, db=None):
@@ -22287,7 +22332,7 @@ async def _bulk_apply_core(body: AIBulkApplyInput):
     undo_token = ""
     if snapshot:
         undo_token = secrets.token_urlsafe(12)
-        _AI_BULK_UNDO[undo_token] = {"at": time.time(), "items": snapshot}
+        _AI_BULK_UNDO[undo_token] = {"at": time.time(), "items": snapshot, "account_id": get_runtime().id}
         cutoff = time.time() - _AI_BULK_UNDO_TTL
         for key, item in list(_AI_BULK_UNDO.items()):
             if item.get("at", 0) < cutoff:
@@ -22300,6 +22345,8 @@ async def _bulk_apply_core(body: AIBulkApplyInput):
 
 @app.post("/api/ai/bulk-apply")
 async def ai_control_bulk_apply(body: AIBulkApplyInput, request: Request):
+    if body.account_id and body.account_id != get_runtime().id:
+        raise HTTPException(409, "变更计划属于其他账号，请在当前账号重新生成")
     return await _background_or_run(
         request, kind="bulk_apply", target="bulk",
         params={"changes": body.changes, "confirm": bool(body.confirm)},
@@ -22312,9 +22359,10 @@ async def ai_control_bulk_undo(body: dict):
     token = str((body or {}).get("token") or "").strip()
     if not token:
         raise HTTPException(400, "缺少撤销令牌")
-    item = _AI_BULK_UNDO.pop(token, None)
-    if not item:
+    item = _AI_BULK_UNDO.get(token)
+    if not item or item.get("account_id") != get_runtime().id:
         raise HTTPException(410, "这次修改的快照已过期或不存在")
+    _AI_BULK_UNDO.pop(token)
     restored, failed = [], []
     cols = _AUTO_COLS.split(",")
     for entry in item.get("items", []):

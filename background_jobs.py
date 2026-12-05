@@ -5,7 +5,6 @@
 """
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 import logging
@@ -57,6 +56,15 @@ def _exception_text(error):
     if isinstance(detail, dict):
         detail = detail.get("message") or detail.get("error") or json.dumps(detail, ensure_ascii=False)
     return _text(detail or error or "后台任务失败")
+
+
+def _successful_result(result):
+    if not isinstance(result, dict):
+        return False
+    if "ok" in result:
+        return bool(result["ok"])
+    nested = result.get("result")
+    return isinstance(nested, dict) and bool(nested.get("ok") or nested.get("already"))
 
 
 class JobStore:
@@ -137,7 +145,7 @@ class JobStore:
             ).fetchone()
         return self._public(row)
 
-    def start(self, runtime, kind, target, params, runner, dedupe_seconds=0, title=""):
+    def start(self, runtime, kind, target, params, runner, dedupe_seconds=0, title="", *, active_by_target=False):
         """登记并启动任务；同账号同参数的活动任务直接复用。
 
         dedupe_seconds>0 时，最近成功完成的同参数任务也会复用，用于写操作：
@@ -149,28 +157,29 @@ class JobStore:
         target = str(target or "").strip()
         params_hash = self._params_hash(params)
         job_id = "%s-%s" % (int(time.time()), secrets.token_hex(6))
+        active_sql = ("SELECT * FROM background_jobs WHERE account_id=? AND kind=? AND target=? "
+                      "AND status IN ('queued','running') "
+                      + ("" if active_by_target else "AND params_hash=? ")
+                      + "ORDER BY created_at DESC LIMIT 1")
+        active_args = (account_id, kind, target) + (() if active_by_target else (params_hash,))
         db = self._connect()
         try:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute(
-                "SELECT * FROM background_jobs WHERE account_id=? AND kind=? AND target=? "
-                "AND params_hash=? AND status IN ('queued','running') "
-                "ORDER BY created_at DESC LIMIT 1",
-                (account_id, kind, target, params_hash),
-            ).fetchone()
+            row = db.execute(active_sql, active_args).fetchone()
             if row is not None:
                 db.commit()
                 return self._public(row)
             if int(dedupe_seconds or 0) > 0:
                 row = db.execute(
                     "SELECT * FROM background_jobs WHERE account_id=? AND kind=? AND target=? "
-                    "AND params_hash=? AND status='done' AND finished_at>=? "
-                    "ORDER BY finished_at DESC LIMIT 1",
+                    "AND params_hash=? AND status IN ('done','failed') AND finished_at>=? "
+                    "ORDER BY finished_at DESC, rowid DESC LIMIT 1",
                     (account_id, kind, target, params_hash, now - int(dedupe_seconds)),
                 ).fetchone()
-                if row is not None:
+                previous = self._public(row)
+                if previous and previous["done"] and _successful_result(previous["result"]):
                     db.commit()
-                    return self._public(row)
+                    return previous
             db.execute(
                 "INSERT INTO background_jobs(id,account_id,kind,title,target,params_hash,"
                 "status,stage,progress,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
@@ -184,12 +193,7 @@ class JobStore:
                 db.rollback()
             except Exception:
                 pass
-            row = db.execute(
-                "SELECT * FROM background_jobs WHERE account_id=? AND kind=? AND target=? "
-                "AND params_hash=? AND status IN ('queued','running') "
-                "ORDER BY created_at DESC LIMIT 1",
-                (account_id, kind, target, params_hash),
-            ).fetchone()
+            row = db.execute(active_sql, active_args).fetchone()
             if row is not None:
                 return self._public(row)
             raise
@@ -197,24 +201,27 @@ class JobStore:
             db.close()
 
         try:
-            runtime.spawn(self._execute(job_id, runner))
+            task = runtime.spawn(self._execute(job_id, runner))
+            task.add_done_callback(lambda finished: self._finish_if_cancelled(job_id, finished))
         except BaseException as error:
             self._finish(job_id, "failed", error="后台任务启动失败：" + _exception_text(error))
             raise
         log.info("后台任务已登记 id=%s kind=%s account=%s", job_id, kind, account_id)
         return self.get(job_id, account_id)
 
+    def _finish_if_cancelled(self, job_id, task):
+        # 任务甚至可能在协程的第一行之前被取消。
+        if task.cancelled():
+            self._finish(job_id, "failed", error="账号已停止，后台任务已取消", stage="cancelled")
+            log.warning("后台任务取消 id=%s", job_id)
+
     async def _execute(self, job_id, runner):
-        self._update(job_id, status="running", stage="running", progress=5,
-                     started_at=int(time.time()))
         try:
+            self._update(job_id, status="running", stage="running", progress=5,
+                         started_at=int(time.time()))
             result = await runner()
             self._finish(job_id, "done", result=result, stage="done", progress=100)
             log.info("后台任务完成 id=%s", job_id)
-        except asyncio.CancelledError:
-            self._finish(job_id, "failed", error="账号已停止，后台任务已取消", stage="cancelled")
-            log.warning("后台任务取消 id=%s", job_id)
-            raise
         except Exception as error:  # noqa: BLE001
             self._finish(job_id, "failed", error=_exception_text(error), stage="failed")
             log.warning("后台任务失败 id=%s: %s", job_id, _exception_text(error))
