@@ -2644,7 +2644,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 .layout-time-stack>div{width:100%!important;min-width:0!important}
 .layout-time-stack>div>label{margin-top:0}
 .layout-time-stack input,.layout-time-stack select{width:100%!important;min-height:44px}
-.field-stack{display:flex!important;flex-direction:column;gap:10px!important;align-items:stretch!important}
+.flex.field-stack{display:flex;flex-direction:column;gap:10px!important;align-items:stretch!important}
 .field-stack>div{width:100%!important;flex:none!important;min-width:0!important}
 .field-stack label{margin-top:0}
 .field-stack input,.field-stack select{min-height:44px}
@@ -2718,6 +2718,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
   .field-grid>.field{grid-template-columns:1fr;gap:6px}
   .field-grid .field-ctl{justify-self:stretch}
 }
+.hidden,[hidden]{display:none!important}
 </style>
 <link rel="stylesheet" href="/static/vendor/xterm.css">
 <link rel="stylesheet" href="/static/server.css?v=2.8.19-icons1">
@@ -4734,7 +4735,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <div id="unifiedBackupFields">
             <div class="water-ai-time layout-time-stack"><div><label for="unifiedBackupTime">每天统一上传时间（北京时间）</label><input type="text" id="unifiedBackupTime" value="03:30" readonly onclick="openTimePicker('unifiedBackupTime')"></div><div><label for="unifiedBackupAccount">统一上传账号</label><select id="unifiedBackupAccount"></select></div></div>
             <div class="hint">开启后，skill.md、study.md、knowledge-auto.md、friends.md 与整机迁移包会在同一时间用一条消息一起发送到收藏夹；各文件原来的单独上传时间全部失效。整机迁移包需要已设置自动备份密码。每类文件仍只保留最近 3 份。</div>
-            <div class="flex" style="margin-top:10px"><button class="btn" type="button" id="unifiedBackupSave" onclick="saveUnifiedBackup()">保存统一上传</button><button class="ghost" type="button" id="unifiedBackupNow" onclick="runUnifiedBackupNow()">立即统一上传</button></div>
+            <div class="flex layout-actions" style="margin-top:10px"><button class="btn" type="button" id="unifiedBackupSave" onclick="saveUnifiedBackup()">保存统一上传</button><button class="ghost" type="button" id="unifiedBackupNow" onclick="runUnifiedBackupNow()">立即统一上传</button></div>
             <div class="hint" id="unifiedBackupStatus" role="status" aria-live="polite"></div>
           </div>
           <hr style="border:0;border-top:1px solid var(--hair);margin:18px 0">
