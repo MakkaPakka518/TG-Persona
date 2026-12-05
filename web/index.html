@@ -1612,6 +1612,15 @@ html[data-palette="capsule"][data-theme="dark"]{--brand-tile:#ffbd66;--brand-ink
 .mset-val{font-size:11.5px;color:var(--dim);white-space:nowrap;margin-left:auto;max-width:48%;overflow:hidden;text-overflow:ellipsis}
 .mset-val.ok{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;background:var(--ok-soft);color:var(--ok);font-weight:650}
 .mset-val.ok::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--ok)}
+#mAutoHub .mset-state{display:inline-flex;align-items:center;justify-content:flex-end;gap:5px;flex:none;width:calc(3.3em + 10px);min-width:calc(3.3em + 10px);margin-left:auto;font-size:11.5px;line-height:1;color:var(--dim);white-space:nowrap;overflow:visible}
+#mAutoHub .mset-dot{width:5px;height:5px;flex:none;border-radius:50%;background:var(--ok);opacity:.7}
+#mAutoHub .mset-state-text{width:3.3em;text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+#mAutoHub .mset-state.is-time .mset-state-text{padding-left:.3em}
+#mAutoHub .mset-state.no-dot .mset-dot{visibility:hidden}
+#mAutoHub .mset-state.off .mset-dot{background:var(--dim);opacity:.42}
+#mAutoHub .mset-state.err{color:var(--err)}
+#mAutoHub .mset-state.err .mset-dot{background:var(--err);opacity:.8}
+#mAutoHub .mset-state.none{opacity:.72}
 .mset-arrow{width:15px;height:15px;flex:none;fill:none;stroke:var(--dim);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .mset-detail-head{display:flex;align-items:center;gap:10px;padding:0 0 13px;border-bottom:1px solid var(--hair);margin-bottom:13px}
 .mset-back{display:inline-flex;align-items:center;gap:5px;border:0;background:transparent;color:var(--acc);font:inherit;font-size:13px;padding:5px 0;cursor:pointer}
@@ -8555,7 +8564,7 @@ function mAutoNextWatch(){
     const list=typeof embyAccounts!=='undefined'?embyAccounts:[];
     const a=list.find(x=>x.enabled&&x.next_run_at);if(!a)return '';
     const d=new Date(Number(a.next_run_at)*1000);
-    return '下次 '+d.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false});
+    return d.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false});
   }catch(e){return ''}
 }
 function mAutoTopInfo(item){
@@ -8565,7 +8574,7 @@ function mAutoTopInfo(item){
   if(item.key==='water'){const n=mAutoNum('waterAiCount');const on=typeof waterAIJobs!=='undefined'&&waterAIJobs.some(j=>j.enabled);return {desc:item.desc,count:n,status:on?'运行中':(n?'已暂停':'未配置'),tone:on?'ok':''}}
   if(item.key==='game'){const n=mAutoNum('gameTaskCount');return {desc:item.desc,count:n,status:n?'已配置':'未配置',tone:n?'ok':''}}
   if(item.key==='keepalive'){const n=mAutoNum('aCntKeep');return {desc:item.desc,count:n,status:mAutoEnabled('keepalive')?'已开启':(n?'已关闭':'未配置'),tone:mAutoEnabled('keepalive')?'ok':''}}
-  if(item.key==='emby'){const n=mAutoNum('embyKaCount');const next=mAutoNextWatch();return {desc:item.desc,count:n,status:next||(n?'已配置':'未配置'),tone:next?'ok':(n?'':'')}}
+  if(item.key==='emby'){const n=mAutoNum('embyKaCount');const next=mAutoNextWatch();return {desc:item.desc,count:n,status:next||(n?'已配置':'未配置'),tone:next?'ok':'',time:!!next}}
   if(item.key==='custom'){const n=mAutoNum('aCntCustom');return {desc:item.desc,count:n,status:mAutoEnabled('custom')?'已启用':(n?'已关闭':'未配置'),tone:mAutoEnabled('custom')?'ok':''}}
   return {desc:item.desc,count:0,status:'',tone:''}
 }
@@ -8578,17 +8587,18 @@ function mAutoRow(item,info,attrs,onclick,emptyMuted){
     <span class="mauto-meta">${info.status?`<em class="mauto-status ${info.tone||''}">${esc(info.status)}</em>`:''}${showCount?`<span class="mauto-count">${count}</span>`:''}<svg class="mauto-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></span>
   </button>`;
 }
-function mAutoHubValue(item,info){
-  if(item.cat==='tool')return info.status||'—';
-  if(!info.count)return '未配置';
-  return info.count+' 个'+(info.status?' · '+info.status:'');
+function mAutoHubStatus(item,info){
+  const text=item.cat==='tool'?(info.status||'—'):(info.status||(info.count?'已配置':'未配置'));
+  const none=text==='—'||text==='未配置';
+  const tone=info.tone==='err'?'err':info.tone==='ok'?'ok':(text==='已关闭'||text==='已暂停')?'off':(none?'none':'ok');
+  return {text,tone,dot:!none,time:!!info.time};
 }
 function mAutoHubRow(item){
-  const info=mAutoTopInfo(item),value=mAutoHubValue(item,info);
+  const info=mAutoTopInfo(item),st=mAutoHubStatus(item,info);
   return `<button class="mset-row" type="button" data-auto-cat="${item.cat}" data-mauto-key="${item.key}" onclick="mAutoOpen(this)">
     <span class="mset-ico"><svg viewBox="0 0 24 24">${MAUTO_ICONS[item.icon]||''}</svg></span>
     <span class="mset-copy"><b>${esc(item.title)}</b></span>
-    <span class="mset-val${info.tone?' '+info.tone:''}">${esc(value)}</span>
+    <span class="mset-state ${st.tone}${st.time?' is-time':''}${st.dot?'':' no-dot'}"><i class="mset-dot" aria-hidden="true"></i><span class="mset-state-text">${esc(st.text)}</span></span>
     <svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
   </button>`;
 }
@@ -16440,12 +16450,12 @@ function setAnomalyCount(count){
 }
 function updateLogKindCounts(counts){
   counts=counts||{};
-  document.querySelectorAll('#logSeg button').forEach(b=>{
+  document.querySelectorAll('#logSeg > button[data-k]').forEach(b=>{
     if(b.dataset.k==='anomaly')return;
     const n=Number(counts[b.dataset.k]||0);
     b.textContent=(LOG_KINDS[b.dataset.k]||b.dataset.k)+(n?' '+n:'');
   });
-  document.querySelectorAll('#logMore option[data-k]').forEach(o=>{
+  document.querySelectorAll('#logKindMore option[data-k]').forEach(o=>{
     const n=Number(counts[o.dataset.k]||0);
     o.textContent=(LOG_KINDS[o.dataset.k]||o.dataset.k)+(n?' '+n:'');
   });

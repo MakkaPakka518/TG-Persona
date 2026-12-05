@@ -180,6 +180,9 @@ async function test(name,fn){
     assert(area.includes('id="logKindMore"')&&area.includes('<option value="custom"'));
     for(const k of ['scheduled_register','link_register','button_register','code_register','grabcodes'])assert(!area.includes('data-k="'+k+'"'),k);
     assert.strictEqual((html.match(/id="logMore"/g)||[]).length,1);
+    assert(js.includes("document.querySelectorAll('#logSeg > button[data-k]')"),'日志计数只能更新分类按钮，不能覆盖自绘下拉触发器');
+    assert(js.includes("document.querySelectorAll('#logKindMore option[data-k]')"),'日志下拉计数要更新真实 select');
+    assert(!js.includes("document.querySelectorAll('#logMore option[data-k]')"),'不能把加载更早按钮当成下拉容器');
     const kinds=js.slice(js.indexOf('const LOG_KINDS={'),js.indexOf('};',js.indexOf('const LOG_KINDS={'))+2);
     assert(kinds.includes("grab:'抢注'"));
     for(const k of ['scheduled_register','link_register','button_register','code_register','cc_register','grabcodes'])assert(kinds.includes(k+":'抢注'"),k);
@@ -3749,6 +3752,18 @@ async function test(name,fn){
     assert(js.includes('<details class="auto-more"><summary aria-label="更多操作">更多</summary>'),'任务卡必须提供更多菜单');
     assert(js.includes('const moreActions=['),'回退/测试/复制/导出/删除必须收进更多');
     assert(html.includes('id="button-layout-unified-js"'),'缺少按钮组归一化脚本');
+  });
+  await test('自动页状态区圆点、时间与占位对齐',async()=>{
+    assert(js.includes('function mAutoHubStatus'),'自动页状态需要独立渲染圆点和文字');
+    assert(js.includes("return d.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})"),'观看保号要显示真实下一次时间');
+    assert(!js.includes("return info.count+' 个'"),'自动页状态不能继续拼数量');
+    assert(js.includes("st.time?' is-time'"),'观看保号时间需要额外间距标记');
+    assert(js.includes("st.dot?'':' no-dot'"),'测能力/AI助手需要保留无圆点占位');
+    assert(html.includes('#mAutoHub .mset-state{'),'状态区必须有固定宽度样式');
+    assert(html.includes('width:calc(3.3em + 10px)'),'状态区宽度要容纳圆点和 01:00');
+    assert(html.includes('font-variant-numeric:tabular-nums'),'时间必须使用等宽数字');
+    assert(html.includes('#mAutoHub .mset-state.is-time .mset-state-text{padding-left:.3em}'),'时间与圆点要多留 0.3em');
+    assert(html.includes('#mAutoHub .mset-state.off .mset-dot'),'已关闭必须使用暗灰圆点');
   });
   const declared=(fs.readFileSync(__filename,'utf8').match(/^\s*await test\(/gm)||[]).length;
   if(failures.length)throw new Error('前端回归失败 '+failures.length+' 项：'+failures.map(([n])=>n).join('；'));
