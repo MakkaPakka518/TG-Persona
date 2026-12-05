@@ -2888,7 +2888,7 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                     beat_pos = int(state["start_ticks"]) + int(round(beat_delay * 10000000 * speed))
                     beat_pos = min(int(state["end_ticks"]), beat_pos)
                     if len(plan) > 1:
-                        beat_pos = min(beat_pos, int(plan[1]) - 1000000)
+                        beat_pos = min(beat_pos, int(plan[1]) - 10000000)
                     beat_pos = max(int(state["start_ticks"]), beat_pos)
                 if hb_skipped < HB_DROP_MAX and should_drop_heartbeat(index, len(plan)):
                     hb_skipped += 1
