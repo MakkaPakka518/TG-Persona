@@ -3700,6 +3700,22 @@ async function test(name,fn){
     assert(js.includes("runBackground('/api/autos/'+id+'/test'")&&js.includes("runBackground('/api/web-signins/'+id+'/run'"),'任务测试和网页签到要走后台');
     assert(js.includes("runBackground('/api/ai/bulk-apply'")&&js.includes("runBackground('/api/ai/flock/skill/'+action")&&js.includes("runBackground('/api/ai/flock/study/layers'"),'批量应用、提炼和分层要走后台');
   });
+  await test('原生选择框全部接入自绘智能选择器',async()=>{
+    const selects=(html.match(/<select\b/g)||[]).length;
+    assert.strictEqual(selects,54,'页面原生 select 数量应保持 54 个');
+    assert(html.includes('<style id="cs-select-styles">'),'缺少自绘选择器样式');
+    assert(html.includes('.cs-native{position:absolute!important'),'原生 select 必须视觉隐藏但保留表单值');
+    assert(html.includes('var FORCE_SHEET=new Set(['),'动态数据类 select 必须强制走底部面板');
+    assert(html.includes('function canSegment(select)'),'缺少短枚举分段判定');
+    assert(html.includes("var labels=options.map(function(option){return option.label})"),'分段判定必须基于真实 option 文案');
+    assert(html.includes('function openSheet(select,trigger)'),'缺少底部选择面板');
+    assert(html.includes('sheetSearchWrap.hidden=!searchable'),'长列表必须按选项数量显示搜索');
+    assert(html.includes("select.dispatchEvent(new Event('input'"),'选择后必须派发 input');
+    assert(html.includes("select.dispatchEvent(new Event('change'"),'选择后必须派发 change');
+    assert(html.includes('new MutationObserver(function(){syncSelect(select)})'),'动态 options 必须同步自绘控件');
+    assert(html.includes('.cs-sheet-search input{width:100%;min-height:43px;border:0!important'),'搜索框不能被全局 input 边框撑成双层');
+    assert(html.includes('document.addEventListener(\'reset\''),'表单 reset 后要恢复自绘控件显示');
+  });
   const declared=(fs.readFileSync(__filename,'utf8').match(/^\s*await test\(/gm)||[]).length;
   if(failures.length)throw new Error('前端回归失败 '+failures.length+' 项：'+failures.map(([n])=>n).join('；'));
   if(count!==declared)throw new Error('前端回归只执行了 '+count+' 项，文件里共 '+declared+' 项，有用例被静默跳过');
