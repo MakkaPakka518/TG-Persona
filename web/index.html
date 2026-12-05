@@ -11324,7 +11324,7 @@ function cancelPoemEdit(){
   syncEditTaskIconButtons();
 }
 function openPoemForm(){
-  cancelPoemEdit();renderPoemGroupOptions();showPoemForm();$('#pName').value='群诗词签到';$('#pTarget').focus();
+  cancelPoemEdit();renderPoemGroupOptions();showPoemForm();$('#pName').value='群诗词签到';
   guardReminder('稳健群会随机发 @luckyhammer_bot 验证，不点会永久禁言。建议保存后到下方「防群验证」再建一个任务持续监听。');
 }
 function editPoemItem(id){
@@ -11383,7 +11383,7 @@ function cancelGuardEdit(){
   syncEditTaskIconButtons();
 }
 async function openGuardForm(){
-  cancelGuardEdit();await loadGuardGroups();showGuardForm();$('#gdName').value='防群验证';$('#gdGroup').focus();
+  cancelGuardEdit();await loadGuardGroups();showGuardForm();$('#gdName').value='防群验证';
   guardReminder('稳健群的验证由发言触发，诗词签到也可能触发；这个任务会持续监听所选群，只点回复你的验证。');
 }
 function editGuardItem(id){
@@ -17950,7 +17950,7 @@ function kaHudSync(live){
 .cs-sheet-layer[hidden]{display:none}
 .cs-sheet-layer.is-open{visibility:visible;opacity:1;pointer-events:auto}
 .cs-sheet-backdrop{position:absolute;inset:0;background:rgba(0,0,0,.62);backdrop-filter:blur(10px) saturate(.8);-webkit-backdrop-filter:blur(10px) saturate(.8)}
-.cs-sheet{position:relative;z-index:1;display:flex;flex-direction:column;width:100%;max-width:520px;max-height:min(82dvh,720px);border:1px solid var(--hair2);border-bottom:0;border-radius:24px 24px 0 0;background:var(--panel);box-shadow:0 -26px 80px -28px rgba(0,0,0,.86);transform:translateY(26px);opacity:.96;transition:transform .24s cubic-bezier(.2,.9,.25,1),opacity .18s ease}
+.cs-sheet{position:relative;z-index:1;display:flex;flex-direction:column;width:100%;max-width:520px;max-height:min(82dvh,720px);border:1px solid var(--hair2);border-bottom:0;border-radius:24px 24px 0 0;background:var(--panel);box-shadow:0 -26px 80px -28px rgba(0,0,0,.86);overflow:hidden;transform:translateY(26px);opacity:.96;transition:transform .24s cubic-bezier(.2,.9,.25,1),opacity .18s ease}
 .cs-sheet-layer.is-open .cs-sheet{transform:translateY(0);opacity:1}
 .cs-sheet-grip{flex:none;width:38px;height:4px;margin:9px auto 0;border-radius:99px;background:var(--hair2)}
 .cs-sheet-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex:none;padding:11px 17px 9px}
@@ -18003,12 +18003,57 @@ body.cs-sheet-open{overflow:hidden}
 @media(prefers-reduced-motion:reduce){
   .cs-sheet-layer,.cs-sheet,.cs-trigger,.cs-chev svg{transition:none!important}
 }
+
+/* 顶栏账号选择：自绘触发器必须跟随像素 / 专注 / 手绘组件皮肤 */
+#accountTop+.cs-control.cs-header{max-width:160px;vertical-align:middle}
+#accountTop+.cs-control.cs-header .cs-trigger{
+  height:34px;min-height:34px;padding:0 8px 0 13px;gap:5px;border-radius:999px;
+  border:1px solid var(--hair2);background-color:var(--tg-track);
+  background-image:linear-gradient(180deg,rgba(255,255,255,.12),rgba(0,0,0,.05));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.18),inset 0 -1px 0 rgba(0,0,0,.16);
+  color:var(--txt);font-size:12px;font-weight:600;line-height:1
+}
+#accountTop+.cs-control.cs-header .cs-value{font-size:12px;font-weight:600;line-height:1.2}
+#accountTop+.cs-control.cs-header .cs-chev{width:16px;height:16px;background:transparent;color:var(--sub);opacity:.8}
+#accountTop+.cs-control.cs-header .cs-chev svg{width:11px;height:11px;stroke-width:2.2}
+html[data-component="focus"] #accountTop+.cs-control.cs-header .cs-trigger{
+  height:var(--focus-cap);min-height:var(--focus-cap);padding:0 9px 0 14px;border:0;border-radius:999px;
+  background-color:var(--panel);background-image:none;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.10),0 0 0 1.5px rgba(12,15,20,.62),inset 0 0 0 1px rgba(255,255,255,.45);
+  color:var(--txt);font-size:12px
+}
+html[data-component="focus"] #accountTop+.cs-control.cs-header .cs-chev{background:transparent;color:var(--txt);opacity:.55}
+html[data-component="sketch"] #accountTop+.cs-control.cs-header .cs-trigger{
+  --sk-ink:#221d16;height:var(--sk-chip);min-height:var(--sk-chip);padding:0 5px 0 10px;gap:4px;
+  border:2px solid var(--sk-ink);border-radius:9px 7px 11px 6px;
+  background-color:transparent;
+  background-image:repeating-linear-gradient(103deg,rgba(34,29,22,.05) 0 1px,transparent 1px 4px),radial-gradient(130% 130% at 28% 8%,#fdf8ea 0%,#f1e7d0 100%);
+  color:var(--sk-ink);font-weight:650;font-size:12px;
+  box-shadow:3px 4px 0 1px rgba(26,26,26,.22);transform:rotate(-.7deg);filter:url(#sketchy-sm)
+}
+html[data-component="sketch"] #accountTop+.cs-control.cs-header .cs-trigger:active{transform:rotate(-.7deg) scale(.99)}
+html[data-component="sketch"] #accountTop+.cs-control.cs-header .cs-chev{width:14px;height:14px;background:transparent;color:inherit;opacity:.7}
+html[data-component="sketch"] #accountTop+.cs-control.cs-header .cs-chev svg{width:10px;height:10px}
+html[data-theme="dark"][data-component="sketch"] #accountTop+.cs-control.cs-header .cs-trigger{
+  --sk-ink:#e9dfc7;background-image:repeating-linear-gradient(103deg,rgba(255,255,255,.05) 0 1px,transparent 1px 4px),radial-gradient(130% 130% at 28% 8%,#333842 0%,#21252d 100%);
+  color:#f2ead8;box-shadow:3px 4px 0 1px rgba(0,0,0,.5)
+}
+@media(max-width:560px){
+  #accountTop+.cs-control.cs-header{max-width:112px!important}
+  #accountTop+.cs-control.cs-header .cs-trigger{padding:0 5px 0 9px;font-size:11px}
+  #accountTop+.cs-control.cs-header .cs-value{font-size:11px}
+}
+@media(max-width:390px){
+  #accountTop+.cs-control.cs-header{max-width:78px!important}
+  #accountTop+.cs-control.cs-header .cs-trigger{padding:0 3px 0 7px;gap:2px}
+  #accountTop+.cs-control.cs-header .cs-chev{width:13px;height:13px}
+}
 </style>
 <div class="cs-sheet-layer" id="csSheetLayer" hidden>
   <div class="cs-sheet-backdrop" data-cs-close></div>
   <section class="cs-sheet" role="dialog" aria-modal="true" aria-labelledby="csSheetTitle">
     <div class="cs-sheet-grip" aria-hidden="true"></div>
-    <header class="cs-sheet-head">
+    <div class="cs-sheet-head">
       <div>
         <div class="cs-sheet-kicker" id="csSheetKicker">选择一项</div>
         <h2 id="csSheetTitle">选项</h2>
@@ -18016,7 +18061,7 @@ body.cs-sheet-open{overflow:hidden}
       <button class="cs-sheet-close" type="button" data-cs-close aria-label="关闭">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
       </button>
-    </header>
+    </div>
     <div class="cs-sheet-search" id="csSheetSearchWrap" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>
       <input id="csSheetSearch" type="search" placeholder="搜索选项" autocomplete="off" spellcheck="false">

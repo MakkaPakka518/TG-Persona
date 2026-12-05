@@ -3716,6 +3716,16 @@ async function test(name,fn){
     assert(html.includes('.cs-sheet-search input{width:100%;min-height:43px;border:0!important'),'搜索框不能被全局 input 边框撑成双层');
     assert(html.includes('document.addEventListener(\'reset\''),'表单 reset 后要恢复自绘控件显示');
   });
+  await test('自绘选择器修复顶栏皮肤、面板方角与自动弹原生菜单',async()=>{
+    assert(!html.includes('<header class="cs-sheet-head">'),'面板头不能使用 header 标签，否则会继承全局深色矩形底');
+    assert(html.includes('<div class="cs-sheet-head">'),'面板头应改为普通 div');
+    assert(/\.cs-sheet\{[^}]*overflow:hidden/.test(html),'底部面板必须裁切圆角内的背景');
+    assert(html.includes('#accountTop+.cs-control.cs-header .cs-trigger{'),'顶栏自绘触发器必须单独定义基础皮肤');
+    assert(html.includes('html[data-component="focus"] #accountTop+.cs-control.cs-header .cs-trigger'),'专注组件皮肤必须覆盖顶栏自绘触发器');
+    assert(html.includes('html[data-component="sketch"] #accountTop+.cs-control.cs-header .cs-trigger'),'手绘组件皮肤必须覆盖顶栏自绘触发器');
+    assert(!html.includes("$('#pTarget').focus()"),'打开诗词签到时不能聚焦原生 select，iOS 会自动弹系统菜单');
+    assert(!html.includes("$('#gdGroup').focus()"),'打开防群验证时不能聚焦原生 select，iOS 会自动弹系统菜单');
+  });
   const declared=(fs.readFileSync(__filename,'utf8').match(/^\s*await test\(/gm)||[]).length;
   if(failures.length)throw new Error('前端回归失败 '+failures.length+' 项：'+failures.map(([n])=>n).join('；'));
   if(count!==declared)throw new Error('前端回归只执行了 '+count+' 项，文件里共 '+declared+' 项，有用例被静默跳过');
