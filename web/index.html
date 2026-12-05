@@ -2181,6 +2181,12 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 /* 保活中心 · 自动任务控制台 */
 .ka-head{border-bottom:0;background:var(--panel);padding-bottom:4px;margin-bottom:0}
 .ka-head b{font-size:18px;letter-spacing:-.02em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ka-tabs{margin:0 0 4px;padding-bottom:0;flex-wrap:nowrap;overflow:visible}
+.ka-tabs .cnt{margin-left:2px;color:var(--dim);font-size:10.5px;font-variant-numeric:tabular-nums}
+.ka-tabs button.on .cnt{color:inherit;opacity:.82}
+.ka-page[hidden]{display:none}
+#kaCenter[data-ka-tab="settings"] #kaLive,#kaCenter[data-ka-tab="history"] #kaLive,
+#kaCenter[data-ka-tab="settings"] #kaSearchWrap,#kaCenter[data-ka-tab="history"] #kaSearchWrap{display:none}
 .ka-close{width:34px;height:34px;flex:none;padding:0;border-radius:10px;border:1px solid var(--hair2);background:var(--panel2);color:var(--dim);font:400 22px/1 ui-monospace,SFMono-Regular,Menlo,monospace;display:grid;place-items:center;cursor:pointer;transition:.18s ease}
 .ka-close:hover{color:var(--txt);border-color:var(--acc-border);background:var(--acc-soft)}
 .ka-console{position:relative;overflow:hidden;margin:10px 0 14px;padding:18px;border-radius:22px;color:var(--txt);
@@ -4008,53 +4014,65 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
     </div></div>
 
     <div class="autof" id="kaCenter"><div class="autof-card" style="max-width:760px"><div class="autof-head ka-head"><b id="kaModalTitle">保活中心</b><button class="ka-close" type="button" onclick="closeKaCenter()" aria-label="关闭">×</button></div>
-      <div class="ka-console" id="kaPlay">
-        <div class="ka-console-top">
-          <span class="ka-beacon" id="kaBeacon" aria-hidden="true"></span>
-          <span class="ka-chip" id="kaMode">自动任务</span>
-          <span class="ka-state" id="kaState">空闲</span>
-          <span class="ka-pct" id="kaPct">0<i>%</i></span>
-        </div>
-        <div class="ka-meta" id="kaMeta">已观看 00:00 / 本次任务计算中</div>
-        <div class="ka-progress" aria-hidden="true"><i id="kaBar"></i></div>
-        <div class="ka-now" id="kaNow">暂无运行中的观看任务</div>
-        <div class="ka-flow" id="kaFlow"></div>
+      <div class="seg auto-cats ka-tabs" id="kaTabs" role="tablist" aria-label="保活中心页面">
+        <button type="button" class="on" data-ka-tab="schedule" role="tab" aria-selected="true" onclick="setKaTab('schedule')">排期 <span class="cnt" id="kaScheduleCount">0</span></button>
+        <button type="button" data-ka-tab="queue" role="tab" aria-selected="false" onclick="setKaTab('queue')">队列 <span class="cnt" id="kaQueueCount">0</span></button>
+        <button type="button" data-ka-tab="history" role="tab" aria-selected="false" onclick="setKaTab('history')">历史</button>
+        <button type="button" data-ka-tab="settings" role="tab" aria-selected="false" onclick="setKaTab('settings')">设置</button>
       </div>
-      <div class="hud hidden" id="kaHud" role="status" aria-live="polite">
-        <span class="hud-corner tl"></span><span class="hud-corner tr"></span><span class="hud-corner bl"></span><span class="hud-corner br"></span>
-        <div class="hud-top">
-          <div><div class="hud-name">账号检测</div><div class="hud-sub" id="kaHudSub">正在检测账号连通与授权状态</div></div>
-          <div class="hud-pct" id="kaHudPct">0<i>%</i></div>
+      <div class="ka-live" id="kaLive">
+        <div class="ka-console" id="kaPlay">
+          <div class="ka-console-top">
+            <span class="ka-beacon" id="kaBeacon" aria-hidden="true"></span>
+            <span class="ka-chip" id="kaMode">自动任务</span>
+            <span class="ka-state" id="kaState">空闲</span>
+            <span class="ka-pct" id="kaPct">0<i>%</i></span>
+          </div>
+          <div class="ka-meta" id="kaMeta">已观看 00:00 / 本次任务计算中</div>
+          <div class="ka-progress" aria-hidden="true"><i id="kaBar"></i></div>
+          <div class="ka-now" id="kaNow">暂无运行中的观看任务</div>
+          <div class="ka-flow" id="kaFlow"></div>
         </div>
-        <div class="hud-bars" id="kaHudBars" aria-hidden="true"></div>
-        <div class="hud-foot"><span class="hud-dot"></span><span id="kaHudFoot">ESTABLISHING SECURE UPLINK</span></div>
+        <div class="hud hidden" id="kaHud" role="status" aria-live="polite">
+          <span class="hud-corner tl"></span><span class="hud-corner tr"></span><span class="hud-corner bl"></span><span class="hud-corner br"></span>
+          <div class="hud-top">
+            <div><div class="hud-name">账号检测</div><div class="hud-sub" id="kaHudSub">正在检测账号连通与授权状态</div></div>
+            <div class="hud-pct" id="kaHudPct">0<i>%</i></div>
+          </div>
+          <div class="hud-bars" id="kaHudBars" aria-hidden="true"></div>
+          <div class="hud-foot"><span class="hud-dot"></span><span id="kaHudFoot">ESTABLISHING SECURE UPLINK</span></div>
+        </div>
       </div>
-      <div class="search" style="margin:8px 0 2px">
+      <div class="search" id="kaSearchWrap" style="margin:8px 0 10px">
         <input type="search" id="kaSearch" placeholder="搜索账号 / 影片 / 状态" autocomplete="off" enterkeyhint="search" oninput="onKaSearch(this.value)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
       </div>
-      <h3 class="fold-h" style="margin-top:14px"><span class="lbl">队列</span><span class="cnt" id="kaQueueCount">0</span></h3>
-      <div id="kaQueue"></div>
-      <h3 class="fold-h" style="margin-top:14px"><span class="lbl">排期</span><span class="cnt" id="kaScheduleCount">0</span></h3>
-      <div id="kaSchedule"></div>
-      <h3 class="fold-h" style="margin-top:14px"><span class="lbl">设置</span></h3>
-      <div class="flex">
-        <div style="flex:1"><label for="kaConc">并发</label><input type="number" id="kaConc" min="1" max="3" value="1"></div>
-        <div style="flex:1"><label for="kaRetry">失败重试（小时）</label><input type="number" id="kaRetry" min="0.5" max="48" step="0.5" value="4"></div>
+      <div class="ka-page" data-ka-pane="schedule">
+        <div id="kaSchedule"></div>
       </div>
-      <div class="ka-window-row" style="margin-top:8px">
-        <div><label for="kaWindowOn">总时间范围</label><select id="kaWindowOn"><option value="0">不限时间</option><option value="1">只在时间段内</option></select></div>
-        <div><label for="kaWindowStart">开始</label><input type="text" id="kaWindowStart" value="01:00" readonly onclick="openTimePicker('kaWindowStart')"></div>
-        <div><label for="kaWindowEnd">结束</label><input type="text" id="kaWindowEnd" value="06:00" readonly onclick="openTimePicker('kaWindowEnd')"></div>
+      <div class="ka-page" data-ka-pane="queue" hidden>
+        <div id="kaQueue"></div>
       </div>
-      <div class="hint">开启后只在这个时间段内自动保号，适合和人工观看错开，避免同一账号同时播放被服务端判定多端。支持跨午夜，例如 01:00–06:00；手动「立即观看 / 只测连通」不受限制。</div>
-      <div class="hint">拉流上限和观看时长都在每个任务自己身上设置，这里只管同时跑几个、失败多久重试。</div>
-      <div class="flex" style="gap:8px;margin-top:10px;flex-wrap:wrap">
-        <button class="btn" type="button" onclick="saveKaSettings()">保存设置</button>
-        <button class="ghost" type="button" onclick="loadKaHistory()">刷新历史</button>
+      <div class="ka-page" data-ka-pane="settings" hidden>
+        <div class="flex">
+          <div style="flex:1"><label for="kaConc">并发</label><input type="number" id="kaConc" min="1" max="3" value="1"></div>
+          <div style="flex:1"><label for="kaRetry">失败重试（小时）</label><input type="number" id="kaRetry" min="0.5" max="48" step="0.5" value="4"></div>
+        </div>
+        <div class="ka-window-row" style="margin-top:8px">
+          <div><label for="kaWindowOn">总时间范围</label><select id="kaWindowOn"><option value="0">不限时间</option><option value="1">只在时间段内</option></select></div>
+          <div><label for="kaWindowStart">开始</label><input type="text" id="kaWindowStart" value="01:00" readonly onclick="openTimePicker('kaWindowStart')"></div>
+          <div><label for="kaWindowEnd">结束</label><input type="text" id="kaWindowEnd" value="06:00" readonly onclick="openTimePicker('kaWindowEnd')"></div>
+        </div>
+        <div class="hint">开启后只在这个时间段内自动保号，适合和人工观看错开，避免同一账号同时播放被服务端判定多端。支持跨午夜，例如 01:00–06:00；手动「立即观看 / 只测连通」不受限制。</div>
+        <div class="hint">拉流上限和观看时长都在每个任务自己身上设置，这里只管同时跑几个、失败多久重试。</div>
+        <div class="flex" style="gap:8px;margin-top:10px;flex-wrap:wrap">
+          <button class="btn" type="button" onclick="saveKaSettings()">保存设置</button>
+        </div>
       </div>
-      <h3 class="fold-h" style="margin-top:14px"><span class="lbl">最近记录</span></h3>
-      <div id="kaHistory"></div>
+      <div class="ka-page" data-ka-pane="history" hidden>
+        <div class="flex" style="justify-content:flex-end;margin-bottom:8px"><button class="ghost" type="button" onclick="loadKaHistory()">刷新历史</button></div>
+        <div id="kaHistory"></div>
+      </div>
     </div></div>
 
 
@@ -9997,12 +10015,27 @@ async function kaLastItem(accountId){
     return row?String(row.item):'';
   }catch(e){return ''}
 }
+function setKaTab(tab){
+  const allowed={schedule:1,queue:1,settings:1,history:1};
+  if(!allowed[tab])tab='schedule';
+  const center=$('#kaCenter');if(!center)return;
+  center.dataset.kaTab=tab;
+  center.querySelectorAll('#kaTabs [data-ka-tab]').forEach(btn=>{
+    const on=btn.dataset.kaTab===tab;
+    btn.classList.toggle('on',on);
+    btn.setAttribute('aria-selected',on?'true':'false');
+  });
+  center.querySelectorAll('[data-ka-pane]').forEach(pane=>{pane.hidden=pane.dataset.kaPane!==tab});
+  if(tab==='history')loadKaHistory();
+  center.scrollTop=0;
+}
 function openKaCenter(){
   if(kaOutro)kaCancelOutro();
   kaSeenRun=null;
   kaQuery='';kaSchedExpanded.clear();kaQueueExpanded.clear();
   const search=$('#kaSearch');if(search)search.value='';
   $('#kaCenter').classList.add('show');
+  setKaTab('schedule');
   loadEmbyAccounts();
   refreshKaCenter();loadKaHistory();
   if(!kaCenterTimer)kaCenterTimer=setInterval(refreshKaCenter,2000);

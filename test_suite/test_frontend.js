@@ -2225,6 +2225,10 @@ async function test(name,fn){
     assert(js.includes("a.enabled&&a.next_run_at?'下次观看 "),'账号卡折叠头要保留状态与下次观看');
     assert(html.includes('id="kaSearch"')&&js.includes('function renderKaLists()'),'保活中心要有搜索并复用本地数据过滤');
     assert(js.includes('data-ka-sched-toggle')&&js.includes('data-ka-queue-toggle'),'保活中心排期和队列都要可折叠');
+    assert(html.includes('id="kaTabs"')&&html.includes('data-ka-tab="history"')&&html.includes('data-ka-tab="settings"'),'保活中心要用胶囊分页切换排期/队列/历史/设置');
+    assert(html.includes('>历史</button>')&&!html.includes('>最近记录</button>'),'分页文案统一为二字');
+    assert(html.includes('data-ka-pane="schedule"')&&html.includes('data-ka-pane="settings" hidden')&&html.includes('data-ka-pane="history" hidden'),'非当前分页要默认隐藏');
+    assert(js.includes('function setKaTab(')&&js.includes("pane.hidden=pane.dataset.kaPane!==tab"),'分页按钮要切换内容页');
     assert(html.includes('.logo-copy small{display:block!important;margin-top:4px;color:var(--dim);font-size:9px;font-weight:550;letter-spacing:.055em;white-space:nowrap;padding-left:5px}'),'副标题要和 wordmark 的 T 左缘对齐');
     assert(html.includes('@media(max-width:340px){.logo-copy small{font-size:8px;letter-spacing:0;padding-left:3.6px}'),'窄屏按缩放后的字标调整副标题缩进');
   });
