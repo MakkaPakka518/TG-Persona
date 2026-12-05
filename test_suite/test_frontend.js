@@ -6,7 +6,9 @@ const html=fs.readFileSync(path.join(__dirname,'../web/index.html'),'utf8');
 function cardOf(id){
   const start=html.indexOf('id="'+id+'"');
   if(start<0)return '';
-  const next=html.indexOf('<div class="fold sub-fold" id="',start+10);
+  const rest=html.slice(start+10);
+  const match=rest.search(/<div class="fold sub-fold[^"]*" id="/);
+  const next=match<0?-1:start+10+match;
   return html.slice(start,next<0?html.length:next);
 }
 function formOf(id){
@@ -2232,6 +2234,22 @@ async function test(name,fn){
     assert(html.includes('.logo-copy small{display:block!important;margin-top:4px;color:var(--dim);font-size:9px;font-weight:550;letter-spacing:.055em;white-space:nowrap;padding-left:5px}'),'副标题要和 wordmark 的 T 左缘对齐');
     assert(html.includes('@media(max-width:340px){.logo-copy small{font-size:8px;letter-spacing:0;padding-left:3.6px}'),'窄屏按缩放后的字标调整副标题缩进');
   });
+  await test('长页面分页与签到批量操作位置',async()=>{
+    const globalPos=html.indexOf('id="signinGlobalCard"'),batchPos=html.indexOf('id="batchOpsCard"'),listPos=html.indexOf('id="aListSign"');
+    assert(globalPos>0&&batchPos>globalPos&&listPos>batchPos,'批量操作要放在统一时间卡下方、任务列表上方');
+    assert((html.match(/id="signinGlobalSave"/g)||[]).length===1,'统一时间保存按钮只能有一个');
+    const globalLine=html.slice(html.indexOf('class="signin-global-line"'),html.indexOf('id="signinGlobalFields"'));
+    assert(globalLine.includes('id="signinGlobalSummary"')&&globalLine.includes('id="signinGlobalSave"'),'保存按钮要和摘要同一行');
+    assert(html.includes('#batchOpsCard{margin:10px 0 0}'),'批量操作卡要有独立上间距');
+    assert(html.includes('id="aiLearnTabs"')&&['learn','memory','people','knowledge','owner'].every(k=>html.includes('data-ai-pane="'+k+'"')),'AI学习拓展要拆成五个分页');
+    assert((html.match(/class="fold sub-fold ai-tab-pane/g)||[]).length===5,'五个学习子卡都要带分页面板类');
+    assert(js.includes('function setLearnPane(')&&js.includes("el.classList.toggle('ai-on',on)"),'学习分页要切换面板和按钮选中态');
+    assert(html.includes('id="dashNextMore"')&&js.includes('dashNextExpanded?upcoming:upcoming.slice(0,5)'),'总览接下来默认只显示五条');
+    assert(html.includes("'/api/logs?n=30")&&html.includes('n=30&kind='),'日志首屏改为三十条');
+    assert(html.includes('id="kaSchedMore"')&&js.includes('kaSchedLimit=20')&&js.includes('function loadMoreKaSchedule()'),'保活排期首屏二十条并可加载更多');
+    ex('kaSchedLimit=20;loadMoreKaSchedule()');assert.strictEqual(ex('kaSchedLimit'),40);
+    assert(html.includes('#tab-autos.m-auto-sub #mAutoSub .mauto-detail-head{margin-top:18px}'),'自动化分类返回行要增加上留白');
+  });
   await test('任务表单两列字段用栅格等宽且 URL 输入框走统一控件样式',async()=>{
     const html=fs.readFileSync('web/index.html','utf8');
     assert(html.includes('.autof-card form>.flex:has(>div>label){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))'));
@@ -2703,7 +2721,7 @@ async function test(name,fn){
     assert(js.includes("'/api/logs/export?kind='+encodeURIComponent(logKind)"));assert(js.includes("logQ?('&q='+encodeURIComponent(logQ))"));assert(js.includes("link.download='tg-persona-logs.csv'"));
     const req=[];app.api=async(p,o)=>{req.push([p,o]);return {hits:[{id:42,ts:1,action:'signin',ok:1,detail:{}}],has_more:true}};
     ex("logOpenIds.clear();document.querySelector('#logList').innerHTML='';logBefore=99;logHasMore=true");
-    await ex('loadMoreLogs()');assert(req[0][0].includes('before=99')&&req[0][0].includes('n=80'));assert.strictEqual(ex('logBefore'),42);assert(ex('logHasMore'));
+    await ex('loadMoreLogs()');assert(req[0][0].includes('before=99')&&req[0][0].includes('n=30'));assert.strictEqual(ex('logBefore'),42);assert(ex('logHasMore'));
     ex('logBefore=0;logHasMore=false;loadMoreLogs()');assert.strictEqual(req.length,1);
   });
   await test('AI用量按日功能线路展示且失败不破坏页面',async()=>{
