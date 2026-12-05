@@ -3613,7 +3613,7 @@ async function test(name,fn){
     assert(!html.includes('id="cTriggerDate"')&&!html.includes('id="cTriggerTime"')&&!html.includes('id="cTriggerSecond"'),'自定义任务旧的三段触发控件要全部移除');
     assert(html.includes("$('#date').value")&&html.includes("$('#time').value"),'自定义任务保存要直接读 date 和 time');
     for(const id of ['kWinStart','kWinEnd','kaWindowStart','kaWindowEnd','unifiedBackupTime','autoBackupTime','sDigestTime','sQuietStart','sQuietEnd','waterAiSkillUploadTime','waterAiSkillDistillTime','knowledgeUploadTime','friendsUploadTime'])assert(html.includes(`id="${id}"`)&&html.includes(`openTimePicker('${id}')`),'纯时间字段要复用时间滚轮：'+id);
-    assert(html.includes('class="time-triple"')&&html.includes('class="ka-window-row"'),'推送和保活中心的时间行要使用窄屏三列布局');
+    assert(html.includes('class="time-triple notify-times"')&&html.includes('class="ka-window-row"')&&html.includes('.notify-times>div:first-child{grid-column:1/-1}')&&html.includes('.ka-window-row>div:first-child{grid-column:1/-1}'),'推送汇总和保活范围要先整行，其余两个时间再并排');
     assert(html.includes('id="waterAiSkillUploadEnabled"')&&html.includes('id="waterAiSkillDistillEnabled"')&&html.indexOf('id="waterAiSkillUploadTime"')>html.indexOf('id="waterAiSkillDistillEnabled"'),'上传和提炼要先排两个开关，再排两个时间');
     assert(!html.includes('type="datetime-local"'),'目标日期时间字段不能再保留原生 datetime-local');
   });

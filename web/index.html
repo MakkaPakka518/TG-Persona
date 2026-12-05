@@ -2628,6 +2628,97 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
   .upd-hist-v{min-width:56px}
 }
 </style>
+<style id="layout-audit-24">
+/* 2026-12-05 手机端 24 组排版统一：动作区两列网格，设置项单列行，长标签不硬塞两列 */
+.layout-actions{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px!important;align-items:stretch!important}
+.layout-actions>#cfEnvInstallAll{grid-column:1/-1}
+.layout-actions>.btn,.layout-actions>.ghost{width:100%;min-height:46px!important;height:46px;justify-content:center;padding-inline:6px}
+.layout-split{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,.86fr);gap:10px!important;align-items:stretch!important}
+.layout-stepper{display:grid;grid-template-columns:36px minmax(0,1fr) 36px;align-items:center;height:46px;border:1px solid var(--hair2);border-radius:10px;background:var(--input-bg);padding:3px;min-width:0;overflow:hidden}
+.layout-stepper>button{width:36px;height:100%;border:0;border-radius:7px;background:transparent;color:var(--sub);font-size:18px;line-height:1;padding:0}
+.layout-stepper>button:hover{color:var(--txt);background:var(--hair)}
+.layout-stepper>label{display:flex;align-items:center;justify-content:center;gap:3px;min-width:0;height:100%}
+.layout-stepper input{flex:1 1 0;width:0!important;min-width:0!important;height:100%!important;min-height:0!important;border:0!important;background:transparent!important;box-shadow:none!important;text-align:right;font-size:15px;padding:0!important;color:var(--txt)}
+.layout-stepper .unit{font-size:10.5px;color:var(--dim);flex:none}
+.layout-time-stack{display:flex!important;flex-direction:column;gap:10px!important;align-items:stretch!important}
+.layout-time-stack>div{width:100%!important;min-width:0!important}
+.layout-time-stack>div>label{margin-top:0}
+.layout-time-stack input,.layout-time-stack select{width:100%!important;min-height:44px}
+.field-stack{display:flex!important;flex-direction:column;gap:10px!important;align-items:stretch!important}
+.field-stack>div{width:100%!important;flex:none!important;min-width:0!important}
+.field-stack label{margin-top:0}
+.field-stack input,.field-stack select{min-height:44px}
+.keyword-row{display:flex!important;flex-direction:column;gap:8px!important;align-items:stretch!important}
+.keyword-row>div{width:100%!important;flex:none!important;min-width:0!important}
+.keyword-row label{min-height:44px;margin:0!important}
+.keyword-row input{min-height:44px}
+.water-ai-limits{display:flex!important;flex-direction:column!important;gap:0!important}
+.water-ai-limits>div{display:grid!important;grid-template-columns:minmax(0,1fr) 96px;gap:10px!important;align-items:center;min-height:56px;padding:10px 0!important;border-top:1px solid var(--hair);justify-content:stretch!important}
+.water-ai-limits>div:first-child{border-top:0}
+.water-ai-limits>div>label:first-child{grid-column:1;margin:0!important;line-height:1.45;font-weight:500;color:var(--sub);min-width:0}
+.water-ai-limits>div>label:first-child:only-child{grid-column:1/-1}
+.water-ai-limits>div>input:not([type=checkbox]){grid-column:2;width:100%!important;min-height:44px!important;text-align:center;font-variant-numeric:tabular-nums}
+.water-ai-limits>div>label:not(:first-child),.water-ai-limits>div>.hint{grid-column:1/-1;margin-top:2px!important}
+.layout-group-title{margin:17px 0 2px;font-size:11px;font-weight:700;letter-spacing:.07em;color:var(--dim)}
+.ka-window-row{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+.ka-window-row>div:first-child{grid-column:1/-1}
+.ka-window-row select{width:100%;min-height:44px}
+.ka-page[data-ka-pane="settings"]>.flex{flex-direction:column;gap:10px!important}
+.ka-page[data-ka-pane="settings"]>.flex>div{width:100%}
+.ka-page[data-ka-pane="settings"]>.flex:last-of-type>button{width:100%;min-height:44px}
+.signin-global-panel>.flex{display:flex!important;flex-wrap:wrap;align-items:center!important;gap:8px!important}
+.signin-global-panel>.flex>label{flex:1 1 auto;min-width:0}
+.signin-global-panel>.flex>button{flex:0 0 auto;width:auto;min-height:44px}
+.signin-global-panel .signin-global-line{display:flex!important;flex-direction:column;align-items:stretch!important;gap:8px!important}
+.signin-global-panel .signin-global-save{width:100%;min-height:44px}
+.keepalive-interval{align-items:flex-end}
+.keepalive-interval>div:first-child{flex:1 1 auto!important;min-width:0!important}
+.keepalive-interval>div:last-child{flex:0 0 104px!important;min-width:0!important}
+.keepalive-interval select,.keepalive-interval input{min-height:44px}
+.friends-upload{display:flex!important;flex-direction:column;align-items:stretch!important;gap:10px!important}
+.friends-upload>*{width:100%!important;max-width:100%!important;flex:none!important}
+.friends-upload input,.friends-upload button{min-height:44px}
+.proxy-add-form>.flex{display:flex!important;flex-direction:column;gap:10px!important;align-items:stretch!important}
+.proxy-add-form>.flex>div{width:100%!important;min-width:0!important}
+.proxy-add-form input,.proxy-add-form select{min-height:44px}
+.notify-tg-fields{display:flex!important;flex-direction:column;gap:10px!important;align-items:stretch!important}
+.notify-tg-fields>div{width:100%!important}
+.notify-test-row{display:flex!important;flex-direction:column;align-items:stretch!important;gap:6px!important}
+.notify-test-row .ghost{width:100%;min-height:44px!important}
+.notify-times{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+.notify-times>div:first-child{grid-column:1/-1}
+.notify-times input{width:100%;min-height:44px}
+.field-grid{grid-template-columns:1fr!important;gap:0!important;margin-top:10px!important}
+.field-grid>.field{display:grid!important;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--hair)}
+.field-grid>.field:first-child{border-top:0}
+.field-grid>.field>label{margin:0!important}
+.field-grid .field-ctl{justify-self:end}
+.ai-skill-actions,.layout-tool-grid{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px!important}
+.ai-skill-actions>button,.layout-tool-grid>button{width:100%!important;min-height:46px!important;padding-inline:8px;white-space:normal;line-height:1.3}
+.upload-inline-settings{display:flex!important;flex-direction:column;align-items:stretch!important;gap:10px!important}
+.upload-inline-settings>*{width:100%!important;max-width:100%!important;flex:none!important}
+.upload-inline-settings input,.upload-inline-settings select,.upload-inline-settings button{min-height:44px}
+.batch-interval{display:flex!important;flex-direction:column;gap:8px!important;align-items:stretch!important}
+.batch-interval>div{width:100%!important}
+.batch-actions{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px!important}
+.batch-actions>button{width:100%;min-height:44px}
+.batch-actions>button:first-child{grid-column:1/-1}
+.account-actions{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px!important}
+.account-actions>button{width:100%;min-height:44px}
+.backup-actions{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px!important}
+.backup-actions>button{width:100%;min-height:44px;padding-inline:8px;white-space:normal;line-height:1.35}
+.backup-actions>#backupsLoadBtn{grid-column:1/-1}
+.cf-form-actions{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px!important}
+.cf-form-actions>button{width:100%;min-height:44px;padding-inline:6px}
+.cf-form-actions>button:first-child{grid-column:1/-1}
+@media(max-width:380px){
+  .water-ai-limits>div{grid-template-columns:minmax(0,1fr)}
+  .water-ai-limits>div>label:first-child,.water-ai-limits>div>input:not([type=checkbox]){grid-column:1}
+  .layout-split{grid-template-columns:1fr}
+  .field-grid>.field{grid-template-columns:1fr;gap:6px}
+  .field-grid .field-ctl{justify-self:stretch}
+}
+</style>
 <link rel="stylesheet" href="/static/vendor/xterm.css">
 <link rel="stylesheet" href="/static/server.css?v=2.8.19-icons1">
 <script defer src="/static/vendor/xterm.js"></script>
@@ -3431,6 +3522,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <label class="check"><input type="checkbox" id="waterAiJobEnabled"> 启用任务</label>
           <label>生效群</label><input class="grp-search" type="search" placeholder="搜索群名或 ID" data-group-filter="waterAiJobGroups" oninput="setGroupFilter(this)"><div id="waterAiJobGroups" class="grp-pick"></div>
           <div class="water-ai-time"><div><label for="waterAiJobStart">开始</label><input type="text" id="waterAiJobStart" value="09:00" readonly onclick="openTimePicker('waterAiJobStart')"></div><div><label for="waterAiJobEnd">结束</label><input type="text" id="waterAiJobEnd" value="22:00" readonly onclick="openTimePicker('waterAiJobEnd')"><label class="button-reply-toggle"><input type="checkbox" id="waterAiJobEndNextDay"> 次日结束</label></div></div>
+          <div class="layout-group-title">预算与引用</div>
           <div class="water-ai-limits">
             <div><label for="waterAiJobContextMessages">上下文消息数</label><input id="waterAiJobContextMessages" type="number" value="15" min="1" max="50" step="1" inputmode="numeric"></div>
             <div><label for="waterAiJobMessageChars">单条消息字数</label><input id="waterAiJobMessageChars" type="number" value="400" min="40" max="2000" step="1" inputmode="numeric"></div>
@@ -3438,6 +3530,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <div><label for="waterAiJobMaxTokens">最大输出 Token</label><input id="waterAiJobMaxTokens" type="number" value="600" min="50" max="8192" step="1" inputmode="numeric"></div>
             <div><label for="waterAiJobKnowledgeChars">study.md + knowledge.md + friends.md 引用预算（0 不引用）</label><input id="waterAiJobKnowledgeChars" type="number" value="2000" min="0" max="5242880" step="1" inputmode="numeric"><label class="button-reply-toggle"><input type="checkbox" id="waterAiJobKnowledgeUnlimited" onchange="syncKnowledgeLimit('waterAiJob')"> 三份文件引用无上限</label><label class="button-reply-toggle"><input type="checkbox" id="waterAiJobKnowledgeOnDemand"> 按需引用三份文件</label></div>
           </div>
+          <div class="layout-group-title">发言节奏与额度</div>
           <div class="water-ai-limits water-ai-frequency">
             <div><label for="waterAiJobMinMessages" id="waterAiJobMinMessagesLabel">最少间隔消息</label><input id="waterAiJobMinMessages" type="number" value="6" min="1" max="100" step="1" inputmode="numeric"></div>
             <div><label for="waterAiJobMaxMessages" id="waterAiJobMaxMessagesLabel">最多间隔消息</label><input id="waterAiJobMaxMessages" type="number" value="8" min="1" max="100" step="1" inputmode="numeric"></div>
@@ -3446,6 +3539,9 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <div><label for="waterAiJobHourlyLimit" id="waterAiJobHourlyLimitLabel">每小时最多发言</label><input id="waterAiJobHourlyLimit" type="number" value="12" min="1" max="60" step="1" inputmode="numeric"><label class="button-reply-toggle"><input type="checkbox" id="waterAiJobHourlyUnlimited" onchange="syncHourlyLimit()"> 不限制每小时发言</label></div>
             <div><label for="waterAiJobActiveMinutes">被回复后活跃分钟（0–30）</label><input id="waterAiJobActiveMinutes" type="number" value="5" min="0" max="30" step="1" inputmode="numeric"></div>
             <div><label for="waterAiJobBudgetMessages">活跃额度（条/小时，0 不启用）</label><input id="waterAiJobBudgetMessages" type="number" value="0" min="0" max="60" step="1" inputmode="numeric"><label class="hint">到额度就安静下来，不提示、不解释</label></div>
+          </div>
+          <div class="layout-group-title">行为开关</div>
+          <div class="water-ai-limits water-ai-behavior">
             <div><label class="button-reply-toggle"><input type="checkbox" id="waterAiJobInactiveMode" onchange="syncInactiveMode()"> 不干预模式（自己决定说不说）</label><label class="hint">它可以选择这轮不开口，只输出 SKIP 和下次再来的分钟</label></div>
             <div><label class="button-reply-toggle"><input type="checkbox" id="waterAiJobSkipReason"> 记录不说理由</label><label class="hint">让它每次 SKIP 附一句 12 字内的理由，日志里可展开查看</label></div>
             <div><label class="button-reply-toggle"><input type="checkbox" id="waterAiJobGroupMemory"> 群内长记忆</label><label class="hint">每 6 小时把群聊压成 300 字近况，省上下文也能接住隔天话题</label></div>
@@ -3483,7 +3579,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         <div class="fold sub-fold" id="botSigninCard">
           <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl">BOT 签到</span><span class="cnt" id="aCntSign">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
           <div class="fold-b">
-        <div class="card" id="signinGlobalCard" style="margin-bottom:12px">
+        <div class="card signin-global-panel" id="signinGlobalCard" style="margin-bottom:12px">
           <div class="flex" style="gap:10px;align-items:center">
             <label style="display:flex;align-items:center;gap:8px;margin:0"><input type="checkbox" id="signinGlobalEnabled" style="width:auto" onchange="markSigninGlobalDirty()"> 统一执行时间（所有账号）</label>
             <button class="ghost" type="button" aria-expanded="false" onclick="toggleSigninGlobalFields(this)">时间 ▸</button>
@@ -3511,12 +3607,12 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <div><label for="batchStart">开始</label><input type="text" id="batchStart" value="08:00" readonly onclick="openTimePicker('batchStart')" onchange="invalidateBatchPreview()"></div>
             <div><label for="batchEnd">结束</label><input type="text" id="batchEnd" value="12:00" readonly onclick="openTimePicker('batchEnd')" onchange="invalidateBatchPreview()"></div>
           </div>
-          <div id="batchInterval" class="flex hidden">
+          <div id="batchInterval" class="flex batch-interval hidden">
             <div><label for="batchEvery">间隔（轮询 0 = 关闭，保号最少 1 分钟）</label><input type="number" min="0" step="any" id="batchEvery" value="1" oninput="invalidateBatchPreview()"></div>
             <div><label for="batchUnit">单位</label><select id="batchUnit" onchange="invalidateBatchPreview()"><option value="60">分钟</option><option value="3600">小时</option><option value="86400">天数</option></select></div>
           </div>
           <div class="hint" id="batchTz">批量操作只作用于签到任务，抢注、水群、保号等任务不受影响。签到窗口使用当前设置的时区。</div>
-          <div class="flex" style="gap:8px;margin-top:12px;flex-wrap:wrap">
+          <div class="flex batch-actions" style="gap:8px;margin-top:12px;flex-wrap:wrap">
             <button class="ghost" id="batchPreviewBtn" onclick="previewBatch()">预览修改</button>
             <button class="btn" id="batchApplyBtn" disabled onclick="applyBatch()">确认提交</button>
             <button class="danger" id="autoStopAll" disabled onclick="stopAllAutos()">停止本账号全部签到任务</button>
@@ -3555,7 +3651,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <div><label for="sSecondEnd">第二时间段结束</label><input type="text" id="sSecondEnd" value="12:30" readonly onclick="openTimePicker('sSecondEnd')" onchange="syncSigninTaskWindows()"></div>
           </div>
           <div class="hint" id="sWindowHint">单任务窗口：在每天时间段内随机开始。</div>
-          <div class="flex">
+          <div class="flex field-stack">
             <div><label for="sCommandDelay">发送命令后延迟（秒）</label><input type="number" id="sCommandDelay" value="1.6" min="0" max="120" step="0.1" required></div>
             <div><label for="sButtonDelay">点击按钮后延迟（秒）</label><input type="number" id="sButtonDelay" value="2" min="0" max="120" step="0.1" required></div>
           </div>
@@ -3627,7 +3723,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <textarea id="sImagePrompt" maxlength="2000" rows="5">你是一个高精度的验证码与图像识别助手。请仔细观察图片中的核心事物、场景、服装或物品，并根据机器人题目说明给出最匹配的名称。必须且只能输出答案本身，严禁输出任何多余字符、标点符号、解释、理由或思考过程！</textarea>
             <div class="hint">识别结果会按上面的提交方式处理。图片识别仅调用所选 AI API，不使用本地 OCR。</div>
           </div>
-          <div class="flex">
+          <div class="flex field-stack">
             <div><label for="sResultDelay">结果判断前延迟（秒）</label><input type="number" id="sResultDelay" value="0" min="0" max="120" step="0.1" required></div>
             <div><label for="sResultTimeout">等待最终回复上限（秒）</label><input type="number" id="sResultTimeout" value="30" min="1" max="300" step="1" required></div>
           </div>
@@ -3640,11 +3736,11 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <div class="hint">有些 bot 签到成功不弹窗、也不发新消息，只把原消息的按钮改成“签到成功”。选自动模式会同时看本轮新回复，以及原消息被编辑后的正文和按钮文案；只有内容真的变化才算，未变化的旧按钮不会误判。旧任务升级后默认自动。</div>
           </div>
           <div class="hint">按钮/命令完成或验证提交后，先等待结果判断前延迟，再在等待最终回复上限内持续轮询最终结果，不是等一次就判断。默认超时仍未知记为“待确认”，本日不自动重发。</div>
-          <div class="flex">
+          <div class="flex field-stack">
             <div><label>成功关键词(选填,机器人回复含它才算成功)</label><input type="text" id="sKw" placeholder="如: 成功,已签到"></div>
             <div><label>失败关键词(选填,回复含它判失败并通知)</label><input type="text" id="sFw" placeholder="如: 失败,已签到过"></div>
           </div>
-          <div class="flex">
+          <div class="flex field-stack">
             <div><label>积分提取正则(选填,展示积分)</label><input type="text" id="sPts" placeholder="如: 积分[:：](\d+)"></div>
             <div><label>发送失败重试(0-5)</label><input type="number" id="sRetries" value="2" min="0" max="5"></div>
           </div>
@@ -3766,7 +3862,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <label class="check"><input type="checkbox" id="cfAuto"> 每天在窗口内自动签到</label>
           <div class="hint">窗口内随机一个时刻执行，同一天固定、重启不漂移；当天成功后不再重复，失败最多再试 1 次。结束要晚于开始，不支持跨天。</div>
           <div class="hint">支持直接带小程序地址的 webview 按钮，也支持「先点回调按钮、bot 再回一条新面板」的链式流程；纯文字回复或点了直接签到型的站仍用上面的「BOT 签到」。验证 token 一次性，失败请重跑一次，不要连点。</div>
-          <div class="flex" style="margin-top:14px"><button class="btn" type="submit">保存</button><button class="ghost" type="button" onclick="closeCfForm()">取消</button><button class="ghost" type="button" onclick="fillCfPreset(0)">Levilde</button><button class="ghost" type="button" onclick="fillCfPreset(1)">乐队</button><button class="ghost" type="button" onclick="fillCfPreset(2)">月饼</button><button class="ghost" type="button" onclick="fillCfPreset(3)">常温西瓜</button><button class="ghost" type="button" onclick="fillCfPreset(4)">假日飞行</button></div>
+          <div class="flex cf-form-actions" style="margin-top:14px"><button class="btn" type="submit">保存</button><button class="ghost" type="button" onclick="closeCfForm()">取消</button><button class="ghost" type="button" onclick="fillCfPreset(0)">Levilde</button><button class="ghost" type="button" onclick="fillCfPreset(1)">乐队</button><button class="ghost" type="button" onclick="fillCfPreset(2)">月饼</button><button class="ghost" type="button" onclick="fillCfPreset(3)">常温西瓜</button><button class="ghost" type="button" onclick="fillCfPreset(4)">假日飞行</button></div>
         </form></div></div>
         <div id="cfRunBox" class="hidden" style="margin-top:12px">
           <div class="hint" id="cfRunHead" style="margin:0 0 6px"></div>
@@ -3884,7 +3980,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <input type="text" id="kTarget" placeholder="如: @some_chat 或 -1001234567890">
           <label>发送内容(多条用 || 分隔随机选一条,支持 {num:N} {word:N} {uuid})</label>
           <textarea id="kText" rows="3" placeholder="签到一下,保持活跃||冒个泡"></textarea>
-          <div class="flex">
+          <div class="flex keepalive-interval">
             <div style="flex:2"><label>间隔</label><input type="number" id="kEvery" value="7" min="1"></div>
             <div style="flex:1"><label>单位</label>
               <select id="kUnit">
@@ -3975,7 +4071,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
               <input type="hidden" id="eSeriesName" value="">
             </div>
             <div class="hint" id="eWatchHint">默认保持原来的最新入库逻辑。继续观看会按 Emby 最近播放记录续播，进度低于 70% 接着看，看完则看下一集；没有可用历史时退回随机观看。</div>
-            <div class="flex">
+            <div class="flex field-stack">
               <div style="flex:1"><label for="eInterval">间隔上限（天）</label><input type="number" id="eInterval" min="0.1" max="60" step="0.1" value="3"></div>
               <div style="flex:1"><label for="eCap">拉流上限（MB）</label><input type="number" id="eCap" min="20" max="1024" value="400"></div>
             </div>
@@ -3986,11 +4082,11 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
               <option value="range">固定时间范围内随机结束</option>
               <option value="quota">观看时长任务（按周期累计，如 21 天 20 分钟）</option>
             </select>
-            <div class="flex" id="eDurRange" style="display:none;margin-top:10px">
+            <div class="flex field-stack" id="eDurRange" style="display:none;margin-top:10px">
               <div style="flex:1"><label for="eDurMin">最短（分钟）</label><input type="number" id="eDurMin" min="1" max="120" value="3"></div>
               <div style="flex:1"><label for="eDurMax">最长（分钟）</label><input type="number" id="eDurMax" min="1" max="120" value="5"></div>
             </div>
-            <div class="flex" id="eDurQuota" style="display:none;margin-top:10px">
+            <div class="flex field-stack" id="eDurQuota" style="display:none;margin-top:10px">
               <div style="flex:1"><label for="eQuotaDays">周期（天）</label><input type="number" id="eQuotaDays" min="1" max="90" value="14"></div>
               <div style="flex:1"><label for="eQuotaMin">周期内目标（分钟）</label><input type="number" id="eQuotaMin" min="1" max="600" value="20"></div>
             </div>
@@ -4001,7 +4097,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
               <option value="random">随机</option>
               <option value="off">关闭</option>
             </select>
-            <div class="flex">
+            <div class="flex field-stack">
               <div style="flex:1"><label for="eSeek">拉进度条</label>
                 <select id="eSeek">
                   <option value="on">开启</option>
@@ -4362,7 +4458,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
     </div>
     <div class="autof" id="af-rule"><div class="autof-card"><div class="autof-head"><b>新增 / 编辑关键词规则</b><button class="ghost" type="button" onclick="closeRuleForm()">关闭</button></div>
 <label>关键词</label>
-      <div class="flex">
+      <div class="keyword-row">
         <div style="flex:2"><input type="text" id="rKw" placeholder="多个用逗号分隔,任意命中;如: 求推荐,有没有"></div>
         <div style="flex:1"><label style="margin-top:0;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--sub);cursor:pointer">
           <input type="checkbox" id="rRegex" style="width:auto"> 用正则匹配</label></div>
@@ -4610,7 +4706,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <h4 style="margin:16px 0 8px">备份管理</h4>
           <div class="hint" id="backupsInfo" aria-live="polite">尚未加载备份列表</div>
           <div class="hint" id="backupsReason">请先查看备份；清理只删除备份，不删除数据库、会话或 venv。</div>
-          <div class="flex" style="margin-top:10px;flex-wrap:wrap">
+          <div class="flex backup-actions" style="margin-top:10px;flex-wrap:wrap">
             <button class="ghost" type="button" id="backupsLoadBtn" onclick="loadBackups()">查看备份</button>
             <button class="btn" type="button" id="backupsKeepBtn" onclick="cleanupBackups('keep_latest')" disabled>保留最新一份，清理其余（推荐）</button>
             <button class="danger" type="button" id="backupsAllBtn" onclick="cleanupBackups('all')" disabled>删除全部备份</button>
@@ -4636,7 +4732,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <h4 style="margin:0 0 8px">各文件统一上传</h4>
           <label class="check"><input type="checkbox" id="unifiedBackupEnabled" onchange="syncUnifiedBackupForm()"> 开启统一上传（一条消息发送全部备份）</label>
           <div id="unifiedBackupFields">
-            <div class="water-ai-time"><div><label for="unifiedBackupTime">每天统一上传时间（北京时间）</label><input type="text" id="unifiedBackupTime" value="03:30" readonly onclick="openTimePicker('unifiedBackupTime')"></div><div><label for="unifiedBackupAccount">统一上传账号</label><select id="unifiedBackupAccount"></select></div></div>
+            <div class="water-ai-time layout-time-stack"><div><label for="unifiedBackupTime">每天统一上传时间（北京时间）</label><input type="text" id="unifiedBackupTime" value="03:30" readonly onclick="openTimePicker('unifiedBackupTime')"></div><div><label for="unifiedBackupAccount">统一上传账号</label><select id="unifiedBackupAccount"></select></div></div>
             <div class="hint">开启后，skill.md、study.md、knowledge-auto.md、friends.md 与整机迁移包会在同一时间用一条消息一起发送到收藏夹；各文件原来的单独上传时间全部失效。整机迁移包需要已设置自动备份密码。每类文件仍只保留最近 3 份。</div>
             <div class="flex" style="margin-top:10px"><button class="btn" type="button" id="unifiedBackupSave" onclick="saveUnifiedBackup()">保存统一上传</button><button class="ghost" type="button" id="unifiedBackupNow" onclick="runUnifiedBackupNow()">立即统一上传</button></div>
             <div class="hint" id="unifiedBackupStatus" role="status" aria-live="polite"></div>
@@ -4645,7 +4741,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <h4 style="margin:0 0 8px">每日自动备份到收藏夹</h4>
           <label class="check"><input type="checkbox" id="autoBackupEnabled" onchange="syncAutoBackupForm()"> 启用每日自动整机备份</label>
           <div id="autoBackupFields">
-            <div class="water-ai-time"><div><label for="autoBackupTime">每天执行时间（北京时间）</label><input type="text" id="autoBackupTime" value="04:30" readonly onclick="openTimePicker('autoBackupTime')"></div><div><label for="autoBackupAccount">上传到哪个账号的收藏夹</label><select id="autoBackupAccount"></select></div></div>
+            <div class="water-ai-time layout-time-stack"><div><label for="autoBackupTime">每天执行时间（北京时间）</label><input type="text" id="autoBackupTime" value="04:30" readonly onclick="openTimePicker('autoBackupTime')"></div><div><label for="autoBackupAccount">上传到哪个账号的收藏夹</label><select id="autoBackupAccount"></select></div></div>
             <label for="autoBackupPassword">自动备份密码（至少 8 位，留空沿用已保存）</label><input type="password" id="autoBackupPassword" autocomplete="new-password" placeholder="留空不修改">
             <label class="check"><input type="checkbox" id="autoBackupCaptionPassword"> 在收藏夹消息中附带密码文字</label>
             <div class="hint">每次生成完整迁移包后上传到所选账号收藏夹，本地临时文件立即删除；收藏夹只保留最近 3 份自动备份，超出时删除更旧的。附带密码会把密码以明文保存在 Telegram 收藏夹。</div>
@@ -4705,7 +4801,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <button type="button" class="ghost" onclick="testNotifyChannel('bark',this)">测试 Bark</button>
             <span class="hint" id="barkTestState">使用已保存配置发送</span>
           </div>
-          <div class="flex">
+          <div class="flex notify-tg-fields">
             <div><label>Telegram Bot Token</label><input type="text" id="sBt" placeholder="123456:ABC..."></div>
             <div><label>接收 Chat ID</label><input type="text" id="sBc" placeholder="123456789"></div>
           </div>
@@ -4723,7 +4819,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             </div>
             <div class="uiv-row"><div class="uiv-copy"><b>静默时段</b><small>这段时间不推自动化通知</small></div><button type="button" class="uiv-sw" id="sQuiet" role="switch" aria-checked="false" onclick="uivToggle(this)"></button></div>
           </div>
-          <div class="time-triple" style="margin-top:10px">
+          <div class="time-triple notify-times" style="margin-top:10px">
             <div><label for="sDigestTime">汇总时间</label><input type="text" id="sDigestTime" value="22:00" readonly onclick="openTimePicker('sDigestTime')"></div>
             <div><label for="sQuietStart">静默开始</label><input type="text" id="sQuietStart" value="23:30" readonly onclick="openTimePicker('sQuietStart')"></div>
             <div><label for="sQuietEnd">静默结束</label><input type="text" id="sQuietEnd" value="07:30" readonly onclick="openTimePicker('sQuietEnd')"></div>
@@ -4763,7 +4859,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <div class="hint" style="margin:8px 0 2px"><b>「当前出口」覆盖范围：</b>Telegram 账号连接（登录、收发消息、群组 / 关键词 / 自动化任务）、CF 签到（默认跟随，可在 CF 验证环境单独改）、通知推送（Bark / TG，默认跟随，可在通知推送单独改）。观看保号和 AI API 有各自出口开关，默认本机直连，不受这里影响。</div>
           <div id="pxyList" class="pxy-list"><div class="dev-empty">展开后自动读取…</div></div>
           <button class="ghost" type="button" id="pxyAddToggle" style="margin-top:12px;width:100%" onclick="toggleProxyAdd()">＋ 添加节点</button>
-          <div class="pxy-add hidden" id="pxyAddBox">
+          <div class="pxy-add proxy-add-form hidden" id="pxyAddBox">
             <div class="flex">
               <div><label for="pAddName">备注名</label><input type="text" id="pAddName" placeholder="香港 SOCKS5" maxlength="40"></div>
               <div><label for="pAddType">类型</label><select id="pAddType"><option value="socks5">SOCKS5</option><option value="socks4">SOCKS4</option><option value="http">HTTP</option></select></div>
@@ -4869,19 +4965,23 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         <div id="cfEnvRes" class="pxy-list" style="margin-top:10px"></div>
         <div class="hint hidden" id="cfEnvProblem" style="border-left:2px solid var(--acc,#e6a45f);padding-left:8px;margin-top:10px"></div>
         <div class="hint" id="cfEnvMem" style="margin-top:10px">运行一次约占 300–450MB 内存，同一时间只跑一个；Xvfb 常驻约 30MB。内存紧张时可以先不装，测一次再决定。</div>
-        <div class="flex" style="gap:8px;flex-wrap:wrap;margin-top:10px">
+        <div class="layout-actions" style="margin-top:10px">
           <button class="btn" id="cfEnvInstallAll" type="button" onclick="installCfEnv('all')">一键安装缺失项</button>
           <button class="ghost" type="button" onclick="installCfEnv('playwright')">装 Playwright</button>
           <button class="ghost" type="button" onclick="installCfEnv('chromium')">装 Chrome</button>
           <button class="ghost" type="button" onclick="installCfEnv('xvfb')">装 Xvfb</button>
           <button class="ghost" type="button" onclick="installCfEnv('fonts')">装中文字体</button>
         </div>
-        <div class="flex hidden" id="cfEnvSwapRow" style="gap:8px;flex-wrap:wrap;margin-top:10px">
+        <div class="layout-actions hidden" id="cfEnvSwapRow" style="margin-top:10px">
           <button class="ghost" type="button" id="cfEnvSwap1" onclick="addCfEnvSwap(1)">加 1GB Swap</button>
           <button class="ghost" type="button" id="cfEnvSwap2" onclick="addCfEnvSwap(2)">加 2GB Swap</button>
         </div>
-        <div class="flex hidden" id="cfSwapManual" style="gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px">
-          <input type="number" id="cfSwapGb" min="0" max="32" step="1" inputmode="numeric" placeholder="GB" style="width:104px;flex:0 0 auto">
+        <div class="layout-split hidden" id="cfSwapManual" style="margin-top:10px">
+          <div class="layout-stepper">
+            <button type="button" aria-label="减少 1GB" onclick="cfSwapStep(-1)">−</button>
+            <label><input type="number" id="cfSwapGb" min="0" max="32" step="1" inputmode="numeric" value="2" data-nf="1"><span class="unit">GB</span></label>
+            <button type="button" aria-label="增加 1GB" onclick="cfSwapStep(1)">+</button>
+          </div>
           <button class="ghost" type="button" id="cfSwapApply" onclick="setCfEnvSwap()">设为该大小</button>
         </div>
         <div class="hint hidden" id="cfSwapHint" style="margin:6px 0 0"></div>
@@ -5126,7 +5226,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <label for="accountSettings">当前账号</label>
           <select id="accountSettings" onchange="switchAccount(this.value)"><option value="default">默认账号</option></select>
           <div id="accountStatus" class="hint" role="status" aria-live="polite">默认账号</div>
-          <div class="flex" style="flex-wrap:wrap;gap:8px;margin-top:12px">
+          <div class="flex account-actions" style="flex-wrap:wrap;gap:8px;margin-top:12px">
             <button class="ghost" id="accountNew" onclick="startNewAccount()">登录新账号</button>
             <button class="ghost" id="accountRename" onclick="manageAccount('rename')">修改当前备注</button>
             <button class="ghost" id="accountReload" onclick="loadAccounts()">刷新</button>
@@ -5258,7 +5358,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <div class="water-ai-stats"><span id="waterAiFilterSummary">学习过滤：--</span><button class="ghost" type="button" id="waterAiFilterReload" onclick="loadLearningFilter()">刷新</button></div>
           <div class="hint" id="waterAiFilterSamples"></div>
           <div class="water-ai-stats hidden" id="waterAiSkillGeneratedStats"><span id="waterAiSkillRecentCount">近期记忆：--</span><span id="waterAiSkillDetailCount">详细记忆：--</span><span id="waterAiSkillSummaryCount">摘要记忆：--</span><span id="waterAiSkillFadingCount">淡化记忆：--</span></div>
-          <div class="water-ai-toolbar"><button class="ghost" type="button" id="waterAiLearnNow" onclick="runFlockSkillAction('learn-now')">立即学习</button><button class="ghost" type="button" id="waterAiSkillExam" onclick="runFlockSkillExam()">学习验收</button><button class="ghost" type="button" id="waterAiDistillNow" onclick="runFlockSkillAction('distill-now')">立即提炼</button><button class="ghost" type="button" id="waterAiUploadNow" onclick="runFlockSkillAction('upload-now')">上传学习文件</button><button class="ghost" type="button" id="waterAiSkillExport" onclick="exportFlockSkill()">导出 skill.md</button><button class="ghost" type="button" id="waterAiStudyExport" onclick="exportStudy()">导出 study.md</button></div>
+          <div class="water-ai-toolbar ai-skill-actions"><button class="ghost" type="button" id="waterAiLearnNow" onclick="runFlockSkillAction('learn-now')">立即学习</button><button class="ghost" type="button" id="waterAiSkillExam" onclick="runFlockSkillExam()">学习验收</button><button class="ghost" type="button" id="waterAiDistillNow" onclick="runFlockSkillAction('distill-now')">立即提炼</button><button class="ghost" type="button" id="waterAiUploadNow" onclick="runFlockSkillAction('upload-now')">上传学习文件</button><button class="ghost" type="button" id="waterAiSkillExport" onclick="exportFlockSkill()">导出 skill.md</button><button class="ghost" type="button" id="waterAiStudyExport" onclick="exportStudy()">导出 study.md</button></div>
           <pre class="learning-exam-result" id="waterAiSkillExamResult" role="status" aria-live="polite"></pre>
           <label for="waterAiSkillFile">选择 Markdown 文件（最大 5 MiB）</label><input type="file" id="waterAiSkillFile" accept=".md,.markdown,text/markdown,text/plain" onchange="readFlockSkillFile()">
           <button class="danger" type="button" id="waterAiSkillImport" style="margin-top:10px" disabled onclick="importFlockSkill()">确认导入并替换 skill.md</button>
@@ -5318,7 +5418,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <label>蒸馏使用的 AI API（可多选）</label><div id="peopleProviders" class="grp-pick"></div>
             <div class="hint" id="peopleProviderHint">不选表示使用全部已启用的 API；选了就只在这些里轮询。</div>
             <div class="water-ai-toolbar"><button class="btn" type="button" id="peopleSave2" onclick="savePeople()">保存画像设置</button><button class="ghost" type="button" id="peopleDistill" onclick="distillPeople()">生成画像</button></div>
-            <div class="water-ai-toolbar" style="margin-top:10px"><label class="chk" for="friendsUploadEnabled"><input type="checkbox" id="friendsUploadEnabled"> friends.md 定时导出到 TG</label><input id="friendsUploadTime" type="text" value="23:00" readonly aria-label="friends.md 定时导出时间" onclick="openTimePicker('friendsUploadTime')" style="width:120px"><button class="btn" type="button" id="friendsUploadSave" onclick="saveFriendsUpload()">保存导出设置</button><button class="ghost" type="button" onclick="runFriendsUpload()">立即导出</button><button class="ghost" type="button" onclick="rebuildFriends()">重建 friends.md</button></div>
+            <div class="water-ai-toolbar friends-upload" style="margin-top:10px"><label class="chk" for="friendsUploadEnabled"><input type="checkbox" id="friendsUploadEnabled"> friends.md 定时导出到 TG</label><input id="friendsUploadTime" type="text" value="23:00" readonly aria-label="friends.md 定时导出时间" onclick="openTimePicker('friendsUploadTime')"><button class="btn" type="button" id="friendsUploadSave" onclick="saveFriendsUpload()">保存导出设置</button><button class="ghost" type="button" onclick="runFriendsUpload()">立即导出</button><button class="ghost" type="button" onclick="rebuildFriends()">重建 friends.md</button></div>
             <div class="hint" id="friendsUploadState">friends.md 是白名单人物画像的汇总文件，AI 水群会引用它。</div>
             <div class="memory-row" id="ownerPersonaBlock" style="margin-top:12px">
               <div class="memory-head"><div class="hint"><b>号主自画像</b>（从 skill.md / study.md / knowledge.md / friends.md 蒸馏，水群时按这个说话）</div>
@@ -5337,7 +5437,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M12 5c-3-2-6-2-9-1v15c3-1 6-1 9 1 3-2 6-2 9-1V4c-3-1-6-1-9 1zM12 5v15"/></svg>知识参考</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
         <div class="fold-b">
           <div class="hint">仅供 AI 水群只读参考，AI 不会写入或学习为人格。各账号独立保存，文件最大 5 MiB；无上限引用会读取整份文档，仍受模型上下文限制。</div>
-          <div class="water-ai-toolbar"><button class="ghost" id="knowledgeEdit" type="button" disabled aria-expanded="false" aria-controls="knowledgeEditFields" onclick="toggleKnowledgeEditor()">编辑知识</button><button class="ghost" id="knowledgeReload" type="button" onclick="reloadKnowledge()">重新载入</button><button class="ghost" id="knowledgeExport" type="button" disabled onclick="exportKnowledge()">导出 knowledge.md</button><button class="ghost" id="knowledgeUpload" type="button" disabled onclick="uploadKnowledge()">上传 TG 收藏夹</button></div>
+          <div class="water-ai-toolbar layout-tool-grid"><button class="ghost" id="knowledgeEdit" type="button" disabled aria-expanded="false" aria-controls="knowledgeEditFields" onclick="toggleKnowledgeEditor()">编辑知识</button><button class="ghost" id="knowledgeReload" type="button" onclick="reloadKnowledge()">重新载入</button><button class="ghost" id="knowledgeExport" type="button" disabled onclick="exportKnowledge()">导出 knowledge.md</button><button class="ghost" id="knowledgeUpload" type="button" disabled onclick="uploadKnowledge()">上传 TG 收藏夹</button></div>
           <div id="knowledgeEditFields" class="hidden">
             <label for="knowledgeEditor">编辑知识（Markdown）</label><textarea id="knowledgeEditor" rows="12" disabled oninput="knowledgeChanged()" placeholder="输入或粘贴知识，点击保存后供水群引用"></textarea>
             <button class="btn" id="knowledgeSave" type="button" disabled style="margin-top:10px" onclick="saveKnowledge()">保存知识</button>
@@ -5360,7 +5460,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <div class="water-ai-toolbar"><button class="ghost" id="knowledgeAutoReload" type="button" onclick="reloadKnowledgeAuto()">重新载入</button><button class="ghost" id="knowledgeAutoExport" type="button" onclick="exportKnowledgeAuto()">导出 knowledge-auto.md</button><button class="danger" id="knowledgeAutoClear" type="button" onclick="clearKnowledgeAuto()">清空自动知识</button></div>
             <textarea id="knowledgeAutoEditor" rows="6" placeholder="自动积累的条目会出现在这里，也可以直接改"></textarea>
             <button class="btn" id="knowledgeAutoSave" type="button" style="margin-top:10px" onclick="saveKnowledgeAuto()">保存自动知识</button>
-            <div class="water-ai-toolbar" style="margin-top:14px">
+            <div class="water-ai-toolbar upload-inline-settings" style="margin-top:14px">
               <label class="button-reply-toggle"><input type="checkbox" id="knowledgeUploadEnabled" onchange="saveKnowledgeUpload()"> 定时上传到我的 TG 收藏</label>
               <input id="knowledgeUploadTime" type="text" value="23:50" readonly onclick="openTimePicker('knowledgeUploadTime')" onchange="saveKnowledgeUpload()">
               <select id="knowledgeUploadAccount" onchange="saveKnowledgeUpload()"></select>
@@ -9396,6 +9496,11 @@ async function addCfEnvSwap(gb){
     cfEnvState=d;renderCfEnv();ensureCfEnvPolling();
     toast('正在追加 swap');
   }catch(e){toast(e.message||'加 swap 失败',1)}
+}
+function cfSwapStep(delta){
+  const el=$('#cfSwapGb');if(!el)return;
+  const cur=Math.round(Number(el.value)||0);
+  el.value=String(Math.max(0,Math.min(32,cur+Number(delta)||0)));
 }
 async function setCfEnvSwap(){
   const raw=($('#cfSwapGb')&&$('#cfSwapGb').value||'').trim();
