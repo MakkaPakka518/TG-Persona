@@ -2630,6 +2630,8 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 </style>
 <style id="layout-audit-24">
 /* 2026-12-05 手机端 24 组排版统一：动作区两列网格，设置项单列行，长标签不硬塞两列 */
+.nf{min-width:132px}
+.nf>input{min-width:3.2em!important}
 .layout-actions{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px!important;align-items:stretch!important}
 .layout-actions>#cfEnvInstallAll{grid-column:1/-1}
 .layout-actions>.btn,.layout-actions>.ghost{width:100%;min-height:46px!important;height:46px;justify-content:center;padding-inline:6px}
@@ -2638,7 +2640,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 .layout-stepper>button{width:36px;height:100%;border:0;border-radius:7px;background:transparent;color:var(--sub);font-size:18px;line-height:1;padding:0}
 .layout-stepper>button:hover{color:var(--txt);background:var(--hair)}
 .layout-stepper>label{display:flex;align-items:center;justify-content:center;gap:3px;min-width:0;height:100%}
-.layout-stepper input{flex:1 1 0;width:0!important;min-width:0!important;height:100%!important;min-height:0!important;border:0!important;background:transparent!important;box-shadow:none!important;text-align:right;font-size:15px;padding:0!important;color:var(--txt)}
+.layout-stepper input{flex:1 1 0;width:0!important;min-width:3.2em!important;height:100%!important;min-height:0!important;border:0!important;background:transparent!important;box-shadow:none!important;text-align:right;font-size:15px;padding:0!important;color:var(--txt)}
 .layout-stepper .unit{font-size:10.5px;color:var(--dim);flex:none}
 .layout-time-stack{display:flex!important;flex-direction:column;gap:10px!important;align-items:stretch!important}
 .layout-time-stack>div{width:100%!important;min-width:0!important}
@@ -2653,7 +2655,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 .keyword-row label{min-height:44px;margin:0!important}
 .keyword-row input{min-height:44px}
 .water-ai-limits{display:flex!important;flex-direction:column!important;gap:0!important}
-.water-ai-limits>div{display:grid!important;grid-template-columns:minmax(0,1fr) 96px;gap:10px!important;align-items:center;min-height:56px;padding:10px 0!important;border-top:1px solid var(--hair);justify-content:stretch!important}
+.water-ai-limits>div{display:grid!important;grid-template-columns:minmax(0,1fr) 140px;gap:10px!important;align-items:center;min-height:56px;padding:10px 0!important;border-top:1px solid var(--hair);justify-content:stretch!important}
 .water-ai-limits>div:first-child{border-top:0}
 .water-ai-limits>div>label:first-child{grid-column:1;margin:0!important;line-height:1.45;font-weight:500;color:var(--sub);min-width:0}
 .water-ai-limits>div>label:first-child:only-child{grid-column:1/-1}
