@@ -254,6 +254,8 @@
 - `cooldown`、`cooldown_unlimited`、`success_window_seconds` 控制重复领取和成功窗口。
 - `success_reply_enabled` / `success_reply_text` / `success_reply_delay` 控制成功后是否回群发言。
 - 结果通常来自按钮消失、弹窗文字或回复内容；不能只因为“点到了”就判定领取成功。
+- 回调按钮前缀不只 `red_envelope` / `red_packet` / `redpacket` / `hongbao`；部分机器人用 `celebrate:`，漏掉会表现为“未识别到红包按钮”。
+- 成功词除「领取到了 / 领取成功 / 领取了」外，也要认「领到了 / 领到」；「已经领到 / 领到过」先按重复处理，「没领到 / 未领到」先按失败处理，避免把重复或失败弹窗判成 success。
 
 排错重点：按钮是否属于当前红包、是否已被领完、是否点了别人的按钮、是否被 Telegram 限流、成功窗口是否太短。
 

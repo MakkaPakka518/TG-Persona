@@ -172,9 +172,11 @@ class TaskManagementTests(unittest.TestCase):
         # 同名红包在不同群文案不同，但 data 前缀一致，仍然要认出
         for label, data in (("👆🏻 好運連連", b"red_envelope-DLXli"),
                             ("🖕 吉运连连", b"red_envelope-4s9B3"),
-                            ("👆 好運連連", b"red_envelope-qAcOs")):
+                            ("👆 好運連連", b"red_envelope-qAcOs"),
+                            ("👏沾沾喜气领红包", b"celebrate:x1PL4obNrjMWRChV")):
             self.assertEqual(pick([[Btn(label, data=data)]]).text, label)
         self.assertIsNone(pick([[Btn("1 🎻", data=b"play7de19866")]]))
+        self.assertIsNone(pick([[Btn("庆祝", data=b"celebrated")]]))
         self.assertIsNone(pick([[Btn("点击领奖", url="https://evil.example")]]))
 
     def test_redpacket_popup_result_parsing(self):
@@ -187,6 +189,10 @@ class TaskManagementTests(unittest.TestCase):
         self.assertEqual(parse("恭喜！这是别人的专属红包，你无法领取"), "foreign")
         self.assertEqual(parse("恭喜，这不是给你的红包"), "foreign")
         self.assertEqual(parse("🧧恭喜，你领取到了\n𝙈𝙖𝙠𝙠𝙖 ℙ𝕒𝕜𝕜𝕒 の 300积分"), "success")
+        self.assertEqual(parse("🧧恭喜你，领到了30种子"), "success")
+        self.assertEqual(parse("恭喜你领到12种子"), "success")
+        self.assertEqual(parse("你已经领到过这个红包"), "repeat")
+        self.assertEqual(parse("很遗憾，没领到"), "expired")
         self.assertEqual(parse(""), "unknown")
 
     def test_redpacket_only_clicks_callback_buttons(self):

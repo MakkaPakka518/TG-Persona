@@ -8311,7 +8311,7 @@ def _norm_emoji(x):
 
 def _red_envelope_button(btns):
     """只认红包按钮:回调 data 以已知红包前缀开头,其余按钮一律不点"""
-    prefixes = (b"red_envelope", b"red_packet", b"redpacket", b"hongbao")
+    prefixes = (b"red_envelope", b"red_packet", b"redpacket", b"hongbao", b"celebrate:")
     for row in (btns or []):
         if not row:
             continue
@@ -8323,11 +8323,13 @@ def _red_envelope_button(btns):
 
 
 # 很多红包机器人连失败弹窗都带「恭喜」,所以判定顺序必须是:硬性失败词 > 领取成功词 > 模糊词
-_REDPACKET_REPEAT_WORDS = ("已经领取", "已经领过", "已领取", "领过了", "重复领取", "只能领取一次")
+_REDPACKET_REPEAT_WORDS = ("已经领取", "已经领过", "已领取", "领过了", "重复领取", "只能领取一次",
+                           "已经领到", "领到过")
 _REDPACKET_BLOCK_WORDS = ("不是你的", "不属于你", "不是给你的", "无法领取", "不能领取", "领不了",
                           "无权领取", "非本人", "仅限", "专属红包吗", "别人的红包", "他人的红包")
-_REDPACKET_EXPIRED_WORDS = ("抢光", "来晚了", "已抢完", "已领完", "手慢了", "没抢到", "已过期", "过期")
-_REDPACKET_SUCCESS_WORDS = ("领取到了", "领取成功", "领取了", "已存入", "已到账", "获得")
+_REDPACKET_EXPIRED_WORDS = ("抢光", "来晚了", "已抢完", "已领完", "手慢了", "没抢到", "已过期", "过期",
+                            "没领到", "未领到", "没有领到", "未能领到", "无法领到")
+_REDPACKET_SUCCESS_WORDS = ("领取到了", "领取成功", "领取了", "领到了", "领到", "已存入", "已到账", "获得")
 _REDPACKET_HINT_WORDS = ("专属",)
 _REDPACKET_RESULT_LABELS = {"success": "已领取", "repeat": "已领过", "expired": "已抢光/过期",
                             "foreign": "领不了（别人的专属红包）", "unknown": "未确认"}

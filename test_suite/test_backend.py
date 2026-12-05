@@ -825,8 +825,8 @@ class BackendBase(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(after, before)
         self.assertEqual(self.b['get_runtime']().auto_last_ts, {})
 
-    def _redpacket_event(self, mid, chat, click_answer):
-        button = SimpleNamespace(text='👆🏻 好運連連', data=b'red_envelope-abc',
+    def _redpacket_event(self, mid, chat, click_answer, data=b'red_envelope-abc'):
+        button = SimpleNamespace(text='👆🏻 好運連連', data=data,
                                  click=AsyncMock(return_value=SimpleNamespace(message=click_answer)))
         rows = [[button]]
         msg = message(mid, '', buttons=rows)
@@ -855,6 +855,17 @@ class BackendBase(unittest.IsolatedAsyncioTestCase):
         self.b['client'].send_message.reset_mock()
         await self.b['on_auto_event'](self._redpacket_event(
             211, '-100558', '🧧恭喜，你领取到了\n𝙈𝙖𝙠𝙠𝙖 ℙ𝕒𝕜𝕜𝕒 の 300积分'))
+        sent = [str(call.args[1]) for call in self.b['client'].send_message.await_args_list if len(call.args) > 1]
+        self.assertEqual(sent.count('xxlb！'), 1)
+        self.assertEqual(self.b['send_notify'].call_count, 1)
+
+    async def test_redpacket_celebrate_callback_and_lingdao_popup_reply(self):
+        self.b['_running']['paused'] = False
+        await self.create(type='redpacket', target='', groups='-100559', name='红包',
+                          success_reply_enabled=1, success_reply_text='xxlb！', success_reply_delay=0)
+        self.b['client'].send_message.reset_mock()
+        await self.b['on_auto_event'](self._redpacket_event(
+            212, '-100559', '🧧恭喜你，领到了30种子', data=b'celebrate:x1PL4obNrjMWRChV'))
         sent = [str(call.args[1]) for call in self.b['client'].send_message.await_args_list if len(call.args) > 1]
         self.assertEqual(sent.count('xxlb！'), 1)
         self.assertEqual(self.b['send_notify'].call_count, 1)
