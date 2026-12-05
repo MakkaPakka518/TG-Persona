@@ -2049,6 +2049,7 @@ async function test(name,fn){
     assert(!html.includes('id="eClean"'),'旧清除记录复选框应被结尾操作替代');
     assert(html.includes("weak_net_mode:$('#eWeakNet').value"));
     assert(html.includes("ending_action:$('#eEnding').value"));
+    assert(html.includes("$('#eEnding').value=a?(a.ending_action||(a.clean_userdata?'clean':'keep')):'keep';"),'新任务默认保留进度');
     assert(!html.includes('id="kaLiveTitle"'));
     assert(html.includes('@media(min-width:901px) and (hover:hover)'));
     assert(html.includes('class="empty empty-wf"'));

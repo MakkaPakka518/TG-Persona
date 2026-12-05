@@ -316,6 +316,49 @@ class RhythmTests(unittest.TestCase):
         self.assertGreater(len(hours), 6)
 
 
+class HeartbeatTests(unittest.TestCase):
+    def test_first_beat_can_be_slow(self):
+        with patch.object(ka.random, "random", return_value=0.0), \
+             patch.object(ka.random, "uniform", return_value=1.8):
+            self.assertAlmostEqual(ka.heartbeat_delay(0), ka.HEARTBEAT_SEC * 1.8)
+
+    def test_first_beat_usually_near_ten_seconds(self):
+        with patch.object(ka.random, "random", return_value=0.9), \
+             patch.object(ka.random, "uniform", return_value=0.95):
+            self.assertAlmostEqual(ka.heartbeat_delay(0), ka.HEARTBEAT_SEC * 0.95)
+
+    def test_later_beats_jitter(self):
+        with patch.object(ka.random, "uniform", return_value=1.26):
+            self.assertAlmostEqual(ka.heartbeat_delay(3), ka.HEARTBEAT_SEC * 1.26)
+
+    def test_drop_only_happens_in_middle(self):
+        with patch.object(ka.random, "random", return_value=0.0):
+            self.assertFalse(ka.should_drop_heartbeat(0, 10))
+            self.assertTrue(ka.should_drop_heartbeat(4, 10))
+            self.assertFalse(ka.should_drop_heartbeat(9, 10))
+
+
+class AccountDefaultsTests(unittest.TestCase):
+    def test_new_account_keeps_userdata_by_default(self):
+        db = make_db()
+        account = account_row(db)
+        self.assertEqual(account["ending_action"], "keep")
+        self.assertEqual(account["clean_userdata"], 0)
+
+    def test_explicit_clean_userdata_still_works(self):
+        db = make_db()
+        account = account_row(db, clean_userdata=1)
+        self.assertEqual(account["ending_action"], "clean")
+        self.assertEqual(account["clean_userdata"], 1)
+
+    def test_explicit_ending_overrides_default(self):
+        db = make_db()
+        account = account_row(db, ending_action="clean",
+                              dur_min_sec=60, dur_max_sec=60)
+        self.assertEqual(account["ending_action"], "clean")
+        self.assertEqual(account["clean_userdata"], 1)
+
+
 class IconTests(unittest.TestCase):
     def test_icon_url_round_trip_and_clear(self):
         db = make_db()
@@ -600,6 +643,7 @@ class WatchModeTests(unittest.IsolatedAsyncioTestCase):
     async def _run(self, account, fake):
         with patch.object(ka.httpx, "AsyncClient", fake.factory), \
              patch.object(ka, "HEARTBEAT_SEC", 0.01), \
+             patch.object(ka, "STOP_DISCONNECT_DELAY_SEC", 0), \
              patch.object(ka, "CLEAN_DELAY_SEC", 0), \
              patch.object(ka, "SEGMENT_MB", 1), \
              patch.object(ka, "STALL_RANGE", (0, 0)):
@@ -1327,6 +1371,7 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
         kwargs.setdefault("probe", False)
         with patch.object(ka.httpx, "AsyncClient", self.fake.factory), \
              patch.object(ka, "HEARTBEAT_SEC", 0.01), \
+             patch.object(ka, "STOP_DISCONNECT_DELAY_SEC", 0), \
              patch.object(ka, "CLEAN_DELAY_SEC", 0), \
              patch.object(ka, "SEGMENT_MB", 1), \
              patch.object(ka, "STALL_RANGE", (0, 0)):
@@ -1339,6 +1384,32 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(any(path == "/emby/Sessions/Capabilities/Full"
                              for _method, path, _query in self.fake.requests),
                          self.fake.requests)
+
+    async def test_dropped_heartbeat_does_not_shrink_playback_duration(self):
+        account = account_row(self.db, duration_mode="range", dur_min_sec=60, dur_max_sec=60)
+        with patch.object(ka, "should_drop_heartbeat", side_effect=lambda index, total: index == 2):
+            result = await self._run(account)
+        self.assertTrue(result["ok"], result["msg"])
+        self.assertEqual(result["play_sec"], 60)
+        progress = [p for _m, p, _q in self.fake.requests
+                    if p == "/emby/Sessions/Playing/Progress"]
+        self.assertEqual(len(progress), 5, progress)
+
+    async def test_stopped_is_sent_before_stream_disconnect(self):
+        account = account_row(self.db, duration_mode="range", dur_min_sec=60, dur_max_sec=60)
+        seen = []
+        original = ka._LiveStream.stop
+
+        async def tracked(stream):
+            seen.append(any(path == "/emby/Sessions/Playing/Stopped"
+                            for _method, path, _query in self.fake.requests))
+            await original(stream)
+
+        with patch.object(ka._LiveStream, "stop", tracked):
+            result = await self._run(account)
+        self.assertTrue(result["ok"], result["msg"])
+        self.assertTrue(seen)
+        self.assertTrue(seen[-1], seen)
 
     async def test_target_media_source_is_preferred(self):
         self.fake = FakeEmby(
@@ -1434,7 +1505,7 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(playing[0]["PlayMethod"], "DirectPlay")
 
     async def test_happy_path_and_cleanup(self):
-        account = account_row(self.db)
+        account = account_row(self.db, ending_action="clean")
         result = await self._run(account)
         self.assertTrue(result["ok"], result["msg"])
         names = [s["name"] for s in result["steps"]]

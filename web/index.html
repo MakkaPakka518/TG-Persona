@@ -9937,7 +9937,7 @@ async function openEmbyForm(id){
   eDurModeSync();
   $('#eWeakNet').value=a?(a.weak_net_mode||'on'):'on';
   $('#eSeek').value=a?(a.seek_mode||'on'):'on';
-  $('#eEnding').value=a?(a.ending_action||(a.clean_userdata?'clean':'keep')):'clean';
+  $('#eEnding').value=a?(a.ending_action||(a.clean_userdata?'clean':'keep')):'keep';
   $('#eNotify').value=a?(a.notify_mode||'all'):'all';
   $('#eEnabled').checked=a?!!a.enabled:true;
   $('#embyForm').classList.add('show');

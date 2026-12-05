@@ -33,6 +33,13 @@ log = logging.getLogger("persona.emby")
 
 TICK_SEC = 20                 # 调度循环间隔
 HEARTBEAT_SEC = 10            # 播放心跳间隔（真实播放器节奏）
+HB_FIRST_SLOW_P = 0.35        # 首跳偶尔拖到 17~20 秒，贴近真实起播
+HB_FIRST_SLOW_RANGE = (1.72, 2.0)
+HB_FIRST_NORMAL_RANGE = (0.91, 1.0)
+HB_JITTER_RANGE = (1.0, 1.26) # 后续心跳轻微抖动，偶尔到 12.6 秒
+HB_DROP_P = 0.08              # 偶发丢一拍 Progress
+HB_DROP_MAX = 1
+STOP_DISCONNECT_DELAY_SEC = 0.8  # 先 Stopped，再保持连接约 0.8 秒后断流
 PLAN_STEP_SEC = 10            # 播放计划粒度（与心跳间隔独立，测试可只压缩心跳）
 STALL_RANGE = (2.0, 5.0)      # 模拟网络卡顿时多等几秒
 SEGMENT_MB = 20               # 每跳拉流分段上限
@@ -123,13 +130,13 @@ CREATE TABLE IF NOT EXISTS emby_accounts (
     device_id TEXT NOT NULL DEFAULT '', template_key TEXT NOT NULL DEFAULT '',
     mode TEXT NOT NULL DEFAULT 'play', enabled INTEGER NOT NULL DEFAULT 1,
     interval_days REAL NOT NULL DEFAULT 3, stream_cap_mb INTEGER NOT NULL DEFAULT 400,
-    clean_userdata INTEGER NOT NULL DEFAULT 1, notify_mode TEXT NOT NULL DEFAULT 'all',
+    clean_userdata INTEGER NOT NULL DEFAULT 0, notify_mode TEXT NOT NULL DEFAULT 'all',
     duration_mode TEXT NOT NULL DEFAULT 'bytes', dur_min_sec INTEGER NOT NULL DEFAULT 180,
     dur_max_sec INTEGER NOT NULL DEFAULT 300, quota_days INTEGER NOT NULL DEFAULT 14,
     quota_minutes INTEGER NOT NULL DEFAULT 20,
     cap_windows TEXT DEFAULT NULL,
     weak_net_mode TEXT NOT NULL DEFAULT 'on', seek_mode TEXT NOT NULL DEFAULT 'on',
-    ending_action TEXT NOT NULL DEFAULT 'clean',
+    ending_action TEXT NOT NULL DEFAULT 'keep',
     watch_mode TEXT NOT NULL DEFAULT 'latest',
     watch_series_id TEXT NOT NULL DEFAULT '',
     watch_series_name TEXT NOT NULL DEFAULT '',
@@ -137,7 +144,7 @@ CREATE TABLE IF NOT EXISTS emby_accounts (
     series_done_at INTEGER NOT NULL DEFAULT 0,
     series_done_name TEXT NOT NULL DEFAULT '',
     next_weak_net INTEGER NOT NULL DEFAULT 1, next_seek INTEGER NOT NULL DEFAULT 1,
-    next_ending_action TEXT NOT NULL DEFAULT 'clean',
+    next_ending_action TEXT NOT NULL DEFAULT 'keep',
     next_run_at INTEGER NOT NULL DEFAULT 0, retry_at INTEGER NOT NULL DEFAULT 0,
     fail_count INTEGER NOT NULL DEFAULT 0, circuit_until INTEGER NOT NULL DEFAULT 0,
     last_run_at INTEGER NOT NULL DEFAULT 0, last_result TEXT NOT NULL DEFAULT '',
@@ -219,10 +226,10 @@ ENDING_ACTIONS = ("clean", "mark", "keep", "random")
 _ACCOUNT_TASK_OPTION_COLS = (
     ("weak_net_mode", "TEXT NOT NULL DEFAULT 'on'"),
     ("seek_mode", "TEXT NOT NULL DEFAULT 'on'"),
-    ("ending_action", "TEXT NOT NULL DEFAULT 'clean'"),
+    ("ending_action", "TEXT NOT NULL DEFAULT 'keep'"),
     ("next_weak_net", "INTEGER NOT NULL DEFAULT 1"),
     ("next_seek", "INTEGER NOT NULL DEFAULT 1"),
-    ("next_ending_action", "TEXT NOT NULL DEFAULT 'clean'"),
+    ("next_ending_action", "TEXT NOT NULL DEFAULT 'keep'"),
 )
 _ACCOUNT_WATCH_COLS = (
     ("watch_mode", "TEXT NOT NULL DEFAULT 'latest'"),
@@ -276,13 +283,13 @@ def task_options(account: dict, manual: bool = False) -> dict:
     weak_mode = normalize_feature_mode(account.get("weak_net_mode"))
     seek_mode = normalize_feature_mode(account.get("seek_mode"))
     watch_mode = normalize_watch_mode(account.get("watch_mode"))
-    ending_mode = normalize_ending_action(account.get("ending_action"))
+    ending_mode = normalize_ending_action(account.get("ending_action"), "keep")
     if watch_mode == "series" and ending_mode == "clean":
         ending_mode = "keep"
     if ending_mode == "random":
         ending = random.choice(ending_choices(watch_mode)) if manual else normalize_ending_action(
             account.get("next_ending_action"),
-            "keep" if watch_mode == "series" else "clean")
+            "keep")
         if ending not in ending_choices(watch_mode):
             ending = random.choice(ending_choices(watch_mode))
     else:
@@ -665,6 +672,21 @@ def play_sec_by_runtime(runtime_ticks: int) -> int:
     t = (minutes - 15) / 45.0
     t = min(1.0, max(0.0, t))
     return int(round(90 + t * 300))
+
+
+def heartbeat_delay(index: int) -> float:
+    """模拟真实 SenPlayer 的心跳节奏：首跳有概率拖到 17~20 秒，后续轻微抖动。"""
+    base = float(HEARTBEAT_SEC)
+    if index == 0:
+        if random.random() < HB_FIRST_SLOW_P:
+            return base * random.uniform(*HB_FIRST_SLOW_RANGE)
+        return base * random.uniform(*HB_FIRST_NORMAL_RANGE)
+    return base * random.uniform(*HB_JITTER_RANGE)
+
+
+def should_drop_heartbeat(index: int, total: int) -> bool:
+    """偶发少发一拍；首尾不收，避免起播/收尾看起来不完整。"""
+    return 0 < index < max(1, total - 1) and random.random() < HB_DROP_P
 
 
 def build_plan(start_ticks: int, end_ticks: int, play_sec: int,
@@ -1191,7 +1213,7 @@ def list_accounts(db) -> List[dict]:
         data["cap_mb_effective"] = effective_cap_mb(data)
         data["weak_net_mode"] = normalize_feature_mode(data.get("weak_net_mode"))
         data["seek_mode"] = normalize_feature_mode(data.get("seek_mode"))
-        data["ending_action"] = normalize_ending_action(data.get("ending_action"))
+        data["ending_action"] = normalize_ending_action(data.get("ending_action"), "keep")
         data["watch_mode"] = normalize_watch_mode(data.get("watch_mode"))
         data["watch_series_id"] = str(data.get("watch_series_id") or "")[:120]
         data["watch_series_name"] = str(data.get("watch_series_name") or "")[:160]
@@ -1277,9 +1299,10 @@ def create_account(db, payload: dict) -> dict:
         raise ValueError("指定剧集模式需要先选择一部剧")
     weak_mode = normalize_feature_mode(payload.get("weak_net_mode"))
     seek_mode = normalize_feature_mode(payload.get("seek_mode"))
+    # 默认保留观看进度；只有显式传 clean_userdata=1/true 才默认清理。
     ending = normalize_ending_action(
         payload.get("ending_action"),
-        "clean" if payload.get("clean_userdata") not in (0, False, "0") else "keep")
+        "clean" if payload.get("clean_userdata") in (1, True, "1") else "keep")
     if watch_mode == "series" and ending == "clean":
         ending = "keep"
     cap_windows_json = None
@@ -2611,6 +2634,8 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
             # 7) 心跳 + 单条长连接持续取流
             hb_ok = 0
             hb_fail = 0
+            hb_skipped = 0
+            watched_steps = 0
             stream_warned = False
             stream_limited = False
             cancelled = False
@@ -2620,10 +2645,12 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                           for s in (plan_meta.get("seeks") or [])}
 
             for index, pos in enumerate(plan):
-                await asyncio.sleep(HEARTBEAT_SEC)
+                beat_delay = heartbeat_delay(index)
+                await asyncio.sleep(beat_delay)
                 if job_id and _job_cancelled(db, job_id):
                     cancelled = True
                     break
+                watched_steps = index + 1
                 label = "正常观看中"
                 stall = False
                 if index < buffer_ticks:
@@ -2654,37 +2681,52 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                 if stall and index < len(plan) - 1:
                     label = "网络卡顿，正在缓冲…"
                     await asyncio.sleep(random.uniform(*STALL_RANGE))
-                try:
-                    r = await _json_call(client, "POST", _with_key(base + "/emby/Sessions/Playing/Progress", token),
-                                         dict(headers, **{"Content-Type": "application/json"}),
-                                         _session_body(state, user_id, profile, pos))
-                    if r["status"] in (200, 204):
-                        hb_ok += 1
-                    else:
+                # 真实播放器首跳可能明显晚于起播；用实际等待时间修正第一拍位置。
+                beat_pos = pos
+                if index == 0:
+                    beat_pos = min(int(state["end_ticks"]),
+                                   int(state["start_ticks"]) + int(round(beat_delay * 10000000)))
+                if hb_skipped < HB_DROP_MAX and should_drop_heartbeat(index, len(plan)):
+                    hb_skipped += 1
+                else:
+                    try:
+                        r = await _json_call(client, "POST", _with_key(base + "/emby/Sessions/Playing/Progress", token),
+                                             dict(headers, **{"Content-Type": "application/json"}),
+                                             _session_body(state, user_id, profile, beat_pos))
+                        if r["status"] in (200, 204):
+                            hb_ok += 1
+                        else:
+                            hb_fail += 1
+                    except Exception:
                         hb_fail += 1
-                except Exception:
-                    hb_fail += 1
-                elapsed = (index + 1) * HEARTBEAT_SEC
+                elapsed = watched_steps * HEARTBEAT_SEC
                 watched_total = _as_int(state.get("task_watched_before")) + elapsed
                 _update_job(db, job_id, steps=steps, elapsed=elapsed, bytes_read=state["bytes"])
                 _set_live(key,
                           current="%s · 《%s》 %s%s" % (
-                              label, state["item"], fmt_pos(pos),
+                              label, state["item"], fmt_pos(beat_pos),
                               " · 已拉流 %.1fMB" % (state["bytes"] / 1048576.0) if state["bytes"] else ""),
                           steps=list(steps), progress=task_progress(watched_total, state.get("task_total_sec")),
                           item=state["item"], bytes=state["bytes"], watched_sec=watched_total)
+            disconnect = None
             if live_stream is not None:
                 state["bytes"] = live_stream.bytes
-                await live_stream.stop()
+
+                async def _disconnect_stream():
+                    await live_stream.stop()
+                    state["bytes"] = live_stream.bytes
+
+                disconnect = _disconnect_stream
             step("本次观看结束", hb_ok > 0,
-                 "已看 %ss（心跳 %d/%d）%s" % (play_sec, hb_ok, len(plan),
-                                           "，中途被取消" if cancelled else ""))
+                 "已看 %ss（心跳 %d/%d，丢拍 %d）%s" % (
+                     play_sec, hb_ok, max(0, watched_steps - hb_skipped), hb_skipped,
+                     "，中途被取消" if cancelled else ""))
             state["task_watched_before"] = _as_int(state.get("task_watched_before")) \
-                + min(play_sec, hb_ok * HEARTBEAT_SEC)
+                + min(play_sec, watched_steps * HEARTBEAT_SEC)
 
             # 8) 停止 + 结尾操作（取消/异常也走这里；清理/标记/保留由任务配置决定）
             await _stop(client, base, headers, token, state, user_id, profile,
-                        step, cancelled, options["ending"])
+                        step, cancelled, options["ending"], disconnect=disconnect)
 
             if cancelled:
                 return {"ok": False, "msg": "任务已被取消（会话已收尾）", "reason": "cancelled",
@@ -2841,11 +2883,12 @@ def _session_body(state: dict, user_id: str, profile: dict, pos_ticks: int) -> d
 
 
 async def _stop(client, base: str, headers: dict, token: str, state: dict, user_id: str,
-                profile: dict, step, cancelled: bool, ending: str = "clean") -> None:
+                profile: dict, step, cancelled: bool, ending: str = "clean",
+                disconnect=None) -> None:
     """停止播放后按结尾操作收尾：清理进度 / 标记看完 / 保留进度。
 
     三条路径都复用 build_headers(profile) 生成的同一套 UA / Client / Device / DeviceId，
-    不在这里另拼请求头。
+    不在这里另拼请求头。真实 SenPlayer 先发 Stopped，连接还会停留一小会儿再断。
     """
     ending = normalize_ending_action(ending)
     if ending == "random":
@@ -2861,6 +2904,12 @@ async def _stop(client, base: str, headers: dict, token: str, state: dict, user_
              "Stopped → %s%s" % (r["status"], "（任务取消）" if cancelled else ""))
     except Exception as error:
         step("正在退出播放", False, type(error).__name__)
+    if disconnect is not None:
+        await asyncio.sleep(STOP_DISCONNECT_DELAY_SEC)
+        try:
+            await disconnect()
+        except Exception:
+            pass
     if ending == "keep":
         step("保留观看进度", True, "已停止播放，保留当前续播位置（未修改 UserData）")
         return
