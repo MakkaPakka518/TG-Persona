@@ -2722,6 +2722,65 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 }
 .hidden,[hidden]{display:none!important}
 </style>
+<style id="button-layout-unified">
+/* 2026-12-05 按钮布局统一：动作组两列网格，单按钮占满整行，奇数组末项整行 */
+.auto-more{position:relative;min-width:0;flex:0 1 auto}
+.auto-card{overflow:visible}
+.auto-more>summary{list-style:none;display:flex;align-items:center;justify-content:center;height:auto;min-height:38px;padding:8px 10px;border:0;border-radius:0;background:var(--panel);color:var(--sub);font-size:12px;cursor:pointer;white-space:nowrap}
+.auto-more>summary:hover{background:var(--panel2)}
+.auto-more>summary::-webkit-details-marker{display:none}
+.auto-more>summary:after{content:"⌄";margin-left:3px;font-size:10px;transform:translateY(-1px)}
+.auto-more[open]>summary{background:var(--panel2);border-color:var(--hair2);color:var(--text)}
+.auto-more-pop{position:absolute;right:0;bottom:calc(100% + 6px);z-index:80;width:176px;display:grid;gap:4px;padding:6px;border:1px solid var(--hair2);border-radius:12px;background:var(--panel);box-shadow:var(--sh-lg)}
+.auto-more-pop>button{display:flex;align-items:center;justify-content:flex-start;width:100%;height:36px;min-height:36px;padding:0 10px;border:0;border-radius:8px;background:transparent;color:var(--text);font-size:12px;text-align:left;white-space:nowrap}
+.auto-more-pop>button:hover{background:var(--panel2)}
+.auto-more-pop>button.danger{color:var(--err)}
+.auto-more-pop>button.danger:hover{background:var(--err-soft)}
+@media(max-width:759px){
+  .ui-actions{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px!important;align-items:stretch!important}
+  .ui-actions.hidden,.ui-action-flex.hidden{display:none!important}
+  .ui-block{display:flex!important;width:100%!important;height:46px!important;min-height:46px!important;margin-left:0!important;margin-right:0!important;padding:0 10px!important;border-radius:12px!important;align-items:center!important;justify-content:center!important}
+  .ui-actions>button{width:100%!important;min-width:0!important;height:46px!important;min-height:46px!important;margin:0!important;padding:0 10px!important;border-radius:12px!important;justify-content:center!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ui-actions>button:only-child,.ui-actions>button:last-child:nth-child(odd){grid-column:1/-1}
+  .ui-actions.ui-single{grid-template-columns:1fr}
+  .ui-actions.ui-single>button{grid-column:1/-1}
+  .ui-actions.ui-split{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
+  .ui-actions.ui-split>button:last-child{grid-column:auto}
+  .ui-actions>button.btn,.ui-actions>button.ui-primary{background:var(--acc)!important;border:1px solid var(--acc)!important;color:var(--on-acc)!important;box-shadow:0 10px 22px -14px var(--acc)}
+  .ui-actions>button.ghost,.ui-actions>button.ui-secondary{background:transparent!important;border:1px solid var(--hair2)!important;color:var(--text)!important;box-shadow:none!important}
+  .ui-actions>button.danger,.ui-actions>button.ui-danger{background:transparent!important;border:1px solid var(--hair2)!important;color:var(--err)!important;box-shadow:none!important}
+  .ui-actions>button:disabled{opacity:.48}
+  .ui-actions .addtask{margin:0!important}
+  #tab-groups .group-batchbar.ui-actions{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  .ui-action-flex{display:flex!important;gap:8px!important;align-items:stretch!important;flex-wrap:nowrap!important}
+  .ui-action-flex>button{flex:1 1 0!important;width:auto!important;min-width:0!important;height:46px!important;min-height:46px!important;margin:0!important;padding:0 10px!important;border-radius:12px!important;justify-content:center!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ui-action-flex>button.btn{background:var(--acc)!important;border:1px solid var(--acc)!important;color:var(--on-acc)!important}
+  .ui-action-flex>button.btn.ui-secondary{background:transparent!important;border:1px solid var(--hair2)!important;color:var(--text)!important}
+  .ui-action-flex>button.ghost{background:transparent!important;border:1px solid var(--hair2)!important;color:var(--text)!important}
+  .ui-action-flex>button.danger{background:transparent!important;border:1px solid var(--hair2)!important;color:var(--err)!important}
+
+  #tab-rules .rules-head{align-items:center}
+  #tab-rules .rules-head-actions{align-self:center;gap:8px!important;margin-top:0!important}
+  #tab-rules .rules-head-actions .ghost,#tab-rules .rules-head-actions .rule-add{height:40px;min-height:40px;margin:0;padding:0 14px;border-radius:12px;font-size:13px;line-height:1}
+
+  .auto-actions{display:flex!important;gap:6px!important;padding:8px!important;align-items:stretch!important}
+  .auto-actions>button{flex:1 1 0!important;width:auto!important;min-width:0!important;min-height:40px!important;height:40px;padding:0 6px!important;border:1px solid var(--hair)!important;border-radius:10px!important;background:transparent!important;color:var(--sub)!important;font-size:11.5px!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .auto-actions>button:hover{background:var(--panel2)!important;color:var(--text)!important}
+  .auto-actions>button.danger{color:var(--err)!important;background:transparent!important;border-color:var(--hair)!important}
+  .ui-task-actions{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important}
+  .ui-task-actions>button,.ui-task-actions>.auto-more{width:100%!important;height:42px;min-height:42px;flex:none!important}
+  .auto-more{position:relative;min-width:0;width:100%}
+  .auto-more>summary{list-style:none;display:flex;align-items:center;justify-content:center;width:100%;height:42px;min-height:42px;padding:0 6px;border:1px solid var(--hair);border-radius:10px;background:transparent;color:var(--sub);font-size:11.5px;cursor:pointer;white-space:nowrap}
+  .auto-more>summary::-webkit-details-marker{display:none}
+  .auto-more>summary:after{content:"⌄";margin-left:3px;font-size:10px;transform:translateY(-1px)}
+  .auto-more[open]>summary{background:var(--panel2);border-color:var(--hair2);color:var(--text)}
+  .auto-more-pop{position:absolute;right:0;bottom:calc(100% + 6px);z-index:80;width:176px;display:grid;gap:4px;padding:6px;border:1px solid var(--hair2);border-radius:12px;background:var(--panel);box-shadow:var(--sh-lg)}
+  .auto-more-pop>button{display:flex;align-items:center;justify-content:flex-start;width:100%;height:40px;min-height:40px;padding:0 10px;border:0;border-radius:8px;background:transparent;color:var(--text);font-size:12px;text-align:left;white-space:nowrap}
+  .auto-more-pop>button:hover{background:var(--panel2)}
+  .auto-more-pop>button.danger{color:var(--err)}
+  .auto-more-pop>button.danger:hover{background:var(--err-soft)}
+}
+</style>
 <link rel="stylesheet" href="/static/vendor/xterm.css">
 <link rel="stylesheet" href="/static/server.css?v=2.8.19-icons1">
 <script defer src="/static/vendor/xterm.js"></script>
@@ -2813,7 +2872,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
     </div>
     <div class="un-meta" id="unMeta">正在读取版本信息…</div>
     <div class="un-body" id="unBody">正在读取更新日志…</div>
-    <div class="un-actions">
+    <div class="un-actions ui-actions">
       <button type="button" class="ghost" onclick="hideUpdateNotesToday()">今日不再显示</button>
       <button type="button" class="ghost" onclick="closeUpdateNotes()">关闭</button>
       <button type="button" class="btn" onclick="goUpdateCenter()">前往更新中心</button>
@@ -3484,7 +3543,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
                 <label class="check" id="gDefendLabel"><input type="checkbox" id="gDefend"> 被质疑时启用 AI 水群</label>
                 <div class="hint" id="gDefendHint">有人回复我们的答案表示怀疑时，用 AI 水群接口自然回复一句；从众模式不会触发。</div>
                 <label class="check"><input type="checkbox" id="gEnabled" checked> 启用任务</label>
-                <button class="btn" type="submit" id="gSaveBtn" style="margin-top:10px">保存任务</button>
+                <button class="btn ui-block" type="submit" id="gSaveBtn" style="margin-top:10px">保存任务</button>
                 <div class="hint" id="gFormResult" role="status" aria-live="polite"></div>
               </form>
             </div></div>
@@ -3623,7 +3682,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <pre id="batchResult" class="hint" style="white-space:pre-wrap" role="status" aria-live="polite"></pre>
         </div>
         </div>
-        <div class="flex" style="gap:8px;margin-top:8px;flex-wrap:wrap">
+        <div class="flex ui-actions ui-single" style="gap:8px;margin-top:8px;flex-wrap:wrap">
           <button class="btn addtask" type="button" onclick="openAutoForm('signin')">＋ 添加签到任务</button>
           <button class="ghost" type="button" onclick="retryFailedSignins()">重跑今天失败/待确认</button>
         </div>
@@ -3860,7 +3919,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           </div>
           <label>流程步骤（从上到下依次执行，长按左侧手柄拖动排序）</label>
           <div id="cfSteps" class="cf-steps"></div>
-          <div class="flex" style="gap:8px;margin-top:8px"><button class="ghost" type="button" onclick="cfStepAddMenu()">＋ 添加步骤</button></div>
+          <div class="flex ui-actions" style="gap:8px;margin-top:8px"><button class="ghost" type="button" onclick="cfStepAddMenu()">＋ 添加步骤</button></div>
           <div class="hint" id="cfStepHint">等人机验证=等 Turnstile 过；点击按钮=点页面上的那个按钮；等签到结果=盯页面上的成功关键词；回机器人=等验证接口返回 t.me 链接后，用当前账号给机器人发 /start 并等回执。不需要验证的站，把「等人机验证」删掉即可；月饼这类验证完自己签到的站，把「点击按钮」删掉即可。</div>
           <label class="check"><input type="checkbox" id="cfAuto"> 每天在窗口内自动签到</label>
           <div class="hint">窗口内随机一个时刻执行，同一天固定、重启不漂移；当天成功后不再重复，失败最多再试 1 次。结束要晚于开始，不支持跨天。</div>
@@ -4018,7 +4077,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       <div class="fold-b">
         <div class="hint" style="margin-bottom:10px">用固定的设备身份（Client / Device / 版本 / UA / DeviceId）定时模拟一次真实观看：打开媒体库 → 浏览详情 → 起播缓冲 → 正常观看 / 网络卡顿 / 拖进度条 → 退出，结束后自动清掉播放记录。</div>
         <div class="hint" style="margin-bottom:10px">设备身份绑定后不再变动。Emby 一般限制设备登录数，每次换 DeviceId 都会多出一台设备，所以这里只允许「新建时挑一次」。</div>
-        <div class="flex" style="gap:8px;flex-wrap:wrap;margin-bottom:10px">
+        <div class="flex ui-actions ui-split" style="margin-bottom:10px">
           <button class="btn addtask" type="button" onclick="openEmbyForm()">＋ 添加保号账号</button>
           <button class="ghost" type="button" onclick="openKaCenter()">保活中心</button>
         </div>
@@ -4055,7 +4114,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
               <div style="flex:1"><label for="eDeviceId">DeviceId</label><input type="text" id="eDeviceId" maxlength="64"></div>
             </div>
             <label for="eUa">User-Agent</label><input type="text" id="eUa" maxlength="300">
-            <div class="flex" style="gap:8px;margin-top:8px;flex-wrap:wrap">
+            <div class="flex ui-actions" style="gap:8px;margin-top:8px;flex-wrap:wrap">
               <button class="ghost" type="button" onclick="randomEmbyDeviceId()">随机生成 DeviceId</button>
               <button class="ghost" type="button" onclick="applyEmbyTemplate('senplayer')">套用 SenPlayer</button>
             </div>
@@ -4434,7 +4493,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         <h2 class="rules-title">关键词规则</h2>
         <p class="rules-sub" id="ruleSummary">命中即行动 · 暂无规则，点右上角添加</p>
       </div>
-      <div class="rules-head-actions">
+      <div class="rules-head-actions ui-head-actions">
         <button class="ghost" type="button" onclick="pickTemplateFile()">导入</button>
         <button class="rule-add" type="button" onclick="quickAddRule('reply')">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>添加
@@ -4484,10 +4543,10 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       <label style="margin-top:14px">生效群聊</label>
       <div class="hint" style="margin:0 0 8px">一个都不勾 = 所有监听群生效</div>
       <div id="rGroups" class="grp-pick"><div class="empty" style="padding:6px">加载中...</div></div>
-      <div class="flex" style="margin-top:14px">
+      <div class="ui-actions ui-single" style="margin-top:14px">
         <button class="btn" onclick="saveRule()">保存规则</button>
-        <span class="hint" style="margin:0">规则可随时开关或删除</span>
       </div>
+      <div class="hint" style="margin:8px 0 0">规则可随时开关或删除</div>
     </div></div>
   </section>
 
@@ -4562,7 +4621,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       </select>
     </div>
     <div class="card" id="logList"></div>
-    <div class="flex" style="margin-top:10px"><button class="ghost" type="button" id="logMore" onclick="loadMoreLogs()" disabled>加载更早</button></div>
+    <div class="flex ui-actions" style="margin-top:10px"><button class="ghost" type="button" id="logMore" onclick="loadMoreLogs()" disabled>加载更早</button></div>
     <div class="hint">日志默认保留 30 天自动清理,可在「设置 → 触发行为」调整</div>
   </section>
 
@@ -5533,11 +5592,11 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 
 <div class="autof" id="iconPicker"><div class="autof-card"><div class="autof-head"><b>选择任务图标</b><button class="ghost" type="button" id="iconClear" style="display:none" onclick="clearPickerIcon()">恢复首字</button><button class="ghost" type="button" onclick="closeIconPicker()">关闭</button></div>
   <div class="hint">只展示图标库返回的图片 URL，不下载保存图片。加载失败用名称首字母代替。</div>
-  <button class="ghost" type="button" id="iconsLoad" onclick="loadIcons()">加载图标 / 重试</button>
+  <button class="ghost ui-block" type="button" id="iconsLoad" onclick="loadIcons()">加载图标 / 重试</button>
   <label for="iconSearch">搜索名称或图标库</label><input id="iconSearch" placeholder="搜索图标" oninput="resetIconSearch()">
   <div id="iconPickerStatus" class="hint" role="status" aria-live="polite">打开后自动加载已启用图标库，首次最多显示 80 项。</div>
   <pre id="iconPickerErrors" class="hint" style="white-space:pre-wrap"></pre><div class="icon-grid" id="iconGrid"></div>
-  <button class="ghost" type="button" id="iconsMore" style="display:none;margin-top:10px" onclick="moreIcons()">再显示 80 项</button>
+  <button class="ghost ui-block" type="button" id="iconsMore" style="display:none;margin-top:10px" onclick="moreIcons()">再显示 80 项</button>
 </div></div>
 <div class="toast" id="toast"></div>
 
@@ -8839,11 +8898,13 @@ function renderWebSignins(){
         ${w.last_detail?`<div class="s" style="font-size:10px">${esc(w.last_detail)}</div>`:''}</div>
         <div class="auto-tail"><span class="tag ${w.enabled?'ok':'off'}">${w.enabled?'已启用':'已停用'}</span></div>
       </div>
-      <div class="auto-actions">
+      <div class="auto-actions ui-task-actions">
         <button type="button" class="ghost" data-web-action="run" data-web-id="${w.id}" ${webRunBusy.has(w.id)?'disabled':''}>${webRunBusy.has(w.id)?'执行中…':'执行'}</button>
         <button type="button" class="ghost" data-web-action="toggle" data-web-id="${w.id}">${w.enabled?'停用':'启用'}</button>
         <button type="button" class="ghost" data-web-action="edit" data-web-id="${w.id}">编辑</button>
-        <button type="button" class="danger" data-web-action="delete" data-web-id="${w.id}">删除</button>
+        <details class="auto-more"><summary aria-label="更多操作">更多</summary><div class="auto-more-pop">
+          <button type="button" class="danger" data-web-action="delete" data-web-id="${w.id}">删除</button>
+        </div></details>
       </div>
       <div class="s" style="font-size:10px">${w.last_at?('最近执行 '+esc(w.last_at)+' · '+esc(w.last_status==='success'?'签到成功':(w.last_status==='already'?'今日已签':'失败'))):'尚未执行'}</div>
     </div>`).join('');
@@ -8950,12 +9011,14 @@ function renderCf(){
         </div>
         <button type="button" class="cf-exp" data-cf-action="detail" data-cf-id="${esc(t.id)}" aria-expanded="false" aria-label="展开最近一次详情"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
       </div>
-      <div class="auto-actions">
+      <div class="auto-actions ui-task-actions">
         <button type="button" class="ghost" data-cf-action="run" data-cf-id="${esc(t.id)}" ${cfBusy?'disabled':''}>立即签到</button>
         <button type="button" class="ghost" data-cf-action="probe" data-cf-id="${esc(t.id)}" ${cfBusy?'disabled':''}>只取地址</button>
-        <button type="button" class="ghost" data-cf-action="aidiag" data-cf-id="${esc(t.id)}">AI 排障</button>
         <button type="button" class="ghost" data-cf-action="edit" data-cf-id="${esc(t.id)}">编辑</button>
-        <button type="button" class="danger" data-cf-action="delete" data-cf-id="${esc(t.id)}">删除</button>
+        <details class="auto-more"><summary aria-label="更多操作">更多</summary><div class="auto-more-pop">
+          <button type="button" data-cf-action="aidiag" data-cf-id="${esc(t.id)}">AI 排障</button>
+          <button type="button" class="danger" data-cf-action="delete" data-cf-id="${esc(t.id)}">删除</button>
+        </div></details>
       </div>
       <div class="cf-detail hidden" data-cf-detail="${esc(t.id)}">${cfDetailHtml(l)}</div>
       <div class="cf-ai" id="cfAi${esc(t.id)}" ${cfAiCache[String(t.id)]?'':'hidden'}>${cfAiCache[String(t.id)]||''}</div>
@@ -9684,14 +9747,16 @@ function renderEmbyAccounts(){
         <div class="s" style="font-size:10px">${a.enabled&&a.next_run_at?'下次观看 '+embyFmt(a.next_run_at)+'（'+embyRel(a.next_run_at)+'）':'未排期'}</div>
         ${a.last_detail?`<div class="s" style="font-size:10px">${esc(a.last_detail)}</div>`:''}
         <div class="s" style="font-size:10px;margin-top:2px">${a.last_run_at?('最近执行 '+embyFmt(a.last_run_at)):'尚未执行'}</div>
-        <div class="auto-actions">
+        <div class="auto-actions ui-task-actions">
           <button type="button" class="ghost" data-emby-action="run" data-emby-id="${a.id}" ${a.enabled?'':'disabled'}>立即观看</button>
-          <button type="button" class="ghost" data-emby-action="search" data-emby-id="${a.id}">搜索观看</button>
-          <button type="button" class="ghost" data-emby-action="probe" data-emby-id="${a.id}">只测连通</button>
-          <button type="button" class="ghost" data-emby-action="aidiag" data-emby-id="${a.id}">AI 排障</button>
           <button type="button" class="ghost" data-emby-action="toggle" data-emby-id="${a.id}">${a.enabled?'停用':'启用'}</button>
           <button type="button" class="ghost" data-emby-action="edit" data-emby-id="${a.id}">编辑</button>
-          <button type="button" class="danger" data-emby-action="delete" data-emby-id="${a.id}">删除</button>
+          <details class="auto-more"><summary aria-label="更多操作">更多</summary><div class="auto-more-pop">
+            <button type="button" data-emby-action="search" data-emby-id="${a.id}">搜索观看</button>
+            <button type="button" data-emby-action="probe" data-emby-id="${a.id}">只测连通</button>
+            <button type="button" data-emby-action="aidiag" data-emby-id="${a.id}">AI 排障</button>
+            <button type="button" class="danger" data-emby-action="delete" data-emby-id="${a.id}">删除</button>
+          </div></details>
         </div>
         <div class="cf-ai" id="embyAi${a.id}" ${embyAiCache[String(a.id)]?'':'hidden'}>${embyAiCache[String(a.id)]||''}</div>
       </div>
@@ -10614,6 +10679,13 @@ function renderAutoList(type){
   box.innerHTML=list.map(a=>{
     const selBox=a.type==='signin'?`<input type="checkbox" style="width:auto;flex:none" aria-label="选择任务 ${esc(a.name)}" data-auto-action="select" data-auto-id="${a.id}" ${selectedAutoIds.has(a.id)?'checked':''}>`:'';
     const open=openedAutoIds.has(a.id),active=a.running===true||a.queued===true,stopBusy=autoStopBusy.has(a.id),action=(name,text,extra='')=>`<button type="button" class="${name==='delete'||(name==='stop'&&a.running===true)?'danger':name==='expand'?'ghost auto-chevron':'ghost'}" data-auto-action="${name}" data-auto-id="${a.id}" ${extra}>${text}</button>`;
+    const moreActions=[
+      ['scheduled_register','link_register','code_register'].includes(a.type)?action('test',autoTestBusy.has(a.id)?'测试中…':'测试流程',autoTestBusy.has(a.id)?'disabled':''):'',
+      a.ai_snapshot?action('rollback','回退上次修改'):'',
+      action('duplicate','复制'),
+      action('export','导出'),
+      action('delete','删除')
+    ].filter(Boolean).join('');
     return `<div class="card auto-card" data-auto-card="${a.id}">
       <div class="auto-top">
         ${selBox}
@@ -10627,7 +10699,7 @@ function renderAutoList(type){
       </div>
 
       ${open?`<div class="auto-details"><div class="s">${autoDesc(a)}</div><div class="s">归属当前账号：${esc(label)}（${esc(c.id)}）</div><div class="s">有效窗口：${esc(autoWindow(a))}</div>${a.ai_snapshot?`<div class="s">上次修改前快照：${esc(new Date(Number(a.ai_snapshot.at||0)*1000).toLocaleString('zh-CN'))}${a.ai_snapshot.source?' · '+esc(a.ai_snapshot.source):''} · 可回退</div>`:''}<div class="auto-result">${esc(autoLastResult(a))}</div>${autoLastRaw(a)?`<details class="auto-raw"><summary>原始详情（排错用）</summary><pre>${esc(autoLastRaw(a))}</pre></details>`:''}${autoReplayResults.has(a.id)?`<pre class="auto-result">${esc(autoReplayResults.get(a.id))}</pre>`:''}${assistantBlock(a)}</div>`:''}
-      <div class="auto-actions">${a.type==='signin_guard'?'':action('replay',autoReplayBusy.has(a.id)?'回放中…':'只读试运行',autoReplayBusy.has(a.id)?'disabled':'')}${['scheduled_register','link_register','code_register'].includes(a.type)?action('test',autoTestBusy.has(a.id)?'测试中…':'测试流程',autoTestBusy.has(a.id)?'disabled':''):''}${a.ai_snapshot?action('rollback','回退上次修改'):''}${action('toggle',a.enabled?'停用':'启用')}${action('edit','编辑')}${action('duplicate','复制')}${action('export','导出')}${action('delete','删除')}</div>
+      <div class="auto-actions ui-task-actions">${action('replay',a.type==='signin_guard'?'试运行':(autoReplayBusy.has(a.id)?'试运行中…':'试运行'),a.type==='signin_guard'?'disabled':(autoReplayBusy.has(a.id)?'disabled':''))}${action('toggle',a.enabled?'停用':'启用')}${action('edit','编辑')}<details class="auto-more"><summary aria-label="更多操作">更多</summary><div class="auto-more-pop">${moreActions}</div></details></div>
     </div>`;
   }).join('');
   for(const holder of box.querySelectorAll('[data-task-icon]')){const a=list.find(x=>x.id===Number(holder.dataset.taskIcon));if(a)holder.appendChild(makeTaskIcon(a.name,a.icon_url))}
@@ -18556,6 +18628,61 @@ html[data-theme="dark"][data-component="sketch"] #accountTop+.cs-control.cs-head
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);
   else init();
+})();
+</script>
+<script id="button-layout-unified-js">
+(function(){
+  function directButtons(group){
+    var kids=[].slice.call(group.children);
+    var buttons=kids.filter(function(el){return el.tagName==='BUTTON'});
+    if(!buttons.length||buttons.length!==kids.length)return [];
+    return buttons;
+  }
+  function markFlex(group){
+    var buttons=directButtons(group);
+    if(buttons.length<1||buttons.length>4)return;
+    var hasPrimary=buttons.some(function(b){return b.classList.contains('btn')});
+    var text=buttons.map(function(b){return (b.textContent||'').trim()}).join(' ');
+    if(!hasPrimary&&!/保存|取消|确认|关闭/.test(text))return;
+    var used=false;
+    buttons.forEach(function(b){
+      if(b.classList.contains('btn')){
+        if(used)b.classList.add('ui-secondary');
+        used=true;
+      }
+    });
+    group.classList.add('ui-action-flex');
+  }
+  function markGrid(group,split){
+    var buttons=directButtons(group);
+    if(!buttons.length||buttons.length>8)return;
+    group.classList.add('ui-actions');
+    if(split)group.classList.add('ui-split');
+    var used=false;
+    buttons.forEach(function(b){
+      if(b.classList.contains('btn')){
+        if(used)b.classList.add('ui-secondary');
+        else b.classList.add('ui-primary');
+        used=true;
+      }
+      else if(b.classList.contains('danger'))b.classList.add('ui-danger');
+      else b.classList.add('ui-secondary');
+    });
+  }
+  function run(){
+    document.querySelectorAll('form > .flex').forEach(markFlex);
+    document.querySelectorAll('.actrow,.form-actions,.un-actions,.group-batchbar,.svc-editor-actions,.pxy-add').forEach(function(g){markGrid(g,false)});
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',run,{once:true});
+  else run();
+  document.addEventListener('click',function(e){
+    document.querySelectorAll('.auto-more[open]').forEach(function(d){if(!d.contains(e.target))d.open=false});
+  },true);
+  document.addEventListener('toggle',function(e){
+    if(e.target&&e.target.matches&&e.target.matches('.auto-more')&&e.target.open){
+      document.querySelectorAll('.auto-more[open]').forEach(function(d){if(d!==e.target)d.open=false});
+    }
+  },true);
 })();
 </script>
 

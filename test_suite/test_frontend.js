@@ -3734,6 +3734,22 @@ async function test(name,fn){
     assert(!html.includes("$('#pTarget').focus()"),'打开诗词签到时不能聚焦原生 select，iOS 会自动弹系统菜单');
     assert(!html.includes("$('#gdGroup').focus()"),'打开防群验证时不能聚焦原生 select，iOS 会自动弹系统菜单');
   });
+  await test('手机端按钮组统一网格与任务更多菜单',async()=>{
+    assert(html.includes('<style id="button-layout-unified">'),'缺少统一按钮布局样式');
+    const css=html.slice(html.indexOf('<style id="button-layout-unified">'),html.indexOf('</style>',html.indexOf('<style id="button-layout-unified">')));
+    assert(css.includes('.ui-actions{display:grid!important'),'动作组必须是两列网格');
+    assert(css.includes('.ui-actions>button:only-child'),'单按钮必须占满整行');
+    assert(css.includes('.ui-actions>button:last-child:nth-child(odd)'),'奇数组末项必须占满整行');
+    assert(css.includes('.ui-task-actions'),'任务卡底栏必须有固定四列');
+    assert(css.includes('.auto-more-pop'),'更多菜单必须有独立浮层样式');
+    assert(html.includes('class="flex ui-actions ui-single"'),'签到主按钮与重跑按钮必须同组');
+    assert(html.includes('class="flex ui-actions ui-split"'),'保号主按钮与保活中心必须按 2:1 同排');
+    assert(html.includes('class="rules-head-actions ui-head-actions"'),'规则页标题按钮必须统一走标题动作区');
+    assert(js.includes("class=\"auto-actions ui-task-actions\""),'任务卡底栏必须固定试运行/停用/编辑/更多');
+    assert(js.includes('<details class="auto-more"><summary aria-label="更多操作">更多</summary>'),'任务卡必须提供更多菜单');
+    assert(js.includes('const moreActions=['),'回退/测试/复制/导出/删除必须收进更多');
+    assert(html.includes('id="button-layout-unified-js"'),'缺少按钮组归一化脚本');
+  });
   const declared=(fs.readFileSync(__filename,'utf8').match(/^\s*await test\(/gm)||[]).length;
   if(failures.length)throw new Error('前端回归失败 '+failures.length+' 项：'+failures.map(([n])=>n).join('；'));
   if(count!==declared)throw new Error('前端回归只执行了 '+count+' 项，文件里共 '+declared+' 项，有用例被静默跳过');
