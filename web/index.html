@@ -3031,7 +3031,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <input type="text" id="trCommand" placeholder="如: /start" required>
             <label for="trButton">点击按钮关键词</label>
             <input type="text" id="trButton" placeholder="如: 开始注册" required>
-            <label for="trButtonMode">按钮处理模式</label><select id="trButtonMode"><option value="script">脚本模式（默认）</option><option value="ai">AI 模式</option><option value="fallback">AI 兜底</option></select>
+            <label for="trButtonMode">按钮处理模式</label><select id="trButtonMode"><option value="script">脚本模式</option><option value="ai">AI 模式</option><option value="fallback">AI 兜底</option></select>
             <label class="timed-history-toggle" style="display:flex;align-items:center;gap:8px;margin-top:12px"><input type="checkbox" id="trHistoryFirst" style="width:auto"> 优先点击最近回复卡片中的匹配按钮</label>
             <div class="hint">开启后先检查机器人最近一张带按钮的回复；找到按钮关键词就直接点击，找不到才发送上方指令。</div>
             <label class="timed-history-toggle" style="display:flex;align-items:center;gap:8px;margin-top:12px"><input type="checkbox" id="trClosedRetry" style="width:auto"> 关闭弹窗出现时自动重试点击</label>
@@ -3074,7 +3074,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <div class="hint">机器人从链接自动识别；仅处理 start=服务名-天数-Register_代码，例如 TEST-30-Register_xxx。</div>
             <label for="lkButton">注册按钮关键词</label>
             <input type="text" id="lkButton" value="注册" placeholder="如: 注册" required>
-            <label for="lkButtonMode">按钮处理模式</label><select id="lkButtonMode"><option value="script">脚本模式（默认）</option><option value="ai">AI 模式</option><option value="fallback">AI 兜底</option></select>
+            <label for="lkButtonMode">按钮处理模式</label><select id="lkButtonMode"><option value="script">脚本模式</option><option value="ai">AI 模式</option><option value="fallback">AI 兜底</option></select>
             <label for="lkReady">进入注册状态关键词</label>
             <input type="text" id="lkReady" value="已进入注册状态" placeholder="如: 已进入注册状态" required>
             <label for="lkExisting">已有号关键词（选填，整句匹配）</label>
@@ -3143,7 +3143,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <label for="crBot">该群的 Bot 用户名</label><input type="text" id="crBot" required placeholder="如：@testkky_makka_bot" autocomplete="off">
             <div class="hint">接收群成员和 Bot 发出的兑换码，自动拼接 /start 服务名-天数-Register_代码。首次使用机器人先发送一次 /start。</div>
             <label for="crButton">注册按钮关键词</label><input type="text" id="crButton" value="注册" required>
-            <label for="crButtonMode">按钮处理模式</label><select id="crButtonMode"><option value="script">脚本模式（默认）</option><option value="ai">AI 模式</option><option value="fallback">AI 兜底</option></select>
+            <label for="crButtonMode">按钮处理模式</label><select id="crButtonMode"><option value="script">脚本模式</option><option value="ai">AI 模式</option><option value="fallback">AI 兜底</option></select>
             <label for="crReady">进入注册状态关键词</label><input type="text" id="crReady" value="已进入注册状态" required>
             <label for="crExisting">已有号关键词（选填，整句匹配）</label><textarea id="crExisting" rows="2" maxlength="1000">无法启用续期功能</textarea>
             <label for="crUser">注册用户名</label><input type="text" id="crUser" autocomplete="off" placeholder="编辑时留空沿用">
@@ -3195,7 +3195,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <label for="brCommand">私聊首条指令</label><input type="text" id="brCommand" maxlength="1000" value="/start" placeholder="/start">
             <div class="hint">从按钮链接自动识别机器人，忽略链接的 start 参数，发送上方指令。</div>
             <label for="brButton">Bot 注册按钮关键词</label><input type="text" id="brButton" value="创建" required>
-            <label for="brButtonMode">按钮处理模式</label><select id="brButtonMode"><option value="script">脚本模式（默认）</option><option value="ai">AI 模式</option><option value="fallback">AI 兜底</option></select>
+            <label for="brButtonMode">按钮处理模式</label><select id="brButtonMode"><option value="script">脚本模式</option><option value="ai">AI 模式</option><option value="fallback">AI 兜底</option></select>
             <label for="brReady">进入注册状态关键词</label><input type="text" id="brReady" value="注册状态" required>
             <label for="brExisting">已有号关键词（选填，整句匹配）</label><textarea id="brExisting" rows="2" maxlength="1000"></textarea>
             <label for="brUser">注册用户名</label><input type="text" id="brUser" autocomplete="off" placeholder="编辑时留空沿用">
@@ -3513,7 +3513,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           </div>
           <div id="batchInterval" class="flex hidden">
             <div><label for="batchEvery">间隔（轮询 0 = 关闭，保号最少 1 分钟）</label><input type="number" min="0" step="any" id="batchEvery" value="1" oninput="invalidateBatchPreview()"></div>
-            <div><label for="batchUnit">单位</label><select id="batchUnit" onchange="invalidateBatchPreview()"><option value="60">分钟</option><option value="3600">小时</option><option value="86400">天</option></select></div>
+            <div><label for="batchUnit">单位</label><select id="batchUnit" onchange="invalidateBatchPreview()"><option value="60">分钟</option><option value="3600">小时</option><option value="86400">天数</option></select></div>
           </div>
           <div class="hint" id="batchTz">批量操作只作用于签到任务，抢注、水群、保号等任务不受影响。签到窗口使用当前设置的时区。</div>
           <div class="flex" style="gap:8px;margin-top:12px;flex-wrap:wrap">
@@ -3574,7 +3574,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             </div>
             <label>按钮文字(选填,留空自动匹配 签到/确认/领取;可逗号分隔)</label>
             <input type="text" id="sBtnText" placeholder="如: 签到,确认">
-            <label for="sButtonMode">按钮处理模式</label><select id="sButtonMode"><option value="script">脚本模式（默认）</option><option value="ai">AI 模式</option><option value="fallback">AI 兜底</option></select>
+            <label for="sButtonMode">按钮处理模式</label><select id="sButtonMode"><option value="script">脚本模式</option><option value="ai">AI 模式</option><option value="fallback">AI 兜底</option></select>
             <div class="hint">脚本模式只按文字/表情匹配；AI 模式直接由 AI 选择；AI 兜底仅在脚本找不到时调用 AI。</div>
             <label for="sPopupSuccess">成功 / 已签到弹窗关键词（逗号分隔）</label><input type="text" id="sPopupSuccess" maxlength="1000" placeholder="留空使用内置关键词，如：今日已签到,请勿重复签到">
             <label for="sPopupFail">失败弹窗关键词（逗号分隔）</label><input type="text" id="sPopupFail" maxlength="1000" placeholder="留空使用内置关键词，如：操作失败,稍后再试">
@@ -3888,9 +3888,9 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <div style="flex:2"><label>间隔</label><input type="number" id="kEvery" value="7" min="1"></div>
             <div style="flex:1"><label>单位</label>
               <select id="kUnit">
-                <option value="86400">天</option>
-                <option value="3600">小时</option>
                 <option value="60">分钟</option>
+                <option value="3600">小时</option>
+                <option value="86400" selected>天数</option>
               </select>
             </div>
           </div>
@@ -4021,7 +4021,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <div class="hint">随机模式按排期提前决定本次是否执行，排期列表和保活中心看到的就是下一次真实状态；关闭后对应步骤会直接打叉跳过。</div>
             <div class="hint">实际观看时间在「上限的一半 ~ 上限」之间随机挑一天、随机挑时刻（比如上限填 20 天，就是 10~20 天内某天某个时间）。成功看完一次后会重新抽下一次，不会固定成每 14 天准点看一次。</div>
             <div class="hint">服务重启 / 面板升级后，已到期的账号会自动延后 5~10 分钟再跑，等网络和上游鉴权稳定下来。</div>
-            <label for="eNotify">通知</label><select id="eNotify"><option value="all">成功和失败都通知</option><option value="fail">仅失败通知</option><option value="off">不通知</option></select>
+            <label for="eNotify">通知</label><select id="eNotify"><option value="all">全部通知</option><option value="fail">仅失败时</option><option value="off">都不通知</option></select>
             <label class="check"><input type="checkbox" id="eEnabled" checked> 启用</label>
             <input type="hidden" id="eId" value="">
             <div class="flex" style="margin-top:14px">
@@ -4137,7 +4137,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <div id="cTriggerGroupFields" class="hidden">
             <label>监听群</label><div class="hint" style="margin:0 0 8px">不选择则匹配全部监听群</div><div id="cGroups" class="grp-pick"></div>
             <div class="flex">
-              <div><label for="cTriggerSender">发送者</label><select id="cTriggerSender"><option value="any">任何人</option><option value="bot">仅 Bot</option><option value="user">仅用户</option></select></div>
+              <div><label for="cTriggerSender">发送者</label><select id="cTriggerSender"><option value="any">任何人</option><option value="bot">仅Bot</option><option value="user">仅用户</option></select></div>
               <div><label for="cTriggerLogic">条件关系</label><select id="cTriggerLogic"><option value="any">任一条件</option><option value="all">全部条件</option></select></div>
             </div>
             <label for="cTriggerText">消息文本条件</label><textarea id="cTriggerText" rows="2" placeholder="关键词或正则表达式"></textarea>
@@ -5272,7 +5272,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           </div>
           <div class="water-ai-subsection">
             <h4>查看与管理记忆</h4>
-            <div class="memory-tools"><select id="memoryPinned" aria-label="固定筛选" onchange="loadMemory(0)"><option value="all">全部记忆</option><option value="pinned">只看已固定</option><option value="unpinned">只看未固定</option></select><select id="memoryFile" aria-label="记忆文件" onchange="loadMemory()"><option value="study">study.md</option><option value="skill">skill.md</option></select><input type="search" id="memorySearch" maxlength="200" placeholder="搜索记忆" aria-label="搜索记忆" onkeydown="if(event.key==='Enter')loadMemory()"><button class="ghost" type="button" id="memoryReload" onclick="loadMemory()">载入记忆</button></div>
+            <div class="memory-tools"><select id="memoryPinned" aria-label="固定筛选" onchange="loadMemory(0)"><option value="all">全部</option><option value="pinned">已固定</option><option value="unpinned">未固定</option></select><select id="memoryFile" aria-label="记忆文件" onchange="loadMemory()"><option value="study">study.md</option><option value="skill">skill.md</option></select><input type="search" id="memorySearch" maxlength="200" placeholder="搜索记忆" aria-label="搜索记忆" onkeydown="if(event.key==='Enter')loadMemory()"><button class="ghost" type="button" id="memoryReload" onclick="loadMemory()">载入记忆</button></div>
             <div id="memoryStatus" class="hint" role="status" aria-live="polite"></div>
             <div class="hint">「固定」= 把这段记忆钉住：不参与自动压缩和淘汰，AI 引用时优先选中；取消固定后重新参与整理。固定条目仍占 skill.md 的容量预算。</div>
             <div id="memoryList"></div>
@@ -9632,7 +9632,7 @@ function embyAiHtml(id){
   items.forEach(item=>{
     let value=item.value;
     if(typeof value==='boolean')value=value?'是':'否';
-    else if(item.field==='notify_mode')value=({all:'成功和失败都通知',fail:'仅失败通知',off:'不通知'}[value]||value);
+    else if(item.field==='notify_mode')value=({all:'全部通知',fail:'仅失败时',off:'都不通知'}[value]||value);
     else if(item.field==='duration_mode')value=({bytes:'按拉流上限换算',range:'固定时间范围',quota:'周期累计时长'}[value]||value);
     html+='<div class="cf-ai-row"><div class="grow"><div class="s">'+esc(labels[item.field]||item.field)+'：<b>'+esc(String(value==null?'':value))+'</b></div>'+
       '<div class="hint">'+esc(item.reason||'')+'</div></div>'+
@@ -18093,7 +18093,7 @@ html[data-theme="dark"][data-component="sketch"] #accountTop+.cs-control.cs-head
     'unifiedBackupAccount','autoBackupAccount','notifyProxyNode','sTz',
     'embyProxyNode','pSubUa','cfProxyNode','aiProxyNode','aiPersonaJob',
     'ownerPersonaMbti','ownerPersonaZodiac','knowledgeUploadAccount',
-    'aiProviderModelList'
+    'aiProviderModelList','aiProviderProfile'
   ]);
   var FALLBACK_LABELS={'ownerPersonaMbti':'MBTI 性格','ownerPersonaZodiac':'星座'};
   var activeSelect=null,activeTrigger=null,lastFocus=null,closeTimer=0,keyboardMode=false;

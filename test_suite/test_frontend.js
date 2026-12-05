@@ -1486,7 +1486,7 @@ async function test(name,fn){
   });
   await test('按钮三模式保存回填且只读试运行不要求确认',async()=>{
     for(const id of ['sButtonMode','sPopupSuccess','sPopupFail','trButtonMode','brButtonMode','lkButtonMode','crButtonMode'])assert(html.includes('id="'+id+'"'));
-    assert(html.includes('AI 模式')&&html.includes('AI 兜底')&&html.includes('脚本模式（默认）'));
+    assert(html.includes('AI 模式')&&html.includes('AI 兜底')&&html.includes('脚本模式'));
     ex("selectedAccount='replay';accountEpoch++;autos=[{id:61,type:'signin',name:'回放签到',enabled:1,target:'@bot',button_mode:'fallback'}];autoReplayBusy.clear();autoReplayResults.clear()");
     const requests=[];app.api=async(p,o)=>{requests.push([p,o]);return {ok:true,dry_run:true,task:'回放签到',type:'signin',button_mode:'fallback',plan:['发送签到指令','按fallback模式选择按钮'],sources:[{target:'@bot',messages:[{id:8,text:'请选择功能',buttons:['Check now'],script_match:'',ai_needed:true,trigger_match:null}]}],notice:'只读试运行未发送消息、未点击按钮、未调用 AI'}};
     await ex("replayAuto(61,accountContext())");assert.strictEqual(requests[0][0],'/api/autos/61/replay');assert.strictEqual(requests[0][1].method,'POST');assert(ex('autoReplayResults.get(61)').includes('执行时需要 AI'));assert(ex('autoReplayResults.get(61)').includes('未调用 AI'));assert.strictEqual(ex('autoReplayBusy.size'),0);
@@ -1793,8 +1793,8 @@ async function test(name,fn){
     assert(html.includes('loadLearningFilter()'));
     assert(html.includes('/api/ai/flock/learning-filter'));
     assert(html.includes('memoryPinned'));
-    assert(html.includes('只看已固定'));
-    assert(html.includes('只看未固定'));
+    assert(html.includes('已固定'));
+    assert(html.includes('未固定'));
     assert(html.includes('pinned_count'));
     assert(html.includes('把这段记忆钉住'));
     assert(html.includes('peopleNormalEnabled'));
@@ -3716,6 +3716,13 @@ async function test(name,fn){
     assert(html.includes('.cs-sheet-search input{width:100%;min-height:43px;border:0!important'),'搜索框不能被全局 input 边框撑成双层');
     assert(html.includes('document.addEventListener(\'reset\''),'表单 reset 后要恢复自绘控件显示');
     assert(html.includes('<option value="0">不限制时间段</option><option value="1">只在时间段内</option>'),'保活时间范围两个选项文案必须等长，避免窄列换行不均');
+    for(const snippet of [
+      '<option value="all">全部通知</option><option value="fail">仅失败时</option><option value="off">都不通知</option>',
+      '<option value="all">全部</option><option value="pinned">已固定</option><option value="unpinned">未固定</option>',
+      '<option value="any">任何人</option><option value="bot">仅Bot</option><option value="user">仅用户</option>',
+      '<option value="60">分钟</option><option value="3600">小时</option><option value="86400">天数</option>'
+    ])assert(html.includes(snippet),'分段选项文案长度必须统一');
+    assert(html.includes("'aiProviderModelList','aiProviderProfile'"),'客户端伪装选项应走底部面板，避免四个不等长分段');
   });
   await test('自绘选择器修复顶栏皮肤、面板方角与自动弹原生菜单',async()=>{
     assert(!html.includes('<header class="cs-sheet-head">'),'面板头不能使用 header 标签，否则会继承全局深色矩形底');
