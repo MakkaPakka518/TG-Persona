@@ -1457,6 +1457,24 @@ async function test(name,fn){
     ex("tgUseCustomApi=true");assert.strictEqual(ex('tgCanSubmit()'),false);
     q('#tgApiId').value='12345';q('#tgApiHash').value='custom-hash';assert.strictEqual(ex('tgCanSubmit()'),true);
   });
+  await test('当前账号使用内置 API 时无需填写凭据即可请求验证码',async()=>{
+    const oldApi=app.api,oldRender=app.renderTgCard,requests=[];
+    app.api=async(p,o)=>{requests.push([p,JSON.parse(o.body),o._account.id]);return {ok:true}};
+    app.renderTgCard=()=>{};
+    try{
+      ex("selectedAccount='default';accountEpoch++;tgAddMode=false;tgBusy=false;tgPhase='idle';tgUseCustomApi=false");
+      q('#tgApiId').value='';q('#tgApiHash').value='';q('#tgPhone').value='00000000001';
+      await ex('sendTgCode()');
+      assert.deepStrictEqual(requests,[
+        ['/api/tg/api',{mode:'builtin'},'default'],
+        ['/api/tg/send_code',{phone:'00000000001'},'default'],
+      ]);
+      assert.strictEqual(ex('tgPhase'),'code_sent');
+    }finally{
+      ex("tgPhase='idle';tgPhoneDraft='';tgLoginAccountId=''");
+      app.api=oldApi;app.renderTgCard=oldRender;
+    }
+  });
   await test('新账号扫码使用内置公共 API 并生成二维码状态',async()=>{
     const oldApi=app.api,oldRender=app.renderTgCard,oldTick=app.tgQrStartTick,oldPoll=app.tgQrPoll;let body=null,tick=0,poll=0;
     app.api=async(p,o)=>{if(p==='/api/tg/qr/start'){body=JSON.parse(o.body);return {qr_id:'q-test',image:'data:image/png;base64,AAAA',status:'waiting',expires_in:55}}throw new Error('unexpected '+p)};
@@ -1472,7 +1490,7 @@ async function test(name,fn){
     app.renderTgCard=async()=>{};app.tgQrStartTick=()=>{};app.tgQrPoll=()=>{};
     ex("selectedAccount='work';accountEpoch++;tgAddMode=false;tgUseCustomApi=true;tgApiId='';tgApiHash='';tgQrId=''");q('#tgApiId').value='12345';q('#tgApiHash').value='custom-hash';
     await ex('startTgQr()');
-    assert.strictEqual(calls[0][0],'/api/tg/api');assert.strictEqual(calls[0][1].tg_api_mode,'custom');assert.strictEqual(calls[0][1].api_id,'12345');assert.strictEqual(qrBody.api_mode,'custom');assert.strictEqual(qrBody.api_id,'12345');
+    assert.deepStrictEqual(calls[0],['/api/tg/api',{mode:'custom',api_id:'12345',api_hash:'custom-hash'}]);assert.strictEqual(qrBody.api_mode,'custom');assert.strictEqual(qrBody.api_id,'12345');
     ex("tgQrId='';tgQrStatus=''");app.api=oldApi;app.renderTgCard=oldRender;app.tgQrStartTick=oldTick;app.tgQrPoll=oldPoll;
   });
   await test('已有账号重新登录不会自动用 TG 昵称覆盖备注',async()=>{

@@ -13365,7 +13365,7 @@ function tgQrStartTick(){
   },1000);
 }
 async function tgApplyApiChoice(c){
-  const body={tg_api_mode:tgUseCustomApi?'custom':'builtin'};
+  const body={mode:tgUseCustomApi?'custom':'builtin'};
   if(tgUseCustomApi){body.api_id=$('#tgApiId').value.trim();body.api_hash=$('#tgApiHash').value.trim()}
   await api('/api/tg/api',{method:'POST',body:JSON.stringify(body),_account:c});
 }
