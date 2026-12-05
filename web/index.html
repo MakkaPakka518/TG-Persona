@@ -18390,6 +18390,36 @@ html[data-theme="dark"][data-component="sketch"] #accountTop+.cs-control.cs-head
   #accountTop+.cs-control.cs-header .cs-trigger{padding:0 3px 0 7px;gap:2px}
   #accountTop+.cs-control.cs-header .cs-chev{width:13px;height:13px}
 }
+/* 顶栏宽度分配：Logo 与右侧操作固定，账号选择器先收缩并省略，退出按钮永不被顶出 */
+header{min-width:0}
+header>.logo{flex:0 0 auto;min-width:0;overflow:hidden}
+header>.logo .logo-copy{min-width:0;overflow:hidden}
+header>.logo .logo-title{min-width:0;overflow:hidden}
+header>.logo .brand-wordmark{max-width:100%}
+header>.spacer{flex:1 1 0;min-width:0}
+#hdrSet{flex:0 1 auto;min-width:0;max-width:100%}
+#hdrSet #btnTheme{flex:0 0 auto}
+#hdrSet #btnPanelOut{flex:0 0 auto}
+#accountTop+.cs-control.cs-header{
+  flex:0 1 auto;
+  width:auto;
+  min-width:48px;
+  max-width:160px;
+}
+#accountTop+.cs-control.cs-header .cs-trigger{width:100%;min-width:0}
+#accountTop+.cs-control.cs-header .cs-value{min-width:0;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:319px){
+  header>.logo .logo-title{display:none}
+}
+@media(max-width:300px){
+  header>.logo .logo-copy{display:none}
+}
+@media(max-width:389px){
+  html[data-component="sketch"] .hdr-set{gap:5px}
+  html[data-component="sketch"] #btnTheme{width:60px}
+  html[data-component="sketch"] #btnTheme .sk-switch{font-size:10.4px}
+  html[data-component="sketch"] #btnPanelOut{padding:0 8px 0 20px}
+}
 </style>
 <div class="cs-sheet-layer" id="csSheetLayer" hidden>
   <div class="cs-sheet-backdrop" data-cs-close></div>

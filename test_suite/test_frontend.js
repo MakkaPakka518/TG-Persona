@@ -3759,6 +3759,12 @@ async function test(name,fn){
     assert(!html.includes("$('#pTarget').focus()"),'打开诗词签到时不能聚焦原生 select，iOS 会自动弹系统菜单');
     assert(!html.includes("$('#gdGroup').focus()"),'打开防群验证时不能聚焦原生 select，iOS 会自动弹系统菜单');
   });
+  await test('顶栏长账号名先收缩省略，退出按钮不被顶出',async()=>{
+    assert(/header>\.logo\{flex:0 0 auto;min-width:0;overflow:hidden\}/.test(html),'顶栏 Logo 不能挤占右侧操作区');
+    assert(/#accountTop\+\.cs-control\.cs-header\{[^}]*flex:0 1 auto[^}]*min-width:48px/.test(html),'账号选择器必须可收缩并保留最小可点宽度');
+    assert(/#accountTop\+\.cs-control\.cs-header \.cs-value\{[^}]*text-overflow:ellipsis/.test(html),'长账号名必须省略而不是撑宽顶栏');
+    assert(/#hdrSet #btnPanelOut\{flex:0 0 auto\}/.test(html),'退出按钮必须固定宽度，不能被账号名顶出屏幕');
+  });
   await test('手机端按钮组统一网格与任务更多菜单',async()=>{
     assert(html.includes('<style id="button-layout-unified">'),'缺少统一按钮布局样式');
     const css=html.slice(html.indexOf('<style id="button-layout-unified">'),html.indexOf('</style>',html.indexOf('<style id="button-layout-unified">')));
