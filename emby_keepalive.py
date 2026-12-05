@@ -2880,11 +2880,16 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                 if stall and index < len(plan) - 1:
                     label = "网络卡顿，正在缓冲…"
                     await asyncio.sleep(random.uniform(*STALL_RANGE))
-                # 真实播放器首跳可能明显晚于起播；用实际等待时间修正第一拍位置。
+                # 真实播放器首跳可能明显晚于起播；弱网起播按 45% 速度折算，
+                # 且不超过下一拍，避免第二拍位置回退。
                 beat_pos = pos
                 if index == 0:
-                    beat_pos = min(int(state["end_ticks"]),
-                                   int(state["start_ticks"]) + int(round(beat_delay * 10000000)))
+                    speed = 0.45 if buffer_ticks else 1.0
+                    beat_pos = int(state["start_ticks"]) + int(round(beat_delay * 10000000 * speed))
+                    beat_pos = min(int(state["end_ticks"]), beat_pos)
+                    if len(plan) > 1:
+                        beat_pos = min(beat_pos, int(plan[1]) - 1000000)
+                    beat_pos = max(int(state["start_ticks"]), beat_pos)
                 if hb_skipped < HB_DROP_MAX and should_drop_heartbeat(index, len(plan)):
                     hb_skipped += 1
                 else:
