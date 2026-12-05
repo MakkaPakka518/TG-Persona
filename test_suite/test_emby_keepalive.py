@@ -253,6 +253,50 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(updated["device_id"], device_id)
         self.assertEqual(updated["version"], "6.4.1")
 
+    def test_builtin_template_catalog_matches_latest_clients(self):
+        db = make_db()
+        templates = {t["key"]: t for t in ka.list_templates(db)}
+        self.assertEqual(set(templates), {"senplayer", "eplayerx", "forward", "rex",
+                                          "hills", "yamby", "capyplayer", "lenna"})
+        self.assertEqual(templates["eplayerx"]["version"], "10.0.24")
+        self.assertEqual(templates["eplayerx"]["ua"], "EPlayerX/10.0.24 (iPhone;iOS 27.3; Apple)")
+        self.assertEqual(templates["hills"]["version"], "1.11.0")
+        self.assertEqual(templates["hills"]["device"], "PD2608")
+        self.assertEqual(templates["hills"]["ua"], "Hills/1.11.0 (android; 17)")
+        self.assertEqual(templates["yamby"]["version"], "2.1.0.11")
+        self.assertEqual(templates["capyplayer"]["version"], "1.1.8")
+        self.assertEqual(templates["lenna"]["version"], "1.0.18")
+        self.assertEqual(len(templates["rex"]["device_options"]), 16)
+        names = [item["name"] for item in templates["rex"]["device_options"]]
+        self.assertFalse(any("Plus" in name or name.endswith("e") for name in names), names)
+        self.assertIn("vivo X500 Pro", [item["name"] for item in templates["hills"]["device_options"]])
+        self.assertEqual(len(templates["hills"]["device_options"]), 6)
+
+    def test_template_device_override_keeps_device_id_and_updates_hills_ua(self):
+        db = make_db()
+        account = account_row(db, template_key="hills", device="PD2217")
+        self.assertEqual(account["device"], "PD2217")
+        self.assertEqual(account["ua"], "Hills/1.11.0 (android; 15)")
+        device_id = account["device_id"]
+        updated = ka.update_account(db, account["id"], {"template_key": "hills", "device": "PD2608"})
+        self.assertEqual(updated["device"], "PD2608")
+        self.assertEqual(updated["ua"], "Hills/1.11.0 (android; 17)")
+        self.assertEqual(updated["device_id"], device_id)
+
+    def test_validate_profile_enforces_platform_and_device_form(self):
+        cases = (
+            ("SenPlayer", "6.4.1", "iPhone17,2", "SenPlayer/6.4.1", "abcdefgh", "senplayer"),
+            ("Rex", "1.2", "iPhone", "Rex-Standard/1.2", "abcdefgh", "rex"),
+            ("Hills", "1.11.0", "PD2608", "Hills/1.11.0 (android; 16)", "abcdefgh", "hills"),
+            ("Hills", "1.11.0", "PD2217", "Hills/1.11.0 (android; 16)", "abcdefgh", "hills"),
+            ("Hills", "1.11.0", "PD2608", "Hills/1.11.0 (android; 18)", "abcdefgh", "hills"),
+            ("Yamby", "2.1.0.11", "V2217A", "Yamby/2.1.0.11(Android)", "abcdefgh", "yamby"),
+            ("CapyPlayer", "1.1.8", "vivo-V2217A", "CapyPlayer/1.1.8", "abcdefgh", "capyplayer"),
+        )
+        for args in cases:
+            ok, msg = ka.validate_profile(*args)
+            self.assertFalse(ok, (args, msg))
+
     def test_old_senplayer_default_profile_migrates(self):
         db = make_db()
         cfg = {"default_profile": {"client": "SenPlayer", "version": "6.2.2",
@@ -1497,12 +1541,49 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
         progress_queries = [q for m, p, q in self.fake.requests
                             if m == "POST" and p == "/emby/Sessions/Playing/Progress"]
         self.assertTrue(progress_queries)
-        self.assertNotIn("StartIndex=", progress_queries[0])
+        self.assertIn("StartIndex=0", progress_queries[0])
+        stopped_queries = [q for m, p, q in self.fake.requests
+                           if m == "POST" and p == "/emby/Sessions/Playing/Stopped"]
+        self.assertTrue(stopped_queries)
+        self.assertIn("StartIndex=0", stopped_queries[0])
+        for query in (start_queries[0], progress_queries[0], stopped_queries[0]):
+            self.assertNotIn("X-Emby-Token=", query)
+            self.assertNotIn("api_key=", query)
 
         playing = [json.loads(body) for path, body in self.fake.bodies
                    if path == "/emby/Sessions/Playing"]
         self.assertTrue(playing)
         self.assertEqual(playing[0]["PlayMethod"], "DirectPlay")
+
+    async def test_hills_session_queries_carry_full_auth_query(self):
+        account = account_row(self.db, template_key="hills", device="PD2217",
+                              duration_mode="range", dur_min_sec=10, dur_max_sec=10)
+        result = await self._run(account)
+        self.assertTrue(result["ok"], result["msg"])
+        queries = [q for m, p, q in self.fake.requests
+                   if m == "POST" and p in ("/emby/Sessions/Playing",
+                                            "/emby/Sessions/Playing/Progress",
+                                            "/emby/Sessions/Playing/Stopped")]
+        self.assertTrue(queries)
+        for query in queries:
+            self.assertIn("reqformat=json", query)
+            self.assertIn("UserId=u1", query)
+            self.assertIn("X-Emby-Client=Hills", query)
+            self.assertIn("X-Emby-Device-Id=", query)
+            self.assertIn("X-Emby-Token=tok-new", query)
+            self.assertIn("X-Emby-Authorization=MediaBrowser", query)
+
+    async def test_clients_without_session_query_send_no_query(self):
+        account = account_row(self.db, template_key="yamby", device="vivo-V2217A",
+                              duration_mode="range", dur_min_sec=10, dur_max_sec=10)
+        result = await self._run(account)
+        self.assertTrue(result["ok"], result["msg"])
+        queries = [q for m, p, q in self.fake.requests
+                   if m == "POST" and p in ("/emby/Sessions/Playing",
+                                            "/emby/Sessions/Playing/Progress",
+                                            "/emby/Sessions/Playing/Stopped")]
+        self.assertTrue(queries)
+        self.assertTrue(all(q == "" for q in queries), queries)
 
     async def test_happy_path_and_cleanup(self):
         account = account_row(self.db, ending_action="clean")

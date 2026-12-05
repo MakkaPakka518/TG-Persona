@@ -4114,20 +4114,23 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             </div>
             <label for="eApiKey">API Key（可选，优先于账号密码）</label><input type="text" id="eApiKey" maxlength="400" autocomplete="off" placeholder="留空则用上面的账号密码登录">
             <label for="eTpl">身份模板</label><select id="eTpl" onchange="applyEmbyTemplate(this.value)"><option value="">自定义 / 使用全局默认</option></select>
+            <div class="hint" id="eTplBehavior">模板会锁定 Client / Version / User-Agent；Device 可在下方单独选择。</div>
             <div class="flex">
               <div style="flex:1"><label for="eClient">Client</label><input type="text" id="eClient" maxlength="40"></div>
               <div style="flex:1"><label for="eVersion">Version</label><input type="text" id="eVersion" maxlength="40"></div>
             </div>
+            <label for="eDevicePick">设备预设</label><select id="eDevicePick" onchange="applyEmbyDevice(this.value)"><option value="">自定义 / 当前设备</option></select>
             <div class="flex">
-              <div style="flex:1"><label for="eDevice">Device</label><input type="text" id="eDevice" maxlength="60"></div>
+              <div style="flex:1"><label for="eDevice">Device 代号</label><input type="text" id="eDevice" maxlength="60"></div>
               <div style="flex:1"><label for="eDeviceId">DeviceId</label><input type="text" id="eDeviceId" maxlength="64"></div>
             </div>
+            <div class="hint" id="eDeviceHint">选设备预设会按当前模板自动写入代号；也可以手改，保存时前后端都会校验平台和形式。</div>
             <label for="eUa">User-Agent</label><input type="text" id="eUa" maxlength="300">
             <div class="flex ui-actions" style="gap:8px;margin-top:8px;flex-wrap:wrap">
               <button class="ghost" type="button" onclick="randomEmbyDeviceId()">随机生成 DeviceId</button>
               <button class="ghost" type="button" onclick="applyEmbyTemplate('senplayer')">套用 SenPlayer</button>
             </div>
-            <div class="hint">保存时校验身份自洽：UA 必须以 Client 开头且包含 Version，Client 不能是 Web 身份。</div>
+            <div class="hint">保存时校验身份自洽：UA 必须以 Client 开头且包含 Version，Client 不能是 Web 身份；Device 还要匹配当前模板的平台和代号形式。</div>
             <label for="eWatchMode">下一次观看</label>
             <select id="eWatchMode" onchange="eWatchModeSync()">
               <option value="latest">最新入库（原逻辑）</option>
@@ -9676,6 +9679,82 @@ function loadEmbyTemplates(){
   })().finally(()=>{embyTemplatesPromise=null});
   return embyTemplatesPromise;
 }
+function currentEmbyTemplate(){
+  const key=$('#eTpl')?$('#eTpl').value:'';
+  return key?(embyTemplates||[]).find(t=>t.key===key):null;
+}
+function renderEmbyDevicePicker(templateKey, currentDevice, keepCurrent){
+  const sel=$('#eDevicePick');if(!sel)return;
+  const t=templateKey?(embyTemplates||[]).find(x=>x.key===templateKey):null;
+  const opts=(t&&Array.isArray(t.device_options))?t.device_options:[];
+  const cur=String(currentDevice||'').trim();
+  let html='<option value="">自定义 / 当前设备</option>';
+  let found=false;
+  for(const o of opts){
+    const code=String(o.code||'');
+    const name=String(o.name||code);
+    if(code===cur)found=true;
+    html+=`<option value="${esc(code)}">${esc(name)} · ${esc(code)}</option>`;
+  }
+  if(cur&&!found)html+=`<option value="${esc(cur)}">当前设备 · ${esc(cur)}</option>`;
+  sel.innerHTML=html;
+  sel.value=(cur&&(found||keepCurrent))?cur:'';
+}
+function updateEmbyTemplateBehavior(){
+  const t=currentEmbyTemplate();
+  const box=$('#eTplBehavior');
+  if(box)box.textContent=t?(t.behavior||'模板已锁定 Client / Version / User-Agent；Device 可单独选择。')
+    :'自定义身份不锁定模板；Device 需与 UA 平台一致，保存时前后端都会校验。';
+  const hint=$('#eDeviceHint');
+  if(hint)hint.textContent=t
+    ?('当前模板要求 '+(t.device_form||'自定义')+' 形式；选预设会自动写入代号，手改保存时仍会校验。')
+    :'自定义身份可手填 Device，保存时前后端都会校验平台和形式。';
+}
+function syncEmbyHillsUa(){
+  const t=currentEmbyTemplate();
+  if(!t||t.key!=='hills')return;
+  const device=($('#eDevice')&&$('#eDevice').value||'').trim();
+  const opt=(t.device_options||[]).find(x=>x.code===device);
+  if(!opt||!opt.android)return;
+  const ua=$('#eUa');
+  if(ua)ua.value=String(ua.value||'').replace(/android;\s*\d+/i,'android; '+opt.android);
+}
+function applyEmbyDevice(code){
+  const value=String(code||'').trim();
+  if(!value)return;
+  const dev=$('#eDevice');if(dev)dev.value=value;
+  syncEmbyHillsUa();
+}
+function embyDeviceError(t, device, ua){
+  const d=String(device||'').trim();
+  const u=String(ua||'').trim();
+  if(!d)return 'Device 不能为空';
+  const lower=u.toLowerCase();
+  const androidUa=lower.includes('android');
+  const iosUa=lower.includes('iphone')||lower.includes('ios')||lower.includes('ipad');
+  const iphone=/^iPhone(?:\d+,\d+)?$/.test(d);
+  const android=/^(?:PD\d{4}|V\d{4}[A-Z]?|vivo-V\d{4}[A-Z]?)$/.test(d);
+  if(androidUa&&iphone)return 'Android UA 只能选 Android 设备，不能写 iPhone 代号';
+  if(iosUa&&android)return 'iOS UA 只能选 iPhone 设备，不能写 Android 代号';
+  if(!t)return '';
+  const form=t.device_form||'';
+  if(form==='iPhone'&&d!=='iPhone')return '这个客户端只允许通用 Device=iPhone';
+  if(form==='iPhoneXX,X'&&!/^iPhone\d+,\d+$/.test(d))return 'Rex 的 Device 必须是 iPhoneXX,X 具体机型';
+  if(form==='PD'&&!/^PD\d{4}$/.test(d))return 'Hills 的 Device 必须是 PDxxxx';
+  if(form==='V'&&!/^V\d{4}[A-Z]?$/.test(d))return 'CapyPlayer 的 Device 必须是 VxxxxA';
+  if(form==='vivo-V'&&!/^vivo-V\d{4}[A-Z]?$/.test(d))return 'Yamby 的 Device 必须是 vivo-VxxxxA';
+  if(t.key==='hills'){
+    const m=u.match(/android\s*;?\s*(\d+)/i);
+    if(!m)return 'Hills 的 UA 必须写明 Android 版本，如 Hills/1.11.0 (android; 17)';
+    const ver=m[1];
+    const lock={PD2608:'17',PD2602:'17',PD2609:'17',PD2217:'15'};
+    if(lock[d]&&ver!==lock[d])return d==='PD2217'
+      ?('iQOO 10 只允许 Android 15，不能写 '+ver)
+      :('vivo X500 全系出厂 Android 17，不能降级到 '+ver);
+    if(!lock[d]&&['16','17'].indexOf(ver)<0)return 'Hills 的 Android 版本只允许 16/17；X500 只能 17，iQOO 10 只能 15';
+  }
+  return '';
+}
 async function loadEmbyAccounts(){
   const c=accountContext();
   const accountKey=String((c&&c.id)||'default');
@@ -9919,6 +9998,9 @@ async function openEmbyForm(id){
   $('#eDevice').value=a?(a.device||''):'';
   $('#eDeviceId').value=a?(a.device_id||''):'';
   $('#eUa').value=a?(a.ua||''):'';
+  renderEmbyDevicePicker(a&&a.template_key?a.template_key:'', a?(a.device||''):'', true);
+  syncEmbyHillsUa();
+  updateEmbyTemplateBehavior();
   $('#eWatchMode').value=a?(a.watch_mode||'latest'):'latest';
   $('#eSeriesId').value=a?(a.watch_series_id||''):'';
   $('#eSeriesName').value=a?(a.watch_series_name||''):'';
@@ -9987,6 +10069,9 @@ async function applyEmbyTemplate(key){
   $('#eVersion').value=t.version||'';
   $('#eDevice').value=t.device||'';
   $('#eUa').value=t.ua||'';
+  renderEmbyDevicePicker(key, t.device||'', true);
+  syncEmbyHillsUa();
+  updateEmbyTemplateBehavior();
   if(!$('#eDeviceId').value.trim())randomEmbyDeviceId();
 }
 function randomEmbyDeviceId(){
@@ -10018,11 +10103,17 @@ async function saveEmbyAccount(){
     notify_mode:$('#eNotify').value,
     enabled:$('#eEnabled').checked?1:0
   };
+  const tpl=currentEmbyTemplate();
+  const device=$('#eDevice').value.trim();
+  const ua=$('#eUa').value.trim();
+  const deviceError=embyDeviceError(tpl,device,ua);
+  if(deviceError){toast(deviceError,1);return}
   if(body.template_key){
+    body.device=device;
     body.device_id=$('#eDeviceId').value.trim();
   }else{
     body.client=$('#eClient').value.trim();body.version=$('#eVersion').value.trim();
-    body.device=$('#eDevice').value.trim();body.ua=$('#eUa').value.trim();
+    body.device=device;body.ua=ua;
     body.device_id=$('#eDeviceId').value.trim();
   }
   if(body.icon_url&&!safeHttpUrl(body.icon_url)){toast('图标仅支持安全的 HTTP / HTTPS URL',1);return}

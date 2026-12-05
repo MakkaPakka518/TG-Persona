@@ -45,7 +45,7 @@ STALL_RANGE = (2.0, 5.0)      # 模拟网络卡顿时多等几秒
 SEGMENT_MB = 20               # 每跳拉流分段上限
 STREAM_READAHEAD_SEC = 25     # 播放器保持的读前缓冲，按码率换算成字节
 CLEAN_DELAY_SEC = 1.5          # Stopped 落库后再清观看记录
-# 真实 SenPlayer 起播时携带的会话查询参数；只用于 Sessions/Playing，不带到进度/停止。
+# 真实 SenPlayer 三件套共用的 browse query；query 不带 token。
 SESSION_PLAYING_QUERY = (
     "StartIndex=0&Limit=30&Fields=BasicSyncInfo,ProviderIds,MediaSources,MediaStreams,"
     "Chapters,Overview,Genres,People,ParentId,SortName,DateCreated,CanDelete,CanDownload,"
@@ -69,12 +69,113 @@ BUILTIN_PROFILE = {
 # 模板里的 device_id 留空，套用模板时按账号随机生成，不写入真实设备号。
 BUILTIN_TEMPLATES = [
     ("senplayer", "SenPlayer", "SenPlayer", "6.4.1", "iPhone", "SenPlayer/6.4.1"),
-    ("eplayerx", "EplayerX", "EplayerX", "10.0.22", "iPhone", "EplayerX/10.0.22"),
+    ("eplayerx", "EPlayerX", "EPlayerX", "10.0.24", "iPhone", "EPlayerX/10.0.24 (iPhone;iOS 27.3; Apple)"),
     ("forward", "Forward", "Forward", "1.3.18", "iPhone", "Forward-Standard/1.3.18"),
     ("rex", "Rex", "Rex", "1.2", "iPhone17,2", "Rex-Standard/1.2"),
-    ("hills", "Hills", "Hills", "1.6.0", "PD2505", "Hills/1.6.0 (android; 16)"),
-    ("yamby", "Yamby", "Yamby", "2.0.0.5", "vivo-V2505A", "Yamby/2.0.0.5(Android)"),
+    ("hills", "Hills", "Hills", "1.11.0", "PD2608", "Hills/1.11.0 (android; 17)"),
+    ("yamby", "Yamby", "Yamby", "2.1.0.11", "vivo-V2608A", "Yamby/2.1.0.11(Android)"),
+    ("capyplayer", "CapyPlayer", "CapyPlayer", "1.1.8", "V2608A", "CapyPlayer/1.1.8"),
+    ("lenna", "Lenna", "Lenna", "1.0.18", "iPhone", "Lenna/1.0.18"),
 ]
+
+# 真机名与各客户端自己的设备代号。模板只展示真机名，写入请求时再按当前软件换代号。
+ANDROID_DEVICE_MODELS = (
+    {"name": "vivo X500 Pro", "android": "17", "hills": "PD2608",
+     "capyplayer": "V2608A", "yamby": "vivo-V2608A"},
+    {"name": "vivo X500 Pro Max", "android": "17", "hills": "PD2602",
+     "capyplayer": "V2602A", "yamby": "vivo-V2602A"},
+    {"name": "vivo X500", "android": "17", "hills": "PD2609",
+     "capyplayer": "V2609A", "yamby": "vivo-V2609A"},
+    {"name": "iQOO 16", "android": "17", "hills": "PD2606",
+     "capyplayer": "V2606A", "yamby": "vivo-V2606A"},
+    {"name": "iQOO 15", "android": "16", "hills": "PD2505",
+     "capyplayer": "V2505A", "yamby": "vivo-V2505A"},
+    {"name": "iQOO 10", "android": "15", "hills": "PD2217",
+     "capyplayer": "V2217A", "yamby": "vivo-V2217A"},
+)
+
+# Rex 只给具体 iPhone 机型；去掉 Plus 和 e，保留 14~18 代 16 个。
+REX_IPHONE_MODELS = (
+    ("iPhone 14", "iPhone14,7"),
+    ("iPhone 14 Pro", "iPhone15,2"),
+    ("iPhone 14 Pro Max", "iPhone15,3"),
+    ("iPhone 15", "iPhone15,4"),
+    ("iPhone 15 Pro", "iPhone16,1"),
+    ("iPhone 15 Pro Max", "iPhone16,2"),
+    ("iPhone 16", "iPhone17,3"),
+    ("iPhone 16 Pro", "iPhone17,1"),
+    ("iPhone 16 Pro Max", "iPhone17,2"),
+    ("iPhone 17", "iPhone18,3"),
+    ("iPhone 17 Pro", "iPhone18,1"),
+    ("iPhone 17 Pro Max", "iPhone18,2"),
+    ("iPhone Air", "iPhone18,4"),
+    ("iPhone 18 Pro", "iPhone19,2"),
+    ("iPhone 18 Pro Max", "iPhone19,7"),
+    ("iPhone Duo", "iPhone19,4"),
+)
+
+# 只有这些 Hills 设备锁死 Android 版本；其它机型允许 16/17，18 一律拒绝。
+HILLS_ANDROID_LOCK = {
+    "PD2608": "17", "PD2602": "17", "PD2609": "17",   # X500 全系出厂 17，不能降级
+    "PD2217": "15",                                    # iQOO 10 只允许 15
+}
+HILLS_ANDROID_DEFAULT = {
+    "PD2608": "17", "PD2602": "17", "PD2609": "17",
+    "PD2606": "17", "PD2505": "16", "PD2217": "15",
+}
+HILLS_ANDROID_COMMON = ("16", "17")
+
+TEMPLATE_DEVICE_META = {
+    "senplayer": {
+        "platform": "ios", "device_form": "iPhone",
+        "device_options": [{"name": "iPhone（通用）", "code": "iPhone"}],
+        "behavior": "三件套带 browse query，query 不带 token；心跳 10 秒，首跳偶发 17~20 秒；Stopped 后约 0.8 秒断流；需先登录。",
+    },
+    "eplayerx": {
+        "platform": "ios", "device_form": "iPhone",
+        "device_options": [{"name": "iPhone（通用）", "code": "iPhone"}],
+        "behavior": "三件套不带 query；心跳 10 秒；Stopped 后约 0.8 秒断流；需先登录。",
+    },
+    "forward": {
+        "platform": "ios", "device_form": "iPhone",
+        "device_options": [{"name": "iPhone（通用）", "code": "iPhone"}],
+        "behavior": "三件套不带 query；心跳 10 秒；Stopped 后约 0.8 秒断流。偶发没有 Playing 不单独做规则。",
+    },
+    "rex": {
+        "platform": "ios", "device_form": "iPhoneXX,X",
+        "device_options": [{"name": name, "code": code} for name, code in REX_IPHONE_MODELS],
+        "behavior": "三件套不带 query；Device 必须是 iPhoneXX,X 具体机型；心跳 10 秒；Stopped 后约 0.8 秒断流。",
+    },
+    "hills": {
+        "platform": "android", "device_form": "PD",
+        "device_options": [{"name": item["name"], "code": item["hills"],
+                            "android": item["android"]} for item in ANDROID_DEVICE_MODELS],
+        "behavior": "三件套带完整 auth query，token 在 query；Device 只允许 PDxxxx；X500 全系只允许 Android 17，iQOO 10 只允许 15，其它常规 16/17，18 拒绝；Stopped 后约 0.8 秒断流。",
+    },
+    "yamby": {
+        "platform": "android", "device_form": "vivo-V",
+        "device_options": [{"name": item["name"], "code": item["yamby"],
+                            "android": item["android"]} for item in ANDROID_DEVICE_MODELS],
+        "behavior": "三件套不带 query；Device 只允许 vivo-VxxxxA；心跳 10 秒；Stopped 后约 0.8 秒断流。",
+    },
+    "capyplayer": {
+        "platform": "android", "device_form": "V",
+        "device_options": [{"name": item["name"], "code": item["capyplayer"],
+                            "android": item["android"]} for item in ANDROID_DEVICE_MODELS],
+        "behavior": "三件套不带 query；Device 只允许 VxxxxA；心跳 10 秒；Stopped 后约 0.8 秒断流。",
+    },
+    "lenna": {
+        "platform": "ios", "device_form": "iPhone",
+        "device_options": [{"name": "iPhone（通用）", "code": "iPhone"}],
+        "behavior": "三件套不带 query；心跳 10 秒；Stopped 后约 0.8 秒断流；需先登录。",
+    },
+}
+
+CLIENT_TEMPLATE_KEYS = {
+    "senplayer": "senplayer", "eplayerx": "eplayerx", "forward": "forward",
+    "rex": "rex", "rex-standard": "rex", "hills": "hills", "yamby": "yamby",
+    "capyplayer": "capyplayer", "lenna": "lenna",
+}
 WEB_CLIENTS = ("emby web", "emby theater", "emby for web", "web", "theater")
 
 # 拉流上限与观看时长都是「每个任务自己的事」，这里只留全局调度参数。
@@ -565,7 +666,57 @@ def redact(url: str) -> str:
 
 
 # ---------------------------------------------------------------- 身份层
-def validate_profile(client: str, version: str, device: str, ua: str, device_id: str) -> Tuple[bool, str]:
+def _identity_key(client: str, template_key: str = "") -> str:
+    key = str(template_key or "").strip()
+    if key in TEMPLATE_DEVICE_META:
+        return key
+    return CLIENT_TEMPLATE_KEYS.get(str(client or "").strip().lower(), "")
+
+
+def _ua_platform(ua: str) -> str:
+    lower = str(ua or "").lower()
+    if "android" in lower:
+        return "android"
+    if "iphone" in lower or "ipad" in lower or re.search(r"\bios\b", lower):
+        return "ios"
+    return ""
+
+
+def _device_platform(device: str) -> str:
+    value = str(device or "").strip()
+    if re.match(r"^iPhone(?:\d+,\d+)?$", value):
+        return "ios"
+    if re.match(r"^(?:PD\d{4}|V\d{4}[A-Z]?|vivo-V\d{4}[A-Z]?)$", value):
+        return "android"
+    return ""
+
+
+def _android_version(ua: str) -> str:
+    match = re.search(r"android\s*;?\s*(\d+)", str(ua or ""), re.I)
+    return match.group(1) if match else ""
+
+
+def hills_ua_for_device(version: str, device: str, fallback_ua: str = "") -> str:
+    """Hills 的 Android 版本跟着真机走；X500 固定 17，iQOO 10 固定 15。"""
+    android = HILLS_ANDROID_DEFAULT.get(str(device or "").strip()) \
+        or _android_version(fallback_ua) or "17"
+    return "Hills/%s (android; %s)" % (str(version or "1.11.0").strip(), android)
+
+
+def template_public_meta(key: str) -> dict:
+    meta = TEMPLATE_DEVICE_META.get(str(key or "").strip())
+    if not meta:
+        return {"platform": "", "device_form": "", "device_options": [], "behavior": ""}
+    return {
+        "platform": meta.get("platform", ""),
+        "device_form": meta.get("device_form", ""),
+        "device_options": [dict(item) for item in meta.get("device_options") or []],
+        "behavior": meta.get("behavior", ""),
+    }
+
+
+def validate_profile(client: str, version: str, device: str, ua: str, device_id: str,
+                     template_key: str = "") -> Tuple[bool, str]:
     """保存前校验身份自洽，避免 UA 是 SenPlayer、Client 却是 Emby Web 这种一眼假的组合"""
     client = (client or "").strip()
     version = (version or "").strip()
@@ -590,6 +741,45 @@ def validate_profile(client: str, version: str, device: str, ua: str, device_id:
         return False, "UA 应当以 Client 开头（如 %s/%s），否则身份不自洽" % (client, version)
     if "web" in ua.lower() and "web" not in client.lower():
         return False, "UA 不能用 Web 浏览器标识"
+
+    key = _identity_key(client, template_key)
+    meta = TEMPLATE_DEVICE_META.get(key)
+    platform = meta.get("platform", "") if meta else _ua_platform(ua)
+    device_platform = _device_platform(device)
+    if platform == "android" and device_platform == "ios":
+        return False, "Android UA 只能选 Android 设备，不能写 iPhone 代号"
+    if platform == "ios" and device_platform == "android":
+        return False, "iOS UA 只能选 iPhone 设备，不能写 Android 代号"
+
+    if meta:
+        form = meta.get("device_form", "")
+        if form == "iPhone" and device != "iPhone":
+            return False, "这个客户端只允许通用 Device=iPhone"
+        if form == "iPhoneXX,X" and not re.match(r"^iPhone\d+,\d+$", device):
+            return False, "Rex 的 Device 必须是 iPhoneXX,X 具体机型"
+        if form == "PD" and not re.match(r"^PD\d{4}$", device):
+            return False, "Hills 的 Device 必须是 PDxxxx"
+        if form == "V" and not re.match(r"^V\d{4}[A-Z]?$", device):
+            return False, "CapyPlayer 的 Device 必须是 VxxxxA"
+        if form == "vivo-V" and not re.match(r"^vivo-V\d{4}[A-Z]?$", device):
+            return False, "Yamby 的 Device 必须是 vivo-VxxxxA"
+
+    android_version = _android_version(ua)
+    if key == "hills":
+        if not android_version:
+            return False, "Hills 的 UA 必须写明 Android 版本，如 Hills/1.11.0 (android; 17)"
+        locked = HILLS_ANDROID_LOCK.get(device)
+        if locked and android_version != locked:
+            if device in ("PD2608", "PD2602", "PD2609"):
+                return False, "vivo X500 全系出厂 Android 17，不能降级到 %s" % android_version
+            if device == "PD2217":
+                return False, "iQOO 10 只允许 Android 15，不能写 %s" % android_version
+            return False, "该机型的 Hills Android 版本只允许 %s" % locked
+        if not locked and android_version not in HILLS_ANDROID_COMMON:
+            return False, "Hills 的 Android 版本只允许 16/17；X500 只能 17，iQOO 10 只能 15"
+    elif platform == "android" and android_version == "18":
+        return False, "Android 18 尚未发布，不能写入 UA"
+
     return True, ""
 
 
@@ -1124,7 +1314,12 @@ def save_config(db, patch: dict) -> dict:
 # ---------------------------------------------------------------- 模板
 def list_templates(db) -> List[dict]:
     rows = db.execute("SELECT * FROM emby_templates ORDER BY builtin DESC, name").fetchall()
-    return [dict(r) for r in rows]
+    out = []
+    for row in rows:
+        item = dict(row)
+        item.update(template_public_meta(item.get("key", "")))
+        out.append(item)
+    return out
 
 
 def save_template(db, payload: dict) -> dict:
@@ -1136,7 +1331,7 @@ def save_template(db, payload: dict) -> dict:
     device = str(payload.get("device") or "").strip()
     ua = str(payload.get("ua") or "").strip()
     device_id = str(payload.get("device_id") or "").strip() or new_device_id()
-    ok, msg = validate_profile(client, version, device, ua, device_id)
+    ok, msg = validate_profile(client, version, device, ua, device_id, template_key=key)
     if not ok:
         raise ValueError(msg)
     db.execute("INSERT INTO emby_templates(key,name,client,version,device,ua,device_id,builtin) "
@@ -1346,7 +1541,12 @@ def _profile_from_payload(db, payload: dict, template_key: str, existing: dict =
         if not row:
             raise ValueError("身份模板不存在: %s" % template_key)
         client, version = row["client"], row["version"]
-        device, ua = row["device"], row["ua"]
+        # 模板锁 Client/Version/UA，Device 允许在模板内单独选；
+        # Hills 的 Android 版本必须跟着具体机型走，不能沿用模板默认值。
+        device = str(payload.get("device") or "").strip() or row["device"]
+        ua = row["ua"]
+        if str(template_key).strip().lower() == "hills":
+            ua = hills_ua_for_device(version, device, ua)
         # 设备号属于账号，不属于模板：优先显式提交值，其次保留当前账号，
         # 再退到模板值/随机值。避免每次编辑 Sen 模板都把 DeviceId 换掉。
         device_id = (str(payload.get("device_id") or "").strip()
@@ -1360,7 +1560,7 @@ def _profile_from_payload(db, payload: dict, template_key: str, existing: dict =
         ua = str(payload.get("ua") or cfg["ua"]).strip()
         device_id = (str(payload.get("device_id") or "").strip()
                      or str(existing.get("device_id") or "").strip() or new_device_id())
-    ok, msg = validate_profile(client, version, device, ua, device_id)
+    ok, msg = validate_profile(client, version, device, ua, device_id, template_key=template_key)
     if not ok:
         raise ValueError(msg)
     return {"client": client, "version": version, "device": device, "ua": ua, "device_id": device_id}
@@ -2610,8 +2810,7 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
             start_ok = False
             try:
                 r = await _json_call(client, "POST",
-                                     _with_key(base + "/emby/Sessions/Playing?" + SESSION_PLAYING_QUERY,
-                                               token),
+                                     session_url(base, "/emby/Sessions/Playing", profile, token, user_id),
                                      dict(headers, **{"Content-Type": "application/json"}), body)
                 start_ok = r["status"] in (200, 204)
                 step("开始观看", start_ok, "《%s》 · 从 %s 起播" % (
@@ -2690,7 +2889,9 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                     hb_skipped += 1
                 else:
                     try:
-                        r = await _json_call(client, "POST", _with_key(base + "/emby/Sessions/Playing/Progress", token),
+                        r = await _json_call(client, "POST",
+                                             session_url(base, "/emby/Sessions/Playing/Progress",
+                                                         profile, token, user_id),
                                              dict(headers, **{"Content-Type": "application/json"}),
                                              _session_body(state, user_id, profile, beat_pos))
                         if r["status"] in (200, 204):
@@ -2858,6 +3059,35 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                 "watch_next_episode_label": next_label}
 
 
+def _hills_session_query(profile: dict, token: str, user_id: str) -> str:
+    auth = build_headers(profile, token, user_id).get("X-Emby-Authorization", "")
+    params = {
+        "reqformat": "json",
+        "UserId": user_id,
+        "X-Emby-Authorization": auth,
+        "X-Emby-Client": profile.get("client") or "",
+        "X-Emby-Device-Name": profile.get("device") or "",
+        "X-Emby-Device-Id": profile.get("device_id") or "",
+        "X-Emby-Client-Version": profile.get("version") or "",
+        "X-Emby-Language": "zh-cn",
+        "X-Emby-Token": token,
+    }
+    return urlencode(params)
+
+
+def session_url(base: str, path: str, profile: dict, token: str = "", user_id: str = "") -> str:
+    """真实客户端的三件套 query 各自不同，不能统一成 SenPlayer。"""
+    client = str(profile.get("client") or "").strip().lower()
+    if client == "senplayer":
+        query = SESSION_PLAYING_QUERY
+    elif client == "hills":
+        query = _hills_session_query(profile, token, user_id)
+    else:
+        # Rex / Lenna / EPlayerX / CapyPlayer / Yamby / Forward 都不带 query。
+        query = ""
+    return base + path + (("?" + query) if query else "")
+
+
 def _session_body(state: dict, user_id: str, profile: dict, pos_ticks: int) -> dict:
     return {
         "ItemId": state["item_id"],
@@ -2897,7 +3127,9 @@ async def _stop(client, base: str, headers: dict, token: str, state: dict, user_
         ending = "keep"
         step("指定剧集不清理进度", True, "已按保留进度处理，下一次才能接着看")
     try:
-        r = await _json_call(client, "POST", _with_key(base + "/emby/Sessions/Playing/Stopped", token),
+        r = await _json_call(client, "POST",
+                             session_url(base, "/emby/Sessions/Playing/Stopped",
+                                         profile, token, user_id),
                              dict(headers, **{"Content-Type": "application/json"}),
                              _session_body(state, user_id, profile, state["end_ticks"]))
         step("正在退出播放", r["status"] in (200, 204),
@@ -2968,7 +3200,9 @@ async def _abort_job(db, job_row, note: str) -> None:
                 if not token:
                     return
                 headers = build_headers(profile, token, str(account.get("user_id") or ""))
-            await _json_call(client, "POST", _with_key(base + "/emby/Sessions/Playing/Stopped", token),
+            await _json_call(client, "POST",
+                             session_url(base, "/emby/Sessions/Playing/Stopped",
+                                         profile, token, str(account.get("user_id") or "")),
                              dict(headers, **{"Content-Type": "application/json"}), body)
             # 自愈只补 Stopped；保留进度 / 标记看完不在异常恢复里擅自改 UserData
             if normalize_ending_action(account.get("ending_action")) == "clean" \

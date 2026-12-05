@@ -3645,6 +3645,23 @@ async function test(name,fn){
     assert.strictEqual(q('#eVersion').value,'2.0.5');
     assert(seen.filter(p=>p==='/api/emby/templates').length>=2,'模板未加载时点套用要能补拉');
   });
+  await test('观看保号设备预设按模板显示真机名并校验 Hills 版本',async()=>{
+    assert(html.includes('id="eDevicePick"')&&html.includes('id="eTplBehavior"')&&html.includes('id="eDeviceHint"'),'身份模板下面要有只读说明和设备预设');
+    assert(html.includes('function renderEmbyDevicePicker(')&&html.includes('function applyEmbyDevice('),'缺少设备预设渲染和写入函数');
+    assert(html.includes('const deviceError=embyDeviceError(tpl,device,ua)')&&html.includes('body.device=device'),'保存模板账号时也要提交 device 并做前端校验');
+    ex("embyTemplates=[{key:'hills',name:'Hills',client:'Hills',version:'1.11.0',device:'PD2608',ua:'Hills/1.11.0 (android; 17)',device_form:'PD',behavior:'三件套带 auth query',device_options:[{name:'vivo X500 Pro',code:'PD2608',android:'17'},{name:'iQOO 10',code:'PD2217',android:'15'}]},{key:'rex',name:'Rex',client:'Rex',version:'1.2',device:'iPhone17,2',ua:'Rex-Standard/1.2',device_form:'iPhoneXX,X',behavior:'无 query',device_options:[{name:'iPhone 16 Pro Max',code:'iPhone17,2'},{name:'iPhone 18 Pro Max',code:'iPhone19,7'}]}]");
+    ex("renderEmbyDevicePicker('hills','PD2217',true)");
+    assert(q('#eDevicePick').innerHTML.includes('vivo X500 Pro')&&q('#eDevicePick').innerHTML.includes('PD2217'),'设备下拉要显示真机名和代号');
+    assert.strictEqual(q('#eDevicePick').value,'PD2217','编辑旧账号时要选中当前设备');
+    q('#eTpl').value='hills';q('#eDevice').value='PD2217';q('#eUa').value='Hills/1.11.0 (android; 17)';
+    ex("applyEmbyDevice('PD2217')");
+    assert.strictEqual(q('#eUa').value,'Hills/1.11.0 (android; 15)','选 iQOO 10 要自动把 Hills UA 改成 Android 15');
+    assert(ex("embyDeviceError(embyTemplates[0],'PD2608','Hills/1.11.0 (android; 16)')").includes('不能降级'),'X500 写 16 前端要拦');
+    assert(ex("embyDeviceError(embyTemplates[0],'PD2217','Hills/1.11.0 (android; 16)')").includes('iQOO 10'),'iQOO 10 写 16 前端要拦');
+    assert.strictEqual(ex("embyDeviceError(embyTemplates[0],'PD2608','Hills/1.11.0 (android; 17)')"),'','X500 17 应通过');
+    assert(ex("embyDeviceError(embyTemplates[1],'iPhone','Rex-Standard/1.2')").includes('iPhoneXX,X'),'Rex 通用 iPhone 前端要拦');
+    assert.strictEqual(ex("embyDeviceError(embyTemplates[1],'iPhone17,2','Rex-Standard/1.2')"),'','Rex 具体机型应通过');
+  });
   await test('观看保号任务状态已启用时直接显示下次排期',async()=>{
     assert(html.includes("if(!a.enabled)return ['off','未启用']"),'未启用才显示状态文字');
     assert(html.includes("const next=a.next_run_at?`下次 ${embyFmt(a.next_run_at)}`:'待首次执行'"),'已启用要生成下次排期文案');
@@ -3710,7 +3727,7 @@ async function test(name,fn){
   });
   await test('原生选择框全部接入自绘智能选择器',async()=>{
     const selects=(html.match(/<select\b/g)||[]).length;
-    assert.strictEqual(selects,54,'页面原生 select 数量应保持 54 个');
+    assert.strictEqual(selects,55,'页面原生 select 数量应保持 55 个');
     assert(html.includes('<style id="cs-select-styles">'),'缺少自绘选择器样式');
     assert(html.includes('.cs-native{position:absolute!important'),'原生 select 必须视觉隐藏但保留表单值');
     assert(html.includes('var FORCE_SHEET=new Set(['),'动态数据类 select 必须强制走底部面板');
