@@ -55,7 +55,7 @@
 ## 2. 系统架构
 
 - 后端：`main.py` 是 FastAPI 入口，包含 Telegram 账号运行时、监听、调度、签到、注册、任务 API 和面板 API。
-- 前端：`web/index.html` 是单文件面板，负责账号切换、任务卡、编辑表单、日志、AI 草稿/排障展示。
+- 前端：`web/index.html` 是单文件面板，负责账号切换、任务卡、编辑表单、日志、AI 草稿/排障展示；全局功能搜索的界面与定位在 `web/static/feature-search.js`，功能索引集中在 `web/static/feature-search-config.js`。
 - 账号隔离：每个 Telegram 账号有独立运行时和独立 `config.db`；任务、日志、设置、会话都按当前账号读取。AI 排障只能看当前账号、当前任务主键 `rule_id=-任务id` 的日志。
 - 配置库：每个账号的 `data/config.db`；核心表包括 `automations`（任务）、`hits`（执行日志）、`settings`（设置）、`watched_groups`（监听群）、`panel_sessions`（面板会话）。
 - 运行时：`account_runtime.py` 管理 Telethon client、登录状态、任务锁、调度计划、停止标记等。
@@ -151,6 +151,15 @@
 - 保活中心排期卡「立即执行」走 `POST /api/emby/accounts/{id}/immediate`：并发未满时以 `emby_jobs.priority=1` 入队并立即 `advance`；并发已满时先返回 `needs_confirm`，不写任何状态，前端复用 `pcConfirm` 自定义弹窗。确认后把账号 `next_run_at` 提前到当前时间、任务优先级提到等待队列最前；取消则数据库完全不变。任务结束会主动 `advance`，不用再等 20 秒调度。
 - 面板时间控件约定：纯 `HH:MM` / `HH:MM:SS` 统一用 `#tpOverlay` 居中滚轮；带年月日的日期时间统一用 `<dt-picker>` 日历组件。自定义任务拆成「日期」`<dt-picker type="date">` 与「时:分:秒」两个控件；新增时间字段不要再使用原生 `input[type=time]` 或 `datetime-local`，否则 iOS 会撑开手机端布局。
 - 「只测连通」使用 `emby_jobs.kind='probe'`，只写 `emby_runs` 历史，不更新 `last_run_at`、`last_result`、`last_detail`、`next_run_at`、`retry_at`、`fail_count`、`circuit_until`，也不重掷下一次弱网/拉进度/结尾选项；探测成功和失败都不能改变原排期。
+
+### 3.8 全局功能搜索
+
+- 顶栏 `#btnFeatureSearch` 打开全屏 `#featureSearchLayer`；原「退出面板」`#btnPanelOut` 只保留在设置页最底部的 `#panelExitCard`，仍调用原 `btnPanelOut()`，不复制退出逻辑。
+- 搜索层固定顶部为搜索框 +「取消」，打开后自动聚焦；`#featureSearchInput` 字号固定 16px，避免 iOS 聚焦自动放大；未输入时展示最近使用，最多 6 项，存在 `localStorage` 的 `tgp_feature_recent_v1`。
+- 匹配范围是名称、别名、拼音首字母和面包屑路径；中文、英文、大小写不敏感。关键词按精确、前缀、包含和拼音 token 排序，重点功能可在索引里加 `weight`。
+- 功能索引唯一入口是 `web/static/feature-search-config.js` 的 `window.FEATURE_SEARCH_ITEMS`。以后新增页面、折叠区、弹窗或设置项必须同步登记 `key/name/path/tab/target/icon/aliases/py`；移动端设置补 `settingsGroup`，移动端自动化补 `autoCat/autoTarget`，AI 子工具补 `aiTool`，需要先打开只读弹窗补 `open`，锁定功能补 `locked: true` 和 `lockTarget`。
+- 定位逻辑在 `web/static/feature-search.js`：切 `goTab()`，移动端设置复用 `[data-mset-target]` 行的原点击入口，移动端自动化复用 `mAutoShowSub()` / `mAutoOpenCard()`，桌面展开 `.fold` 祖先，再滚动并加 `.fs-hit` 高亮 1.5 秒。`target` 支持 id 或任意 CSS 选择器；锁定项可用 `lockTarget` 在未解锁时回落到解锁卡片；`open` / `openArg` 只允许切换原页签或打开原有只读弹窗，不能调用保存、运行、删除或 `unlockServerConsole()`；服务器管理等锁定功能仍停在锁定区，由用户按原流程解锁。
+- 两个静态文件要同时登记到 `main.py` 的 `_static_asset_version()` 和 `_version_static_assets()`，并保留 `/static/feature-search-config.js`、`/static/feature-search.js` 路由；否则 Cloudflare 会缓存旧索引。前端回归包含入口、iOS 字号、三套组件皮肤、索引登记、最近使用和只定位不执行。
 
 ## 4. 任务类型总表
 

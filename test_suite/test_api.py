@@ -32,6 +32,8 @@ def probe():
         (base / 'web/index.html').write_bytes((ROOT / 'web/index.html').read_bytes())
         (base / 'web/desktop.css').write_bytes((ROOT / 'web/desktop.css').read_bytes())
         shutil.copytree(ROOT / 'web/static/vendor', base / 'web/static/vendor')
+        for name in ('feature-search-config.js', 'feature-search.js'):
+            (base / 'web/static' / name).write_bytes((ROOT / 'web/static' / name).read_bytes())
         os.environ['PANEL_PASSWORD'] = 'Only-test-password-123'
         os.environ['TRUSTED_PROXIES'] = ''
         os.environ['TG_AGENT_SOCKET'] = str(base / 'agent.sock')
@@ -52,8 +54,12 @@ def probe():
         desktop_html = client.get('/').text
         check(client.get('/').status_code == 200, '首页正常')
         check('desktop.css?v=' in desktop_html, '桌面 UA 下发带版本号的工作台样式')
-        for asset in ('server.js', 'server.css', 'vendor/xterm.js', 'vendor/addon-fit.js', 'vendor/xterm.css'):
+        for asset in ('server.js', 'server.css', 'vendor/xterm.js', 'vendor/addon-fit.js', 'vendor/xterm.css',
+                      'feature-search-config.js', 'feature-search.js'):
             check(f'/static/{asset}?v=' in desktop_html, '前端静态资源必须带版本号: ' + asset)
+        for asset in ('feature-search-config.js', 'feature-search.js'):
+            resp = client.get('/static/' + asset)
+            check(resp.status_code == 200 and len(resp.content) > 100, '搜索静态资源可访问: ' + asset)
         mobile_html = client.get('/', headers={
             'user-agent': 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36',
             'sec-ch-ua-mobile': '?1'}).text
