@@ -3607,6 +3607,10 @@ async function test(name,fn){
     assert(html.includes('class="ka-window-row"')&&html.includes('id="kaWindowStart"')&&html.includes("openTimePicker('kaWindowStart')")&&html.includes("openTimePicker('kaWindowEnd')"),'保活中心时间范围要复用现有自绘时间滚轮');
     assert(!html.includes('openKaTimeSheet(')&&!html.includes('class="time-row"'),'保活中心不再保留旧版底部双列时间组件');
     assert(html.includes("window_enabled:Number")&&html.includes("window_start:$('#kaWindowStart').value"),'总时间范围要随设置保存');
+    assert(html.includes('id="eCapWindows"')&&html.includes('id="kaCapWindows"')&&html.includes('addEmbyCapWindow()')&&html.includes('addKaCapWindow()'),'任务和保活中心都要有可无限新增的开 App 时间段');
+    assert(html.includes("cap_windows:collectCapWindowList('eCapWindows')")&&html.includes("cap_global_windows:collectCapWindowList('kaCapWindows')"),'任务和全局开 App 时间段都要随保存提交');
+    assert(backend.includes('async def tick_capability_pings(')&&backend.includes('_ensure_cap_ping_rows(')&&backend.includes('CAP_PING_PRE_SEC'),'后端要独立调度 Capabilities 并支持排期前 10 分钟额外一次');
+    assert(!backend.includes('cap_ok = await _report_capabilities(client, base, headers, token)'),'正式播放链路不再夹带 Capabilities');
     assert(backend.includes('def in_watch_window(')&&backend.includes('def next_window_start('),'后端要按总时间范围判断并推迟排期');
   });
   await test('面板时间与日期控件统一复用自绘组件',async()=>{

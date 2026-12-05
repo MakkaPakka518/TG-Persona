@@ -147,6 +147,8 @@ class FakeEmby:
             return httpx.Response(204)
         if path == "/emby/Sessions/Playing/Stopped":
             return httpx.Response(204)
+        if path == "/emby/Sessions/Capabilities/Full":
+            return httpx.Response(204)
         if "/PlayedItems/" in path:
             return httpx.Response(204)
         if path.endswith("/UserData"):
@@ -173,6 +175,7 @@ class ProfileTests(unittest.TestCase):
                    "device_id": "9c4e7a2b-6d8f-4b3a-9e2c-1f5d8a0b7e64", "ua": "SenPlayer/6.2.2"}
         headers = ka.build_headers(profile)
         self.assertEqual(headers["User-Agent"], "SenPlayer/6.2.2")
+        self.assertEqual(headers["Accept-Language"], "zh-CN,zh-Hans;q=0.9")
         self.assertTrue(headers["X-Emby-Authorization"].startswith('MediaBrowser Client="SenPlayer"'))
         self.assertIn('Client="SenPlayer"', headers["X-Emby-Authorization"])
         self.assertIn('DeviceId="9c4e7a2b-6d8f-4b3a-9e2c-1f5d8a0b7e64"', headers["X-Emby-Authorization"])
@@ -801,6 +804,113 @@ class WatchModeTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("换下一集", names)
 
 
+class CapabilityPingTests(unittest.TestCase):
+    """独立开 App 请求：默认/自定义/全局覆盖和每段时间各一条。"""
+
+    def setUp(self):
+        self.db = make_db()
+
+    def test_default_and_custom_windows(self):
+        self.assertEqual(ka.normalize_cap_windows(None),
+                         [{"start": "12:00", "end": "14:00"},
+                          {"start": "18:00", "end": "22:00"}])
+        self.assertEqual(ka.normalize_cap_windows([]), [])
+        self.assertEqual(
+            ka.normalize_cap_windows(["09:00-10:30", {"start": "21:00", "end": "01:00"}]),
+            [{"start": "09:00", "end": "10:30"},
+             {"start": "21:00", "end": "01:00"}])
+        with self.assertRaises(ValueError):
+            ka.normalize_cap_windows([{"start": "12:00", "end": "12:00"}], strict=True)
+
+    def test_account_null_uses_default_and_empty_list_disables(self):
+        default = account_row(self.db)
+        self.assertEqual(ka.account_cap_windows(ka.get_account(self.db, default["id"])["cap_windows"]),
+                         ka.cap_default_windows())
+        off = account_row(self.db, name="关闭开App", cap_windows=[])
+        self.assertEqual(ka.account_cap_windows(ka.get_account(self.db, off["id"])["cap_windows"]), [])
+
+    def test_global_config_overrides_account(self):
+        account = account_row(self.db, cap_windows=[{"start": "09:00", "end": "10:00"}])
+        cfg = ka.save_config(self.db, {
+            "cap_global_enabled": 1,
+            "cap_global_windows": [{"start": "12:00", "end": "14:00"},
+                                   {"start": "18:00", "end": "22:00"}]})
+        effective = ka.effective_cap_windows(cfg, ka.get_account(self.db, account["id"]))
+        self.assertEqual(len(effective), 2)
+        self.assertEqual(effective[0], {"start": "12:00", "end": "14:00"})
+        cfg = ka.save_config(self.db, {"cap_global_enabled": 0})
+        effective = ka.effective_cap_windows(cfg, ka.get_account(self.db, account["id"]))
+        self.assertEqual(effective, [{"start": "09:00", "end": "10:00"}])
+
+    def test_schedule_one_row_per_window_and_pre_run_extra(self):
+        account = account_row(self.db)
+        day = datetime(2026, 12, 4, 7, 0).timestamp()
+        next_at = datetime(2026, 12, 4, 12, 20).timestamp()
+        self.db.execute("UPDATE emby_accounts SET next_run_at=? WHERE id=?",
+                        (int(next_at), account["id"]))
+        self.db.commit()
+        ka._ensure_cap_ping_rows(self.db, ka.get_config(self.db), int(day))
+        rows = self.db.execute("SELECT * FROM emby_cap_pings WHERE account_id=? ORDER BY window_key",
+                               (account["id"],)).fetchall()
+        by_key = {row["window_key"]: row for row in rows}
+        self.assertIn("w0:12:00-14:00", by_key)
+        self.assertIn("w1:18:00-22:00", by_key)
+        self.assertIn("pre:%d" % int(next_at), by_key)
+        self.assertEqual(by_key["pre:%d" % int(next_at)]["scheduled_at"], int(next_at) - ka.CAP_PING_PRE_SEC)
+        self.assertLessEqual(by_key["w0:12:00-14:00"]["scheduled_at"],
+                             int(datetime(2026, 12, 4, 14, 0).timestamp()) - 1)
+
+    def test_overlapping_windows_each_get_a_row(self):
+        account = account_row(self.db, cap_windows=[
+            {"start": "12:00", "end": "15:00"},
+            {"start": "13:00", "end": "14:00"},
+        ])
+        now = int(datetime(2026, 12, 4, 11, 0).timestamp())
+        ka._ensure_cap_ping_rows(self.db, ka.get_config(self.db), now)
+        rows = self.db.execute("SELECT window_key FROM emby_cap_pings WHERE account_id=? "
+                               "AND window_key LIKE 'w%'", (account["id"],)).fetchall()
+        self.assertEqual(len(rows), 2, rows)
+
+
+class CapabilityPingTickTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.db = make_db()
+
+    async def test_standalone_capabilities_only_sends_capability_request(self):
+        account = account_row(self.db, api_key="tok-cap")
+        fake = FakeEmby()
+        with patch.object(ka.httpx, "AsyncClient", fake.factory):
+            ok, error = await ka._report_capabilities_once(self.db, account)
+        self.assertTrue(ok, error)
+        self.assertEqual([path for _method, path, _query in fake.requests],
+                         ["/emby/Sessions/Capabilities/Full"])
+
+    async def test_due_ping_is_sent_once_without_playback(self):
+        account = account_row(self.db, cap_windows=[{"start": "12:00", "end": "14:00"}])
+        now = int(datetime(2026, 12, 4, 13, 0).timestamp())
+        self.db.execute("UPDATE emby_accounts SET next_run_at=? WHERE id=?",
+                        (now - 3600, account["id"]))
+        self.db.commit()
+        ka._ensure_cap_ping_rows(self.db, ka.get_config(self.db), now)
+        self.db.execute("UPDATE emby_cap_pings SET scheduled_at=? WHERE account_id=?",
+                        (now - 1, account["id"]))
+        self.db.commit()
+        calls = []
+
+        async def fake_send(db, row):
+            calls.append(row["id"])
+            return True, ""
+
+        with patch.object(ka, "_now", return_value=now), \
+                patch.object(ka, "_report_capabilities_once", side_effect=fake_send):
+            first = await ka.tick_capability_pings(self.db)
+            second = await ka.tick_capability_pings(self.db)
+        self.assertEqual(first, 1)
+        self.assertEqual(second, 0)
+        self.assertEqual(len(calls), 1)
+        self.assertFalse(self.db.execute("SELECT 1 FROM emby_runs").fetchone())
+
+
 class WatchWindowTests(unittest.IsolatedAsyncioTestCase):
     """总时间范围：只影响自动任务，支持跨午夜，范围外不启动。"""
 
@@ -902,6 +1012,119 @@ class PlaybackInfoTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(info["sources"][1]["bitrate"], 4000000)
         self.assertEqual(info["media_source_id"], "ms1")
         self.assertEqual(info["bitrate"], 8000000)
+
+
+class PlaybackContractTests(unittest.IsolatedAsyncioTestCase):
+    async def test_playback_info_declares_device_profile_and_stream_indexes(self):
+        data = {
+            "PlaySessionId": "ps-7",
+            "MediaSources": [{
+                "Id": "ms7", "Name": "1080p", "Container": "mkv", "Size": 12345,
+                "MediaStreams": [
+                    {"Type": "Video", "BitRate": 8000000, "Index": 0},
+                    {"Type": "Audio", "Index": 1, "IsDefault": True},
+                    {"Type": "Subtitle", "Index": 3, "IsDefault": True},
+                    {"Type": "Audio", "Index": 2},
+                ],
+            }],
+        }
+        fake = AsyncMock(return_value={"data": data})
+        with patch.object(ka, "_json_call", fake):
+            info = await ka._playback_info(
+                None, "https://emby.example.com", {"X": "1"}, "tok", "u1", "i1",
+                {"device_id": "dev", "client": "SenPlayer"})
+        self.assertEqual(info["play_session_id"], "ps-7")
+        self.assertEqual(info["audio_stream_index"], 1)
+        self.assertEqual(info["subtitle_stream_index"], 3)
+        self.assertTrue(info["supports_direct_play"] is False)
+        payload = fake.await_args.args[4]
+        self.assertIn("DeviceProfile", payload)
+        self.assertTrue(payload["EnableDirectPlay"])
+        self.assertTrue(payload["EnableDirectStream"])
+        self.assertTrue(payload["EnableTranscoding"])
+        self.assertFalse(payload["IsPlayback"])
+        query = fake.await_args.args[2]
+        self.assertIn("IsPlayback=false", query)
+        self.assertNotIn("DeviceId=", query)
+        self.assertNotIn("api_key=", query)
+        self.assertNotIn("X-Emby-Token=", query)
+        self.assertNotIn("reqformat=", query)
+
+    async def test_playback_info_get_fallback_uses_same_minimal_query(self):
+        urls = []
+
+        async def fake(_client, method, url, _headers, _payload=None):
+            urls.append((method, url))
+            if method == "POST":
+                return {"data": None}
+            return {"data": {"PlaySessionId": "ps-8", "MediaSources": [{"Id": "ms8"}]}}
+
+        with patch.object(ka, "_json_call", fake):
+            info = await ka._playback_info(
+                None, "https://emby.example.com", {"X": "1"}, "tok", "u1", "i1",
+                {"device_id": "dev", "client": "SenPlayer"})
+        self.assertEqual(info["play_session_id"], "ps-8")
+        self.assertEqual([m for m, _ in urls], ["POST", "GET"])
+        get_url = urls[1][1]
+        self.assertIn("IsPlayback=false", get_url)
+        self.assertIn("AutoOpenLiveStream=false", get_url)
+        self.assertIn("UserId=u1", get_url)
+        self.assertNotIn("DeviceId=", get_url)
+        self.assertNotIn("api_key=", get_url)
+        self.assertNotIn("X-Emby-Token=", get_url)
+        self.assertNotIn("reqformat=", get_url)
+
+    async def test_session_body_carries_player_fields(self):
+        state = {
+            "item_id": "i1", "media_source_id": "ms1", "play_session_id": "ps1",
+            "play_method": "DirectPlay", "start_ticks": 1230000000,
+            "audio_stream_index": 1, "subtitle_stream_index": -1,
+        }
+        body = ka._session_body(state, "u1", {"device_id": "dev", "client": "SenPlayer",
+                                             "version": "6.4.1"}, 4560000000)
+        self.assertEqual(body["PlayMethod"], "DirectPlay")
+        self.assertEqual(body["AudioStreamIndex"], 1)
+        self.assertEqual(body["SubtitleStreamIndex"], -1)
+        self.assertEqual(body["PlaybackStartTimeTicks"], 1230000000)
+        self.assertEqual(body["VolumeLevel"], 100)
+        self.assertFalse(body["IsMuted"])
+
+    async def test_capabilities_report_has_media_types_and_commands(self):
+        fake = AsyncMock(return_value={"status": 204, "data": None})
+        with patch.object(ka, "_json_call", fake):
+            ok = await ka._report_capabilities(None, "https://emby.example.com",
+                                               {"X": "1"}, "tok")
+        self.assertTrue(ok)
+        body = fake.await_args.args[4]
+        self.assertEqual(body["PlayableMediaTypes"], ["Audio", "Video"])
+        self.assertIn("Play", body["SupportedCommands"])
+        self.assertIn("SetSubtitleStreamIndex", body["SupportedCommands"])
+        self.assertTrue(body["SupportsPersistentIdentifier"])
+
+    async def test_capabilities_failure_does_not_raise(self):
+        fake = AsyncMock(side_effect=RuntimeError("boom"))
+        with patch.object(ka, "_json_call", fake):
+            ok = await ka._report_capabilities(None, "https://emby.example.com",
+                                               {"X": "1"}, "tok")
+        self.assertFalse(ok)
+
+
+class StreamPacingTests(unittest.TestCase):
+    def test_rate_uses_bitrate_then_file_size(self):
+        self.assertEqual(ka.stream_rate_bytes(1000, 8000000, 100), 1000000.0)
+        self.assertEqual(ka.stream_rate_bytes(1000, 0, 100), 10.0)
+        self.assertEqual(ka.stream_rate_bytes(0, 0, 100), 0.0)
+
+    def test_next_bytes_keeps_only_readahead_buffer(self):
+        rate = 1000.0  # 1KB/s
+        # 播放到 100s，缓冲 25s，目标 125KB；已读 120KB，只补 5KB
+        self.assertEqual(ka.next_stream_bytes(100 * 10000000, 120000, rate, 10 ** 9), 5000)
+        # 已读超过目标时不补流
+        self.assertEqual(ka.next_stream_bytes(0, 120000, rate, 10 ** 9), 0)
+        # 没有码率时退回分段，但不超过剩余上限
+        self.assertEqual(ka.next_stream_bytes(0, 0, 0, 1024), 1024)
+        # 到达总上限后不再补
+        self.assertEqual(ka.next_stream_bytes(999 * 10000000, 1024, rate, 1024), 0)
 
 
 class SearchTests(unittest.IsolatedAsyncioTestCase):
@@ -1109,6 +1332,14 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
              patch.object(ka, "STALL_RANGE", (0, 0)):
             return await ka.run_keepalive(self.db, account, key="test", **kwargs)
 
+    async def test_playback_does_not_send_capabilities(self):
+        account = account_row(self.db, duration_mode="range", dur_min_sec=60, dur_max_sec=60)
+        result = await self._run(account)
+        self.assertTrue(result["ok"], result)
+        self.assertFalse(any(path == "/emby/Sessions/Capabilities/Full"
+                             for _method, path, _query in self.fake.requests),
+                         self.fake.requests)
+
     async def test_target_media_source_is_preferred(self):
         self.fake = FakeEmby(
             items=[{"Id": "i2", "Name": "指定电影", "RunTimeTicks": 45 * 60 * 10000000}],
@@ -1156,13 +1387,14 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any("/videos/i2/original." in p for p in paths))
         self.assertNotIn("继续看下一部", [x["name"] for x in result["steps"]])
 
-    async def test_direct_play_uses_real_path_open_range_and_token_headers(self):
+    async def test_direct_play_uses_real_path_single_long_stream_and_token_headers(self):
         account = account_row(self.db)
         result = await self._run(account)
         self.assertTrue(result["ok"], result["msg"])
         paths = [p for _m, p, _q in self.fake.requests]
         stream_paths = [p for p in paths if "/original." in p or p.endswith("/stream")]
         self.assertTrue(stream_paths, paths)
+        self.assertEqual(len(stream_paths), 1, stream_paths)
         self.assertTrue(stream_paths[0].startswith("/emby/videos/i1/original."), stream_paths)
         self.assertFalse(any("/Videos/" in p for p in stream_paths), stream_paths)
 
@@ -1177,10 +1409,13 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
         stream_headers = [h for h, (_m, p, _q) in zip(self.fake.request_headers, self.fake.requests)
                           if "/original." in p]
         self.assertTrue(stream_headers)
-        self.assertEqual(stream_headers[0].get("range"), "bytes=0-")
-        self.assertIn("x-emby-token", stream_headers[0])
+        self.assertNotIn("range", stream_headers[0])
+        self.assertEqual(stream_headers[0].get("icy-metadata"), "1")
+        self.assertNotIn("accept-language", stream_headers[0])
+        self.assertEqual(stream_headers[0].get("x-emby-token"), "tok-new")
         self.assertIn('Token="tok-new"', stream_headers[0]["x-emby-authorization"])
-        self.assertIn('Emby UserId="u1"', stream_headers[0]["x-emby-authorization"])
+        self.assertIn('UserId="u1"', stream_headers[0]["x-emby-authorization"])
+        self.assertNotIn('Emby UserId="u1"', stream_headers[0]["x-emby-authorization"])
 
         start_queries = [q for m, p, q in self.fake.requests
                          if m == "POST" and p == "/emby/Sessions/Playing"]
@@ -1242,7 +1477,8 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(stream_headers)
         self.assertEqual(stream_headers[0].get("x-emby-token"), "old-token")
         self.assertIn('Token="old-token"', stream_headers[0]["x-emby-authorization"])
-        self.assertIn('Emby UserId="u1"', stream_headers[0]["x-emby-authorization"])
+        self.assertIn('UserId="u1"', stream_headers[0]["x-emby-authorization"])
+        self.assertNotIn('Emby UserId="u1"', stream_headers[0]["x-emby-authorization"])
 
     async def test_watch_proxy_passed_to_httpx(self):
         account = account_row(self.db)

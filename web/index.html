@@ -4147,6 +4147,10 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
               <div style="flex:1"><label for="eCap">拉流上限（MB）</label><input type="number" id="eCap" min="20" max="1024" value="400"></div>
             </div>
             <div class="hint">拉流上限是这个任务自己的，20~1024MB；周期任务换片时每部各自计算，不会叠加成一次。</div>
+            <label>开 App 时间段</label>
+            <div id="eCapWindows"></div>
+            <div><button class="ghost" type="button" onclick="addEmbyCapWindow()">＋ 添加时间段</button></div>
+            <div class="hint">每个时间段内给这个任务随机发一次 Capabilities，不触发播放；时间段可删改、可无限新增。开启全局后，这里的时间段失效但保留。</div>
             <label for="eDurMode">观看时长</label>
             <select id="eDurMode" onchange="eDurModeSync()">
               <option value="bytes">按拉流上限换算（拉多少 MB 就看多久）</option>
@@ -4265,6 +4269,12 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <div><label for="kaWindowEnd">结束</label><input type="text" id="kaWindowEnd" value="06:00" readonly onclick="openTimePicker('kaWindowEnd')"></div>
         </div>
         <div class="hint">开启后只在这个时间段内自动保号，适合和人工观看错开，避免同一账号同时播放被服务端判定多端。支持跨午夜，例如 01:00–06:00；手动「立即观看 / 只测连通」不受限制。</div>
+        <div class="ka-window-row" style="margin-top:8px">
+          <div><label class="check"><input type="checkbox" id="kaCapGlobalOn"> 全局覆盖所有任务</label></div>
+        </div>
+        <div id="kaCapWindows"></div>
+        <div><button class="ghost" type="button" onclick="addKaCapWindow()">＋ 添加全局时间段</button></div>
+        <div class="hint">开启全局后，所有任务都按这里的时间段发 Capabilities，任务自己的时间段失效但保留。全局关闭后恢复各任务自己的设置；时间段重叠时每个时间段各发一次。</div>
         <div class="hint">拉流上限和观看时长都在每个任务自己身上设置，这里只管同时跑几个、失败多久重试。</div>
         <div class="flex" style="gap:8px;margin-top:10px;flex-wrap:wrap">
           <button class="btn" type="button" onclick="saveKaSettings()">保存设置</button>
@@ -9602,6 +9612,41 @@ async function installCfEnv(target){
 // ---------- 观看保号 ----------
 var embyAccounts=[],embyTemplates=[],embyTemplatesPromise=null,embyEditingId=null,embyFormSeq=0,kaCenterTimer=null,embyAiCache={},embyAiSuggestions={},embySeriesDoneShown=false;
 var embyKaQuery='',embyKaExpanded=new Set(),embyKaAccount='';
+var EMBY_CAP_DEFAULT_WINDOWS=[{start:'12:00',end:'14:00'},{start:'18:00',end:'22:00'}];
+var capWindowSeq=0,kaCapWindowsDirty=false,kaCapWindowsSig='';
+function capWindowHtml(prefix,start,end){
+  const id=prefix+(++capWindowSeq);
+  return `<div class="flex" data-cap-window style="gap:8px;align-items:flex-end;margin-top:8px">
+    <div style="flex:1"><label>开始</label><input type="text" id="${id}s" value="${esc(start||'12:00')}" readonly onclick="openTimePicker('${id}s')" onchange="markKaCapDirty()"></div>
+    <div style="flex:1"><label>结束</label><input type="text" id="${id}e" value="${esc(end||'14:00')}" readonly onclick="openTimePicker('${id}e')" onchange="markKaCapDirty()"></div>
+    <div style="flex:none"><button class="ghost" type="button" onclick="removeCapWindow(this)">删除</button></div>
+  </div>`;
+}
+function renderCapWindowList(boxId,list){
+  const box=document.getElementById(boxId);if(!box)return;
+  box.innerHTML=(Array.isArray(list)&&list.length?list:[]).map(item=>capWindowHtml(boxId==='kaCapWindows'?'kaCap':'eCap',item&&item.start,item&&item.end)).join('');
+}
+function addCapWindow(boxId,start,end){
+  const box=document.getElementById(boxId);if(!box)return;
+  box.insertAdjacentHTML('beforeend',capWindowHtml(boxId==='kaCapWindows'?'kaCap':'eCap',start,end));
+  if(boxId==='kaCapWindows'){kaCapWindowsDirty=true;markKaCapDirty()}
+}
+function removeCapWindow(btn){
+  const row=btn&&btn.closest('[data-cap-window]');if(!row)return;
+  const box=row.parentElement;row.remove();
+  if(box&&box.id==='kaCapWindows'){kaCapWindowsDirty=true;markKaCapDirty()}
+}
+function collectCapWindowList(boxId){
+  const box=document.getElementById(boxId);if(!box)return [];
+  return Array.from(box.querySelectorAll('[data-cap-window]')).map(row=>{
+    const inputs=row.querySelectorAll('input');
+    return {start:(inputs[0]&&inputs[0].value||'').trim(),end:(inputs[1]&&inputs[1].value||'').trim()};
+  }).filter(item=>item.start&&item.end);
+}
+function markKaCapDirty(){kaCapWindowsDirty=true}
+function addEmbyCapWindow(){addCapWindow('eCapWindows','12:00','14:00')}
+function addKaCapWindow(){addCapWindow('kaCapWindows','12:00','14:00')}
+
 var embySearchAccountId=null,embySearchSeq=0,embySearchBusy=false,embySearchMode='play';
 var kaIntro=null,kaIntroSeq=0,kaPreviewStep=-1,kaOutro=null,kaOutroSeq=0,kaSeenRun=null;
 var kaPendingAccount='',kaPendingAt=0;
@@ -9663,6 +9708,11 @@ function embyState(a){
 function embyCapText(a){
   const cap=Number(a.stream_cap_mb||a.cap_mb_effective||0)||400;
   return cap+'MB';
+}
+function embyCapWindowText(a){
+  const list=Array.isArray(a&&a.cap_windows_effective)?a.cap_windows_effective:(Array.isArray(a&&a.cap_windows)?a.cap_windows:[]);
+  if(!list.length)return '开 App 请求：关闭';
+  return (a&&a.cap_global_enabled?'全局':'本任务')+'开 App：'+list.map(item=>String(item.start||'')+'–'+String(item.end||'')).join(' + ');
 }
 function embyModeText(mode){return mode==='off'?'关闭':mode==='random'?'随机':'开启'}
 function embyEndingText(action){return {clean:'清理进度',mark:'标记看完',keep:'保留进度',random:'随机一种'}[action]||'清理进度'}
@@ -9754,6 +9804,7 @@ function renderEmbyAccounts(){
         <div class="s" style="font-size:10px">间隔上限 ${esc(String(a.interval_days))} 天（实际 ${esc(String(a.interval_days/2))}~${esc(String(a.interval_days))} 天随机） · 拉流 ${esc(embyCapText(a))} · 弱网 ${esc(embyFeatureState(a.weak_net_mode,a.next_weak_net))} · 拉进度 ${esc(embyFeatureState(a.seek_mode,a.next_seek))} · 结尾 ${esc(embyEndingState(a.ending_action,a.next_ending_action))}${a.mode==='probe'?' · 仅探测':''}</div>
         <div class="s" style="font-size:10px">${esc(embyWatchText(a))}</div>
         <div class="s" style="font-size:10px">${esc(embyDurationText(a))}</div>
+        <div class="s" style="font-size:10px">${esc(embyCapWindowText(a))}</div>
         <div class="s" style="font-size:10px">${a.enabled&&a.next_run_at?'下次观看 '+embyFmt(a.next_run_at)+'（'+embyRel(a.next_run_at)+'）':'未排期'}</div>
         ${a.last_detail?`<div class="s" style="font-size:10px">${esc(a.last_detail)}</div>`:''}
         <div class="s" style="font-size:10px;margin-top:2px">${a.last_run_at?('最近执行 '+embyFmt(a.last_run_at)):'尚未执行'}</div>
@@ -9875,6 +9926,7 @@ async function openEmbyForm(id){
   if(seriesNext){seriesNext.dataset.label=a?(a.watch_next_episode_label||'从第一集开始'):'从第一集开始';seriesNext.textContent='下一次：'+seriesNext.dataset.label}
   $('#eInterval').value=a?a.interval_days:3;
   $('#eCap').value=a?Number(a.stream_cap_mb||400):400;
+  renderCapWindowList('eCapWindows',a&&Array.isArray(a.cap_windows)?a.cap_windows:EMBY_CAP_DEFAULT_WINDOWS);
   const dur=(a&&a.duration)||{};
   $('#eDurMode').value=dur.mode||'bytes';
   $('#eDurMin').value=Math.max(1,Math.round((dur.min_sec||180)/60));
@@ -9951,6 +10003,7 @@ async function saveEmbyAccount(){
     template_key:$('#eTpl').value,
     interval_days:Number($('#eInterval').value)||3,
     stream_cap_mb:Number($('#eCap').value)||400,
+    cap_windows:collectCapWindowList('eCapWindows'),
     duration_mode:$('#eDurMode').value,
     dur_min_sec:Math.max(1,Number($('#eDurMin').value)||3)*60,
     dur_max_sec:Math.max(1,Number($('#eDurMax').value)||5)*60,
@@ -10573,6 +10626,12 @@ async function refreshKaCenter(){
   if(document.activeElement!==$('#kaWindowOn'))$('#kaWindowOn').value=cfg.window_enabled?'1':'0';
   if(document.activeElement!==$('#kaWindowStart'))$('#kaWindowStart').value=cfg.window_start||'01:00';
   if(document.activeElement!==$('#kaWindowEnd'))$('#kaWindowEnd').value=cfg.window_end||'06:00';
+  if(document.activeElement!==$('#kaCapGlobalOn'))$('#kaCapGlobalOn').checked=!!cfg.cap_global_enabled;
+  const capSig=JSON.stringify(cfg.cap_global_windows||EMBY_CAP_DEFAULT_WINDOWS);
+  if(!kaCapWindowsDirty&&capSig!==kaCapWindowsSig){
+    kaCapWindowsSig=capSig;
+    renderCapWindowList('kaCapWindows',cfg.cap_global_windows||EMBY_CAP_DEFAULT_WINDOWS);
+  }
 }
 function onKaSearch(value){
   kaQuery=String(value||'').trim().toLowerCase();
@@ -10669,8 +10728,10 @@ async function cancelKaJob(id){
 async function saveKaSettings(){
   const body={concurrency:Number($('#kaConc').value)||1,retry_hours:Number($('#kaRetry').value)||4,
     window_enabled:Number($('#kaWindowOn').value)||0,window_start:$('#kaWindowStart').value||'01:00',
-    window_end:$('#kaWindowEnd').value||'06:00'};
-  try{await api('/api/emby/keepalive/settings',{method:'PUT',body:JSON.stringify(body)});toast('设置已保存');await refreshKaCenter()}
+    window_end:$('#kaWindowEnd').value||'06:00',
+    cap_global_enabled:$('#kaCapGlobalOn').checked?1:0,
+    cap_global_windows:collectCapWindowList('kaCapWindows')};
+  try{await api('/api/emby/keepalive/settings',{method:'PUT',body:JSON.stringify(body)});kaCapWindowsDirty=false;kaCapWindowsSig='';toast('设置已保存');await refreshKaCenter()}
   catch(e){toast(e.message||'保存失败',1)}
 }
 async function loadKaHistory(){

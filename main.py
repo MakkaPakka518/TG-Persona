@@ -12653,6 +12653,7 @@ async def emby_keepalive_loop():
         while True:
             try:
                 await emby_keepalive.tick(runtime.db, key, _emby_ka_notify)
+                await emby_keepalive.tick_capability_pings(runtime.db, key, _emby_ka_notify)
             except Exception as e:
                 log.warning("观看保号循环异常: %s", e)
             await asyncio.sleep(emby_keepalive.TICK_SEC)
