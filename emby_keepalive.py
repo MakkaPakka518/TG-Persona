@@ -1207,11 +1207,74 @@ def next_window_start(cfg: dict, ts: Optional[int] = None) -> int:
     return int(target.timestamp())
 
 
-def reschedule_outside_window(db, cfg: dict, ts: Optional[int] = None) -> int:
-    """把启用中、但下次排期落在时间范围外的账号移到下一次窗口开始。
+def _window_bounds_for_ts(cfg: dict, ts: int) -> tuple:
+    """返回 ts 所属观看窗口的 (开始, 结束) 时间戳，支持跨午夜。"""
+    start, end = _window_minutes(cfg or {})
+    dt = datetime.fromtimestamp(int(ts))
+    begin = dt.replace(hour=start // 60, minute=start % 60, second=0, microsecond=0)
+    finish = dt.replace(hour=end // 60, minute=end % 60, second=0, microsecond=0)
+    if finish <= begin:
+        finish += timedelta(days=1)
+    begin_ts, finish_ts = int(begin.timestamp()), int(finish.timestamp())
+    if int(ts) < begin_ts:
+        # 跨午夜窗口的凌晨部分属于前一天开始的窗口。
+        prev_begin = begin_ts - 86400
+        prev_finish = finish_ts - 86400
+        if prev_begin <= int(ts) < prev_finish:
+            return prev_begin, prev_finish
+    return begin_ts, finish_ts
 
-    只改自动排期，不碰正在执行/排队的任务。已到期的账号如果当前就在
-    窗口内，保持原值交给 tick 立即入队；否则推到下一次窗口开始。
+
+def random_window_time(cfg: dict, ts: int, not_before: Optional[int] = None) -> int:
+    """在 ts 所属窗口内随机取一个时刻，避免所有任务都落在窗口起点。"""
+    begin, finish = _window_bounds_for_ts(cfg, ts)
+    hi = finish - 1
+    lo = max(begin + 60, int(not_before or begin))
+    if lo >= hi:
+        # 窗口尾部空间不足时退到当前时刻附近，避免随机到已经过去的时刻。
+        lo = max(begin, min(int(not_before or begin), hi))
+    return random.randint(min(lo, hi), hi)
+
+
+def random_next_window_time(cfg: dict, ts: Optional[int] = None,
+                            not_before: Optional[int] = None) -> int:
+    """从 ts 之后的下一个观看窗口内随机取一个时刻。"""
+    begin = next_window_start(cfg, ts)
+    return random_window_time(cfg, begin + 1, max(begin, int(not_before or 0)))
+
+
+def _spread_start_aligned(db, cfg: dict, now: int) -> int:
+    """把已经卡在窗口起点的未来排期重新打散到窗口内。
+
+    旧逻辑把所有窗口外任务统一推到 window_start，导致面板上全部显示
+    01:00。这里只处理未到期的普通排期，重试排期不动。
+    """
+    changed = 0
+    rows = db.execute(
+        "SELECT id,next_run_at,retry_at FROM emby_accounts "
+        "WHERE enabled=1 AND next_run_at>? AND retry_at=0", (now,)
+    ).fetchall()
+    for row in rows:
+        next_at = int(row["next_run_at"] or 0)
+        if not in_watch_window(cfg, next_at):
+            continue
+        begin, _ = _window_bounds_for_ts(cfg, next_at)
+        if next_at - begin > 90:
+            continue
+        target = random_window_time(cfg, next_at, now + 60)
+        if target == next_at:
+            continue
+        db.execute("UPDATE emby_accounts SET next_run_at=? WHERE id=? AND enabled=1 "
+                   "AND retry_at=0", (target, row["id"]))
+        changed += 1
+    return changed
+
+
+def reschedule_outside_window(db, cfg: dict, ts: Optional[int] = None) -> int:
+    """把启用中、但下次排期落在时间范围外的账号移到下一次窗口内的随机时刻。
+
+    只改自动排期，不碰正在执行/排队的任务。失败重试由 retry_at 精确控制，
+    完全绕过这里，即使重试时刻落在窗口外也保持原样。
     返回实际更新的账号数。
     """
     if not _as_int((cfg or {}).get("window_enabled"), 0):
@@ -1219,23 +1282,28 @@ def reschedule_outside_window(db, cfg: dict, ts: Optional[int] = None) -> int:
     now = int(ts if ts is not None else _now())
     changed = 0
     rows = db.execute(
-        "SELECT id,next_run_at FROM emby_accounts WHERE enabled=1 AND next_run_at>0"
+        "SELECT id,next_run_at,retry_at FROM emby_accounts "
+        "WHERE enabled=1 AND next_run_at>0"
     ).fetchall()
     for row in rows:
+        # 待重试任务按 retry_hours 精确排期，不受观看窗口影响。
+        if int(row["retry_at"] or 0):
+            continue
         next_at = int(row["next_run_at"] or 0)
         if next_at <= now:
             if in_watch_window(cfg, now):
                 continue
-            target = next_window_start(cfg, now)
+            target = random_next_window_time(cfg, now, now)
         else:
             if in_watch_window(cfg, next_at):
                 continue
-            target = next_window_start(cfg, next_at)
+            target = random_next_window_time(cfg, next_at)
         if target == next_at:
             continue
         db.execute("UPDATE emby_accounts SET next_run_at=? WHERE id=? AND enabled=1",
                    (target, row["id"]))
         changed += 1
+    changed += _spread_start_aligned(db, cfg, now)
     return changed
 
 
@@ -1808,6 +1876,11 @@ def due_accounts(db) -> List[dict]:
             continue
         if row["circuit_until"] and now < row["circuit_until"]:
             continue
+        # 重试到点即视为到期，不受原 next_run_at 影响；重试时间由失败分支
+        # 按 retry_hours 精确写入，不能因为跨出观看窗口被再次推迟。
+        if row["retry_at"] and now >= row["retry_at"]:
+            due.append(dict(row))
+            continue
         next_at = row["next_run_at"] or 0
         if next_at and now >= next_at:
             due.append(dict(row))
@@ -1843,15 +1916,22 @@ async def tick(db, key: str, notify=None) -> None:
     if reschedule_outside_window(db, cfg):
         db.commit()
     if not in_watch_window(cfg):
-        # 范围外不启动自动任务；把到期的排期推到下一个窗口开始，避免每 20 秒空转。
-        start = next_window_start(cfg)
+        # 范围外不启动普通自动任务；把到期的普通排期推到下一个窗口内的
+        # 随机时刻。失败重试必须按 retry_hours 到点执行，即使不在范围内。
         now = _now()
         for account in due_accounts(db):
-            if account.get("retry_at") or account.get("circuit_until"):
+            if account.get("retry_at") and int(account["retry_at"]) <= now:
+                try:
+                    enqueue(db, account["id"], "auto")
+                except ValueError:
+                    pass
                 continue
+            if account.get("circuit_until"):
+                continue
+            target = random_next_window_time(cfg, now, now)
             db.execute("UPDATE emby_accounts SET next_run_at=? WHERE id=? AND enabled=1 "
-                       "AND (next_run_at=0 OR next_run_at<?)",
-                       (start, account["id"], now))
+                       "AND retry_at=0 AND (next_run_at=0 OR next_run_at<=?)",
+                       (target, account["id"], now))
         db.commit()
         await advance(db, key, notify)
         return
@@ -2017,9 +2097,14 @@ async def advance(db, key: str, notify=None) -> None:
                 return
             busy = {r["account_id"] for r in running}
             if not in_watch_window(cfg):
-                # 总时间范围外只允许用户手动点「立即观看 / 只测连通」，自动任务继续排队。
-                selected = db.execute("SELECT * FROM emby_jobs WHERE status='waiting' "
-                                      "AND kind!='auto' ORDER BY priority DESC, id").fetchall()
+                # 总时间范围外只允许用户手动点「立即观看 / 只测连通」，
+                # 以及已经到点的失败重试；普通自动任务继续排队。
+                now = _now()
+                selected = db.execute(
+                    "SELECT j.* FROM emby_jobs j WHERE j.status='waiting' AND ("
+                    "j.kind!='auto' OR EXISTS(SELECT 1 FROM emby_accounts a "
+                    "WHERE a.id=j.account_id AND a.retry_at>0 AND a.retry_at<=?)) "
+                    "ORDER BY j.priority DESC, j.id", (now,)).fetchall()
             else:
                 selected = db.execute("SELECT * FROM emby_jobs WHERE status='waiting' "
                                       "ORDER BY priority DESC, id").fetchall()
@@ -2175,7 +2260,7 @@ def _finish(db, key: str, account: dict, job_id: int, result: dict, cfg: dict,
                        "retry_at=?, fail_count=?, circuit_until=?, next_run_at=? WHERE id=?",
                        (now, "circuit_open" if circuit_until else "fail", detail[:300],
                         retry_at, fail_count, circuit_until,
-                        circuit_until or account.get("next_run_at") or 0, account["id"]))
+                        circuit_until or retry_at, account["id"]))
     db.execute("DELETE FROM emby_jobs WHERE id=?", (job_id,))
     if "watch_next_episode_label" in result:
         db.execute("UPDATE emby_accounts SET watch_next_episode_label=? WHERE id=?",

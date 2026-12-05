@@ -1049,7 +1049,10 @@ class WatchWindowTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(ka, "_now", return_value=now):
             ka.save_config(self.db, {"window_enabled": 1, "window_start": "01:00", "window_end": "06:00"})
         row = ka.get_account(self.db, account["id"])
-        self.assertEqual(row["next_run_at"], int(datetime(2026, 12, 10, 1, 0).timestamp()))
+        start = int(datetime(2026, 12, 10, 1, 0).timestamp())
+        end = int(datetime(2026, 12, 10, 6, 0).timestamp())
+        self.assertGreater(row["next_run_at"], start)
+        self.assertLess(row["next_run_at"], end)
 
         self.db.execute("UPDATE emby_accounts SET next_run_at=? WHERE id=?", (inside, account["id"]))
         self.db.commit()
@@ -1057,6 +1060,19 @@ class WatchWindowTests(unittest.IsolatedAsyncioTestCase):
             ka.save_config(self.db, {"window_enabled": 1, "window_start": "01:00", "window_end": "06:00"})
         row = ka.get_account(self.db, account["id"])
         self.assertEqual(row["next_run_at"], inside)
+
+    async def test_start_aligned_future_runs_are_spread_inside_window(self):
+        account = account_row(self.db)
+        now = int(datetime(2026, 12, 5, 21, 15).timestamp())
+        start = int(datetime(2026, 12, 6, 1, 0).timestamp())
+        self.db.execute("UPDATE emby_accounts SET next_run_at=? WHERE id=?", (start, account["id"]))
+        self.db.commit()
+        with patch.object(ka, "_now", return_value=now):
+            ka.save_config(self.db, {"window_enabled": 1, "window_start": "01:00", "window_end": "06:00"})
+        row = ka.get_account(self.db, account["id"])
+        self.assertNotEqual(row["next_run_at"], start)
+        self.assertGreater(row["next_run_at"], start)
+        self.assertLess(row["next_run_at"], int(datetime(2026, 12, 6, 6, 0).timestamp()))
 
     async def test_tick_reschedules_future_runs_outside_window(self):
         account = account_row(self.db)
@@ -1068,9 +1084,40 @@ class WatchWindowTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(ka, "_now", return_value=now):
             await ka.tick(self.db, "test-window-future")
         row = ka.get_account(self.db, account["id"])
-        self.assertEqual(row["next_run_at"], int(datetime(2026, 12, 6, 1, 0).timestamp()))
+        start = int(datetime(2026, 12, 6, 1, 0).timestamp())
+        self.assertGreater(row["next_run_at"], start)
+        self.assertLess(row["next_run_at"], int(datetime(2026, 12, 6, 6, 0).timestamp()))
         jobs = self.db.execute("SELECT * FROM emby_jobs WHERE account_id=?", (account["id"],)).fetchall()
         self.assertEqual(len(jobs), 0)
+
+    async def test_retry_schedule_ignores_window_reorder(self):
+        account = account_row(self.db)
+        now = int(datetime(2026, 12, 5, 7, 0).timestamp())
+        retry_at = int(datetime(2026, 12, 5, 11, 0).timestamp())
+        self.db.execute("UPDATE emby_accounts SET next_run_at=?, retry_at=?, last_result='fail' "
+                        "WHERE id=?", (retry_at, retry_at, account["id"]))
+        self.db.commit()
+        with patch.object(ka, "_now", return_value=now):
+            ka.save_config(self.db, {"window_enabled": 1, "window_start": "01:00", "window_end": "06:00"})
+        row = ka.get_account(self.db, account["id"])
+        self.assertEqual(row["next_run_at"], retry_at)
+        self.assertEqual(row["retry_at"], retry_at)
+
+    async def test_due_retry_runs_outside_window(self):
+        account = account_row(self.db)
+        now = int(datetime(2026, 12, 5, 11, 0).timestamp())
+        retry_at = now
+        self.db.execute("UPDATE emby_accounts SET next_run_at=?, retry_at=?, last_result='fail' "
+                        "WHERE id=?", (retry_at, retry_at, account["id"]))
+        self.db.commit()
+        ka.save_config(self.db, {"window_enabled": 1, "window_start": "01:00", "window_end": "06:00"})
+        with patch.object(ka, "_now", return_value=now), \
+                patch.object(ka, "_run_job", AsyncMock()):
+            await ka.tick(self.db, "test-retry-outside")
+        job = self.db.execute("SELECT * FROM emby_jobs WHERE account_id=?",
+                              (account["id"],)).fetchone()
+        self.assertIsNotNone(job)
+        self.assertEqual(job["status"], "running")
 
     async def test_advance_outside_window_keeps_auto_job_waiting(self):
         account = account_row(self.db)
