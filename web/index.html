@@ -4775,20 +4775,20 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <div class="hint" id="themeColorStatus" role="status" aria-live="polite">当前：苍绿</div>
           </div>
           <div class="ap-pane hidden" data-ap-pane="component">
-            <div class="hint">组件决定右上角三件套的皮肤：日夜切换、账号、退出成套更换。日夜切换是主件，另外两个按它的风格收边。</div>
+            <div class="hint">组件决定右上角三件套的皮肤：日夜切换、账号、搜索成套更换。日夜切换是主件，另外两个按它的风格收边。</div>
             <div class="comp-grid" role="radiogroup" aria-label="右上角组件">
               <button type="button" class="comp-card" data-component-card="pixel" role="radio" aria-checked="false" onclick="setComponent('pixel')">
                 <span class="comp-stage"><span class="comp-pixel-wrap"><canvas class="comp-pixel" width="252" height="140" data-pixel-mirror aria-hidden="true"></canvas></span></span>
-                <span class="comp-card-copy"><b>像素</b><small>经典胶囊按钮，日夜开关是像素日月装盘。</small><span class="comp-tags"><span><i></i>日夜</span><span><i></i>账号</span><span><i></i>退出</span></span></span>
+                <span class="comp-card-copy"><b>像素</b><small>经典胶囊按钮，日夜开关是像素日月装盘。</small><span class="comp-tags"><span><i></i>日夜</span><span><i></i>账号</span><span><i></i>搜索</span></span></span>
               </button>
               <button type="button" class="comp-card" data-component-card="focus" role="radio" aria-checked="false" onclick="setComponent('focus')">
                 <span class="comp-stage"><span class="comp-focus-wrap"><span class="fs-mount" data-fs-preview aria-hidden="true"></span></span></span>
-                <span class="comp-card-copy"><b>专注</b><small>玻璃胶囊 + 滑动镜头，开关里是亮着灯的像素房间，镜头可拖动。</small><span class="comp-tags"><span><i></i>日夜</span><span><i></i>账号</span><span><i></i>退出</span></span></span>
+                <span class="comp-card-copy"><b>专注</b><small>玻璃胶囊 + 滑动镜头，开关里是亮着灯的像素房间，镜头可拖动。</small><span class="comp-tags"><span><i></i>日夜</span><span><i></i>账号</span><span><i></i>搜索</span></span></span>
               </button>
             </div>
             <button type="button" class="comp-card" data-component-card="sketch" role="radio" aria-checked="false" onclick="setComponent('sketch')">
                 <span class="comp-stage"><span class="comp-sketch-wrap"><span class="sk-switch" data-sk-preview aria-hidden="true"><input type="checkbox" tabindex="-1" disabled><span class="sk-box"><span class="sk-clouds"></span><span class="sk-circle"><span class="sk-sunmoon"><span class="sk-moon"><span class="sk-spot"></span><span class="sk-spot"></span><span class="sk-spot"></span></span></span></span><span class="sk-stars"><i></i><i></i><i></i><i></i><i></i></span><span class="sk-aurora"></span><span class="sk-comets"><i></i><i></i></span></span></span></span></span>
-                <span class="comp-card-copy"><b>手绘</b><small>油画笔触 + 纸张抖动描边，开关是手绘的日月、云层与夜空。</small><span class="comp-tags"><span><i></i>日夜</span><span><i></i>账号</span><span><i></i>退出</span></span></span>
+                <span class="comp-card-copy"><b>手绘</b><small>油画笔触 + 纸张抖动描边，开关是手绘的日月、云层与夜空。</small><span class="comp-tags"><span><i></i>日夜</span><span><i></i>账号</span><span><i></i>搜索</span></span></span>
               </button>
               <div class="hint" id="componentStatus" role="status" aria-live="polite">当前：像素</div>
               <div class="dock-wrap">
@@ -17675,7 +17675,7 @@ function kaHudSync(live){
        desc:'这里只换面板高亮色，深色 / 浅色模式仍由右上角日夜按钮控制；主题色会同步到所有设备。',
        prepare:function(){openSettingsCard('appearanceCard');if(typeof setAppearanceTab==='function')setAppearanceTab('theme')}},
       {key:'component',sel:'#appearanceCard .comp-grid',tab:'settings',pos:'top',title:'右上角组件',
-       desc:'组件决定日夜、账号、退出三件套的皮肤；像素、专注、手绘成套更换，选完立即生效。',
+       desc:'组件决定日夜、账号、搜索三件套的皮肤；像素、专注、手绘成套更换，选完立即生效。',
        prepare:function(){openSettingsCard('appearanceCard');if(typeof setAppearanceTab==='function')setAppearanceTab('component')}},
       {key:'dock',sel:'#appearanceCard .dock-grid',tab:'settings',pos:'bottom',title:'底部导航',
        desc:'经典、悬浮、简约、浮岛四种底栏样式；手机上也能直接切换，当前样式会标出来。',

@@ -3803,6 +3803,9 @@ async function test(name,fn){
     assert(html.indexOf('id="panelExitCard"')>html.indexOf('id="tab-settings"'),'设置页底部必须有退出卡片');
     assert(html.includes('<script src="/static/feature-search-config.js"></script>'),'缺少功能清单配置文件');
     assert(html.includes('<script src="/static/feature-search.js"></script>'),'缺少搜索界面脚本');
+    assert(html.includes('日夜切换、账号、搜索成套更换'),'组件说明必须同步顶栏搜索入口');
+    assert(html.includes("desc:'组件决定日夜、账号、搜索三件套的皮肤"),'组件引导必须同步顶栏搜索入口');
+    assert(!html.includes('<span><i></i>退出</span>'),'组件卡片不得残留退出标签');
   });
   await test('全局功能搜索：全屏层、iOS 字号与三套组件皮肤',async()=>{
     assert(html.includes('.fs-layer{position:fixed;inset:0;z-index:12400'),'搜索层必须全屏覆盖');
