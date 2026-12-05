@@ -2016,7 +2016,7 @@ async function test(name,fn){
     assert(html.includes('function kaPlaySync(live)'));
     assert(html.includes('kaPlaySync(live);'));
     ['准备观看','登录账号','连接服务','浏览片库','看详情页','加载播放',
-     '模拟弱网','开始播放','快进播放','断开播放','结尾操作','结束任务'].forEach(label=>{
+     '模拟弱网','稳定播放','快进播放','断开播放','结尾操作','结束任务'].forEach(label=>{
       assert(html.includes(`['${label}',`), '保活步骤缺少：'+label);
     });
     assert(html.includes("title.textContent=running?(live.account||'保活中心'):(kaPendingAccount||'保活中心')"));
@@ -2028,7 +2028,8 @@ async function test(name,fn){
     assert(html.includes('function kaBridge(account,item,accountData)'));
     assert(html.includes("kaBridge(account.name||'当前任务',introItem,account)"));
     assert(html.includes("pctBox.innerHTML='0<i>%</i>'")&&html.includes("bar.style.width='0%'"),'预演只能走步骤，不能推进度条');
-    assert(html.includes('kaPreviewStep=7')&&html.includes('kaFlowStates(live,preview)'),'播放要接续预演步骤');
+    assert(html.includes('const idx=Math.min(4,Math.floor(t*5))'),'预演只走到看详情页');
+    assert(html.includes('kaPreviewStep=4')&&html.includes('kaFlowStates(live,preview)'),'真实播放从加载播放接续预演');
     assert(html.includes('!(previewFloor&&index<minStep)'),'预演已走完的可选步骤不能误判为跳过');
     assert(html.includes('function kaStartOutro(account,item,endingAction)'));
     assert(html.includes('function kaEndingLabel(action)'));

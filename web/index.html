@@ -10450,7 +10450,7 @@ function kaPlayIntro(account,item,accountData){
       if(!kaIntro||kaIntro.token!==token)return;
       const t=Math.min(1,(performance.now()-started)/KA_INTRO_MS);
       kaIntroRender(t);
-      if(t>=1){kaPreviewStep=7;const done=kaIntro.resolve;kaIntro=null;done(true);return}
+      if(t>=1){kaPreviewStep=4;const done=kaIntro.resolve;kaIntro=null;done(true);return}
       kaIntro.timer=setTimeout(tick,80);
     };
     tick();
@@ -10458,7 +10458,8 @@ function kaPlayIntro(account,item,accountData){
 }
 function kaIntroRender(t){
   const intro=kaIntro;if(!intro)return;
-  const idx=Math.min(7,Math.floor(t*8));
+  // 预演只到「看详情页」；「加载播放」从真实起播开始由后台步骤接管。
+  const idx=Math.min(4,Math.floor(t*5));
   kaPreviewStep=idx;
   const title=document.getElementById('kaModalTitle');
   if(title)title.textContent=intro.account||'保活中心';
@@ -10542,7 +10543,7 @@ var KA_FLOW = [
   ['看详情页', ['正在浏览详情页','看详情页']],
   ['加载播放', ['正在获取播放地址','视频加载中','加载播放']],
   ['模拟弱网', ['起播缓冲','网络卡顿','模拟弱网']],
-  ['开始播放', ['开始观看','开始播放','正常观看中']],
+  ['稳定播放', ['开始观看','开始播放','正常观看中']],
   ['快进播放', ['拖动进度条','快进播放']],
   ['断开播放', ['本次观看结束','正在退出播放','断开播放']],
   ['结尾操作', ['已清除观看记录','已标记看完','保留观看进度','结尾操作']],
