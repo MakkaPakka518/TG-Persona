@@ -48,6 +48,7 @@ import proxy_kernel
 import persona_features
 import emby_keepalive
 import cf_signin
+import webdav_backup
 from telethon.extensions import markdown as telethon_markdown
 from account_runtime import AIRequestScheduler
 from custom_workflow import (_has_extended_step, canonical_steps, canonical_trigger, group_matches, parse_steps,
@@ -218,7 +219,7 @@ def load_backend():
             super().__init__(message)
     runtime = RuntimeFixture()
     names.update(get_runtime=lambda:runtime, AccountError=FixtureAccountError, AIRequestScheduler=AIRequestScheduler,
-                 diagnostics=diagnostics, ai_ops=ai_ops)
+                 diagnostics=diagnostics, ai_ops=ai_ops, webdav_backup=webdav_backup)
     code = compile(ast.fix_missing_locations(ast.Module(body=selected, type_ignores=[])), str(SOURCE), 'exec')
     # 禁止执行器读文件或创建真实数据库，即使未来代码引入意外初始化也立刻失败。
     with patch('builtins.open', side_effect=AssertionError('测试拒绝文件I/O')), \

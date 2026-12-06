@@ -4918,6 +4918,17 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <div class="flex" style="margin-top:10px"><button class="btn" type="button" id="autoBackupSave" onclick="saveAutoBackup()">保存自动备份</button><button class="ghost" type="button" id="autoBackupNow" onclick="runAutoBackupNow()">立即备份</button></div>
             <div class="hint" id="autoBackupStatus" role="status" aria-live="polite"></div>
           </div>
+          <hr style="border:0;border-top:1px solid var(--hair);margin:18px 0">
+          <h4 style="margin:0 0 8px">同步到 WebDAV（坚果云、Nextcloud 等）</h4>
+          <label class="check"><input type="checkbox" id="webdavEnabled" onchange="syncWebdavForm()"> 生成迁移包时同时上传到 WebDAV</label>
+          <div id="webdavFields">
+            <label for="webdavUrl">WebDAV 目录地址（HTTP(S)，不含账号、查询参数或片段）</label><input type="text" id="webdavUrl" placeholder="https://dav.jianguoyun.com/dav/backup" autocomplete="off">
+            <label for="webdavUsername">WebDAV 用户名（留空为匿名）</label><input type="text" id="webdavUsername" autocomplete="off">
+            <label for="webdavPassword">WebDAV 密码（留空沿用已保存）</label><input type="password" id="webdavPassword" autocomplete="new-password" placeholder="留空不修改">
+            <div class="hint">开启后，自动备份和统一上传生成的整机迁移包会再传一份到该 WebDAV 目录，Telegram 未登录时也能只靠 WebDAV 完成备份。WebDAV 上传失败不会影响 Telegram 备份成功记录，错误单独显示。上传的是同一份加密迁移包，密码仍为自动备份密码。</div>
+            <div class="flex" style="margin-top:10px"><button class="btn" type="button" id="webdavSave" onclick="saveWebdav()">保存 WebDAV</button></div>
+            <div class="hint" id="webdavStatus" role="status" aria-live="polite"></div>
+          </div>
         </div>
       </div>
       <div class="fold sub-fold" id="panelSecurityCard">
@@ -14760,6 +14771,7 @@ async function loadAIUsage(){
 let autoBackupBusy=false,unifiedBackupBusy=false;
 function fillBackupAccounts(select,items,value){select.replaceChildren();for(const item of items||[]){const option=document.createElement('option');option.value=item.id;option.textContent=String(item.label||item.id)+(item.logged_in?' · 在线':' · 未登录');select.appendChild(option)}select.value=value||'default'}
 function syncAutoBackupForm(){$('#autoBackupFields').classList.toggle('hidden',!$('#autoBackupEnabled').checked)}
+function syncWebdavForm(){$('#webdavFields').classList.toggle('hidden',!$('#webdavEnabled').checked)}
 function syncUnifiedBackupForm(){
   const on=$('#unifiedBackupEnabled').checked;$('#unifiedBackupFields').classList.toggle('hidden',!on);
   for(const selector of ['#autoBackupTime','#waterAiSkillUploadTime','#knowledgeUploadTime','#friendsUploadTime']){const el=$(selector);if(el)el.disabled=on}
@@ -14771,7 +14783,9 @@ async function loadAutoBackup(){
     $('#unifiedBackupEnabled').checked=!!d.unified_enabled;$('#unifiedBackupTime').value=d.unified_time||'03:30';fillBackupAccounts($('#unifiedBackupAccount'),d.accounts,d.unified_account);
     const parts=[];if(d.last_run)parts.push('上次运行：'+d.last_run);if(d.last_file)parts.push('文件：'+d.last_file);if(d.last_error)parts.push('错误：'+d.last_error);$('#autoBackupStatus').textContent=parts.join('　')||'尚未运行';
     const uparts=[];if(d.unified_last_run)uparts.push('上次统一上传：'+d.unified_last_run);if(d.unified_last_error)uparts.push('错误：'+d.unified_last_error);$('#unifiedBackupStatus').textContent=uparts.join('　')||'尚未统一上传';
-    syncAutoBackupForm();syncUnifiedBackupForm();
+    $('#webdavEnabled').checked=!!d.webdav_enabled;$('#webdavUrl').value=d.webdav_url||'';$('#webdavUsername').value=d.webdav_username||'';$('#webdavPassword').value='';$('#webdavPassword').placeholder=d.webdav_password_present?'已保存，留空不修改':'留空不修改';
+    const wparts=[];if(d.webdav_last_run)wparts.push('上次上传：'+d.webdav_last_run);if(d.webdav_last_file)wparts.push('文件：'+d.webdav_last_file);if(d.webdav_last_error)wparts.push('错误：'+d.webdav_last_error);$('#webdavStatus').textContent=wparts.join('　')||'尚未上传到 WebDAV';
+    syncAutoBackupForm();syncUnifiedBackupForm();syncWebdavForm();
   }catch(e){$('#autoBackupStatus').textContent='自动备份设置加载失败：'+e.message}
 }
 async function saveUnifiedBackup(){
@@ -14788,7 +14802,12 @@ async function saveAutoBackup(){
 }
 async function runAutoBackupNow(){
   if(autoBackupBusy)return;if(!window.confirm('立即生成整机备份并上传到所选账号收藏夹？'))return;autoBackupBusy=true;$('#autoBackupNow').disabled=true;$('#autoBackupStatus').textContent='正在生成并上传备份…';
-  try{const d=await api('/api/migration/auto-backup/run',{method:'POST',_account:accountContext()});$('#autoBackupStatus').textContent='备份完成：'+String(d.file||'')+(Number(d.removed)>0?'，清理旧备份 '+d.removed+' 份':'');await loadAutoBackup()}catch(e){$('#autoBackupStatus').textContent='备份失败：'+e.message;toast(e.message,1)}finally{autoBackupBusy=false;$('#autoBackupNow').disabled=false}
+  try{const d=await api('/api/migration/auto-backup/run',{method:'POST',_account:accountContext()});$('#autoBackupStatus').textContent='备份完成：'+String(d.file||'')+(Number(d.removed)>0?'，清理旧备份 '+d.removed+' 份':'')+(d.webdav?'，已同步 WebDAV':'');await loadAutoBackup()}catch(e){$('#autoBackupStatus').textContent='备份失败：'+e.message;toast(e.message,1)}finally{autoBackupBusy=false;$('#autoBackupNow').disabled=false}
+}
+let webdavBusy=false;
+async function saveWebdav(){
+  if(webdavBusy)return;webdavBusy=true;$('#webdavSave').disabled=true;
+  try{await api('/api/migration/webdav',{method:'PUT',body:JSON.stringify({enabled:$('#webdavEnabled').checked?1:0,url:$('#webdavUrl').value.trim(),username:$('#webdavUsername').value.trim(),password:$('#webdavPassword').value}),_account:accountContext()});$('#webdavStatus').textContent='WebDAV 设置已保存';await loadAutoBackup()}catch(e){$('#webdavStatus').textContent='保存失败：'+e.message;toast(e.message,1)}finally{webdavBusy=false;$('#webdavSave').disabled=false}
 }
 // ---------- 账号知识参考 ----------
 const OWNER_AI_FIELDS={ownerPauseEnabled:'flock_owner_pause_enabled',ownerPauseMinutes:'flock_owner_pause_minutes',ownerCorrectionEnabled:'flock_correction_enabled',ownerCorrectionKeywords:'flock_correction_keywords',ownerSummaryEnabled:'flock_summary_enabled',ownerSummaryKeywords:'flock_summary_keywords',ownerSummaryHours:'flock_summary_hours',ownerSummaryMessages:'flock_summary_messages',ownerSummaryUnlimitedEnabled:'flock_summary_unlimited',ownerDailyTotal:'flock_daily_total_tokens',ownerDailyLearning:'flock_daily_learning_tokens',ownerDailyFlock:'flock_daily_flock_tokens'};

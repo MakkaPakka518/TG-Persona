@@ -154,6 +154,7 @@
     /* ---------- 设置：数据、账号、API、学习 ---------- */
     f('settings-config', '配置导出', ['设置', '导出与迁移', '配置导出'], 'settings', 'configIoCard', 'download', ['导出', '配置', '备份', 'export'], 'pzdc', {settingsGroup: 'configIoCard'}),
     f('settings-migrate', '配置迁移', ['设置', '导出与迁移', '配置迁移'], 'settings', 'migrationCard', 'upload', ['迁移', '导入', 'migration', 'import'], 'pzqy', {settingsGroup: 'configIoCard'}),
+    f('settings-webdav', 'WebDAV 备份', ['设置', '导出与迁移', 'WebDAV 备份'], 'settings', 'webdavFields', 'cloud', ['webdav', '网盘', '坚果云', 'nextcloud', '备份同步'], 'webdav', {settingsGroup: 'configIoCard'}),
     f('settings-accounts', '账号与行为', ['设置', '账号与行为'], 'settings', 'acctHubCard', 'users', ['账号', '行为', '删除账号', 'account'], 'zhyxw', {settingsGroup: 'acctHubCard'}),
     f('settings-api', 'API 与用量', ['设置', 'API 与用量'], 'settings', 'apiHubCard', 'api', ['api', '用量', 'token', '服务商'], 'apiyyl', {settingsGroup: 'apiHubCard'}),
     f('settings-providers', 'AI 服务商', ['设置', 'API 与用量', 'AI 服务商'], 'settings', 'aiProvidersList', 'spark', ['服务商', 'api', '模型', 'provider'], 'aifws', {settingsGroup: 'apiHubCard'}),

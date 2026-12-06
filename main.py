@@ -80,6 +80,7 @@ from pydantic import BaseModel, Field
 
 import updater
 import data_migration
+import webdav_backup
 import docker_ops
 import diagnostics
 import ai_ops
@@ -671,7 +672,9 @@ GLOBAL_SETTING_KEYS = {"tz", "theme", "theme_color", "ui_component", "ui_dock", 
                        "signin_global_enabled", "signin_global_start", "signin_global_end",
                        "auto_backup_enabled", "auto_backup_time", "auto_backup_account",
                        "auto_backup_caption_password", "auto_backup_password",
-                       "auto_backup_last_run", "auto_backup_last_error", "auto_backup_last_file"}
+                       "auto_backup_last_run", "auto_backup_last_error", "auto_backup_last_file",
+                       "webdav_enabled", "webdav_url", "webdav_username", "webdav_password",
+                       "webdav_last_run", "webdav_last_error", "webdav_last_file"}
 
 
 def setting_db(key):
@@ -21000,6 +21003,41 @@ async def _prune_skill_study_uploads(runtime, keep=3):
     return await _delete_saved_messages(stale, "学习/风格备份")
 
 
+def _webdav_target():
+    """Configured WebDAV mirror (url, username, password) or None when disabled."""
+    if get_setting("webdav_enabled", "0") != "1":
+        return None
+    return (str(get_setting("webdav_url", "") or ""),
+            str(get_setting("webdav_username", "") or ""),
+            str(get_setting("webdav_password", "") or ""))
+
+
+async def _upload_webdav(package):
+    """Best-effort mirror of the migration package to a WebDAV directory.
+
+    A failed WebDAV mirror never invalidates the Telegram backup that already
+    succeeded; the error is only recorded for the settings page.
+    """
+    target = _webdav_target()
+    if target is None:
+        return None
+    url, username, password = target
+    stamp = _beijing_now().strftime("%Y-%m-%d %H:%M")
+    try:
+        await asyncio.get_running_loop().run_in_executor(
+            None, lambda: webdav_backup.upload(url, username, password, package, package.name))
+    except Exception as error:
+        set_setting("webdav_last_error", _safe_ai_error(error)[:300])
+        set_setting("webdav_last_run", stamp)
+        log.warning("WebDAV 备份失败：%s", _safe_ai_error(error))
+        return False
+    set_setting("webdav_last_run", stamp)
+    set_setting("webdav_last_file", package.name)
+    set_setting("webdav_last_error", "")
+    log.info("WebDAV 备份完成：%s", package.name)
+    return True
+
+
 async def _run_auto_backup(trigger="manual"):
     """Create a full migration package, upload it to the chosen account, then clean up."""
     if trigger != "manual" and get_setting("unified_backup_enabled", "0") == "1":
@@ -21014,6 +21052,7 @@ async def _run_auto_backup(trigger="manual"):
     if runtime is None or runtime.db is None or runtime.storage_error:
         raise ValueError("自动备份账号不存在或数据不可用")
     note_password = get_setting("auto_backup_caption_password", "0") == "1"
+    webdav = _webdav_target() is not None
     if _migration_busy() or _migration_lock.locked():
         raise ValueError("有任务或系统更新正在运行，稍后再执行自动备份")
     async with _migration_lock:
@@ -21023,19 +21062,28 @@ async def _run_auto_backup(trigger="manual"):
             package, work = await asyncio.get_running_loop().run_in_executor(
                 None, lambda: data_migration.create_package(
                     BASE, DATA, account_ids, updater.current_version(), password))
-            async with runtime.lifecycle():
-                if runtime.client is None or runtime.tg_state.get("phase") != "ready":
-                    raise ValueError("自动备份账号未登录，无法上传收藏夹")
-                caption = "TG-Persona 自动整机备份 " + _beijing_now().strftime("%Y-%m-%d %H:%M")
-                if note_password:
-                    caption += "\n迁移包密码：" + password
-                await runtime.client.send_file("me", str(package), force_document=True, caption=caption)
-                removed = await _safe_prune(runtime, "自动备份", _prune_remote_backups)
+            removed = 0
+            uploaded_tg = False
+            if runtime is not None and runtime.client is not None and runtime.tg_state.get("phase") == "ready":
+                async with runtime.lifecycle():
+                    if runtime.client is None or runtime.tg_state.get("phase") != "ready":
+                        raise ValueError("自动备份账号未登录，无法上传收藏夹")
+                    caption = "TG-Persona 自动整机备份 " + _beijing_now().strftime("%Y-%m-%d %H:%M")
+                    if note_password:
+                        caption += "\n迁移包密码：" + password
+                    await runtime.client.send_file("me", str(package), force_document=True, caption=caption)
+                    removed = await _safe_prune(runtime, "自动备份", _prune_remote_backups)
+                uploaded_tg = True
+            elif not webdav:
+                raise ValueError("自动备份账号未登录，无法上传收藏夹")
+            uploaded_webdav = await _upload_webdav(package) if webdav else None
+            if not uploaded_tg and uploaded_webdav is not True:
+                raise ValueError("自动备份上传失败：" + (get_setting("webdav_last_error") or "未知错误"))
             set_setting("auto_backup_last_run", _beijing_now().strftime("%Y-%m-%d %H:%M"))
             set_setting("auto_backup_last_file", package.name)
             set_setting("auto_backup_last_error", "")
-            log.info("自动整机备份完成：%s，清理旧备份 %s 份", package.name, removed)
-            return {"ok": True, "file": package.name, "removed": removed}
+            log.info("自动整机备份完成：%s，清理旧备份 %s 份，WebDAV=%s", package.name, removed, uploaded_webdav)
+            return {"ok": True, "file": package.name, "removed": removed, "webdav": uploaded_webdav}
         except Exception as error:
             set_setting("auto_backup_last_error", _safe_ai_error(error)[:300])
             set_setting("auto_backup_last_run", _beijing_now().strftime("%Y-%m-%d %H:%M"))
@@ -21124,6 +21172,11 @@ async def _run_unified_backup(trigger="manual"):
                            "friends": await _safe_prune(runtime, "friends 导出", _prune_friends_uploads)}
                 if package is not None:
                     removed["backup"] = await _safe_prune(runtime, "自动备份", _prune_remote_backups)
+            uploaded_webdav = None
+            if package is not None and _webdav_target() is not None:
+                uploaded_webdav = await _upload_webdav(package)
+                if uploaded_webdav:
+                    uploaded.append("WebDAV")
             now_text = _beijing_now().strftime("%Y-%m-%d %H:%M")
             set_setting("unified_backup_last_run", now_text)
             set_setting("unified_backup_last_error", "")
@@ -21450,8 +21503,42 @@ async def get_auto_backup():
             "unified_account": get_setting("unified_backup_account", "default"),
             "unified_last_run": get_setting("unified_backup_last_run", ""),
             "unified_last_error": get_setting("unified_backup_last_error", ""),
+            "webdav_enabled": get_setting("webdav_enabled", "0") == "1",
+            "webdav_url": get_setting("webdav_url", ""),
+            "webdav_username": get_setting("webdav_username", ""),
+            "webdav_password_present": bool(str(get_setting("webdav_password", "") or "")),
+            "webdav_last_run": get_setting("webdav_last_run", ""),
+            "webdav_last_error": get_setting("webdav_last_error", ""),
+            "webdav_last_file": get_setting("webdav_last_file", ""),
             "accounts": [{"id": aid, "label": rt.label, "logged_in": rt.tg_state.get("phase") == "ready"}
-                         for aid, rt in account_registry.accounts.items()]}
+                         for aid, rt in account_registry.accounts.items()]} 
+
+
+class WebDAVInput(BaseModel):
+    enabled: int = Field(0, ge=0, le=1)
+    url: str = Field("", max_length=2048)
+    username: str = Field("", max_length=256)
+    password: str = Field("", max_length=256)
+
+
+@app.put("/api/migration/webdav")
+async def update_webdav(body: WebDAVInput):
+    url = body.url.strip()
+    if body.enabled or url:
+        try:
+            webdav_backup.collection_url(url)
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from None
+    if bool(body.username) != bool(body.password or str(get_setting("webdav_password", "") or "")):
+        raise HTTPException(400, "WebDAV 用户名和密码必须同时填写")
+    set_setting("webdav_enabled", str(int(body.enabled)))
+    set_setting("webdav_url", url)
+    set_setting("webdav_username", body.username)
+    if body.password:
+        set_setting("webdav_password", body.password)
+    elif not body.username:
+        set_setting("webdav_password", "")
+    return {"ok": True}
 
 
 class AutoBackupInput(BaseModel):

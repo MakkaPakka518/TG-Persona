@@ -284,6 +284,8 @@ async function test(name,fn){
   await test('统一备份上传控件包含开关时间账号与手动入口',async()=>{
     const settings=html.slice(html.indexOf('<section id="tab-settings">'),html.indexOf('</main>'));
     for(const id of ['unifiedBackupEnabled','unifiedBackupTime','unifiedBackupAccount','unifiedBackupSave','unifiedBackupNow','unifiedBackupStatus'])assert(settings.includes('id="'+id+'"'));
+    for(const id of ['webdavEnabled','webdavUrl','webdavUsername','webdavPassword','webdavSave','webdavStatus'])assert(settings.includes('id="'+id+'"'));
+    assert(js.includes('function syncWebdavForm')&&js.includes('/api/migration/webdav'));
     assert(settings.includes('一条消息发送全部备份'));
     assert(settings.includes('各文件原来的单独上传时间全部失效'));
     assert(js.includes('function syncUnifiedBackupForm')&&js.includes('/api/migration/unified-backup'));
@@ -2816,6 +2818,8 @@ async function test(name,fn){
     await ex('saveAutoBackup()');assert.strictEqual(request[0],'/api/migration/auto-backup');assert.deepStrictEqual(JSON.parse(request[1].body),{enabled:1,time:'05:15',account:'second',caption_password:1,password:'secret123'});
     let ran=false;app.api=async(p,o)=>{if(p==='/api/migration/auto-backup/run'){ran=true;return {ok:true,file:'tg-persona-migration-1.tgp',removed:2}}return {enabled:true,time:'05:15',account:'second',caption_password:true,password_present:true,last_run:'2026-11-12 05:15',last_error:'',accounts:[{id:'default',label:'默认',logged_in:true}]}};app.window.confirm=()=>true;await ex('runAutoBackupNow()');assert(ran);assert(q('#autoBackupStatus').textContent.includes('2026-11-12 05:15'));assert(!q('#autoBackupNow').disabled);
     ex('autoBackupBusy=false');q('#autoBackupEnabled').checked=false;ex('syncAutoBackupForm()');assert(q('#autoBackupFields').classList.contains('hidden'));
+    q('#webdavEnabled').checked=true;ex('syncWebdavForm()');assert(!q('#webdavFields').classList.contains('hidden'));q('#webdavEnabled').checked=false;ex('syncWebdavForm()');assert(q('#webdavFields').classList.contains('hidden'));
+    let wreq;app.api=async(p,o)=>{if(o&&o.method==='PUT')wreq=[p,o];return {ok:true,accounts:[]}};ex('webdavBusy=false');q('#webdavEnabled').checked=true;q('#webdavUrl').value=' https://dav.example.com/dav ';q('#webdavUsername').value=' u ';q('#webdavPassword').value='secret';await ex('saveWebdav()');assert.strictEqual(wreq[0],'/api/migration/webdav');assert.deepStrictEqual(JSON.parse(wreq[1].body),{enabled:1,url:'https://dav.example.com/dav',username:'u',password:'secret'});
   });
   await test('观看保活日志有独立分类并展示账号影片和步骤',async()=>{
     const start=html.indexOf('<section id="tab-logs">'),end=html.indexOf('</section>',start),part=html.slice(start,end);

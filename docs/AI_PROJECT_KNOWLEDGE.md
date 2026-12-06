@@ -132,6 +132,7 @@
 - 历史版本只做展示，不提供选择旧版本回溯更新。旧代码事务备份不含 `data`，数据库 schema 与依赖不能安全回退。
 - `data/backup-*` / `data/update-*` 代码备份满 6 份后，`backup_retention_loop()` 调 `updater.auto_cleanup_backups()` 保留最新 1 份；低于 6 份不动，更新/恢复持锁时 60 秒后重试。
 - 加密整机迁移按最多 20 个账号的完整结构统一计算导出与导入上限，条目数包括清单和目录。systemd 在换入目录后、写入启动标记前中断可继续；Docker 数据卷会保留完整暂存数据与回滚源，换入或回滚中断后可从完整数据重做，收尾成功后才清理。
+- 整机备份可另设一个 WebDAV 目录（`webdav_*` 设置，`webdav_backup.py` 流式 PUT 同一份加密迁移包）。自动备份和统一上传生成迁移包时，若已启用 WebDAV 会再传一份；Telegram 未登录时仅靠 WebDAV 也算备份成功。WebDAV 上传失败只写 `webdav_last_error`、不影响 Telegram 成功记录与 `auto_backup_last_error`，地址/账号/文件名在 `PUT /api/migration/webdav` 与 `webdav_backup.py` 侧校验收紧，密码只写不读。
 
 ### 3.6 面板长任务后台化
 

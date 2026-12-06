@@ -375,6 +375,63 @@ class KnowledgeTests(unittest.IsolatedAsyncioTestCase):
             await self.b['_run_auto_backup']('manual')
         self.assertTrue(self.b['get_setting']('auto_backup_last_error'))
 
+    async def test_webdav_settings_validated_and_password_not_echoed(self):
+        model = self.b['WebDAVInput']
+        with self.assertRaises(HTTPException):
+            await self.b['update_webdav'](model(enabled=1, url='', username='', password=''))
+        with self.assertRaises(HTTPException):
+            await self.b['update_webdav'](model(enabled=1, url='file:///tmp/dav', username='', password=''))
+        with self.assertRaises(HTTPException):
+            await self.b['update_webdav'](model(enabled=1, url='https://dav.example.invalid/x', username='u', password=''))
+        await self.b['update_webdav'](model(enabled=1, url='https://dav.example.invalid/x', username='u', password='wsecret'))
+        state = await self.b['get_auto_backup']()
+        self.assertTrue(state['webdav_enabled'])
+        self.assertTrue(state['webdav_password_present'])
+        self.assertNotIn('wsecret', str(state))
+        self.assertEqual(self.b['get_setting']('webdav_password'), 'wsecret')
+        await self.b['update_webdav'](model(enabled=1, url='https://dav.example.invalid/x', username='u', password=''))
+        self.assertEqual(self.b['get_setting']('webdav_password'), 'wsecret')
+
+    async def test_auto_backup_uploads_to_webdav_when_telegram_offline(self):
+        self.b['set_setting']('auto_backup_enabled', '1')
+        self.b['set_setting']('auto_backup_password', 'longenough')
+        await self.b['update_webdav'](self.b['WebDAVInput'](
+            enabled=1, url='https://dav.example.invalid/x', username='u', password='wsecret'))
+        package = self.base / 'tg-persona-migration-w.tgp'
+        package.write_bytes(b'package')
+        self.b['data_migration'].create_package = lambda *args: (package, self.base / '.work-none')
+        uploaded = []
+        self.b['webdav_backup'] = SimpleNamespace(
+            collection_url=self.b['webdav_backup'].collection_url,
+            upload=lambda url, user, pw, path, name: uploaded.append((url, user, pw, name)))
+        self.runtime.tg_state = {'phase': 'idle'}
+        result = await self.b['_run_auto_backup']('manual')
+        self.assertTrue(result['ok'])
+        self.assertEqual(result['webdav'], True)
+        self.assertEqual(uploaded, [('https://dav.example.invalid/x', 'u', 'wsecret', package.name)])
+        self.assertEqual(self.b['get_setting']('webdav_last_file'), package.name)
+
+    async def test_webdav_failure_does_not_break_telegram_backup(self):
+        self.b['set_setting']('auto_backup_enabled', '1')
+        self.b['set_setting']('auto_backup_password', 'longenough')
+        await self.b['update_webdav'](self.b['WebDAVInput'](
+            enabled=1, url='https://dav.example.invalid/x', username='', password=''))
+        package = self.base / 'tg-persona-migration-f.tgp'
+        package.write_bytes(b'package')
+        self.b['data_migration'].create_package = lambda *args: (package, self.base / '.work-none')
+        runtime = self.runtime
+        runtime.tg_state = {'phase': 'ready'}
+        runtime.client = SimpleNamespace(get_messages=AsyncMock(return_value=[]), send_file=AsyncMock())
+
+        def boom(*args):
+            raise ValueError('WebDAV 连接失败（OSError）')
+        self.b['webdav_backup'] = SimpleNamespace(collection_url=self.b['webdav_backup'].collection_url, upload=boom)
+        result = await self.b['_run_auto_backup']('manual')
+        self.assertTrue(result['ok'])
+        self.assertEqual(result['webdav'], False)
+        self.assertEqual(self.b['get_setting']('auto_backup_last_error'), '')
+        self.assertIn('WebDAV', self.b['get_setting']('webdav_last_error'))
+
     async def test_learning_never_reads_or_writes_knowledge(self):
         await self.provider()
         self.b['conn'].execute("INSERT INTO watched_groups VALUES('-1','群',0)")
