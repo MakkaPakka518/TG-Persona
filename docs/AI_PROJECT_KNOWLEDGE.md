@@ -199,6 +199,7 @@
 - `signin_recognition_mode`：`none` / `captcha` / `image` / `poem` / `text` / `emoji`；AI 生成只允许 `none/captcha/text/emoji`，不要生成 `image` 或 `poem`。
 - `signin_captcha_source`：仅 `captcha`/`text` 模式使用，值可为 `image`、`text` 或 `image,text`。
 - `signin_independent`：1 表示不跟随全局统一签到窗口；`signin_windows` 可配置任意多个时间段，`signin_window_mode` 决定 `all`（每段各签一次）或 `random`（每日随机选一段只签一次）。旧任务的 `signin_second_enabled` + 第二时间段仍兼容。
+- 全局「统一执行时间」本身也支持第二时间段：`signin_global_second_enabled` + `signin_global_second_start/end`。跟随统一的任务会继承统一下的第一、第二时间段，任务自己的额外时段仍追加；全局第二段的时间范围在保存时同样校验同日且开始早于结束。
 - `retries` 0–5；`enabled` 只能由用户确认后开启。
 
 新建 BOT 签到可展开「从消息建任务」。填写 Bot 用户名后，`GET /api/autos/signin-replies` 只读取当前已登录账号对应 Bot 私聊的最近 12 条消息，返回其中收到的回复正文和可见按钮文字。用户可从一条回复选成功提示，也可选同一 Bot 另一条回复里的按钮；填表保留手填命令和排期，草稿经用户保存时写入 `enabled=0`。读取和填表均不会发送消息、点击按钮或保存任务。

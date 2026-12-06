@@ -16,7 +16,8 @@ class GlobalWindowTests(unittest.IsolatedAsyncioTestCase):
         self.b['account_registry']=SimpleNamespace(accounts={
             'default':SimpleNamespace(signin_plans=self.b['signin_plans']),
             'other':SimpleNamespace(signin_plans=self.other_plans)})
-        self.b['DEFAULTS']={'signin_global_enabled':'0','signin_global_start':'00:05','signin_global_end':'00:41'}
+        self.b['DEFAULTS']={'signin_global_enabled':'0','signin_global_start':'00:05','signin_global_end':'00:41',
+            'signin_global_second_enabled':'0','signin_global_second_start':'12:00','signin_global_second_end':'12:30'}
         self.b['SETTING_KEYS']=list(self.b['DEFAULTS'])+['tz']
     def tearDown(self):self.b['conn'].close()
     async def create(self,**extra):
@@ -146,6 +147,23 @@ class GlobalWindowTests(unittest.IsolatedAsyncioTestCase):
         row=self.row(aid)
         self.assertEqual(self.b['_signin_windows'](row),[('08:00','09:00'),('12:00','13:00')])
         self.assertEqual(self.b['_signin_required_mask'](row),3)
+
+    async def test_global_second_window_followers_inherit_both_windows(self):
+        aid=await self.create(win_start='08:00',win_end='09:00')
+        await self.b['update_settings']({'signin_global_enabled':'1','signin_global_start':'00:05',
+            'signin_global_end':'00:41','signin_global_second_enabled':'1',
+            'signin_global_second_start':'12:00','signin_global_second_end':'12:30'})
+        row=self.row(aid)
+        self.assertEqual(self.b['_signin_windows'](row),[('00:05','00:41'),('12:00','12:30')])
+        self.assertEqual(self.b['_signin_required_mask'](row),3)
+
+    async def test_global_second_window_validation_rejects_bad_range(self):
+        with self.assertRaises(HTTPException):
+            await self.b['update_settings']({'signin_global_second_enabled':'1',
+                'signin_global_second_start':'12:30','signin_global_second_end':'12:00'})
+        with self.assertRaises(HTTPException):
+            await self.b['update_settings']({'signin_global_second_enabled':'1',
+                'signin_global_second_start':'bad','signin_global_second_end':'12:30'})
 
     async def test_random_mode_only_fires_in_picked_window(self):
         aid=await self.create(win_start='08:00',win_end='09:00',

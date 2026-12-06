@@ -672,6 +672,7 @@ GLOBAL_SETTING_KEYS = {"tz", "theme", "theme_color", "ui_component", "ui_dock", 
                        "default_account_hidden", "ui_order_autos", "ui_order_settings",
                        "api_id", "api_hash",
                        "signin_global_enabled", "signin_global_start", "signin_global_end",
+                       "signin_global_second_enabled", "signin_global_second_start", "signin_global_second_end",
                        "auto_backup_enabled", "auto_backup_time", "auto_backup_account",
                        "auto_backup_caption_password", "auto_backup_password",
                        "auto_backup_last_run", "auto_backup_last_error", "auto_backup_last_file",
@@ -11152,7 +11153,20 @@ SIGNIN_MIN_RUN_BUDGET = 120     # 已开跑的任务至少给 120 秒完成时�
 def _global_signin_window():
     return {"enabled": get_setting("signin_global_enabled", "0") == "1",
             "start": get_setting("signin_global_start", "00:05"),
-            "end": get_setting("signin_global_end", "00:41")}
+            "end": get_setting("signin_global_end", "00:41"),
+            "second_enabled": get_setting("signin_global_second_enabled", "0") == "1",
+            "second_start": get_setting("signin_global_second_start", "12:00"),
+            "second_end": get_setting("signin_global_second_end", "12:30")}
+
+
+def _global_signin_windows():
+    window = _global_signin_window()
+    windows = [(window["start"], window["end"])]
+    if window["second_enabled"]:
+        begin, finish = _win_minutes(window["second_start"]), _win_minutes(window["second_end"])
+        if begin is not None and finish is not None and begin < finish:
+            windows.append((window["second_start"], window["second_end"]))
+    return windows
 
 
 def _effective_signin_window(a):
@@ -11190,15 +11204,16 @@ def _signin_windows_raw(a):
                and not a["signin_independent"])
     stored = _signin_parse_windows(a["signin_windows"]) if "signin_windows" in a.keys() else []
     if stored:
-        windows = list(stored)
-        if follows:
-            windows[0] = (globalw["start"], globalw["end"])
-        return windows
-    # 兼容升级前的「第一时间段 + 第二时间段」布局。
-    windows = [_effective_signin_window(a)]
-    if _is_signin_type(a["type"]) and a["signin_second_enabled"]:
-        windows.append((a["signin_second_start"], a["signin_second_end"]))
-    return windows
+        own = list(stored)
+    else:
+        own = [_effective_signin_window(a)]
+        if _is_signin_type(a["type"]) and a["signin_second_enabled"]:
+            own.append((a["signin_second_start"], a["signin_second_end"]))
+    if follows:
+        # 跟随统一时间时，第一段被统一窗口替换（可含统一的第二时间段），
+        # 任务自身的第二段及之后的自定义窗口仍作为额外时段追加。
+        return _global_signin_windows() + own[1:]
+    return own
 
 
 def _signin_random_window_index(a, today):
@@ -17863,6 +17878,7 @@ SETTING_KEYS = ["tz", "log_keep_days", "cooldown", "delay", "ignore_bots", "api_
                 "flock_enabled", "flock_count", "flock_minutes", "flock_pool", "task_concurrency",
                 "water_ai_enabled", "water_ai_groups", "water_ai_start", "water_ai_end", "water_ai_prompt",
                 "signin_global_enabled", "signin_global_start", "signin_global_end",
+                "signin_global_second_enabled", "signin_global_second_start", "signin_global_second_end",
                 "auto_backup_enabled", "auto_backup_time", "auto_backup_account",
                 "auto_backup_caption_password", "auto_backup_last_run", "auto_backup_last_error",
                 "auto_backup_last_file"]
@@ -17871,6 +17887,7 @@ DEFAULTS = {"cooldown": "20", "delay": "1.0 3.0", "ignore_bots": "1", "theme": "
             "water_ai_enabled": "0", "water_ai_groups": "", "water_ai_start": "09:00", "water_ai_end": "22:00",
             "water_ai_prompt": DEFAULT_AI_FLOCK_PROMPT,
             "signin_global_enabled": "0", "signin_global_start": "00:05", "signin_global_end": "00:41",
+            "signin_global_second_enabled": "0", "signin_global_second_start": "12:00", "signin_global_second_end": "12:30",
             "auto_backup_enabled": "0", "auto_backup_time": "04:30", "auto_backup_account": "default",
             "auto_backup_caption_password": "0", "auto_backup_last_run": "", "auto_backup_last_error": "",
             "auto_backup_last_file": "",
@@ -18456,14 +18473,15 @@ async def update_settings(body: dict):
         name = str(body.get("tz") or "").strip()
         if name and not tz_valid(name):
             raise HTTPException(400, f"时区无效:{name}(例: Asia/Shanghai)")
-    global_keys = ("signin_global_enabled", "signin_global_start", "signin_global_end")
+    global_keys = ("signin_global_enabled", "signin_global_start", "signin_global_end",
+                   "signin_global_second_enabled", "signin_global_second_start", "signin_global_second_end")
     if any(key in body for key in global_keys):
         previous = {key: get_setting(key, DEFAULTS[key]) for key in global_keys}
         values = dict(previous)
         for key in global_keys:
             if key in body:
                 value = body[key]
-                if key == "signin_global_enabled":
+                if key in ("signin_global_enabled", "signin_global_second_enabled"):
                     if value is True or value == 1 or value == "1":
                         value = "1"
                     elif value is False or value == 0 or value == "0":
@@ -18476,6 +18494,11 @@ async def update_settings(body: dict):
         start, end = _win_minutes(values["signin_global_start"]), _win_minutes(values["signin_global_end"])
         if start is None or end is None or start >= end:
             raise HTTPException(400, "统一签到窗口须同日开始早于结束")
+        if values["signin_global_second_enabled"] == "1":
+            s_start = _win_minutes(values["signin_global_second_start"])
+            s_end = _win_minutes(values["signin_global_second_end"])
+            if s_start is None or s_end is None or s_start >= s_end:
+                raise HTTPException(400, "统一签到第二时间段须同日开始早于结束")
         root = get_root_db()
         if root.in_transaction:
             raise HTTPException(409, "数据库正在写入，请稍后保存统一时间")

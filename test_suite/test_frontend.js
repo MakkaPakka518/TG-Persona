@@ -1753,7 +1753,7 @@ async function test(name,fn){
   });
   await test('统一设置独立POST只保存三个keys，不连带AI或其他设置',async()=>{
     ex("selectedAccount='default';accountEpoch++;signinGlobalDirty=true;signinGlobalBusy=false");q('#signinGlobalEnabled').checked=true;q('#signinGlobalStart').value='00:05';q('#signinGlobalEnd').value='00:41';q('#aiProviderKey').value='mock-unsaved-key';q('#aiProviderBase').value='mock-unsaved-base';let requests=[];
-    app.api=async(p,o)=>{requests.push([p,o]);return {ok:true}};app.loadAutos=async()=>{};await ex('saveSigninGlobal()');assert.strictEqual(requests.length,1);assert.strictEqual(requests[0][0],'/api/settings');assert.strictEqual(requests[0][1].method,'POST');assert.deepStrictEqual(JSON.parse(requests[0][1].body),{signin_global_enabled:'1',signin_global_start:'00:05',signin_global_end:'00:41'});assert.strictEqual(q('#aiProviderKey').value,'mock-unsaved-key');assert.strictEqual(q('#aiProviderBase').value,'mock-unsaved-base');assert.strictEqual(ex('signinGlobal.enabled'),true);assert(!q('#signinGlobalSave').disabled);
+    app.api=async(p,o)=>{requests.push([p,o]);return {ok:true}};app.loadAutos=async()=>{};await ex('saveSigninGlobal()');assert.strictEqual(requests.length,1);assert.strictEqual(requests[0][0],'/api/settings');assert.strictEqual(requests[0][1].method,'POST');assert.deepStrictEqual(JSON.parse(requests[0][1].body),{signin_global_enabled:'1',signin_global_start:'00:05',signin_global_end:'00:41',signin_global_second_enabled:'0',signin_global_second_start:'12:00',signin_global_second_end:'12:30'});assert.strictEqual(q('#aiProviderKey').value,'mock-unsaved-key');assert.strictEqual(q('#aiProviderBase').value,'mock-unsaved-base');assert.strictEqual(ex('signinGlobal.enabled'),true);assert(!q('#signinGlobalSave').disabled);
   });
   await test('统一设置修改及远端变更均清旧批量预览且提示单任务暂不生效',async()=>{
     ex('batchPreview={old:true};batchSeq=100;markSigninGlobalDirty()');assert.strictEqual(ex('batchPreview'),null);assert(q('#batchApplyBtn').disabled);assert.strictEqual(ex('batchSeq'),101);
@@ -1763,6 +1763,16 @@ async function test(name,fn){
     app.iconTask.win_start='08:00';app.iconTask.win_end='12:00';ex('autos=[iconTask];editAutoItem(42)');assert(q('#sWinStart').disabled&&q('#sWinEnd').disabled);assert.strictEqual(q('#sWinStart').value,'08:00');assert.strictEqual(q('#sWinEnd').value,'12:00');assert(q('#sWindowHint').textContent.includes('第一时间段跟随统一'));
     assert(ex('autoDesc(iconTask)').includes('跟随统一 01:00–01:30'));app.windowTask={...app.iconTask,uses_global_window:true,effective_win_start:'02:00',effective_win_end:'02:10'};assert.strictEqual(ex('autoWindow(windowTask)'),'跟随统一 02:00–02:10');
     ex("signinGlobalDirty=false;acceptSigninGlobalSettings({signin_global_enabled:'0'});syncSigninWindow()");assert(!q('#sWinStart').disabled);assert.strictEqual(q('#sWinStart').value,'08:00');assert(ex('autoWindow(iconTask)').includes('单任务窗口 08:00–12:00'));
+  });
+  await test('统一时间支持第二时间段并随保存提交',async()=>{
+    ex("signinGlobalDirty=false;acceptSigninGlobalSettings({signin_global_enabled:'1',signin_global_start:'00:05',signin_global_end:'00:41',signin_global_second_enabled:'1',signin_global_second_start:'12:00',signin_global_second_end:'12:30'})");
+    assert(q('#signinGlobalSecondEnabled').checked);assert(!q('#signinGlobalSecondWindow').classList.contains('hidden'));
+    assert(q('#signinGlobalSummary').textContent.includes('第二段 12:00–12:30'));
+    let saved;app.api=async(p,o)=>{if(o&&o.method==='POST'&&p==='/api/settings')saved=JSON.parse(o.body);return {ok:true}};app.loadAutos=async()=>{};
+    q('#signinGlobalSecondEnabled').checked=true;q('#signinGlobalSecondStart').value='12:05';q('#signinGlobalSecondEnd').value='12:35';ex('signinGlobalBusy=false');await ex('saveSigninGlobal()');
+    assert.strictEqual(saved.signin_global_second_enabled,'1');assert.strictEqual(saved.signin_global_second_start,'12:05');assert.strictEqual(saved.signin_global_second_end,'12:35');
+    q('#signinGlobalSecondEnabled').checked=false;assert(true);
+    ex("signinGlobalDirty=false;acceptSigninGlobalSettings({signin_global_enabled:'0',signin_global_second_enabled:'0'})");
   });
   await test('签到第二时间段可叠加统一时间，独立开关可永久排除统一窗口',async()=>{
     ex("signinGlobal={enabled:true,start:'00:09',end:'00:28'};editAuto=null;cancelAutoEdit('signin')");q('#sName').value='AskAsh';q('#sTarget').value='@ask';q('#sCmd').value='/start';q('#sSecondEnabled').checked=true;q('#sSecondStart').value='12:09';q('#sSecondEnd').value='12:28';ex('syncSigninTaskWindows()');assert(q('#sWinStart').disabled);assert(!q('#sSecondWindow').classList.contains('hidden'));assert(q('#sWindowHint').textContent.includes('00:09–00:28')&&q('#sWindowHint').textContent.includes('12:09–12:28'));

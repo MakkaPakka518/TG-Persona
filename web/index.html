@@ -3727,7 +3727,9 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           </div>
           <div id="signinGlobalFields" class="hidden">
             <div class="flex"><div><label for="signinGlobalStart">开始（HH:MM）</label><input type="text" id="signinGlobalStart" value="00:05" readonly onclick="openTimePicker('signinGlobalStart')" onchange="markSigninGlobalDirty()"></div><div><label for="signinGlobalEnd">结束（HH:MM）</label><input type="text" id="signinGlobalEnd" value="00:41" readonly onclick="openTimePicker('signinGlobalEnd')" onchange="markSigninGlobalDirty()"></div></div>
-            <div class="hint">在时间段内随机开始，按设置时区执行。启用后，未勾选“独立于统一签到时间”的任务，其第一时间段跟随统一窗口；任务开启的第二时间段仍独立执行。独立任务完全排除在统一窗口和统一汇总之外。所有跟随统一的任务及失败重试轮完成后只推送一条汇总；保存不会强行中断正在执行的任务。</div>
+            <label class="check" style="margin-top:10px"><input type="checkbox" id="signinGlobalSecondEnabled" onchange="markSigninGlobalDirty()"> 开启第二时间段</label>
+            <div id="signinGlobalSecondWindow" class="flex hidden"><div><label for="signinGlobalSecondStart">第二时间段开始（HH:MM）</label><input type="text" id="signinGlobalSecondStart" value="12:00" readonly onclick="openTimePicker('signinGlobalSecondStart')" onchange="markSigninGlobalDirty()"></div><div><label for="signinGlobalSecondEnd">结束（HH:MM）</label><input type="text" id="signinGlobalSecondEnd" value="12:30" readonly onclick="openTimePicker('signinGlobalSecondEnd')" onchange="markSigninGlobalDirty()"></div></div>
+            <div class="hint">在时间段内随机开始，按设置时区执行。启用后，未勾选“独立于统一签到时间”的任务，其第一时间段跟随统一窗口、第二时间段（如开启）跟随统一第二时间段；任务自身开启的第二时间段等自定义时段仍作为额外时段执行。独立任务完全排除在统一窗口和统一汇总之外。所有跟随统一的任务及失败重试轮完成后只推送一条汇总；保存不会强行中断正在执行的任务。</div>
           </div>
           <div class="hint" id="signinGlobalResult" role="status" aria-live="polite"></div>
         </div>
@@ -8438,12 +8440,14 @@ async function refreshIcons(id){
   finally{iconLibrariesBusy=false;iconsBusy=false;$('#iconsLoad').disabled=false;syncIconLibraryButtons()}
 }
 // ---------- 统一签到时间 ----------
-let signinGlobal={enabled:false,start:'00:05',end:'00:41'},signinGlobalDirty=false,signinGlobalBusy=false,signinGlobalRevision=0;
+let signinGlobal={enabled:false,start:'00:05',end:'00:41',secondEnabled:false,secondStart:'12:00',secondEnd:'12:30'},signinGlobalDirty=false,signinGlobalBusy=false,signinGlobalRevision=0;
 function validTime(value){return /^([01]\d|2[0-3]):[0-5]\d$/.test(String(value))}
 function toggleSigninGlobalFields(button){const box=$('#signinGlobalFields'),open=button.getAttribute('aria-expanded')!=='true';box.classList.toggle('hidden',!open);button.setAttribute('aria-expanded',String(open));button.textContent=open?'时间 ▾':'时间 ▸'}
 function renderSigninGlobal(){
-  if(!signinGlobalDirty){$('#signinGlobalEnabled').checked=signinGlobal.enabled;$('#signinGlobalStart').value=signinGlobal.start;$('#signinGlobalEnd').value=signinGlobal.end}
-  $('#signinGlobalSummary').textContent=(signinGlobal.enabled?'已启用 · 所有账号跟随统一 ':'未启用 · 单任务窗口生效 · 统一预设 ')+signinGlobal.start+'–'+signinGlobal.end+(signinGlobalDirty?'（有未保存修改）':'');
+  if(!signinGlobalDirty){$('#signinGlobalEnabled').checked=signinGlobal.enabled;$('#signinGlobalStart').value=signinGlobal.start;$('#signinGlobalEnd').value=signinGlobal.end;$('#signinGlobalSecondEnabled').checked=!!signinGlobal.secondEnabled;$('#signinGlobalSecondStart').value=signinGlobal.secondStart;$('#signinGlobalSecondEnd').value=signinGlobal.secondEnd}
+  $('#signinGlobalSecondWindow').classList.toggle('hidden',!$('#signinGlobalSecondEnabled').checked);
+  const extra=$('#signinGlobalSecondEnabled').checked?' + 第二段 '+signinGlobal.secondStart+'–'+signinGlobal.secondEnd:'';
+  $('#signinGlobalSummary').textContent=(signinGlobal.enabled?'已启用 · 所有账号跟随统一 ':'未启用 · 单任务窗口生效 · 统一预设 ')+signinGlobal.start+'–'+signinGlobal.end+extra+(signinGlobalDirty?'（有未保存修改）':'');
   syncSigninWindow();
 }
 function syncSigninWindow(){
@@ -8454,6 +8458,7 @@ function syncSigninWindow(){
   const follow=signinGlobal.enabled&&!independent;
   const first=follow?'第一时间段跟随统一 '+signinGlobal.start+'–'+signinGlobal.end:'第一时间段使用任务窗口 '+$('#sWinStart').value+'–'+$('#sWinEnd').value;
   const rest=[];
+  if(follow&&signinGlobal.secondEnabled)rest.push('统一第二段 '+signinGlobal.secondStart+'–'+signinGlobal.secondEnd);
   if(second)rest.push($('#sSecondStart').value+'–'+$('#sSecondEnd').value);
   for(const w of signinExtraWindows)rest.push(w.start+'–'+w.end);
   const total=1+rest.length;
@@ -8505,7 +8510,8 @@ function applySigninWindowsToForm(windows){
 }
 function markSigninGlobalDirty(){signinGlobalDirty=true;invalidateBatchPreview();renderSigninGlobal()}
 function acceptSigninGlobalSettings(s){
-  const next={enabled:String(s.signin_global_enabled??'0')==='1',start:validTime(s.signin_global_start)?s.signin_global_start:'00:05',end:validTime(s.signin_global_end)?s.signin_global_end:'00:41'};
+  const next={enabled:String(s.signin_global_enabled??'0')==='1',start:validTime(s.signin_global_start)?s.signin_global_start:'00:05',end:validTime(s.signin_global_end)?s.signin_global_end:'00:41',
+    secondEnabled:String(s.signin_global_second_enabled??'0')==='1',secondStart:validTime(s.signin_global_second_start)?s.signin_global_second_start:'12:00',secondEnd:validTime(s.signin_global_second_end)?s.signin_global_second_end:'12:30'};
   if(JSON.stringify(next)!==JSON.stringify(signinGlobal)){signinGlobal=next;invalidateBatchPreview();Object.keys(AUTO_TYPE).forEach(renderAutoList)}
   renderSigninGlobal();
 }
@@ -8513,7 +8519,10 @@ async function saveSigninGlobal(){
   if(signinGlobalBusy)return;
   const start=$('#signinGlobalStart').value,end=$('#signinGlobalEnd').value;
   if(!validTime(start)||!validTime(end))return toast('请填写有效的 HH:MM 开始和结束时间',1);
-  const body={signin_global_enabled:$('#signinGlobalEnabled').checked?'1':'0',signin_global_start:start,signin_global_end:end},c=accountContext();
+  const secondOn=$('#signinGlobalSecondEnabled').checked,secondStart=$('#signinGlobalSecondStart').value,secondEnd=$('#signinGlobalSecondEnd').value;
+  if(secondOn&&(!validTime(secondStart)||!validTime(secondEnd)))return toast('请填写有效的第二时间段 HH:MM 开始和结束时间',1);
+  const body={signin_global_enabled:$('#signinGlobalEnabled').checked?'1':'0',signin_global_start:start,signin_global_end:end,
+    signin_global_second_enabled:secondOn?'1':'0',signin_global_second_start:secondStart,signin_global_second_end:secondEnd},c=accountContext();
   signinGlobalRevision++;signinGlobalBusy=true;$('#signinGlobalSave').disabled=true;$('#signinGlobalResult').textContent='正在保存统一时间…';invalidateBatchPreview();
   try{
     await api('/api/settings',{method:'POST',body:JSON.stringify(body),_account:c});
