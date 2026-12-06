@@ -98,7 +98,7 @@ def load_backend():
     # 只读源代码，绝不求值任何 BASE/DATA/conn/app/环境变量等顶层初始化。
     tree = ast.parse(SOURCE.read_text(encoding='utf-8'), filename=str(SOURCE))
     safe_assignments = {'SESSION_TTL', 'CAPTCHA_TTL', 'AUTH_CACHE_MAX', 'CAPTCHA_CACHE_MAX',
-                        'RL_WINDOW', 'RL_MAX', 'RL_BLOCK', 'CAPTCHA_AFTER', '_CAPTCHA_FONT', 'MAX_TEST_IMAGE',
+                        'RL_WINDOW', 'RL_MAX', 'RL_BLOCK', 'CAPTCHA_AFTER', '_CAPTCHA_FONT', 'MAX_TEST_IMAGE', 'IMAGE_RECOGNIZE_MAX_TOKENS',
                         'CF_RETRY_GAP', 'CF_MAX_TRIES', 'CF_PREPARE_TIMEOUT', 'CF_RUN_TIMEOUT',
                         'CF_HARD_TIMEOUT', 'CF_QUEUE_WAIT', 'CF_QUEUE', 'CF_SHOT_RE',
                         '_AUTO_COLS', 'RETRY_BASE', 'GLOBAL_SETTING_KEYS', 'SETTING_KEYS', 'DEFAULTS', '_TZ_FALLBACK', '_failure_context', '_LOG_GROUPS',

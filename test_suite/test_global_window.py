@@ -116,5 +116,56 @@ class GlobalWindowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((row['last_at'],row['signin_success_mask']),(today,1))
         self.assertEqual(self.b['get_setting']('signin_summary_day'),'')
 
+    async def test_custom_windows_replace_legacy_and_validate(self):
+        aid=await self.create(win_start='08:00',win_end='09:00',
+            signin_windows='[["08:00","09:00"],["12:00","13:00"],["18:00","19:00"]]',
+            signin_second_enabled=0)
+        row=self.row(aid)
+        self.assertEqual(self.b['_signin_windows'](row),
+                         [('08:00','09:00'),('12:00','13:00'),('18:00','19:00')])
+        for bad in ('not-json','{"a":1}','[["12:00","11:00"]]','[["bad","10:00"]]'):
+            with self.subTest(bad=bad),self.assertRaises(HTTPException):
+                await self.b['update_auto'](aid,self.b['AutoIn'](name='fixture',target='@dummy',
+                    command='/sign',signin_windows=bad))
+
+    async def test_random_mode_picks_one_window_per_day(self):
+        aid=await self.create(win_start='08:00',win_end='09:00',
+            signin_windows='[["08:00","09:00"],["12:00","13:00"],["18:00","19:00"]]',
+            signin_window_mode='random')
+        row=self.row(aid)
+        windows=self.b['_signin_windows'](row)
+        self.assertEqual(len(windows),1)
+        self.assertIn(windows[0],[('08:00','09:00'),('12:00','13:00'),('18:00','19:00')])
+        # 同一天多次查询必须稳定，避免重复签到或漂移。
+        self.assertEqual(self.b['_signin_windows'](row),windows)
+        self.assertEqual(self.b['_signin_required_mask'](row),1)
+
+    async def test_all_mode_requires_every_window(self):
+        aid=await self.create(win_start='08:00',win_end='09:00',
+            signin_windows='[["08:00","09:00"],["12:00","13:00"]]',signin_window_mode='all')
+        row=self.row(aid)
+        self.assertEqual(self.b['_signin_windows'](row),[('08:00','09:00'),('12:00','13:00')])
+        self.assertEqual(self.b['_signin_required_mask'](row),3)
+
+    async def test_random_mode_only_fires_in_picked_window(self):
+        aid=await self.create(win_start='08:00',win_end='09:00',
+            signin_windows='[["08:00","09:00"],["12:00","13:00"],["18:00","19:00"]]',
+            signin_window_mode='random')
+        row=self.row(aid)
+        picked=self.b['_signin_windows'](row)[0]
+        queued=[]
+        self.b['_queue_auto']=lambda task_id:queued.append(task_id) or True
+        # 换到非选中窗口的时刻不应入队。
+        other=('12:00','13:00') if picked!=('12:00','13:00') else ('08:00','09:00')
+        self.now=self.now.replace(hour=int(other[0][:2]),minute=int(other[0][3:])+1)
+        with patch.object(self.b['random'],'randint',return_value=0):
+            self.b['_signin_tick']()
+        self.assertEqual(queued,[])
+        # 换到选中窗口内应计划并入队。
+        self.now=self.now.replace(hour=int(picked[0][:2]),minute=int(picked[0][3:])+1)
+        with patch.object(self.b['random'],'randint',return_value=self.now.hour*60+self.now.minute):
+            self.b['_signin_tick']()
+        self.assertEqual(queued,[aid])
+
 
 if __name__=='__main__':unittest.main()

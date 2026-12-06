@@ -32,7 +32,7 @@ MAX_BYTES = 2 * 1024 * 1024
 SAFE_COLUMNS = tuple((
     "type,name,target,command,win_start,win_end,click_btn,btn_text,btn_emoji,click_times,click_interval,"
     "success_kw,fail_kw,points_pat,is_chat,retries,signin_captcha,groups,keywords,action,reply_text,"
-    "poll_interval,custom_steps,custom_trigger,chain_retry,cooldown,cooldown_unlimited,success_window_seconds,enabled,command_delay,button_delay,refresh_buttons,button_mode,popup_success_kw,popup_fail_kw,signin_independent,signin_second_enabled,signin_second_start,signin_second_end,icon_url,result_delay,result_timeout,result_mode,scheduled_at,history_first,"
+    "poll_interval,custom_steps,custom_trigger,chain_retry,cooldown,cooldown_unlimited,success_window_seconds,enabled,command_delay,button_delay,refresh_buttons,button_mode,popup_success_kw,popup_fail_kw,signin_independent,signin_second_enabled,signin_second_start,signin_second_end,signin_windows,signin_window_mode,icon_url,result_delay,result_timeout,result_mode,scheduled_at,history_first,"
     "link_mode,link_limit,link_wait,existing_kw,success_reply_enabled,success_reply_text,success_reply_delay,announcement_kw,announcement_button,ai_provider_ids,signin_recognition_mode,signin_image_prompt,signin_image_action,signin_captcha_source,keep_window,ai_flock_enabled,ai_flock_minutes,ai_flock_prompt,ai_flock_provider_ids,ai_flock_reaction,ai_flock_context_messages,ai_flock_message_chars,ai_flock_skill_chars,ai_flock_max_tokens,ai_flock_knowledge_chars,ai_flock_knowledge_on_demand,cc_username,cc_email,cc_last_code,signin_poem_mode,poem_box_wait,poem_delete_on_success,poem_guard_enabled,poem_guard_bot,poem_guard_btn_text,poem_guard_btn_emoji,poem_guard_wait"
 ).split(","))
 # Credentials are stored per-account in settings, never in task rows/exports.
@@ -65,6 +65,7 @@ APPLICABILITY = {
     "popup_success_kw": SIGNIN_TYPES, "popup_fail_kw": SIGNIN_TYPES,
     **{key: SIGNIN_TYPES for key in ("signin_independent", "signin_second_enabled",
                                     "signin_second_start", "signin_second_end",
+                                    "signin_windows", "signin_window_mode",
                                     "signin_poem_mode", "poem_box_wait", "poem_delete_on_success")},
     **{key: {"signin_poem"} for key in ("poem_guard_enabled", "poem_guard_bot",
                                         "poem_guard_btn_text", "poem_guard_btn_emoji", "poem_guard_wait")},

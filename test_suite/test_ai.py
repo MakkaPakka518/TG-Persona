@@ -51,7 +51,8 @@ class AITest(unittest.IsolatedAsyncioTestCase):
     def body(self, **kwargs):
         values = dict(ai_base=None, ai_key=None, ai_model=None, ai_enabled=None, ocr_enabled=None,
                       image=self.data_url, length=0, mode='captcha',
-                      prompt=self.b['DEFAULT_SIGNIN_IMAGE_PROMPT'], provider_ids='', options='')
+                      prompt=self.b['DEFAULT_SIGNIN_IMAGE_PROMPT'], provider_ids='', options='',
+                      max_tokens=self.b['IMAGE_RECOGNIZE_MAX_TOKENS'])
         values.update(kwargs)
         return SimpleNamespace(**values)
 
@@ -166,6 +167,19 @@ class AITest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result['ok']);self.assertEqual(result['text'],'红色 连衣裙');self.assertEqual(result['channel'],'ai')
         content=self.calls[0][1]['json']['messages'][0]['content']
         self.assertIn('识别服装，只输出名称',content[0]['text']);self.assertEqual(content[1]['image_url']['url'],self.data_url)
+
+    async def test_object_image_defaults_to_6000_tokens_and_accepts_override(self):
+        self.reply='苹果'
+        await self.b['test_captcha_recognition'](self.body(mode='image',prompt='识别物体'))
+        self.assertEqual(self.calls[-1][1]['json']['max_tokens'],6000)
+        await self.b['test_captcha_recognition'](self.body(mode='image',prompt='识别物体',max_tokens=1200))
+        self.assertEqual(self.calls[-1][1]['json']['max_tokens'],1200)
+
+    async def test_object_image_keeps_long_answer_when_token_budget_allows(self):
+        # 200 token 上限下会被误判为过长；提高上限后长答案应原样返回。
+        self.reply='穿红色连衣裙的年轻女子站在门口'
+        result=await self.b['test_captcha_recognition'](self.body(mode='image',prompt='识别人数与场景'))
+        self.assertTrue(result['ok']);self.assertEqual(result['text'],'穿红色连衣裙的年轻女子站在门口')
 
     async def test_object_image_mode_never_falls_back_to_text_ocr(self):
         self.response_status=400;self.response_data={'error':{'message':'vision unavailable'}}

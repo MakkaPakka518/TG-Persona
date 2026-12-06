@@ -35,7 +35,7 @@ def load_model_callbacks():
         hour, minute = map(int, value.split(":"))
         return hour * 60 + minute
     source = ast.parse((ROOT / "main.py").read_text())
-    wanted = {"AutoIn", "_valid_auto", "_auto_vals", "_callback_buttons", "_red_envelope_button", "_redpacket_result", "_csv", "_budget_value", "_valid_provider_ids", "_valid_reaction"}
+    wanted = {"AutoIn", "_valid_auto", "_auto_vals", "_signin_windows_payload", "_callback_buttons", "_red_envelope_button", "_redpacket_result", "_csv", "_budget_value", "_valid_provider_ids", "_valid_reaction"}
     assignments = [node for node in source.body if isinstance(node, ast.Assign)
                    and any(isinstance(target, ast.Name) and target.id in ("_AUTO_COLS", "DEFAULT_SIGNIN_IMAGE_PROMPT", "DEFAULT_AI_FLOCK_PROMPT", "DEFAULT_REGISTRATION_AI_FLOCK_PROMPT", "AI_FLOCK_CONTEXT_MESSAGES", "AI_FLOCK_MESSAGE_CHARS", "AI_FLOCK_SKILL_CHARS", "AI_FLOCK_MAX_TOKENS", "AI_FLOCK_KNOWLEDGE_CHARS", "KNOWLEDGE_MAX_BYTES", "AI_FLOCK_BUDGET_RANGES",
                                  "_REDPACKET_REPEAT_WORDS", "_REDPACKET_BLOCK_WORDS", "_REDPACKET_EXPIRED_WORDS",
