@@ -372,6 +372,11 @@ h2{display:none}
 .autof-card{background:var(--panel);border:1px solid var(--hair);border-radius:16px;padding:16px;max-width:560px;margin:10px auto 40px;box-shadow:var(--sh-lg)}
 .autof-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
 .autof-head b{font-size:15px}
+#sMessageDraft{margin:10px 0;border-top:.5px solid var(--hair);border-bottom:.5px solid var(--hair)}
+#sMessageDraft summary{min-height:48px;box-sizing:border-box;padding:14px 0;cursor:pointer;font-size:14px;font-weight:600}
+#sMessageDraft .hint{font-size:12px}
+#sMessageDraft button{min-height:48px;margin:6px 0}
+#sMessageText{-webkit-user-select:text;user-select:text;resize:vertical}
 .addtask{width:100%;margin:12px 0 6px;display:flex;align-items:center;justify-content:center;gap:6px}
 .seg{display:flex;gap:6px;overflow:auto;padding:2px 0 10px}
 .seg button{flex:none;padding:8px 14px;border-radius:999px;border:1px solid var(--hair2);background:var(--panel2);
@@ -3767,8 +3772,26 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <div class="flex" style="gap:8px;align-items:center;margin-top:8px"><div class="icon-preview" id="sIconPreview"></div><button class="ghost" type="button" onclick="openIconPicker()">选择图标</button><button class="ghost" type="button" onclick="clearSigninIcon()">清空图标</button></div>
           <div class="hint">仅保存图标 URL，不保存图片；加载失败显示任务名首字母。</div>
           <label>目标机器人(@username 或群ID)</label>
-          <input type="text" id="sTarget" placeholder="如: @checkin_bot">
-          <label style="display:flex;align-items:center;gap:8px;margin-top:4px"><input type="checkbox" id="sIsChat" style="width:auto"> 目标是群组(命令发到群里)</label>
+          <input type="text" id="sTarget" placeholder="如: @checkin_bot" oninput="resetSigninMessageDraft()">
+          <label style="display:flex;align-items:center;gap:8px;margin-top:4px"><input type="checkbox" id="sIsChat" style="width:auto" onchange="resetSigninMessageDraft()"> 目标是群组(命令发到群里)</label>
+          <details id="sMessageDraft">
+            <summary>从消息建任务</summary>
+            <p class="hint">填写上方 Bot 用户名，读取当前账号已收到的回复。</p>
+            <button type="button" class="ghost" id="sMessageLoad" onclick="loadSigninMessageDraft()">读取最近回复</button>
+            <p class="hint" id="sMessageStatus" role="status" aria-live="polite"></p>
+            <div id="sMessageOptions" class="hidden">
+              <label for="sMessageReply">Bot 回复</label>
+              <select id="sMessageReply" onchange="showSigninMessageReply()"></select>
+              <label for="sMessageText">回复正文（可选中文字）</label>
+              <textarea id="sMessageText" rows="4" readonly></textarea>
+              <button type="button" class="ghost" onclick="useSigninMessageSelection()">使用选中文字</button>
+              <label for="sMessageSuccess">成功提示（可选）</label>
+              <input type="text" id="sMessageSuccess" maxlength="200" placeholder="如：签到成功">
+              <label for="sMessageButton">最近回复中的按钮（可选）</label>
+              <select id="sMessageButton"></select>
+              <button type="button" class="btn" onclick="applySigninMessageDraft()">填入停用草稿</button>
+            </div>
+          </details>
           <label>签到命令(多条用 | 分隔随机选一条;支持 {num:N} {word:N} {alpha:N} {uuid} 随机占位符)</label>
           <input type="text" id="sCmd" placeholder="如: /checkin {num:4} | /daily">
           <div class="flex">
@@ -11152,6 +11175,7 @@ function editAutoItem(id){
 }
 function cancelAutoEdit(t){
   editAuto=null;editAutoAccount=null;if(typeof assistantFormDraft!=='undefined')assistantFormDraft=null;
+  if(t==='signin'&&typeof resetSigninMessageDraft==='function')resetSigninMessageDraft();
     ({signin:()=>{$('#sName').value='';clearSigninIcon();$('#sTarget').value='';$('#sCmd').value='';$('#sIsChat').checked=false;$('#sWinStart').value='08:00';$('#sWinEnd').value='12:00';$('#sIndependent').checked=false;$('#sSecondEnabled').checked=false;$('#sSecondStart').value='12:00';$('#sSecondEnd').value='12:30';syncSigninTaskWindows();$('#sCommandDelay').value=1.6;$('#sButtonDelay').value=2;$('#sResultDelay').value=0;$('#sResultTimeout').value=30;$('#sResultMode').value='auto';$('#sClickBtn').checked=false;$('#sBtnWrap').classList.add('hidden');$('#sBtnText').value='';$('#sBtnEmoji').value='';$('#sClicks').value=1;$('#sClickGap').value=300;$('#sRefreshButtons').value='1';$('#sButtonMode').value='script';$('#sPopupSuccess').value='';$('#sPopupFail').value='';$('#sRecognitionMode').value='none';$('#sImageAction').value='reply';$('#sImagePrompt').value=DEFAULT_SIGNIN_IMAGE_PROMPT;$('#sSourceImage').checked=true;$('#sSourceText').checked=false;signinAIProviderSel.clear();renderSigninAIProviders();syncSigninRecognitionFields();$('#sKw').value='';$('#sFw').value='';$('#sPts').value='';$('#sRetries').value=2;$('#sCancel').style.display='none'},
     scheduled_register:()=>{$('#trName').value='';$('#trDate').value='';$('#trTime').value='00:00';$('#trSecond').value='0';$('#trTarget').value='';$('#trCommand').value='';$('#trButton').value='';$('#trButtonMode').value='script';$('#trHistoryFirst').checked=false;$('#trClosedRetry').checked=false;$('#trClosedKeywords').value='自助注册已关闭,注册已关闭,等待开启';$('#trClosedInterval').value='5';$('#trClosedRetryFields').classList.add('hidden');$('#trTrigger').value='';$('#trReply').value='';$('#trSuccess').value='';$('#trTimeout').value=30;$('#trCancel').style.display='none'},
     grabcodes:()=>{$('#gName').value='';setAutoGroups('grabcodes','');$('#gKeywords').value='邀请码,开注,开放注册,发码';$('#gText').value='';$('#gCd').value='30';$('#gBot').value='';$('#gProbe').value='/start';$('#gPoll').value='0';pickGrabAct('reply');$('#gCancel').style.display='none'},
@@ -11722,7 +11746,10 @@ function openAutoForm(type){
   if(!el)return;
   el.classList.add('show');
   if(!editAutoAccount)editAutoAccount=accountContext();
-  if(type==='signin'){renderSigninIconPreview();syncSigninWindow()}
+  if(type==='signin'){
+    renderSigninIconPreview();syncSigninWindow();resetSigninMessageDraft();
+    const source=$('#sMessageDraft');if(source){source.open=false;source.classList.toggle('hidden',!!editAuto)}
+  }
   if(type==='custom'){readStepJSON();renderAutoGroups('custom')}
   if(type==='code_register')renderCodeGroupOptions();
   if(type==='cc_register')renderAutoGroups('cc_register');
@@ -11737,6 +11764,66 @@ function closeAutoForm(type){
   document.body.style.overflow='';
   cancelAutoEdit(type);
   if(typeof tpClose==='function')tpClose(); // 顺手关掉可能还开着的时间滚轮
+}
+let signinMessageDraft=null,signinMessageSeq=0;
+function resetSigninMessageDraft(){
+  signinMessageDraft=null;signinMessageSeq++;
+  if(!$('#sMessageDraft'))return;
+  $('#sMessageLoad').disabled=false;$('#sMessageStatus').textContent='';
+  $('#sMessageOptions').classList.add('hidden');
+  $('#sMessageReply').innerHTML='';$('#sMessageButton').innerHTML='';
+  $('#sMessageText').value='';$('#sMessageSuccess').value='';
+}
+function currentSigninMessageForm(c,bot){
+  return isCurrentAccount(c)&&!editAuto&&$('#af-signin').classList.contains('show')&&
+    !$('#sIsChat').checked&&$('#sTarget').value.trim()===bot;
+}
+async function loadSigninMessageDraft(){
+  const c=editAutoAccount||accountContext(),bot=$('#sTarget').value.trim(),status=$('#sMessageStatus'),button=$('#sMessageLoad');
+  if(button.disabled||!isCurrentAccount(c)||editAuto)return;
+  if($('#sIsChat').checked){status.textContent='请取消「目标是群组」，这里只读取 Bot 私聊回复。';return}
+  if(!/^@?[A-Za-z][A-Za-z0-9_]{3,31}$/.test(bot)){status.textContent='请先填写 Bot 用户名，例如 @checkin_bot。';return}
+  resetSigninMessageDraft();
+  const seq=signinMessageSeq,current=()=>seq===signinMessageSeq&&currentSigninMessageForm(c,bot);
+  button.disabled=true;status.textContent='正在读取回复…';
+  try{
+    const data=await api('/api/autos/signin-replies?bot='+encodeURIComponent(bot),{_account:c});
+    if(!current())return;
+    const messages=Array.isArray(data.messages)?data.messages:[];
+    if(!messages.length){status.textContent='没有找到可用的 Bot 回复。';return}
+    signinMessageDraft={account:c,bot,target:data.target,messages};
+    $('#sMessageReply').innerHTML=messages.map((message,i)=>'<option value="'+i+'">'+esc((i+1)+'. '+(String(message.text||'').replace(/\s+/g,' ').trim().slice(0,60)||'带按钮的回复'))+'</option>').join('');
+    $('#sMessageReply').value='0';
+    const labels=[...new Set(messages.flatMap(message=>message.buttons||[]))];
+    $('#sMessageButton').innerHTML='<option value="">不填按钮</option>'+labels.map(label=>'<option value="'+esc(label)+'">'+esc(label)+'</option>').join('');
+    $('#sMessageButton').value='';
+    showSigninMessageReply();
+    $('#sMessageOptions').classList.remove('hidden');
+    status.textContent='读取到 '+messages.length+' 条回复。';
+  }catch(e){if(current())status.textContent=e.message||'读取 Bot 回复失败';}
+  finally{if(current())button.disabled=false;}
+}
+function showSigninMessageReply(){
+  const reply=signinMessageDraft?.messages[Number($('#sMessageReply').value)];
+  $('#sMessageText').value=reply?.text||'';
+}
+function useSigninMessageSelection(){
+  const text=$('#sMessageText'),selected=text.value.slice(text.selectionStart,text.selectionEnd).trim();
+  if(!selected)return toast('请先在回复正文里选中文字',1);
+  $('#sMessageSuccess').value=selected.slice(0,200);
+}
+function applySigninMessageDraft(){
+  const source=signinMessageDraft;
+  if(!source||!currentSigninMessageForm(source.account,source.bot))return;
+  const button=$('#sMessageButton').value,keyword=$('#sMessageSuccess').value.trim();
+  if(!button&&!keyword)return toast('先选择一个按钮或填写成功提示',1);
+  $('#sTarget').value=source.target;
+  if(!$('#sName').value.trim())$('#sName').value=source.target.slice(1)+' 签到';
+  if(button){$('#sClickBtn').checked=true;$('#sBtnText').value=button;$('#sBtnEmoji').value='';$('#sBtnWrap').classList.remove('hidden')}
+  if(keyword)$('#sKw').value=keyword;
+  assistantFormDraft={account:source.account,draft:{type:'signin'}};
+  renderSigninIconPreview();resetSigninMessageDraft();$('#sMessageDraft').open=false;
+  toast('已填入草稿，请核对签到命令；保存后停用');
 }
 function renderPoemGroupOptions(selected=$('#pTarget').value){
   const groups=(typeof watchedGroups!=='undefined'&&Array.isArray(watchedGroups))?watchedGroups:[],sel=String(selected||''),valid=!sel||groups.some(g=>String(g.chat_id)===sel);

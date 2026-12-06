@@ -16153,6 +16153,45 @@ async def replay_auto(aid: int):
             "notice": "只读试运行未发送消息、未点击按钮、未调用 AI"}
 
 
+@app.get("/api/autos/signin-replies")
+async def signin_replies(bot: str = ""):
+    """读取已收到的 Bot 回复，供普通签到草稿填表。"""
+    bot = bot.strip()
+    if not re.fullmatch(r"@?[A-Za-z][A-Za-z0-9_]{3,31}", bot):
+        raise HTTPException(400, "请填写有效的 Bot 用户名，例如 @checkin_bot")
+    target = "@" + bot.lstrip("@")
+    runtime = get_runtime()
+    client = runtime.client
+    if client is None or runtime.tg_state["phase"] != "ready":
+        raise HTTPException(409, "TG 尚未登录")
+    entity = await resolve_entity(target)
+    if entity is None:
+        raise HTTPException(404, "找不到该 Bot，请核对用户名")
+    if not getattr(entity, "bot", False):
+        raise HTTPException(400, "只支持读取 Bot 私聊回复")
+    if runtime.client is not client:
+        raise HTTPException(409, "TG 登录状态已变化，请重新读取")
+    try:
+        recent = await client.get_messages(entity, limit=12)
+    except Exception:
+        raise HTTPException(502, "读取 Bot 回复失败，请稍后重试") from None
+    if runtime.client is not client or runtime.tg_state["phase"] != "ready":
+        raise HTTPException(409, "TG 登录状态已变化，请重新读取")
+
+    messages = []
+    for message in recent or []:
+        if getattr(message, "out", False) or getattr(message, "sender_id", None) not in (None, entity.id):
+            continue
+        text = ai_redact(getattr(message, "raw_text", "") or "", limit=800)
+        rows = getattr(getattr(message, "reply_markup", None), "rows", None) or []
+        buttons = [ai_redact(getattr(button, "text", "") or "", limit=120)
+                   for row in rows for button in (getattr(row, "buttons", None) or [])]
+        buttons = list(dict.fromkeys(label.strip() for label in buttons if label.strip()))
+        if text.strip() or buttons:
+            messages.append({"text": text, "buttons": buttons})
+    return JSONResponse({"target": target, "messages": messages}, headers={"Cache-Control": "no-store"})
+
+
 async def _latest_link_probe(a):
     """Read the newest message from configured groups and return matching links."""
     groups = [g.strip() for g in str(a["groups"] or "").split(",") if g.strip()]

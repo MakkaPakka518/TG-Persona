@@ -230,6 +230,45 @@ class AccountsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(restored.json()['restored'], [aid])
         self.assertEqual((name('default'), name(other)), ('Account A', 'Account B'))
 
+    async def test_signin_replies_read_only_the_selected_accounts_bot_messages(self):
+        other = await self.create()
+        path = '/api/autos/signin-replies'
+        params = {'bot': 'sample_bot'}
+        self.assertEqual((await self.req('GET', path, params=params)).status_code, 409)
+        bot = SimpleNamespace(id=101, bot=True)
+        button = SimpleNamespace(text='签到', url='https://example.invalid/secret', data=b'not-exported')
+        markup = SimpleNamespace(rows=[SimpleNamespace(buttons=[button])])
+
+        def ready(account, rows):
+            runtime = self.rt(account)
+            client = FakeTelegramClient(str(runtime.directory / 'tg'), 1, 'offline-fixture')
+            client.get_entity = AsyncMock(return_value=bot)
+            client.get_messages = AsyncMock(return_value=rows)
+            runtime.client = client
+            runtime.tg_state['phase'] = 'ready'
+            return client
+
+        first = ready('default', [
+            SimpleNamespace(sender_id=101, out=False, raw_text='当前账号的回复', reply_markup=markup),
+            SimpleNamespace(sender_id=101, out=True, raw_text='自己发出的消息'),
+            SimpleNamespace(sender_id=999, out=False, raw_text='其他发送者的消息'),
+        ])
+        second = ready(other, [SimpleNamespace(sender_id=101, out=False, raw_text='另一个账号的回复')])
+
+        a = await self.req('GET', path, 'default', params=params)
+        self.assertEqual(a.status_code, 200, a.text)
+        self.assertEqual(a.headers['cache-control'], 'no-store')
+        self.assertEqual(a.json(), {'target': '@sample_bot', 'messages': [{'text': '当前账号的回复', 'buttons': ['签到']}]})
+        b = await self.req('GET', path, other, params=params)
+        self.assertEqual(b.json()['messages'], [{'text': '另一个账号的回复', 'buttons': []}])
+        first.get_messages.assert_awaited_once_with(bot, limit=12)
+        second.get_messages.assert_awaited_once_with(bot, limit=12)
+        self.assertEqual(first.sent + second.sent, [])
+
+        first.get_entity.return_value = SimpleNamespace(id=102, bot=False)
+        self.assertEqual((await self.req('GET', path, 'default', params=params)).status_code, 400)
+        self.assertEqual(first.get_messages.await_count, 1)
+
     async def test_profiles_contract_and_permissions(self):
         aid = await self.create('  新账号  ')
         self.assertRegex(aid, r'^[0-9a-f]{32}$')

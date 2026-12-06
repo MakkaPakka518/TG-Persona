@@ -200,6 +200,8 @@
 - `signin_independent`：1 表示不跟随全局统一签到窗口；`signin_second_enabled` + 第二时间段用于一天两次签到。
 - `retries` 0–5；`enabled` 只能由用户确认后开启。
 
+新建 BOT 签到可展开「从消息建任务」。填写 Bot 用户名后，`GET /api/autos/signin-replies` 只读取当前已登录账号对应 Bot 私聊的最近 12 条消息，返回其中收到的回复正文和可见按钮文字。用户可从一条回复选成功提示，也可选同一 Bot 另一条回复里的按钮；填表保留手填命令和排期，草稿经用户保存时写入 `enabled=0`。读取和填表均不会发送消息、点击按钮或保存任务。
+
 执行流程：到窗口 → 发命令 → 等 `command_delay` → 需要时找按钮/点按钮 → 等 `button_delay` → 等 `result_delay` → 在 `result_timeout` 内轮询回复/页面结果 → 成功写 `last_at`，失败按重试策略处理。
 
 窗口只约束“发起时间”：窗口末尾才排到的任务，只要已经发起，至少保留 120 秒执行预算（`SIGNIN_MIN_RUN_BUDGET`），不能按窗口剩余秒数硬截断；否则会判 `unconfirmed`「执行超过窗口或等待上限」，当天不再自动重发。

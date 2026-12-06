@@ -1078,10 +1078,11 @@ class WatchWindowTests(unittest.IsolatedAsyncioTestCase):
         account = account_row(self.db)
         now = int(datetime(2026, 12, 5, 9, 51).timestamp())
         future = int(datetime(2026, 12, 5, 15, 57).timestamp())
-        self.db.execute("UPDATE emby_accounts SET next_run_at=? WHERE id=?", (future, account["id"]))
-        self.db.commit()
-        ka.save_config(self.db, {"window_enabled": 1, "window_start": "01:00", "window_end": "06:00"})
         with patch.object(ka, "_now", return_value=now):
+            ka.save_config(self.db, {"window_enabled": 1, "window_start": "01:00", "window_end": "06:00"})
+            # 写入测试排期放在 save_config 之后，让被测的 tick 负责重排。
+            self.db.execute("UPDATE emby_accounts SET next_run_at=? WHERE id=?", (future, account["id"]))
+            self.db.commit()
             await ka.tick(self.db, "test-window-future")
         row = ka.get_account(self.db, account["id"])
         start = int(datetime(2026, 12, 6, 1, 0).timestamp())

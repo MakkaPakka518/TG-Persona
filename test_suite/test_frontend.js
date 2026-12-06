@@ -2408,6 +2408,54 @@ async function test(name,fn){
       ex('toggleAutoExpanded(501)');markup=q('#aListSign').innerHTML;assert(markup.includes('待确认原因'));assert(markup.includes('&lt;script&gt;reason'));assert(!markup.includes('<script>reason')&&!markup.includes('<img src=x>'));
     }
   });
+  await test('从 Bot 回复选择按钮和成功短语，填入表单后保存为停用任务',async()=>{
+    const oldApi=app.api,oldLoad=app.loadAutos,calls=[];
+    app.api=async(p,o)=>{
+      calls.push([p,o]);
+      if(p.startsWith('/api/autos/signin-replies?'))return {target:'@sample_bot',messages:[
+        {text:'<Bot 菜单>',buttons:['签到']},{text:'签到成功，今日积分已更新',buttons:[]}
+      ]};
+      return {id:12};
+    };
+    app.loadAutos=async()=>{};
+    try{
+      ex("selectedAccount='message-source';accountEpoch++;closeAutoForm('signin');openAutoForm('signin')");
+      q('#sTarget').value='sample_bot';q('#sCmd').value='/daily';
+      await ex('loadSigninMessageDraft()');
+      assert.strictEqual(calls[0][0],'/api/autos/signin-replies?bot=sample_bot');
+      assert.strictEqual(calls[0][1]._account.id,'message-source');
+      assert(q('#sMessageReply').innerHTML.includes('&lt;Bot 菜单&gt;'));
+      q('#sMessageReply').value='1';ex('showSigninMessageReply()');
+      q('#sMessageText').selectionStart=0;q('#sMessageText').selectionEnd=4;
+      ex('useSigninMessageSelection()');q('#sMessageButton').value='签到';
+      ex('applySigninMessageDraft()');
+      assert.strictEqual(calls.length,1,'填表阶段不创建任务');
+      assert.strictEqual(q('#sTarget').value,'@sample_bot');
+      assert.strictEqual(q('#sCmd').value,'/daily');
+      assert.strictEqual(q('#sBtnText').value,'签到');
+      assert.strictEqual(q('#sKw').value,'签到成功');
+      await ex("saveAuto('signin')");
+      assert.strictEqual(calls[1][0],'/api/autos');
+      assert.strictEqual(calls[1][1].method,'POST');
+      const body=JSON.parse(calls[1][1].body);
+      assert.strictEqual(body.enabled,0);
+      assert.strictEqual(body.btn_text,'签到');
+      assert.strictEqual(body.success_kw,'签到成功');
+    }finally{app.api=oldApi;app.loadAutos=oldLoad;ex("closeAutoForm('signin')")}
+  });
+  await test('切换账号后迟到的 Bot 回复不会填进新表单',async()=>{
+    const oldApi=app.api;let finish;
+    try{
+      ex("selectedAccount='source-a';accountEpoch++;openAutoForm('signin')");q('#sTarget').value='sample_bot';
+      app.api=()=>new Promise(resolve=>{finish=resolve});
+      const pending=ex('loadSigninMessageDraft()');
+      ex("selectedAccount='source-b';accountEpoch++;closeAutoForm('signin');openAutoForm('signin')");q('#sTarget').value='sample_bot';
+      finish({target:'@sample_bot',messages:[{text:'旧账号的回复',buttons:['旧按钮']}]});await pending;
+      assert(q('#sMessageOptions').classList.contains('hidden'));
+      assert.strictEqual(q('#sMessageText').value,'');
+      assert.strictEqual(ex('signinMessageDraft'),null);
+    }finally{app.api=oldApi;ex("closeAutoForm('signin')")}
+  });
   await test('AI 填入草稿结果等待默认零与边界并完整保存为停用',async()=>{
     for(const fields of [{},{result_delay:null,result_timeout:null},{result_delay:0,result_timeout:1},{result_delay:120,result_timeout:300},{result_delay:0.1,result_timeout:30}]){
       app.resultDraft={type:'signin',name:'等待结果草稿',target:'@dummy',command:'/sign',retries:0,...fields};ex('resetAIAssistant();aiDraft={account:accountContext(),draft:resultDraft}');let sent=[];
@@ -3797,7 +3845,7 @@ async function test(name,fn){
   });
   await test('原生选择框全部接入自绘智能选择器',async()=>{
     const selects=(html.match(/<select\b/g)||[]).length;
-    assert.strictEqual(selects,55,'页面原生 select 数量应保持 55 个');
+    assert.strictEqual(selects,57,'页面原生 select 应包含消息草稿的两个选择项，共 57 个');
     assert(html.includes('<style id="cs-select-styles">'),'缺少自绘选择器样式');
     assert(html.includes('.cs-native{position:absolute!important'),'原生 select 必须视觉隐藏但保留表单值');
     assert(html.includes('var FORCE_SHEET=new Set(['),'动态数据类 select 必须强制走底部面板');
