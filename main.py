@@ -452,7 +452,7 @@ def db_init(database=None):
         ("signin_second_start", "TEXT DEFAULT '12:00'"),
         ("signin_second_end", "TEXT DEFAULT '12:30'"),
         ("signin_windows", "TEXT DEFAULT ''"),
-        ("signin_window_mode", "TEXT DEFAULT 'all'"),
+        ("signin_window_mode", "TEXT DEFAULT 'random'"),
         ("signin_success_mask", "INTEGER DEFAULT 0"),
         ("signin_attempt_slot", "INTEGER DEFAULT -1"),
         ("icon_url", "TEXT DEFAULT ''"),
@@ -673,6 +673,7 @@ GLOBAL_SETTING_KEYS = {"tz", "theme", "theme_color", "ui_component", "ui_dock", 
                        "api_id", "api_hash",
                        "signin_global_enabled", "signin_global_start", "signin_global_end",
                        "signin_global_second_enabled", "signin_global_second_start", "signin_global_second_end",
+                       "signin_global_window_mode",
                        "auto_backup_enabled", "auto_backup_time", "auto_backup_account",
                        "auto_backup_caption_password", "auto_backup_password",
                        "auto_backup_last_run", "auto_backup_last_error", "auto_backup_last_file",
@@ -11156,7 +11157,13 @@ def _global_signin_window():
             "end": get_setting("signin_global_end", "00:41"),
             "second_enabled": get_setting("signin_global_second_enabled", "0") == "1",
             "second_start": get_setting("signin_global_second_start", "12:00"),
-            "second_end": get_setting("signin_global_second_end", "12:30")}
+            "second_end": get_setting("signin_global_second_end", "12:30"),
+            "mode": _global_signin_window_mode()}
+
+
+def _global_signin_window_mode():
+    mode = str(get_setting("signin_global_window_mode", "all") or "all")
+    return mode if mode in ("all", "random", "task") else "all"
 
 
 def _global_signin_windows():
@@ -11169,15 +11176,29 @@ def _global_signin_windows():
     return windows
 
 
+def _follows_global_signin(a):
+    window = _global_signin_window()
+    return bool(window["enabled"] and _is_signin_type(a["type"]) and not a["signin_independent"])
+
+
 def _effective_signin_window(a):
     window = _global_signin_window()
-    follows = window["enabled"] and _is_signin_type(a["type"]) and not a["signin_independent"]
+    follows = _follows_global_signin(a)
     return (window["start"], window["end"]) if follows else (a["win_start"], a["win_end"])
 
 
+def _task_signin_window_mode(a):
+    mode = str(a["signin_window_mode"] or "random")
+    return mode if mode in ("all", "random") else "random"
+
+
 def _signin_window_mode(a):
-    mode = str(a["signin_window_mode"] or "all")
-    return mode if mode in ("all", "random") else "all"
+    """Effective mode after applying the global rule; task mode remains the fallback."""
+    task_mode = _task_signin_window_mode(a)
+    if not _follows_global_signin(a):
+        return task_mode
+    global_mode = _global_signin_window_mode()
+    return task_mode if global_mode == "task" else global_mode
 
 
 def _signin_parse_windows(value):
@@ -11199,9 +11220,7 @@ def _signin_parse_windows(value):
 
 def _signin_windows_raw(a):
     """Every configured window (before the random-mode day pick)."""
-    globalw = _global_signin_window()
-    follows = (globalw["enabled"] and _is_signin_type(a["type"])
-               and not a["signin_independent"])
+    follows = _follows_global_signin(a)
     stored = _signin_parse_windows(a["signin_windows"]) if "signin_windows" in a.keys() else []
     if stored:
         own = list(stored)
@@ -15235,7 +15254,7 @@ class AutoIn(BaseModel):
     signin_second_start: str = Field("12:00", max_length=5)
     signin_second_end: str = Field("12:30", max_length=5)
     signin_windows: str = Field("", max_length=4000)   # JSON: [["08:00","09:00"],["12:00","13:00"]]
-    signin_window_mode: str = Field("all", max_length=8)  # all=每个时段都签 random=每天随机选一个
+    signin_window_mode: str = Field("random", max_length=8)  # all=每个时段都签 random=每天随机选一个
     result_delay: float = Field(0, ge=0, le=120)  # 操作后等待多久开始判定
     result_timeout: int = Field(30, ge=1, le=300) # 轮询最终结果上限（秒）
     result_mode: str = Field("auto", max_length=16)  # auto=新回复+消息/按钮变化；reply=只看新回复
@@ -15824,6 +15843,8 @@ async def list_autos():
         output.append(dict(row, signed_today=bool(_is_signin_type(row["type"]) and required and mask == required),
             signin_done_slots=bin(mask).count("1"), signin_total_slots=len(_signin_window_spans(row)) if _is_signin_type(row["type"]) else 0,
             effective_windows=_signin_windows(row) if _is_signin_type(row["type"]) else [(start, end)],
+            effective_window_mode=_signin_window_mode(row) if _is_signin_type(row["type"]) else "",
+            signin_window_count=len(_signin_windows_raw(row)) if _is_signin_type(row["type"]) else 0,
             running=(row["id"] in _auto_runtime_state().auto_workers),
             queued=(row["id"] in _auto_runtime_state().auto_queued), last_result=results.get(row["id"]),
             uses_global_window=(_is_signin_type(row["type"]) and window["enabled"] and not row["signin_independent"]),
@@ -17879,6 +17900,7 @@ SETTING_KEYS = ["tz", "log_keep_days", "cooldown", "delay", "ignore_bots", "api_
                 "water_ai_enabled", "water_ai_groups", "water_ai_start", "water_ai_end", "water_ai_prompt",
                 "signin_global_enabled", "signin_global_start", "signin_global_end",
                 "signin_global_second_enabled", "signin_global_second_start", "signin_global_second_end",
+                "signin_global_window_mode",
                 "auto_backup_enabled", "auto_backup_time", "auto_backup_account",
                 "auto_backup_caption_password", "auto_backup_last_run", "auto_backup_last_error",
                 "auto_backup_last_file"]
@@ -17888,6 +17910,7 @@ DEFAULTS = {"cooldown": "20", "delay": "1.0 3.0", "ignore_bots": "1", "theme": "
             "water_ai_prompt": DEFAULT_AI_FLOCK_PROMPT,
             "signin_global_enabled": "0", "signin_global_start": "00:05", "signin_global_end": "00:41",
             "signin_global_second_enabled": "0", "signin_global_second_start": "12:00", "signin_global_second_end": "12:30",
+            "signin_global_window_mode": "all",
             "auto_backup_enabled": "0", "auto_backup_time": "04:30", "auto_backup_account": "default",
             "auto_backup_caption_password": "0", "auto_backup_last_run": "", "auto_backup_last_error": "",
             "auto_backup_last_file": "",
@@ -18474,7 +18497,8 @@ async def update_settings(body: dict):
         if name and not tz_valid(name):
             raise HTTPException(400, f"时区无效:{name}(例: Asia/Shanghai)")
     global_keys = ("signin_global_enabled", "signin_global_start", "signin_global_end",
-                   "signin_global_second_enabled", "signin_global_second_start", "signin_global_second_end")
+                   "signin_global_second_enabled", "signin_global_second_start", "signin_global_second_end",
+                   "signin_global_window_mode")
     if any(key in body for key in global_keys):
         previous = {key: get_setting(key, DEFAULTS[key]) for key in global_keys}
         values = dict(previous)
@@ -18488,6 +18512,10 @@ async def update_settings(body: dict):
                         value = "0"
                     else:
                         raise HTTPException(400, "统一签到开关只能为 0 或 1")
+                elif key == "signin_global_window_mode":
+                    value = str(value or "").strip()
+                    if value not in ("all", "random", "task"):
+                        raise HTTPException(400, "统一执行规则只能为每个时间段各一次、随机一个时间段或跟随单任务设置")
                 elif not isinstance(value, str):
                     raise HTTPException(400, "统一时间格式应为 HH:MM")
                 values[key] = str(value).strip()

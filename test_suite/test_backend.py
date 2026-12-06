@@ -1056,7 +1056,8 @@ class BackendBase(unittest.IsolatedAsyncioTestCase):
 
     async def test_signin_success_mask_allows_second_daily_window(self):
         aid = await self.create(name='双次签到', win_start='08:00', win_end='12:00',
-                                signin_second_enabled=1, signin_second_start='13:00', signin_second_end='14:00')
+                                signin_second_enabled=1, signin_second_start='13:00', signin_second_end='14:00',
+                                signin_window_mode='all')
         self.b['run_signin'] = AsyncMock(return_value=True)
         await self.b['_execute_auto'](aid)
         first = self.row(aid)
