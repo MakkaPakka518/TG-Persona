@@ -2191,7 +2191,7 @@ async function test(name,fn){
   });
   await test('观看保号支持搜索指定影片并手动观看',async()=>{
     const html=fs.readFileSync('web/index.html','utf8');
-    const js=fs.readFileSync('emby_keepalive.py','utf8');
+    const js=fs.readFileSync('app/emby_keepalive.py','utf8');
     const main=fs.readFileSync('main.py','utf8');
     assert(html.includes('<div class="autof" id="embySearch">'),'要有搜索观看弹窗');
     assert(html.includes('id="embySearchQ"')&&html.includes('id="embySearchResults"'));
@@ -3710,7 +3710,7 @@ async function test(name,fn){
     assert(main.includes('"id": "/"'),'manifest 要有稳定 id');
   });
   await test('服务器管理支持面板安装宿主 Agent 并标明资源占用',async()=>{
-    const consolePy=fs.readFileSync(path.join(__dirname,'../server_console.py'),'utf8');
+    const consolePy=fs.readFileSync(path.join(__dirname,'../app/server_console.py'),'utf8');
     const serverJs=fs.readFileSync(path.join(__dirname,'../web/static/server.js'),'utf8');
     assert(html.includes('id="serverInstallPw"')&&html.includes('serverInstallAgent()'),'缺失 Agent 时要有密码输入和面板安装按钮');
     assert(html.includes('约 35 MB')&&html.includes('常驻约 50 MB')&&html.includes('3–8 MB'),'要写明磁盘、常驻内存和终端会话增量');
@@ -3721,7 +3721,7 @@ async function test(name,fn){
   });
   await test('Agent 面板安装有后台进度、错误提示和离开页面续传',async()=>{
     const serverJs=fs.readFileSync(path.join(__dirname,'../web/static/server.js'),'utf8');
-    const consolePy=fs.readFileSync(path.join(__dirname,'../server_console.py'),'utf8');
+    const consolePy=fs.readFileSync(path.join(__dirname,'../app/server_console.py'),'utf8');
     const installSh=fs.readFileSync(path.join(__dirname,'../agent/install.sh'),'utf8');
     assert(html.includes('id="serverInstallProgress"')&&html.includes('id="serverInstallBar"'),'安装要有进度条');
     assert(html.includes('data-install-step="precheck"')&&html.includes('data-install-step="deps"')&&html.includes('data-install-step="done"'),'安装要展示分步进度');
@@ -3737,7 +3737,7 @@ async function test(name,fn){
   });
   await test('服务器管理提供 root 交互终端',async()=>{
     const serverJs=fs.readFileSync(path.join(__dirname,'../web/static/server.js'),'utf8');
-    const consolePy=fs.readFileSync(path.join(__dirname,'../server_console.py'),'utf8');
+    const consolePy=fs.readFileSync(path.join(__dirname,'../app/server_console.py'),'utf8');
     const hostPy=fs.readFileSync(path.join(__dirname,'../host_agent.py'),'utf8');
     assert(html.includes('data-svc-tab="term"')&&html.includes('id="serverTerm"'),'服务器管理要有终端页签和容器');
     assert(html.includes('svc-term-window')&&html.includes('svc-term-lights')&&html.includes('id="serverTermScreen"'),'终端要采用 macOS 窗口结构（标题栏、红绿灯、独立屏幕）');
@@ -3770,7 +3770,7 @@ async function test(name,fn){
   await test('服务器管理阶段 3：批量、回收站、压缩与分片上传',async()=>{
     const html=fs.readFileSync(path.join(__dirname,'../web/index.html'),'utf8');
     const serverJs=fs.readFileSync(path.join(__dirname,'../web/static/server.js'),'utf8');
-    const consolePy=fs.readFileSync(path.join(__dirname,'../server_console.py'),'utf8');
+    const consolePy=fs.readFileSync(path.join(__dirname,'../app/server_console.py'),'utf8');
     const hostPy=fs.readFileSync(path.join(__dirname,'../host_agent.py'),'utf8');
     const serverCss=fs.readFileSync(path.join(__dirname,'../web/static/server.css'),'utf8');
     assert(html.includes('id="serverBatchBar"')&&html.includes('serverArchiveSelected(\'zip\')'),'文件页要有批量选择与打包入口');
@@ -3827,7 +3827,7 @@ async function test(name,fn){
     assert(updater.includes('def changelog_history(limit=10)')&&updater.includes('def changelog_since('),'历史与跨版本日志要有解析函数');
   });
   await test('观看保号可选择下一次观看来源与指定剧集',async()=>{
-    const backend=fs.readFileSync(path.join(__dirname,'../emby_keepalive.py'),'utf8');
+    const backend=fs.readFileSync(path.join(__dirname,'../app/emby_keepalive.py'),'utf8');
     assert(html.includes('id="eWatchMode"')&&html.includes('id="eSeriesPick"'),'任务表单要有下一次观看选择');
     assert(html.includes('value="latest"')&&html.includes('value="continue"')&&html.includes('value="series"'),'三种观看来源都要有');
     assert(html.includes('function eWatchModeSync()')&&html.includes('function openEmbySeriesPicker()'),'切换来源要能展开指定剧选择');
@@ -4087,6 +4087,18 @@ async function test(name,fn){
     assert(featureSearchJs.includes('/^[A-Za-z_][\\w-]*$/'),'定位解析必须同时支持 id 与属性选择器');
     assert(featureSearchJs.includes("window[item.open](item.openArg)"),'只读弹窗/原页签必须通过原入口打开');
     assert(!featureSearchJs.includes('unlockServerConsole')&&!featureSearchJs.includes('save('),'搜索不能绕过解锁或触发保存');
+  });
+  await test('旧版残留清理只认固定白名单且先备份',async()=>{
+    assert(html.includes('id="legacyCleanupCard"'),'系统更新页必须有旧版残留清理卡片');
+    assert(js.includes("api('/api/system/legacy-files')"),'必须能预览旧版残留');
+    assert(js.includes("api('/api/system/legacy-files/cleanup',{method:'POST',body:JSON.stringify({confirm:true})})"),'清理必须显式确认');
+    assert(js.includes("api('/api/system/legacy-files/restore',{method:'POST'})"),'必须提供恢复上次清理');
+    assert(js.includes('legacyCleanupBytes'),'必须显示候选文件大小');
+    assert(js.includes('清单外文件不会动'),'确认框必须说明白名单边界');
+    const cleanupPy=fs.readFileSync(path.join(__dirname,'../app/legacy_cleanup.py'),'utf8');
+    assert(cleanupPy.includes('LEGACY_MODULES')&&cleanupPy.includes('KEEP_ROOT'),'后端必须有固定白名单和保留清单');
+    assert(cleanupPy.includes('data/legacy-cleanup'),'清理必须移入备份目录而不是直接删除');
+    assert(!cleanupPy.includes('base.rglob')&&!cleanupPy.includes('glob(**)'),'清理不能扫描任意目录');
   });
   const declared=(fs.readFileSync(__filename,'utf8').match(/^\s*await test\(/gm)||[]).length;
   if(failures.length)throw new Error('前端回归失败 '+failures.length+' 项：'+failures.map(([n])=>n).join('；'));

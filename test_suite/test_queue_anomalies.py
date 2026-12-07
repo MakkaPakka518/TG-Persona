@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import AsyncMock, Mock
 
 from test_backend import load_backend, HTTPException
-from account_runtime import AccountRuntime, get_runtime as live_runtime, use_runtime
+from app.account_runtime import AccountRuntime, get_runtime as live_runtime, use_runtime
 
 
 class QueueAnomalyTests(unittest.IsolatedAsyncioTestCase):

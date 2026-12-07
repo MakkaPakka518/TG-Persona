@@ -28,8 +28,10 @@ def probe():
     from fastapi.testclient import TestClient
     with tempfile.TemporaryDirectory(prefix='tg-api-test-') as tmp:
         base = Path(tmp)
-        for name in ('main.py', 'updater.py', 'diagnostics.py', 'instance_metrics.py', 'docker_ops.py', 'ai_ops.py', 'rule_match.py', 'VERSION', 'CHANGELOG.md', 'account_runtime.py', 'task_management.py', 'icon_library.py', 'ai_assistant.py', 'ai_control.py', 'background_jobs.py', 'data_migration.py', 'webdav_backup.py', 'custom_workflow.py', 'persona_store.py', 'persona_features.py', 'emby_keepalive.py', 'proxy_kernel.py', 'cf_signin.py', 'web_signin_browser.py', 'knowledge.md', 'server_console.py'):
+        for name in ('main.py', 'updater.py', 'diagnostics.py', 'docker_ops.py', 'ai_assistant.py',
+                     'VERSION', 'CHANGELOG.md', 'custom_workflow.py', 'knowledge.md'):
             (base / name).write_bytes((ROOT / name).read_bytes())
+        shutil.copytree(ROOT / 'app', base / 'app')
         (base / 'web').mkdir()
         (base / 'web/index.html').write_bytes((ROOT / 'web/index.html').read_bytes())
         (base / 'web/desktop.css').write_bytes((ROOT / 'web/desktop.css').read_bytes())
@@ -94,6 +96,22 @@ def probe():
         check('ab12' not in (response.text or ''), '登录响应不回显验证码')
         check('secure' not in response.headers['set-cookie'].lower(), '不可信XFP不能伪造HTTPS')
         check(client.get('/api/settings').status_code == 200, '有效会话可访问API')
+        legacy_before = client.get('/api/system/legacy-files')
+        check(legacy_before.status_code == 200 and legacy_before.json().get('ready') == 0,
+              '隔离目录没有旧版残留')
+        (base / 'account_runtime.py').write_text('OLD = 1\n', encoding='utf-8')
+        legacy_after = client.get('/api/system/legacy-files').json()
+        check(legacy_after.get('ready') == 1, '旧版残留可预览')
+        check(client.post('/api/system/legacy-files/cleanup', json={}).status_code == 400,
+              '清理必须显式确认')
+        cleaned = client.post('/api/system/legacy-files/cleanup', json={'confirm': True})
+        check(cleaned.status_code == 200 and cleaned.json().get('moved') == ['account_runtime'],
+              '旧版残留按白名单清理')
+        check(not (base / 'account_runtime.py').exists(), '清理后根目录旧文件消失')
+        restored = client.post('/api/system/legacy-files/restore')
+        check(restored.status_code == 200 and restored.json().get('restored') == ['account_runtime'],
+              '清理记录可恢复')
+        check((base / 'account_runtime.py').is_file(), '恢复后根目录旧文件回来')
         instances = client.get('/api/instances')
         check(instances.status_code == 200, '已登录可读取实例指标')
         instances_payload = instances.json().get('instances') or []
@@ -207,7 +225,7 @@ def probe():
                          headers={'host': 'tg.example.com:443', 'origin': 'https://tg.example.com'}).status_code == 200,
               '默认端口差异不影响同源判断')
         from types import SimpleNamespace
-        import server_console
+        from app import server_console
         def ws_headers(headers):
             return SimpleNamespace(headers=headers)
         check(server_console._ws_origin_ok(ws_headers({

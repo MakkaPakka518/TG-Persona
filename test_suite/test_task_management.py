@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from task_management import build_task_router, MAX_BYTES, RULE_COLUMNS
+from app.task_management import build_task_router, MAX_BYTES, RULE_COLUMNS
 from custom_workflow import (canonical_steps, canonical_trigger, parse_steps, parse_trigger,
                              uses_credentials, uses_default_target, uses_trigger_context,
                              validate_template)

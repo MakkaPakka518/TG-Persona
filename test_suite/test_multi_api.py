@@ -37,17 +37,19 @@ def probe():
     from fastapi.testclient import TestClient
     with tempfile.TemporaryDirectory(prefix='tg-multi-api-') as tmp:
         base=Path(tmp)
-        required=('main.py','updater.py','VERSION','account_runtime.py','task_management.py','icon_library.py','ai_assistant.py', 'ai_control.py','data_migration.py','webdav_backup.py','custom_workflow.py','persona_store.py','persona_features.py','emby_keepalive.py','diagnostics.py','docker_ops.py','ai_ops.py','rule_match.py','proxy_kernel.py','cf_signin.py','knowledge.md')
+        required=('main.py','updater.py','VERSION','ai_assistant.py','custom_workflow.py','diagnostics.py','docker_ops.py','knowledge.md')
         for name in required:
             source=ROOT/name
             if not source.exists():raise AssertionError('新增模块尚未完成：'+name)
             (base/name).write_bytes(source.read_bytes())
+        import shutil
+        shutil.copytree(ROOT/'app', base/'app')
         (base/'web').mkdir();(base/'web/index.html').write_text('isolated test fixture')
         os.environ['PANEL_PASSWORD']='Panel-fixture-password-123'
         os.environ['TRUSTED_PROXIES']=''
         sys.path.insert(0,str(base))
         import main
-        import account_runtime
+        from app import account_runtime
         logging.getLogger('httpx').setLevel(logging.WARNING)
         actors=[]
         class FakeClient:

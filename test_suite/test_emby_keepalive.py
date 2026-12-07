@@ -12,8 +12,7 @@ from unittest.mock import patch, AsyncMock, Mock
 import httpx
 from httpx import AsyncClient as RealAsyncClient
 
-import emby_keepalive as ka
-
+from app import emby_keepalive as ka
 # 其它测试可能 import main 并注册真实出口解析器；观看保号单测必须从本机直连开始。
 ka.set_proxy_resolver(None)
 

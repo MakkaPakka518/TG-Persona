@@ -5044,6 +5044,18 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <button class="btn" id="updBtn" style="flex:1" onclick="doUpdate()">立即更新</button>
           </div>
           <pre id="updLog" class="hint" style="white-space:pre-wrap;display:none;margin-top:12px;max-height:260px;overflow:auto"></pre>
+          <div id="legacyCleanupCard" style="margin-top:16px;padding-top:14px;border-top:1px solid var(--hair)">
+            <h4 style="margin:0 0 8px">旧版残留清理</h4>
+            <div class="hint" id="legacyCleanupInfo">检查根目录是否还留有迁移到 app/ 的旧模块；只清理固定白名单，不动数据和备份。</div>
+            <div id="legacyCleanupList" style="margin-top:8px;max-height:220px;overflow:auto"></div>
+            <div class="flex" style="margin-top:10px;flex-wrap:wrap">
+              <button class="ghost" type="button" id="legacyCleanupLoad" onclick="loadLegacyCleanup()">检查残留</button>
+              <button class="btn" type="button" id="legacyCleanupBtn" onclick="confirmLegacyCleanup()" disabled>一键清理</button>
+              <button class="ghost" type="button" id="legacyRestoreBtn" onclick="confirmLegacyRestore()" disabled>恢复上次清理</button>
+            </div>
+            <div class="hint" id="legacyCleanupResult" role="status" aria-live="polite" style="margin-top:8px"></div>
+            <div class="hint">清理会把文件移到 data/legacy-cleanup/ 时间戳目录，不直接删除；清单外文件一个都不会动。</div>
+          </div>
           <div class="upd-history" id="updHistory">
             <div class="upd-history-head"><b>历史版本</b><span>最近 10 次更新</span></div>
             <div id="updHistoryList" class="upd-history-list">加载中…</div>
@@ -6984,7 +6996,7 @@ let tgDepsPrompt=false, tgDepsJob=null, tgDepsMissing=[], tgDepsTimer=null, tgDe
 try{selectedAccount=localStorage.getItem('tgp_selected_id')||'default'}catch(e){}
 function accountContext(){return {id:selectedAccount,epoch:accountEpoch}}
 function isCurrentAccount(c){return c.id===selectedAccount&&c.epoch===accountEpoch}
-function accountScoped(path){return !/^\/api\/(?:panel(?:\/|$)|accounts(?:\/|$)|backups(?:\/|$)|migration(?:\/|$)|icon-libraries(?:\/|$|\?)|icons(?:\/|$|\?)|instances(?:\/|$|\?)|version(?:\?|$)|update(?:\/|$|\?)|ui-order(?:\/|$|\?))/.test(path)}
+function accountScoped(path){return !/^\/api\/(?:panel(?:\/|$)|accounts(?:\/|$)|backups(?:\/|$)|migration(?:\/|$)|icon-libraries(?:\/|$|\?)|icons(?:\/|$|\?)|instances(?:\/|$|\?)|version(?:\?|$)|update(?:\/|$|\?)|system(?:\/|$|\?)|ui-order(?:\/|$|\?))/.test(path)}
 function staleAccountError(){const e=new Error('');e.staleAccount=true;return e}
 function apiErrorMessage(data,status){
   const pending=typeof updServicePending==='function'&&updServicePending();
@@ -8028,7 +8040,7 @@ function openSettingsDetail(btn){
   if(ids.includes('acctHubCard'))loadAccounts();
   if(ids.includes('apiHubCard')){loadAIProviders();loadProxy()}
   if(ids.includes('appearanceCard')){renderThemeColor();renderComponentChoice()}
-  if(ids.includes('systemUpdateCard')){loadUpd(false);loadDockerRepair()}
+  if(ids.includes('systemUpdateCard')){loadUpd(false);loadDockerRepair();loadLegacyCleanup()}
   if(ids.includes('serverConsoleCard')&&typeof loadServerConsole==='function')loadServerConsole();
   if(ids.includes('instanceCard'))loadInstances();
   if(ids.includes('iconLibraryCard'))loadIconLibraries();
@@ -8343,6 +8355,109 @@ function renderUpd(s){
   else if(!s.running) logEl.style.display='none';
   $('#updCheck').disabled=s.running;
   $('#updBtn').disabled=s.running;
+}
+let legacyCleanupData=null,legacyCleanupBusy=false;
+function legacyCleanupBytes(value){
+  const n=Number(value||0);
+  if(n<1024)return n+' B';
+  if(n<1024*1024)return (n/1024).toFixed(1)+' KB';
+  return (n/1024/1024).toFixed(1)+' MB';
+}
+function renderLegacyCleanup(d){
+  legacyCleanupData=d||null;
+  const info=$('#legacyCleanupInfo'),list=$('#legacyCleanupList');
+  const btn=$('#legacyCleanupBtn'),restore=$('#legacyRestoreBtn'),load=$('#legacyCleanupLoad');
+  if(!info||!list)return;
+  const ready=Number(d&&d.ready||0),blocked=Number(d&&d.blocked||0),absent=Number(d&&d.absent||0);
+  if(!d){info.textContent='残留检查未加载';return}
+  if(!ready&&!blocked)info.textContent='根目录没有旧版残留，无需清理。';
+  else info.textContent='发现 '+ready+' 个可清理旧模块，共 '+legacyCleanupBytes(d.total_bytes)+(blocked?'；'+blocked+' 个已跳过':'')+'。';
+  const rows=(d.modules||[]).filter(item=>item.status!=='absent');
+  list.innerHTML=rows.length?rows.map(function(item){
+    const ok=item.status==='ready';
+    const color=ok?'#16a34a':'var(--bad)';
+    return '<div class="hint" style="display:flex;gap:8px;align-items:baseline;padding:3px 0">'
+      +'<b style="min-width:132px;color:var(--text)">'+esc(item.name)+'.py</b>'
+      +'<span style="color:'+color+'">'+(ok?'可清理':'跳过')+'</span>'
+      +'<span style="margin-left:auto;flex:none">'+legacyCleanupBytes(item.size)+'</span>'
+      +'<span style="flex:1;text-align:right;color:var(--muted)">'+esc(item.reason||'')+'</span></div>';
+  }).join(''):'<div class="hint">没有需要展示的候选文件。</div>';
+  if(btn)btn.disabled=!!legacyCleanupBusy||!ready;
+  if(restore)restore.disabled=!!legacyCleanupBusy||!d.latest_backup;
+  if(load)load.disabled=!!legacyCleanupBusy;
+}
+async function loadLegacyCleanup(){
+  if(legacyCleanupBusy)return;
+  legacyCleanupBusy=true;
+  const result=$('#legacyCleanupResult');
+  try{
+    const d=await api('/api/system/legacy-files');
+    renderLegacyCleanup(d);
+    if(result)result.textContent='';
+  }catch(e){
+    if(result)result.textContent='检查失败：'+e.message;
+    toast(e.message,1);
+  }finally{
+    legacyCleanupBusy=false;
+    const btn=$('#legacyCleanupBtn'),restore=$('#legacyRestoreBtn'),load=$('#legacyCleanupLoad');
+    if(btn)btn.disabled=!legacyCleanupData||!legacyCleanupData.ready;
+    if(restore)restore.disabled=!legacyCleanupData||!legacyCleanupData.latest_backup;
+    if(load)load.disabled=false;
+  }
+}
+function confirmLegacyCleanup(){
+  const d=legacyCleanupData;
+  if(!d||!d.ready)return toast('没有可清理的旧模块',1);
+  holdConfirm({title:'清理旧版残留？',tone:'cool',
+    sub:'将移动 '+d.ready+' 个根目录旧模块到 <b>'+esc(d.backup_root)+'</b>，共 '+legacyCleanupBytes(d.total_bytes)+'。清单外文件不会动，失败会自动恢复。',
+    label:'长按清理旧版残留',hint:'按住不放，走满 3 秒后松手才会执行',
+    onConfirm:runLegacyCleanup});
+}
+async function runLegacyCleanup(){
+  if(legacyCleanupBusy)return;
+  legacyCleanupBusy=true;
+  const result=$('#legacyCleanupResult'),btn=$('#legacyCleanupBtn');
+  if(btn)btn.disabled=true;
+  try{
+    const d=await api('/api/system/legacy-files/cleanup',{method:'POST',body:JSON.stringify({confirm:true})});
+    if(result)result.textContent='已清理 '+((d&&d.moved||[]).length)+' 个旧模块，备份在 '+(d&&d.backup||'data/legacy-cleanup')+'。';
+    toast('旧版残留已清理');
+    legacyCleanupBusy=false;
+    await loadLegacyCleanup();
+  }catch(e){
+    if(result)result.textContent='清理失败：'+e.message;
+    toast(e.message,1);
+  }finally{
+    legacyCleanupBusy=false;
+    if(btn)btn.disabled=!legacyCleanupData||!legacyCleanupData.ready;
+  }
+}
+function confirmLegacyRestore(){
+  const d=legacyCleanupData;
+  if(!d||!d.latest_backup)return toast('没有可恢复的清理记录',1);
+  holdConfirm({title:'恢复上次清理？',tone:'cool',
+    sub:'会把 <b>'+esc(d.latest_backup)+'</b> 里的旧模块移回根目录。只有根目录对应文件不存在时才会恢复，不会覆盖现有文件。',
+    label:'长按恢复上次清理',hint:'按住不放，走满 3 秒后松手才会执行',
+    onConfirm:runLegacyRestore});
+}
+async function runLegacyRestore(){
+  if(legacyCleanupBusy)return;
+  legacyCleanupBusy=true;
+  const result=$('#legacyCleanupResult'),restore=$('#legacyRestoreBtn');
+  if(restore)restore.disabled=true;
+  try{
+    const d=await api('/api/system/legacy-files/restore',{method:'POST'});
+    if(result)result.textContent='已恢复 '+((d&&d.restored||[]).length)+' 个旧模块。';
+    toast('上次清理已恢复');
+    legacyCleanupBusy=false;
+    await loadLegacyCleanup();
+  }catch(e){
+    if(result)result.textContent='恢复失败：'+e.message;
+    toast(e.message,1);
+  }finally{
+    legacyCleanupBusy=false;
+    if(restore)restore.disabled=!legacyCleanupData||!legacyCleanupData.latest_backup;
+  }
 }
 function updateNotesDateKey(){
   const d=new Date();

@@ -12,7 +12,7 @@ from typing import Optional, List, Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-import persona_store as store
+from . import persona_store as store
 
 
 class CheckpointAction(BaseModel):

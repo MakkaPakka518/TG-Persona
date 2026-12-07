@@ -7,9 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import data_migration as migration
-
-
+from app import data_migration as migration
 def database(path, statements):
     db=sqlite3.connect(path)
     try:

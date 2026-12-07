@@ -9,7 +9,7 @@ import zipfile
 from unittest import mock
 from pathlib import Path
 
-import ai_ops
+from app import ai_ops
 import diagnostics
 
 

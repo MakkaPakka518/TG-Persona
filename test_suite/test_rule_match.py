@@ -1,9 +1,7 @@
 """规则页关键词匹配：链接/单词内部不误命中。"""
 import unittest
 
-import rule_match
-
-
+from app import rule_match
 def hit(text, keywords="snow,epx,eplayerx,雪佬", regex=0):
     return rule_match.match_rule({"keywords": keywords, "regex": regex}, text)
 

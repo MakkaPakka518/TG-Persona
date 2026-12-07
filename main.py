@@ -43,7 +43,7 @@ import hmac
 import csv
 import difflib
 import io
-from rule_match import match_rule
+from app.rule_match import match_rule
 import itertools
 import shutil
 import subprocess
@@ -62,7 +62,7 @@ try:
 except ImportError:
     httpx = None  # 通知/AI 需要 httpx;缺失时降级 urllib
 
-import proxy_kernel
+from app import proxy_kernel
 from telethon import TelegramClient, errors, events
 try:
     import qrcode
@@ -79,25 +79,26 @@ from starlette.background import BackgroundTask
 from pydantic import BaseModel, Field
 
 import updater
-import data_migration
-import webdav_backup
+from app import data_migration
+from app import webdav_backup
 import docker_ops
 import diagnostics
-import instance_metrics
-import ai_ops
-import ai_control
-import background_jobs
-import persona_store
-import persona_features
-import emby_keepalive
-import cf_signin
-import web_signin_browser
-import server_console
+from app import instance_metrics
+from app import ai_ops
+from app import ai_control
+from app import background_jobs
+from app import persona_store
+from app import persona_features
+from app import emby_keepalive
+from app import cf_signin
+from app import web_signin_browser
+from app import server_console
+from app import legacy_cleanup
 from custom_workflow import (canonical_steps, canonical_trigger, group_matches, _has_extended_step,
                              parse_steps, parse_trigger, redact as redact_custom,
                              render_template, search_pattern, uses_credentials,
                              uses_default_target, uses_trigger_context, validate_template)
-from account_runtime import (AccountError, AccountRegistry, account_locked,
+from app.account_runtime import (AccountError, AccountRegistry, account_locked,
                              get_runtime, open_database, secure_directory, secure_files, use_runtime)
 
 
@@ -21313,6 +21314,10 @@ class BackupCleanupInput(BaseModel):
     keep: int = Field(1, ge=0, le=20, strict=True)
 
 
+class LegacyCleanupInput(BaseModel):
+    confirm: bool = False
+
+
 class GithubTokenInput(BaseModel):
     token: str = Field("", max_length=255)
 
@@ -21352,6 +21357,35 @@ async def cleanup_backup_files(body: BackupCleanupInput):
     except ValueError as error:
         raise HTTPException(400, str(error)) from None
     except RuntimeError as error:
+        raise HTTPException(409, str(error)) from None
+
+
+@app.get("/api/system/legacy-files")
+async def get_legacy_files():
+    """只读预览根目录旧版残留；不扫描任意目录，候选来自固定白名单。"""
+    return await asyncio.get_running_loop().run_in_executor(
+        None, legacy_cleanup.preview)
+
+
+@app.post("/api/system/legacy-files/cleanup")
+async def cleanup_legacy_files(body: LegacyCleanupInput):
+    """把白名单内的旧根目录模块移入 data/legacy-cleanup，失败自动恢复。"""
+    if not body.confirm:
+        raise HTTPException(400, "需要明确确认后才能清理")
+    try:
+        return await asyncio.get_running_loop().run_in_executor(
+            None, legacy_cleanup.cleanup)
+    except legacy_cleanup.LegacyCleanupError as error:
+        raise HTTPException(409, str(error)) from None
+
+
+@app.post("/api/system/legacy-files/restore")
+async def restore_legacy_files():
+    """恢复最近一次清理；只允许固定白名单和已有清理清单。"""
+    try:
+        return await asyncio.get_running_loop().run_in_executor(
+            None, legacy_cleanup.restore_latest)
+    except legacy_cleanup.LegacyCleanupError as error:
         raise HTTPException(409, str(error)) from None
 
 
@@ -22264,8 +22298,8 @@ async def group_avatar(chat_id: str = "", big: int = 0):
 
 
 # 独立路由模块统一使用当前账号任务库，图标设置则固定 root。
-from task_management import build_task_router
-from icon_library import build_icon_router
+from app.task_management import build_task_router
+from app.icon_library import build_icon_router
 
 app.include_router(build_task_router(
     get_account_db, AutoIn, _valid_auto, _auto_vals, _AUTO_COLS,

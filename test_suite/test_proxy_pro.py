@@ -4,7 +4,7 @@ import base64
 import json
 import unittest
 
-import proxy_kernel as px
+from app import proxy_kernel as px
 from test_backend import load_backend
 
 

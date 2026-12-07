@@ -8,9 +8,9 @@ from unittest.mock import AsyncMock, Mock, patch
 from types import SimpleNamespace
 from pathlib import Path
 
-import cf_signin
-import web_signin_browser
-from account_runtime import get_runtime, use_runtime
+from app import cf_signin
+from app import web_signin_browser
+from app.account_runtime import get_runtime, use_runtime
 from test_backend import load_backend
 
 
@@ -1452,7 +1452,7 @@ class Python38CompatTests(unittest.TestCase):
     """线上 venv 是 Python 3.8，不能用 asyncio.to_thread。"""
 
     def test_cf_signin_does_not_require_asyncio_to_thread(self):
-        source = Path('cf_signin.py').read_text(encoding='utf-8')
+        source = Path('app/cf_signin.py').read_text(encoding='utf-8')
         self.assertNotIn('asyncio.to_thread', source)
 
 
@@ -1466,7 +1466,7 @@ class GlArgsTests(unittest.TestCase):
         self.assertNotIn('--enable-unsafe-swiftshader', cf_signin.GL_ARGS)
 
     def test_both_launch_paths_use_gl_args(self):
-        source = Path('cf_signin.py').read_text(encoding='utf-8')
+        source = Path('app/cf_signin.py').read_text(encoding='utf-8')
         self.assertIn('args.extend(GL_ARGS)', source)
         self.assertIn('] + LANG_ARGS + GL_ARGS', source)
 
@@ -1475,7 +1475,7 @@ class CleanupTests(unittest.TestCase):
     """浏览器必须能连同子进程收掉，不然小内存机器会被残留进程耗干。"""
 
     def test_native_chrome_runs_in_own_process_group(self):
-        source = Path('cf_signin.py').read_text(encoding='utf-8')
+        source = Path('app/cf_signin.py').read_text(encoding='utf-8')
         self.assertIn('start_new_session=True', source)
         self.assertIn('os.killpg(os.getpgid(proc.pid), signal.SIGKILL)', source)
 
@@ -1516,7 +1516,7 @@ class StaleChromeTests(unittest.TestCase):
         self.assertTrue(any("残留" in item for item in logs))
 
     def test_sweep_is_wired_into_run(self):
-        source = Path('cf_signin.py').read_text(encoding='utf-8')
+        source = Path('app/cf_signin.py').read_text(encoding='utf-8')
         self.assertIn('sweep_stale_chrome(log)', source)
 
 
@@ -1562,7 +1562,7 @@ class ClearanceTests(unittest.TestCase):
         asyncio.run(go())
 
     def test_waits_before_clicking_confirm(self):
-        source = Path('cf_signin.py').read_text(encoding='utf-8')
+        source = Path('app/cf_signin.py').read_text(encoding='utf-8')
         self.assertIn('if not await _clearance_value(page):', source)
         self.assertIn('await _wait_clearance(page, log, timeout=wait)', source)
         self.assertIn('wait = 90 if target.get("_need_clearance") else 60', source)
@@ -1611,7 +1611,7 @@ class NoFakePassTests(unittest.TestCase):
         asyncio.run(go())
 
     def test_clearance_target_refuses_to_click(self):
-        source = Path('cf_signin.py').read_text(encoding='utf-8')
+        source = Path('app/cf_signin.py').read_text(encoding='utf-8')
         self.assertIn('_needs_clearance_before_click', source)
         self.assertIn('先别点签到', source)
 

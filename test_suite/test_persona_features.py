@@ -9,11 +9,11 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, patch
 
-import persona_store as store
-import persona_features as features
+from app import persona_store as store
+from app import persona_features as features
 import test_accounts
 import test_backend
-from account_runtime import use_runtime
+from app.account_runtime import use_runtime
 
 
 class DurableTests(unittest.IsolatedAsyncioTestCase):

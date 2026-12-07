@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import httpx
 from telethon import errors
-from account_runtime import AccountError, MAX_ACCOUNTS, use_runtime
+from app.account_runtime import AccountError, MAX_ACCOUNTS, use_runtime
 
 
 class FakeTelegramClient:
@@ -850,7 +850,7 @@ class AccountsTest(unittest.IsolatedAsyncioTestCase):
         for aid in (missing, broken):
             self.assertEqual((await self.req('GET', '/api/state', aid)).status_code, 409)
         self.assertEqual((await self.req('DELETE', '/api/accounts/' + missing)).status_code, 200)
-        with patch('account_runtime.shutil.rmtree', side_effect=OSError('offline simulated cleanup failure')):
+        with patch('app.account_runtime.shutil.rmtree', side_effect=OSError('offline simulated cleanup failure')):
             response = await self.req('DELETE', '/api/accounts/' + broken)
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.json()['residual'])

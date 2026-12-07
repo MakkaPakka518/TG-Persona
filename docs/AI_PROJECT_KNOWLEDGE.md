@@ -16,7 +16,7 @@
 
 ### 1.1 面板中文名与代码对象对照
 
-用户说的是面板上看得到的中文名，不是英文文件名。回答时先用中文名，必要时在后面括号补代码名；不要把 `server_console.py`、`ai_ops.py` 这类文件名当成功能名甩给用户。
+用户说的是面板上看得到的中文名，不是英文文件名。回答时先用中文名，必要时在后面括号补代码名；不要把 `app/server_console.py`、`app/ai_ops.py` 这类文件名当成功能名甩给用户。
 
 | 用户可能说的中文名 | 对应入口 / 代码 | 说明 |
 |---|---|---|
@@ -27,20 +27,20 @@
 | 设置 | `tab-settings` | 设置分组入口 |
 | 账号AI与工具 | 设置分组 `账号与行为` / `API 与用量` / `不懂就问我` / `服务器管理` | 账号切换、AI 服务商、AI 助手、VPS 管理 |
 | AI 助手 · 生成/试跑 | `ai_assistant.py` | 六个标签：生成任务、AI 试跑、全局体检、批量改配置、升级管家、人格调音台 |
-| 不懂就问我（旧称「问问 AI」） | `ai_ops.py` | 三种方式：问答、巡检、代维；巡检按账号权限读取任务、规则、运行日志和项目文件，并在用户确认后受控修改；入口在设置 →「账号AI与工具」→「不懂就问我」 |
-| 服务器管理 | `server_console.py`、`host_agent.py` | VPS 文件、命令与 root 交互式终端；含「文件」「命令」「终端」页签 |
+| 不懂就问我（旧称「问问 AI」） | `app/ai_ops.py` | 三种方式：问答、巡检、代维；巡检按账号权限读取任务、规则、运行日志和项目文件，并在用户确认后受控修改；入口在设置 →「账号AI与工具」→「不懂就问我」 |
+| 服务器管理 | `app/server_console.py`、`host_agent.py` | VPS 文件、命令与 root 交互式终端；含「文件」「命令」「终端」页签 |
 | VPS 文件与命令 | `/api/server/files*`、`/api/server/exec` | 文件浏览/上传/下载/编辑，root 非交互命令 |
 | VPS 终端 | `/api/server/pty`、`/v1/pty` | root 交互式 shell，支持方向键、Tab、Ctrl+C、粘贴、重连；锁定或断线会清理进程；手机端提供 Esc、Tab、Ctrl 组合键、nano 保存/退出、倒 T 形方向键、Home/End、PgUp/PgDn 快捷键栏，按键为 3D 键帽样式（Uiverse good-dingo-46，含渐变侧壁、底部高光与按压回弹）；终端窗口、屏幕、状态栏和键帽都跟随面板 `--panel` / `--acc` 主题变量，xterm 前景、光标和选区随浅色/深色及调色板切换，深色主题键帽固定为深色键面配浅色字；WebSocket 同源校验优先信任 `Sec-Fetch-Site`，兼容 Cloudflare/反代改写 Host |
 | 在面板安装 | `POST /api/server/agent/install`、`GET /api/server/agent/install/status`、`agent/install.sh` | 仅 systemd + root 可用；安装转后台任务，返回步骤/百分比/日志，密码错误明确提示；刷新可续传，面板重启会丢任务状态；面板更新不自动替换宿主 Agent，版本过旧时需重新安装/升级 |
 | 系统与更新 | `updater.py`、`/api/version*` | 检查更新、更新日志、历史版本、更新开关 |
-| 出口 IP 设置 | `proxy_kernel.py`、代理订阅 | 直连/代理、Pro 内核、订阅节点 |
+| 出口 IP 设置 | `app/proxy_kernel.py`、代理订阅 | 直连/代理、Pro 内核、订阅节点 |
 | 通知与时区 | 通知设置、时区设置 | Bark/TG 推送、通知独立出口、静默时段、面板时区 |
 | 面板与安全 | `PANEL_PASSWORD`、`panel_sessions` | 面板密码、登录会话、验证码 |
 | 主题与组件 | `web/index.html` 主题变量 | 四套主题、底部导航样式 |
-| 导出与迁移 | `data_migration.py` | 配置导出、导入、迁移 |
-| 共享图标库 | `icon_library.py` | 任务图标、图标库 |
-| CF 验证环境 | `cf_signin.py` | 网页/小程序签到的 Chrome/Playwright、Turnstile |
-| 观看保号、保活中心 | `emby_keepalive.py` | Emby 观看任务与保活状态 |
+| 导出与迁移 | `app/data_migration.py` | 配置导出、导入、迁移 |
+| 共享图标库 | `app/icon_library.py` | 任务图标、图标库 |
+| CF 验证环境 | `app/cf_signin.py` | 网页/小程序签到的 Chrome/Playwright、Turnstile |
+| 观看保号、保活中心 | `app/emby_keepalive.py` | Emby 观看任务与保活状态 |
 | 抢注册 | `scheduled_register` / `link_register` / `button_register` / `code_register` / `cc_register` | 定时抢注、群链接抢注、群按钮抢注、兑换码抢注、CC 网页抢注 |
 | 抢红包 | `redpacket` | 关键词抢红包 |
 | 群保号 | `keepalive` | 群聊保号 |
@@ -58,11 +58,12 @@
 - 前端：`web/index.html` 是单文件面板，负责账号切换、任务卡、编辑表单、日志、AI 草稿/排障展示；全局功能搜索的界面与定位在 `web/static/feature-search.js`，功能索引集中在 `web/static/feature-search-config.js`。
 - 账号隔离：每个 Telegram 账号有独立运行时和独立 `config.db`；任务、日志、设置、会话都按当前账号读取。AI 排障只能看当前账号、当前任务主键 `rule_id=-任务id` 的日志。
 - 配置库：每个账号的 `data/config.db`；核心表包括 `automations`（任务）、`hits`（执行日志）、`settings`（设置）、`watched_groups`（监听群）、`panel_sessions`（面板会话）。
-- 运行时：`account_runtime.py` 管理 Telethon client、登录状态、任务锁、调度计划、停止标记等。
-- 任务配置校验：`task_management.py` 的 `AutoIn`、`_check_fields`、`APPLICABILITY`、`INTEGER_LIMITS` 是字段白名单和范围来源。
+- 运行时：`app/account_runtime.py` 管理 Telethon client、登录状态、任务锁、调度计划、停止标记等。
+- 代码布局：业务模块放在 `app/`；根目录只保留 `main.py`、`updater.py`、`custom_workflow.py`、`diagnostics.py` 等入口和兼容文件。旧版本升级后可能残留根目录同名模块，设置 →「系统与更新」→「旧版残留清理」只按固定白名单移动到 `data/legacy-cleanup/`，不会删除其他文件，可恢复上次清理。
+- 任务配置校验：`app/task_management.py` 的 `AutoIn`、`_check_fields`、`APPLICABILITY`、`INTEGER_LIMITS` 是字段白名单和范围来源。
 - 自定义工作流：`custom_workflow.py` 负责触发条件、步骤规范化、变量校验、嵌套限制和浏览器步骤连续性校验。
-- 网页/小程序签到：`cf_signin.py` 负责取 MiniApp 地址、启动 Chrome/Playwright、等 CF、点按钮、判断结果、截图和日志。
-- 观看保号：`emby_keepalive.py` 负责 Emby 账号观看任务；与 Telegram 任务卡不同，但同属面板自动化能力。
+- 网页/小程序签到：`app/cf_signin.py` 负责取 MiniApp 地址、启动 Chrome/Playwright、等 CF、点按钮、判断结果、截图和日志。
+- 观看保号：`app/emby_keepalive.py` 负责 Emby 账号观看任务；与 Telegram 任务卡不同，但同属面板自动化能力。
 - 指定影片手动观看：账号卡「搜索观看」调用 `GET /api/emby/accounts/{id}/search?q=...`，后端使用 Emby 官方 `GET /Users/{UserId}/Items`，参数 `SearchTerm`、`Recursive=true`、`IncludeItemTypes=Movie,Episode`、`MediaTypes=Video`、`Limit`、`Fields=RunTimeTicks,ProductionYear,Overview,ProviderIds,Path,MediaSources,AlternateMediaSources`。直接搜索未命中单集时，会再用 `IncludeItemTypes=Series` 找剧，并按 `ParentId` 分页展开完整选集；混合搜索的 `Limit` 只限制第一轮结果，不限制单部剧的集数（24 集/页，单剧分页上限 3000 集）；搜索结果按 Emby 元数据聚合：单集按 Emby 的 `SeriesId` 聚合成剧集卡（没有 `SeriesId` 就不聚合，不按剧名猜），前端用 4 列「第N集」网格选择，集号支持三位数；剧集海报从 Emby `Items/{SeriesId}/Images/Primary` 取，状态和总集数取 `Status` / `RecursiveItemCount`，随 `series_meta` 返回；单集行使用 `episode_code` / `episode_title`，避免 `Name` 已包含剧名和 SxxExx 时重复拼接；电影按 `ProviderIds`（`movie_key`）聚合成电影卡；电影和单集的版本都来自 `MediaSources` + `AlternateMediaSources`（非管理员批量接口只返回默认源），每行带画质、大小、码率、编码、容器；画质只取 `MediaStream.Height`，`MediaSource.Name` 只是源名称；STRM 源（Container / Path / Name 可识别）直接过滤，其他没有视频流高度的源显示「未知」。选中版本时 `target_media_source_id` 随队列落库，PlaybackInfo 请求按官方 `MediaSourceId` 指定版本并锁定对应 MediaSource。没有 ProviderIds 时不按片名猜同一部电影。搜索与后续 API 请求统一复用 `build_headers(profile, token, user_id)`；SenPlayer 取流单独走 `build_stream_headers()`。
 - 指定影片执行：任务入队时写入 `emby_jobs.target_item_id` / `target_item_name`，与播放会话使用的 `item_id` / `item_name` 分离；`_run_job` 只在手动任务把 target 传给 `run_keepalive`，后者按 ID 取条目并只播这一部，不参与 quota 自动换片；已达标时也允许手动指定观看。异常自愈只依据实际会话字段，不会误清指定影片记录。
 - 下一次观看来源：`emby_accounts.watch_mode` 取 `latest`、`continue`、`series`，默认 `latest`（原「最新入库」逻辑）；`continue` / `series` 另存 `watch_series_id` / `watch_series_name`。老库由 `_ensure_account_watch_cols()` 在 `init_schema()` 自动补列，老账号迁移为 `latest`，不改变原任务行为。`latest` 仍走 `GET /emby/Items?SortBy=DateCreated`；`continue` 与 `series` 都必须只用 Emby 官方用户库接口：播放历史用 `GET /emby/Users/{UserId}/Items` 的 `Filters=IsResumable` 和 `Filters=IsPlayed`，`SortBy=DatePlayed`、`SortOrder=Descending`，合并后按 `UserData.LastPlayedDate` 倒序；剧集分集用同一接口带 `ParentId={SeriesId}`、`Recursive=true`、`IncludeItemTypes=Episode`、`EnableUserData=true`，24 集/页，单剧上限 3000 集，`ordered_episodes()` 按季/集排序并排除有常规季时的第 0 季特别篇。
@@ -77,7 +78,7 @@
 - 观看取流与身份：`_stream_variants()` 优先真实客户端使用的 `/emby/videos/{ItemId}/original.{ext}`（容器为 `mov,mp4,...` 时收敛为 `mp4`），失败才退回官方 `Static=true` 的 `/emby/Videos/{ItemId}/stream.{ext}`；不再先发 `Static=false` 触发 ffmpeg 500。观看主链路改用 `_open_live_stream()` 一次播放只开一条长连接：从 0 开始不带 `Range`，连接保持到播放结束或流量上限；`_pull()` 仅保留给非 SenPlayer 的 MKV 尾部探测等旧路径。SenPlayer 取流使用 `build_stream_headers()`：`X-Emby-Authorization` 用 `UserId` + `Token`（不是 `Emby UserId`），带 `Icy-MetaData: 1`，不带 `Accept-Language`；URL 带 `DeviceId`、`MediaSourceId`、`PlaySessionId`、`api_key`、`X-Emby-Token`。登录后 API 头仍由 `build_headers(profile, token, user_id)` 补 `X-Emby-Token` 和 `X-Emby-Authorization` 的 `Token` / `Emby UserId`，不再发送 `x-emby-client` 等自定义头；原文件直连的 `PlayMethod` 为 `DirectPlay`。内置模板共 8 个，版本跟客户端最新：SenPlayer 6.4.1、EplayerX 10.0.24、Forward 1.3.18、Rex 1.2、Hills 1.11.0、Yamby 2.1.0.11、CapyPlayer 1.1.8、Lenna 1.0.18。模板 `device_id` 留空；新账号套用模板时由 `new_device_id()` 随机生成，编辑已有账号时保留原 DeviceId，禁止写入真实设备号。缓存 `access_token` 也先进入请求头，并用 `/Users/{UserId}` 校验（不再调用会 500 的 `/Users/Me`）。`Sessions/Playing`、`Progress`、`Stopped` 三件套不再共用统一 query：SenPlayer 三件套带 browse query 且不带 token；Hills 三件套带完整 auth query，token 在 query；Rex / Lenna / EplayerX / CapyPlayer / Yamby / Forward 及未采样新客户端不带 query。
 - 身份模板与设备伪装：`list_templates()` 返回 `platform`、`device_form`、`device_options`、`behavior`，前端身份模板处只读展示行为说明；Device 独立选择，下拉显示真机名并写入当前软件代号。Android 设备库含 vivo X500 Pro / X500 Pro Max / X500、iQOO 16 / 15 / 10，Hills 写 `PDxxxx`、CapyPlayer 写 `VxxxxA`、Yamby 写 `vivo-VxxxxA`；Rex 只给 iPhone 14~18 代 16 个具体机型（去掉 Plus/e），写 `iPhoneXX,X`；其他 iOS 模板固定 `iPhone`。`validate_profile()` 同时校验平台、设备形式和 Hills Android 版本：X500 全系只允许 17，iQOO 10 只允许 15，其他常规 16/17，18 拒绝；前端保存前也做同样拦截。模板锁 Client / Version / UA，Device 允许在模板内单独覆盖；Hills 的 UA Android 版本按所选真机重算。
 - 观看协议补全：Capabilities 改由独立 `tick_capability_pings()` 调度，按任务/全局时间段随机发送，并在正式观看前 10 分钟额外发一次；正式播放链路不再发送 Capabilities。`PlaybackInfo` 请求体补 `DeviceProfile`（DirectPlay 容器/编解码、HLS 兜底、字幕能力）、`EnableDirectPlay` / `EnableDirectStream` / `EnableTranscoding`、`DeviceId`；query 已收敛为真实 SenPlayer 的四项：`UserId`、`IsPlayback=false`、`AutoOpenLiveStream=false`、`MediaSourceId`，不再带 `DeviceId`、`MaxStreamingBitrate`、`StartTimeTicks`、`reqformat`、query token；POST 和 GET 兜底保持一致。会话体补 `PlaybackStartTimeTicks`、`AudioStreamIndex`、`SubtitleStreamIndex`、`VolumeLevel=100`、`IsMuted=false`、`RepeatMode=RepeatNone`，音轨/字幕轨优先取 MediaSource 的默认索引。`_with_key()` 仍用于 API 查询串补 `api_key` 和 `X-Emby-Token`；SenPlayer 取流走独立 `build_stream_headers()`，不再复用 API 头的 `Emby UserId` / `Accept-Language`。主取流由 `_LiveStream` 单条长连接按码率节流：允许 25 秒读前缓冲，之后按码率消费，不再每 10 秒断开重开 `Range`；流量上限、取消和停止仍会关闭连接。心跳首跳有概率延迟到 17~20 秒，后续在 10 秒附近抖动，并偶发丢一拍 `Progress`；观看时长仍按计划步数累计，不因丢拍缩水。MKV 尾部 256KB 探测只保留给非 SenPlayer 客户端，SenPlayer 不再额外请求尾部 Range。`PlaybackInfo` 和取流仍以 `MediaSources` 实际容器/大小/码率为准，不按文件名猜。
-- AI：`ai_assistant.py` 只做两件事：生成任务草稿、根据脱敏日志做排障建议；不直接写库、不发 Telegram、不上传图片。`ai_ops.py` 提供「不懂就问我」（旧称「问问 AI」）的问答/巡检/代维三种工作方式：问答只读快照，巡检按账号权限执行只读命令、读取任务/规则/运行日志/项目文件，并在用户明确确认后受控修改配置或项目文件，代维代理本机 opencode；除巡检的两阶段确认修改外，不会自动改任务、文件或凭据。
+- AI：`ai_assistant.py` 只做两件事：生成任务草稿、根据脱敏日志做排障建议；不直接写库、不发 Telegram、不上传图片。`app/ai_ops.py` 提供「不懂就问我」（旧称「问问 AI」）的问答/巡检/代维三种工作方式：问答只读快照，巡检按账号权限执行只读命令、读取任务/规则/运行日志/项目文件，并在用户明确确认后受控修改配置或项目文件，代维代理本机 opencode；除巡检的两阶段确认修改外，不会自动改任务、文件或凭据。
 
 ## 3. 全局执行模型
 
@@ -133,7 +134,7 @@
 - 历史版本只做展示，不提供选择旧版本回溯更新。旧代码事务备份不含 `data`，数据库 schema 与依赖不能安全回退。
 - `data/backup-*` / `data/update-*` 代码备份满 6 份后，`backup_retention_loop()` 调 `updater.auto_cleanup_backups()` 保留最新 1 份；低于 6 份不动，更新/恢复持锁时 60 秒后重试。
 - 加密整机迁移按最多 20 个账号的完整结构统一计算导出与导入上限，条目数包括清单和目录。systemd 在换入目录后、写入启动标记前中断可继续；Docker 数据卷会保留完整暂存数据与回滚源，换入或回滚中断后可从完整数据重做，收尾成功后才清理。
-- 整机备份可另设一个 WebDAV 目录（`webdav_*` 设置，`webdav_backup.py` 流式 PUT 同一份加密迁移包）。自动备份和统一上传生成迁移包时，若已启用 WebDAV 会再传一份；Telegram 未登录时仅靠 WebDAV 也算备份成功。WebDAV 上传失败只写 `webdav_last_error`、不影响 Telegram 成功记录与 `auto_backup_last_error`，地址/账号/文件名在 `PUT /api/migration/webdav` 与 `webdav_backup.py` 侧校验收紧，密码只写不读。
+- 整机备份可另设一个 WebDAV 目录（`webdav_*` 设置，`app/webdav_backup.py` 流式 PUT 同一份加密迁移包）。自动备份和统一上传生成迁移包时，若已启用 WebDAV 会再传一份；Telegram 未登录时仅靠 WebDAV 也算备份成功。WebDAV 上传失败只写 `webdav_last_error`、不影响 Telegram 成功记录与 `auto_backup_last_error`，地址/账号/文件名在 `PUT /api/migration/webdav` 与 `app/webdav_backup.py` 侧校验收紧，密码只写不读。
 
 ### 3.6 面板长任务后台化
 

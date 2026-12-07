@@ -3,7 +3,7 @@ import json
 import unittest
 from datetime import datetime
 
-import ai_control
+from app import ai_control
 from ai_assistant import TYPE_SUGGESTIONS, valid_suggestion
 
 

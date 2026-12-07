@@ -4,9 +4,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import proxy_kernel
+from app import proxy_kernel
 import updater
-import data_migration
+from app import data_migration
 from test_backend import load_backend
 
 

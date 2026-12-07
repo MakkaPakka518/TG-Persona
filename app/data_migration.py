@@ -13,7 +13,7 @@ import uuid
 
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
-from account_runtime import MAX_ACCOUNTS
+from .account_runtime import MAX_ACCOUNTS
 
 MAGIC = b"TGPMIGRATION1\0"
 MAX_PACKAGE = 512 * 1024 * 1024

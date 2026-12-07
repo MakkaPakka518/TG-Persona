@@ -6,8 +6,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock
 
-from account_runtime import AccountRuntime
-from background_jobs import JobStore
+from app.account_runtime import AccountRuntime
+from app.background_jobs import JobStore
 
 
 class FakeRuntime:

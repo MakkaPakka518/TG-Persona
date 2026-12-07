@@ -6,10 +6,16 @@
 
 ```
 tg-persona/
-├── main.py            # FastAPI 后端 + Telethon 监听逻辑(全部核心)
+├── main.py            # FastAPI 后端 + Telethon 监听逻辑入口
 ├── updater.py         # 在线更新器(拉取仓库最新文件、备份、装依赖、重启)
-├── persona_store.py   # 执行历史、恢复检查点、记忆版本和 AI 指标
-├── persona_features.py # 执行与学习中心接口、历史回放和定时摘要
+├── custom_workflow.py  # 自定义任务流程，根目录保留以兼容旧更新器
+├── diagnostics.py     # 诊断与更新 helper 依赖，根目录保留
+├── app/               # 业务模块包
+│   ├── account_runtime.py
+│   ├── persona_store.py
+│   ├── persona_features.py
+│   ├── task_management.py
+│   └── ...            # 其余迁入模块
 ├── VERSION            # 当前版本号(更新检查以此为准)
 ├── install.sh         # systemd 询问式一键部署脚本(端口 + 面板密码; Docker 用 docker/install.sh)
 ├── web/index.html     # 可视化面板前端(单文件,无外部依赖)

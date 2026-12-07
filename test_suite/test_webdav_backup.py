@@ -5,9 +5,7 @@ from pathlib import Path
 import threading
 import unittest
 
-import webdav_backup
-
-
+from app import webdav_backup
 class WebDAVHandler(BaseHTTPRequestHandler):
     body = b""
     auth = ""

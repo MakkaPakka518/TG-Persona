@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import AsyncMock, Mock
 
-from background_jobs import JobStore
+from app.background_jobs import JobStore
 from test_backend import load_backend, HTTPException, message, request
 
 
