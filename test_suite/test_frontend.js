@@ -4041,6 +4041,7 @@ async function test(name,fn){
     assert(html.includes('id="btnPanelOut" onclick="btnPanelOut()"'),'退出面板必须保留原函数绑定');
     assert(html.indexOf('id="btnPanelOut"')>html.indexOf('id="tab-settings"'),'退出面板必须移到设置页内部');
     assert(html.indexOf('id="panelExitCard"')>html.indexOf('id="tab-settings"'),'设置页底部必须有退出卡片');
+    assert(html.includes('class="card fold" id="panelExitCard"'),'退出面板默认折叠');
     assert(html.includes('<script src="/static/feature-search-config.js"></script>'),'缺少功能清单配置文件');
     assert(html.includes('<script src="/static/feature-search.js"></script>'),'缺少搜索界面脚本');
     assert(html.includes('日夜切换、账号、搜索成套更换'),'组件说明必须同步顶栏搜索入口');

@@ -1983,13 +1983,13 @@ html[data-component="sketch"] .fs-item.sel{border-color:var(--sk-ink,#221d16)}
   .fs-scroll{padding:13px 10px calc(24px + env(safe-area-inset-bottom))}
   .fs-item{min-height:56px}
 }
-/* 退出面板：从顶栏移到设置页最底部 */
-#panelExitCard{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:16px;border-color:var(--hair2)}
+/* 退出面板：从顶栏移到设置页最底部，默认折叠 */
+#panelExitCard{margin-top:16px;border-color:var(--hair2)}
+#panelExitCard>.fold-b{padding-top:14px}
 #panelExitCard .panel-exit-copy{min-width:0}
-#panelExitCard .panel-exit-copy b{display:block;font-size:14px;margin-bottom:3px}
-#panelExitCard .panel-exit-copy .hint{margin:0}
-#panelExitCard #btnPanelOut{flex:none;min-height:40px;padding:0 18px;font-size:12.5px}
-@media(max-width:560px){#panelExitCard{align-items:stretch;flex-direction:column;gap:11px}#panelExitCard #btnPanelOut{width:100%;min-height:44px}}
+#panelExitCard .panel-exit-copy .hint{margin:0 0 12px}
+#panelExitCard #btnPanelOut{min-height:40px;padding:0 18px;font-size:12.5px}
+@media(max-width:560px){#panelExitCard #btnPanelOut{width:100%;min-height:44px}}
 </style>
 <style>
 /* ---------- 主题组件：主题 / 组件 ---------- */
@@ -5899,12 +5899,14 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       </div>
       </div>
     </div>
-    <div class="card" id="panelExitCard">
-      <div class="panel-exit-copy">
-        <b>退出面板</b>
-        <div class="hint">退出后需要重新输入面板密码；已登录账号、任务和配置不会受影响。</div>
+    <div class="card fold" id="panelExitCard">
+      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl">退出面板</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+      <div class="fold-b">
+        <div class="panel-exit-copy">
+          <div class="hint">退出后需要重新输入面板密码；已登录账号、任务和配置不会受影响。</div>
+        </div>
+        <button id="btnPanelOut" onclick="btnPanelOut()" class="danger" type="button">退出面板</button>
       </div>
-      <button id="btnPanelOut" onclick="btnPanelOut()" class="danger" type="button">退出面板</button>
     </div>
   </section>
 
