@@ -1058,6 +1058,17 @@ label.custom-check input{width:20px;height:20px;flex:none}
 .custom-step-summary{font-size:12px;line-height:1.6;color:var(--sub);margin:0 0 10px;overflow-wrap:anywhere}
 .field-hint{font-size:11px;line-height:1.55;color:var(--sub);margin:5px 0 0;overflow-wrap:anywhere}
 .value-chips{display:flex;gap:6px;flex-wrap:wrap;margin:7px 0 4px}.value-chips button{min-height:34px!important;padding:4px 9px!important;font-size:11px;border-radius:8px}
+.cf-env-box{margin-top:14px;border:1px solid var(--hair2);border-radius:12px;background:rgba(6,25,20,.22);overflow:hidden}
+.cf-env-box>summary{display:flex;align-items:center;gap:10px;min-height:44px;padding:10px 12px;cursor:pointer;list-style:none;font-size:13px;font-weight:650;color:var(--txt)}
+.cf-env-box>summary::-webkit-details-marker{display:none}
+.cf-env-box>summary .s{margin-left:auto;min-width:0;color:var(--dim);font-size:11px;font-weight:400;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cf-env-body{display:grid;gap:10px;padding:12px;border-top:1px solid var(--hair)}
+.cf-env-body textarea{min-height:76px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.45;overflow-wrap:anywhere;word-break:break-all}
+.cf-env-body .flex{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:end}
+.cf-env-body label.check{margin-top:0;min-height:44px}
+.cf-env-body .cf-env-check{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.cf-env-body .cf-env-check label.check{flex:1 1 150px}
+@media(max-width:430px){.cf-env-body .flex{grid-template-columns:minmax(0,1fr)}.cf-env-box>summary{align-items:flex-start;flex-direction:column;gap:2px}.cf-env-box>summary .s{margin-left:0;text-align:left;white-space:normal}}
 .cf-steps{display:grid;gap:8px;margin-top:8px}
 .cf-step{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:start;padding:9px 10px;border:1px solid var(--hair2);border-radius:10px;background:rgba(6,25,20,.22)}
 .cf-step.dragging{opacity:.55;border-color:var(--acc-border,var(--hair2));box-shadow:0 8px 20px rgba(0,0,0,.4)}
@@ -4030,6 +4041,38 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <div id="cfSteps" class="cf-steps"></div>
           <div class="flex ui-actions" style="gap:8px;margin-top:8px"><button class="ghost" type="button" onclick="cfStepAddMenu()">＋ 添加步骤</button></div>
           <div class="hint" id="cfStepHint">等人机验证=等 Turnstile 过；点击按钮=点页面上的那个按钮；等签到结果=盯页面上的成功关键词；回机器人=等验证接口返回 t.me 链接后，用当前账号给机器人发 /start 并等回执。不需要验证的站，把「等人机验证」删掉即可；月饼这类验证完自己签到的站，把「点击按钮」删掉即可。</div>
+          <details class="cf-env-box" id="cfEnvBox">
+            <summary><span>浏览器环境（UA / 窗口 / viewport）</span><span class="s" id="cfEnvSummary">默认</span></summary>
+            <div class="cf-env-body">
+              <label for="cfEnvPreset">环境预设</label>
+              <select id="cfEnvPreset" onchange="applyCfEnvPreset(this.value)"></select>
+              <div class="hint">预设是一整套互相一致的参数，会同时改 UA、窗口、viewport、移动端/触摸和 DPR。默认模板「默认」保持现在能签到的桌面 Chrome 1366×900、viewport 关闭；手改任一项会切成「自定义」。</div>
+              <label for="cfUA">User-Agent</label>
+              <textarea id="cfUA" rows="3" maxlength="512" placeholder="留空 = 使用官方 Chrome 默认 UA（仅「默认」模板）" oninput="cfEnvEdited()"></textarea>
+              <div class="flex">
+                <div><label for="cfScreenW">窗口宽</label><input type="number" id="cfScreenW" min="200" max="7680" step="1" oninput="cfEnvEdited()"></div>
+                <div><label for="cfScreenH">窗口高</label><input type="number" id="cfScreenH" min="200" max="4320" step="1" oninput="cfEnvEdited()"></div>
+              </div>
+              <label for="cfViewportMode">Viewport</label>
+              <select id="cfViewportMode" onchange="syncCfViewportFields();cfEnvEdited()">
+                <option value="off">关闭（页面跟随窗口尺寸）</option>
+                <option value="on">开启（单独指定页面尺寸）</option>
+              </select>
+              <div class="flex hidden" id="cfViewportDims">
+                <div><label for="cfViewportW">Viewport 宽</label><input type="number" id="cfViewportW" min="200" max="7680" step="1" oninput="cfEnvEdited()"></div>
+                <div><label for="cfViewportH">Viewport 高</label><input type="number" id="cfViewportH" min="200" max="4320" step="1" oninput="cfEnvEdited()"></div>
+              </div>
+              <div class="cf-env-check">
+                <label class="check"><input type="checkbox" id="cfMobile" onchange="cfEnvEdited()"> 移动端布局（is_mobile）</label>
+                <label class="check"><input type="checkbox" id="cfTouch" onchange="cfEnvEdited()"> 触摸屏（has_touch）</label>
+              </div>
+              <div class="flex">
+                <div><label for="cfDpr">设备像素比（DPR）</label><input type="number" id="cfDpr" min="1" max="4" step="0.001" oninput="cfEnvEdited()"></div>
+                <div><button class="ghost" type="button" style="width:100%;min-height:44px" onclick="fitCfEnvToUA()">按 UA 匹配尺寸</button></div>
+              </div>
+              <div class="hint">时区固定跟随面板：<b id="cfPanelTz">加载中…</b>；语言固定 zh-CN。每条任务可以单独设置，互不影响。</div>
+            </div>
+          </details>
           <label class="check"><input type="checkbox" id="cfAiMode"> AI 操控模式（AI 看页面，自己点 CF 验证和签到按钮）</label>
           <div class="hint" id="cfAiHint">开启后，流程里的「等人机验证」「点击按钮」不再由脚本按文字点位执行，而是把页面截图和可见按钮交给已启用的多模态 AI，由它判断并点击；「等签到结果」「回机器人」和原步骤顺序不变。关闭时完全按原脚本运行，两种模式互不影响，AI 失败不会偷偷回退脚本点击。需要设置里有支持图片输入的 AI API。</div>
           <label class="check"><input type="checkbox" id="cfAuto"> 每天在窗口内自动签到</label>
@@ -9204,9 +9247,9 @@ async function delWebSignin(id){
   catch(e){toast(e.message||'删除失败',1)}
 }
 // ---------- MiniApp 签到（小程序 + 可选 Turnstile） ----------
-var cfData={targets:[],last:{},env:{},presets:[]},cfBusy=false,cfEditingId=null,cfAiCache={},cfAiSuggestions={},cfRunPolling=null;var aiChats=new Map();
+var cfData={targets:[],last:{},env:{},presets:[],browser_presets:[],panel_tz:''},cfBusy=false,cfEditingId=null,cfAiCache={},cfAiSuggestions={},cfRunPolling=null;var aiChats=new Map();
 function resetCfAccountState(){
-  cfData={targets:[],last:{},env:{},presets:[]};cfBusy=false;cfRunPolling=null;cfAiCache={};cfAiSuggestions={};
+  cfData={targets:[],last:{},env:{},presets:[],browser_presets:[],panel_tz:''};cfBusy=false;cfRunPolling=null;cfAiCache={};cfAiSuggestions={};
   closeCfForm();
   $('#cfRunBox')?.classList.add('hidden');renderCfRun({});renderCf();
 }
@@ -9216,6 +9259,7 @@ async function loadCf(c=accountContext()){
     if(!isCurrentAccount(c))return;
     cfData=data;
   }catch(e){if(isCurrentAccount(c))renderCf();return}
+  renderCfEnvPresetOptions();
   renderCf();
   if((cfData.run||{}).running)resumeCfRun(c);
 }
@@ -9252,6 +9296,7 @@ function renderCf(){
       <div class="auto-top">
         <div class="grow" style="cursor:pointer" onclick="cfToggleDetail('${esc(t.id)}')"><div class="auto-title">${esc(t.name||t.bot)}</div>
           <div class="s" style="font-size:10px">${esc(t.bot)} · ${driver} · ${t.auto?('自动 '+esc(t.run_at||'08:30')+'–'+esc(t.run_end||'09:00')):'手动'} · 按钮「${esc(t.btn_chain||t.btn_kw)}」${t.confirm?('→「'+esc(t.confirm)+'」'):''}</div>
+          <div class="s" style="font-size:10px">浏览器：${esc(cfEnvCompact(t))}</div>
           <div class="s" style="font-size:10px">${when} ${state}${detail?(' · '+esc(detail)):''}</div>
         </div>
         <button type="button" class="cf-exp" data-cf-action="detail" data-cf-id="${esc(t.id)}" aria-expanded="false" aria-label="展开最近一次详情"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
@@ -9371,6 +9416,102 @@ function cfShotOpen(url){
 }
 function cfLightboxEsc(e){if(e.key==='Escape'){const box=$('#cfLightbox');if(box)box.remove()}}
 document.addEventListener('keydown',cfLightboxEsc);
+function cfEnvFallback(){return {key:'current',label:'默认',ua:'',screen_width:1366,screen_height:900,viewport:'off',viewport_width:1366,viewport_height:900,is_mobile:false,has_touch:false,device_scale_factor:1}}
+function cfBrowserPresetList(){return Array.isArray(cfData.browser_presets)&&cfData.browser_presets.length?cfData.browser_presets:[cfEnvFallback()]}
+function cfBrowserPreset(key){return cfBrowserPresetList().find(p=>p.key===key)||null}
+function cfEnvLabel(key){if(key==='custom')return '自定义';const p=cfBrowserPreset(key);return p?p.label:(cfEnvFallback().label)}
+function cfEnvDefaults(){return cfBrowserPreset('current')||cfEnvFallback()}
+function cfEnvOf(t){
+  const d=cfEnvDefaults();
+  if(!t)return {browser_preset:'current',ua:d.ua||'',screen_width:d.screen_width,screen_height:d.screen_height,viewport_mode:d.viewport,viewport_width:d.viewport_width,viewport_height:d.viewport_height,is_mobile:!!d.is_mobile,has_touch:!!d.has_touch,device_scale_factor:d.device_scale_factor};
+  return {
+    browser_preset:t.browser_preset||'current',
+    ua:t.ua||'',screen_width:Number(t.screen_width||d.screen_width),screen_height:Number(t.screen_height||d.screen_height),
+    viewport_mode:t.viewport_mode==='on'?'on':'off',
+    viewport_width:Number(t.viewport_width||d.viewport_width),viewport_height:Number(t.viewport_height||d.viewport_height),
+    is_mobile:!!t.is_mobile,has_touch:!!t.has_touch,
+    device_scale_factor:Number(t.device_scale_factor||d.device_scale_factor)
+  };
+}
+function fillCfEnvForm(t){
+  renderCfEnvPresetOptions();
+  const env=cfEnvOf(t);
+  $('#cfEnvPreset').value=env.browser_preset;
+  $('#cfUA').value=env.ua;
+  $('#cfScreenW').value=env.screen_width;
+  $('#cfScreenH').value=env.screen_height;
+  $('#cfViewportMode').value=env.viewport_mode;
+  $('#cfViewportW').value=env.viewport_width;
+  $('#cfViewportH').value=env.viewport_height;
+  $('#cfMobile').checked=env.is_mobile;
+  $('#cfTouch').checked=env.has_touch;
+  $('#cfDpr').value=env.device_scale_factor;
+  syncCfViewportFields();
+}
+function renderCfEnvPresetOptions(){
+  const sel=$('#cfEnvPreset');if(!sel)return;
+  const keep=sel.value;
+  const list=cfBrowserPresetList();
+  sel.innerHTML=list.map(p=>`<option value="${esc(p.key)}">${esc(p.label)}</option>`).join('')+'<option value="custom">自定义</option>';
+  sel.value=list.some(p=>p.key===keep)?keep:'current';
+  const tz=$('#cfPanelTz');if(tz)tz.textContent=cfData.panel_tz||'面板设置';
+}
+function cfEnvCompact(t){
+  t=t||{};
+  const key=t.browser_preset||'current';
+  const label=key==='custom'?'自定义':cfEnvLabel(key);
+  const w=Number(t.screen_width||cfEnvDefaults().screen_width),h=Number(t.screen_height||cfEnvDefaults().screen_height);
+  const vp=t.viewport_mode==='on'?('VP '+Number(t.viewport_width||w)+'×'+Number(t.viewport_height||h)):'VP 关';
+  return label+' · '+w+'×'+h+' · '+vp;
+}
+function renderCfEnvSummary(){
+  const key=$('#cfEnvPreset')?.value||'current';
+  const w=$('#cfScreenW')?.value||'';const h=$('#cfScreenH')?.value||'';
+  const vp=$('#cfViewportMode')?.value==='on'?('Viewport '+($('#cfViewportW')?.value||w)+'×'+($('#cfViewportH')?.value||h)):'Viewport 关';
+  const label=key==='custom'?'自定义':cfEnvLabel(key);
+  const out=$('#cfEnvSummary');if(out)out.textContent=label+' · '+w+'×'+h+' · '+vp+' · 时区 '+(cfData.panel_tz||'面板');
+}
+function syncCfViewportFields(){
+  const on=$('#cfViewportMode')?.value==='on';
+  $('#cfViewportDims')?.classList.toggle('hidden',!on);
+  if(on){
+    if(!$('#cfViewportW').value)$('#cfViewportW').value=$('#cfScreenW').value||'1366';
+    if(!$('#cfViewportH').value)$('#cfViewportH').value=$('#cfScreenH').value||'900';
+  }
+  renderCfEnvSummary();
+}
+function applyCfEnvPreset(key){
+  const p=cfBrowserPreset(key);
+  if(!p){renderCfEnvSummary();return}
+  $('#cfUA').value=p.ua||'';
+  $('#cfScreenW').value=p.screen_width;
+  $('#cfScreenH').value=p.screen_height;
+  $('#cfViewportMode').value=p.viewport||'off';
+  $('#cfViewportW').value=p.viewport_width;
+  $('#cfViewportH').value=p.viewport_height;
+  $('#cfMobile').checked=!!p.is_mobile;
+  $('#cfTouch').checked=!!p.has_touch;
+  $('#cfDpr').value=p.device_scale_factor;
+  $('#cfEnvPreset').value=key;
+  syncCfViewportFields();
+}
+function cfEnvEdited(){
+  const sel=$('#cfEnvPreset');if(sel)sel.value='custom';
+  renderCfEnvSummary();
+}
+function fitCfEnvToUA(){
+  const ua=String($('#cfUA').value||'');
+  let p=null;
+  if(/Android/i.test(ua))p={w:412,h:915,vw:412,vh:915,on:true,m:true,t:true,dpr:2.625};
+  else if(/iPhone|iPad|iPod/i.test(ua))p={w:393,h:852,vw:393,vh:852,on:true,m:true,t:true,dpr:3};
+  else if(/Windows NT/i.test(ua))p={w:1920,h:1080,vw:1920,vh:969,on:true,m:false,t:false,dpr:1};
+  else if(/Macintosh|Mac OS X/i.test(ua))p={w:1512,h:982,vw:1512,vh:871,on:true,m:false,t:false,dpr:2};
+  if(!p){toast('无法从 UA 判断设备，请手动填写窗口和 viewport',1);return}
+  $('#cfScreenW').value=p.w;$('#cfScreenH').value=p.h;
+  $('#cfViewportMode').value=p.on?'on':'off';$('#cfViewportW').value=p.vw;$('#cfViewportH').value=p.vh;
+  $('#cfMobile').checked=p.m;$('#cfTouch').checked=p.t;$('#cfDpr').value=p.dpr;
+  $('#cfEnvPreset').value='custom';syncCfViewportFields();toast('已按 UA 填入一套配套尺寸');
+}
 function openCfForm(id){
   const t=id?(cfData.targets||[]).find(x=>x.id===id):null;
   cfEditingId=id||null;
@@ -9385,6 +9526,7 @@ function openCfForm(id){
   $('#cfRunEnd').value=t?(t.run_end||'09:00'):'09:00';
   $('#cfAuto').checked=!!(t&&t.auto);
   $('#cfAiMode').checked=!!(t&&t.control_mode==='ai');
+  fillCfEnvForm(t);
   cfStepData=cfStepsOf(t||{});
   renderCfSteps();
   $('#af-cf').classList.add('show');
@@ -9408,6 +9550,7 @@ function fillCfPreset(index){
   $('#cfRunEnd').value=t.run_end||'09:00';
   $('#cfAuto').checked=!!t.auto;
   $('#cfAiMode').checked=t.control_mode==='ai';
+  fillCfEnvForm(t);
   cfStepData=cfStepsOf(t);
   renderCfSteps();
 }
@@ -9532,6 +9675,12 @@ function cfDragEnd(){
   cfDragState=null;
 }
 async function saveCfTarget(){
+  const sw=Math.round(Number($('#cfScreenW').value)||1366),sh=Math.round(Number($('#cfScreenH').value)||900);
+  const vw=Math.round(Number($('#cfViewportW').value)||sw),vh=Math.round(Number($('#cfViewportH').value)||sh);
+  const dpr=Number($('#cfDpr').value)||1;
+  if(sw<200||sw>7680||sh<200||sh>4320){toast('窗口尺寸超出范围：宽 200–7680、高 200–4320',1);return}
+  if(vw<200||vw>7680||vh<200||vh>4320){toast('Viewport 尺寸超出范围：宽 200–7680、高 200–4320',1);return}
+  if(dpr<1||dpr>4){toast('设备像素比要在 1–4 之间',1);return}
   const body={
     id:cfEditingId||'',
     name:$('#cfName').value.trim(),
@@ -9544,6 +9693,16 @@ async function saveCfTarget(){
     steps:cfStepData,
     auto_sign:!cfStepData.some(s=>s.type==='click'),
     control_mode:$('#cfAiMode').checked?'ai':'script',
+    browser_preset:$('#cfEnvPreset').value||'current',
+    ua:$('#cfUA').value.trim(),
+    screen_width:sw,
+    screen_height:sh,
+    viewport_mode:$('#cfViewportMode').value==='on'?'on':'off',
+    viewport_width:vw,
+    viewport_height:vh,
+    is_mobile:$('#cfMobile').checked,
+    has_touch:$('#cfTouch').checked,
+    device_scale_factor:dpr,
     run_at:$('#cfRunAt').value.trim()||'08:30',
     run_end:$('#cfRunEnd').value.trim()||'09:00',
     auto:$('#cfAuto').checked

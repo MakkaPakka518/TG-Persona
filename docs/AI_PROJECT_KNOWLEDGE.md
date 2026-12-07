@@ -359,6 +359,11 @@
 1. 给机器人发 `/sign` 或配置的 `start_cmd`。
 2. 找到“打开小程序”的按钮，取 `requestWebView` 或按钮 URL（`peer=bot`，带签名）。
 3. 启动 Chrome（有头 + Xvfb）或 Playwright，打开 MiniApp 页面。
+   - 浏览器环境按任务保存：`browser_preset`、`ua`、`screen_width/height`、`viewport_mode`（on/off）、`viewport_width/height`、`is_mobile`、`has_touch`、`device_scale_factor`。
+   - 预设必须整套一致：UA、窗口、viewport、移动端/触摸、DPR 一起切换，不能只改 UA。默认模板「默认」（`current`）保持当前能签到的桌面 Chrome 1366×900、viewport 关闭、官方 Chrome 默认 Linux UA；旧任务没有环境字段时也落在这个默认，不能静默改成手机模板。已知预设显式传空 UA 时，后端会回填该预设 UA，避免“手机尺寸 + 桌面 UA”。
+   - 预设：`current`（显示「默认」）、`android_pixel8`、`ios_iphone15`、`windows_chrome`、`mac_chrome`、`custom`。前端手改任一环境项会切到 `custom`；后端会按边界夹取数值并清理 UA 换行。
+   - 时区统一跟随面板设置：`run_browser(..., timezone_name=tz_name())`；原生 Chrome 写入 `TZ`，Playwright 写入 `timezone_id`。语言固定 `zh-CN`。
+   - 原生 Chrome 用 Xvfb 屏幕尺寸 = `screen_width*dpr` × `screen_height*dpr`，窗口尺寸按 viewport/屏幕换算；Playwright 用 `viewport`、`screen`、`is_mobile`、`has_touch`、`device_scale_factor` 精确模拟。不同任务尺寸变化时会重启自己启动的 Xvfb。
 4. 可选：等 Turnstile 人机验证（`wait_cf`）。
 5. 等签到按钮真正渲染；回到页面顶部；点「签到」等明确按钮。
    目标开启 AI 操控模式（`control_mode="ai"`）时，第 4、5 步的“等人机验证”和“点击按钮”改由 AI 看页面截图与可见元素后点击；原生 Chrome 脚本验证阶段也会跳过，改走 Playwright。AI 模式失败只报错，不会回退到脚本点击。

@@ -3370,6 +3370,39 @@ async function test(name,fn){
     assert(js.includes("t.auto?('自动 '"),'卡片要显示自动窗口');
     assert(html.includes('当天成功后不再重复'),'要说明当天不重复与重试规则');
   });
+  await test('MiniApp 任务可独立设置浏览器环境预设与 viewport',async()=>{
+    assert(html.includes('id="cfEnvPreset"'),'表单要有环境预设选择');
+    assert(html.includes('id="cfViewportMode"'),'表单要有 viewport 开关');
+    assert(html.includes('id="cfPanelTz"'),'表单要显示面板时区');
+    const save=js.slice(js.indexOf('async function saveCfTarget('),js.indexOf('async function delCfTarget('));
+    for(const key of ['browser_preset:','ua:','screen_width:','screen_height:','viewport_mode:','viewport_width:','viewport_height:','is_mobile:','has_touch:','device_scale_factor:']){
+      assert(save.includes(key),'保存要带 '+key);
+    }
+    assert(js.includes('fillCfEnvForm(t)'),'打开编辑要回填环境字段');
+    run(slice('function cfEnvFallback','function openCfForm'));
+    const presets=[
+      {key:'current',label:'默认',ua:'',screen_width:1366,screen_height:900,viewport:'off',viewport_width:1366,viewport_height:900,is_mobile:false,has_touch:false,device_scale_factor:1},
+      {key:'android_pixel8',label:'Pixel 8',ua:'Mozilla/5.0 (Linux; Android 14; Pixel 8)',screen_width:412,screen_height:915,viewport:'on',viewport_width:412,viewport_height:915,is_mobile:true,has_touch:true,device_scale_factor:2.625}
+    ];
+    run(`cfData={browser_presets:${JSON.stringify(presets)},panel_tz:'Asia/Hong_Kong'}`);
+    run('renderCfEnvPresetOptions()');
+    assert(element('#cfEnvPreset').innerHTML.includes('默认'),'默认模板要显示为「默认」');
+    assert(element('#cfEnvPreset').innerHTML.includes('Pixel 8'),'预设要渲染到选择器');
+    assert.strictEqual(element('#cfPanelTz').textContent,'Asia/Hong_Kong','时区要显示面板当前值');
+    run("applyCfEnvPreset('android_pixel8')");
+    assert.strictEqual(element('#cfScreenW').value,'412');assert.strictEqual(element('#cfScreenH').value,'915');
+    assert.strictEqual(element('#cfViewportMode').value,'on');assert.strictEqual(element('#cfViewportW').value,'412');
+    assert.strictEqual(element('#cfMobile').checked,true);assert.strictEqual(element('#cfTouch').checked,true);
+    assert.strictEqual(element('#cfDpr').value,'2.625');
+    assert(!element('#cfViewportDims').classList.contains('hidden'),'viewport 开启时要显示尺寸');
+    run("cfEnvEdited()");
+    assert.strictEqual(element('#cfEnvPreset').value,'custom','手改环境后要切到自定义');
+    run("$('#cfUA').value='Mozilla/5.0 (Windows NT 10.0; Win64; x64)';fitCfEnvToUA()");
+    assert.strictEqual(element('#cfScreenW').value,'1920');assert.strictEqual(element('#cfScreenH').value,'1080');
+    assert.strictEqual(element('#cfViewportW').value,'1920');assert.strictEqual(element('#cfViewportH').value,'969');
+    assert.strictEqual(element('#cfMobile').checked,false);assert.strictEqual(element('#cfDpr').value,'1');
+    assert(run("cfEnvCompact({browser_preset:'current',screen_width:1366,screen_height:900,viewport_mode:'off'})").includes('VP 关'),'viewport 关闭时卡片要标 VP 关');
+  });
   await test('MiniApp 签到支持独立 AI 操控模式',async()=>{
     assert(html.includes('id="cfAiMode"'),'表单要有 AI 操控模式开关');
     assert(html.includes('两种模式互不影响'),'要说明 AI 与原脚本互相独立');
@@ -3879,7 +3912,7 @@ async function test(name,fn){
   });
   await test('原生选择框全部接入自绘智能选择器',async()=>{
     const selects=(html.match(/<select\b/g)||[]).length;
-    assert.strictEqual(selects,59,'页面原生 select 应包含消息草稿的两个选择项和统一执行规则，共 59 个');
+    assert.strictEqual(selects,61,'页面原生 select 应包含消息草稿、统一执行规则与 MiniApp 环境预设/Viewport，共 61 个');
     assert(html.includes('<style id="cs-select-styles">'),'缺少自绘选择器样式');
     assert(html.includes('.cs-native{position:absolute!important'),'原生 select 必须视觉隐藏但保留表单值');
     assert(html.includes('var FORCE_SHEET=new Set(['),'动态数据类 select 必须强制走底部面板');

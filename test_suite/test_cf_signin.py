@@ -82,6 +82,86 @@ class CfConfigTests(unittest.TestCase):
         self.assertEqual(row['steps'], [{'type': 'click', 'text': '立即签到'}])
         self.assertEqual(cf_signin.control_mode(row), 'ai')
 
+    def test_browser_env_defaults_keep_current_desktop_baseline(self):
+        row = cf_signin.normalize_target({'bot': '@Levildebot'})
+        self.assertEqual(row['browser_preset'], 'current')
+        self.assertEqual(row['ua'], '')
+        self.assertEqual((row['screen_width'], row['screen_height']), (1366, 900))
+        self.assertEqual(row['viewport_mode'], 'off')
+        self.assertFalse(row['is_mobile'])
+        self.assertFalse(row['has_touch'])
+        self.assertEqual(row['device_scale_factor'], 1)
+        profile = cf_signin.browser_profile(row)
+        self.assertIsNone(profile['viewport'])
+        self.assertEqual(profile['locale'], 'zh-CN')
+        self.assertFalse(profile['is_mobile'])
+
+    def test_browser_presets_keep_ua_and_geometry_together(self):
+        default = next(p for p in cf_signin.BROWSER_PRESETS if p['key'] == 'current')
+        self.assertEqual(default['label'], '默认')
+        for preset in cf_signin.BROWSER_PRESETS:
+            row = cf_signin.normalize_target({'bot': '@Levildebot',
+                                              'browser_preset': preset['key']})
+            self.assertEqual(row['screen_width'], preset['screen_width'])
+            self.assertEqual(row['screen_height'], preset['screen_height'])
+            self.assertEqual(row['viewport_mode'], preset['viewport'])
+            self.assertEqual(row['is_mobile'], preset['is_mobile'])
+            self.assertEqual(row['has_touch'], preset['has_touch'])
+            self.assertAlmostEqual(row['device_scale_factor'], preset['device_scale_factor'])
+            if preset['key'] == 'current':
+                self.assertEqual(row['ua'], '')
+            else:
+                self.assertTrue(row['ua'])
+            if row['is_mobile']:
+                self.assertTrue(row['has_touch'])
+                self.assertLessEqual(row['screen_width'], 500)
+            else:
+                self.assertFalse(row['has_touch'])
+                self.assertGreaterEqual(row['screen_width'], 1200)
+
+    def test_known_preset_refuses_empty_ua_override(self):
+        row = cf_signin.normalize_env({'browser_preset': 'android_pixel8', 'ua': ''})
+        self.assertIn('Pixel 8', row['ua'])
+        profile = cf_signin.browser_profile({'browser_preset': 'android_pixel8', 'ua': ''})
+        self.assertIn('Pixel 8', profile['ua'])
+        self.assertTrue(profile['is_mobile'])
+        self.assertTrue(profile['has_touch'])
+        custom = cf_signin.normalize_env({'browser_preset': 'custom', 'ua': ''})
+        self.assertEqual(custom['ua'], '')
+
+    def test_custom_browser_env_is_clamped_and_sanitized(self):
+        row = cf_signin.normalize_target({
+            'bot': '@Levildebot', 'browser_preset': 'custom',
+            'ua': '  Mozilla/5.0\r\n(Windows NT 10.0; Win64; x64)  ',
+            'screen_width': 99999, 'screen_height': 1,
+            'viewport_mode': 'on', 'viewport_width': 1, 'viewport_height': 99999,
+            'is_mobile': 'true', 'has_touch': 'yes', 'device_scale_factor': 9,
+        })
+        self.assertEqual(row['browser_preset'], 'custom')
+        self.assertEqual(row['ua'], 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)')
+        self.assertEqual(row['screen_width'], 7680)
+        self.assertEqual(row['screen_height'], 200)
+        self.assertEqual(row['viewport_mode'], 'on')
+        self.assertEqual(row['viewport_width'], 200)
+        self.assertEqual(row['viewport_height'], 4320)
+        self.assertTrue(row['is_mobile'])
+        self.assertTrue(row['has_touch'])
+        self.assertEqual(row['device_scale_factor'], 4)
+        self.assertEqual(cf_signin.browser_profile(row)['viewport'],
+                         {'width': 200, 'height': 4320})
+
+    def test_native_window_and_args_follow_preset(self):
+        android = cf_signin.browser_profile(cf_signin.normalize_target(
+            {'bot': '@Levildebot', 'browser_preset': 'android_pixel8'}))
+        self.assertEqual(cf_signin.native_window_size(android), (412, 915 + cf_signin.NATIVE_APP_FRAME_H))
+        args = cf_signin.native_extra_args(android)
+        self.assertTrue(any(a.startswith('--user-agent=Mozilla/5.0 (Linux; Android 14; Pixel 8)') for a in args))
+        self.assertIn('--touch-events=enabled', args)
+        self.assertIn('--force-device-scale-factor=2.625', args)
+        current = cf_signin.browser_profile(cf_signin.normalize_target({'bot': '@Levildebot'}))
+        self.assertEqual(cf_signin.native_window_size(current), (1366, 900))
+        self.assertEqual(cf_signin.native_extra_args(current), [])
+
     def test_existing_id_is_kept(self):
         row = cf_signin.normalize_target({'bot': '@Levildebot'}, existing_id='abc123')
         self.assertEqual(row['id'], 'abc123')
@@ -149,6 +229,56 @@ class CfConfigTests(unittest.TestCase):
         self.assertIsInstance(env['playwright'], bool)
         self.assertIsInstance(env['xvfb'], bool)
         self.assertIsInstance(env['fonts'], bool)
+
+
+class CfBrowserEnvRuntimeTests(unittest.IsolatedAsyncioTestCase):
+    def test_playwright_context_uses_task_profile_and_panel_timezone(self):
+        context = SimpleNamespace(
+            set_default_timeout=Mock(),
+            add_init_script=AsyncMock(),
+            new_page=AsyncMock(return_value=object()),
+            close=AsyncMock(),
+        )
+        browser = SimpleNamespace(new_context=AsyncMock(return_value=context), close=AsyncMock())
+        pw = SimpleNamespace(chromium=SimpleNamespace(launch=AsyncMock(return_value=browser)))
+        target = cf_signin.normalize_target({
+            'bot': '@Levildebot', 'browser_preset': 'android_pixel8',
+            'flow': 'click:签到|wait_result',
+            'steps': [{'type': 'click', 'text': '签到'}, {'type': 'wait_result'}],
+        })
+        with patch.object(cf_signin, '_drive_page', AsyncMock(return_value={'ok': True})):
+            result = asyncio.run(cf_signin._run_browser_session(
+                pw, '/usr/bin/google-chrome', ':99', False, 'https://example.test/app',
+                target, None, False, lambda message: None, None, [], None, None,
+                profile=cf_signin.browser_profile(target), timezone_name='Asia/Hong_Kong'))
+        self.assertTrue(result['ok'])
+        kwargs = browser.new_context.call_args.kwargs
+        self.assertIn('Pixel 8', kwargs['user_agent'])
+        self.assertEqual(kwargs['timezone_id'], 'Asia/Hong_Kong')
+        self.assertEqual(kwargs['viewport'], {'width': 412, 'height': 915})
+        self.assertEqual(kwargs['screen'], {'width': 412, 'height': 915})
+        self.assertTrue(kwargs['is_mobile'])
+        self.assertTrue(kwargs['has_touch'])
+        self.assertEqual(kwargs['device_scale_factor'], 2.625)
+        self.assertEqual(kwargs['locale'], 'zh-CN')
+
+    def test_playwright_viewport_off_uses_screen_content_area(self):
+        context = SimpleNamespace(set_default_timeout=Mock(), add_init_script=AsyncMock(),
+                                  new_page=AsyncMock(return_value=object()), close=AsyncMock())
+        browser = SimpleNamespace(new_context=AsyncMock(return_value=context), close=AsyncMock())
+        pw = SimpleNamespace(chromium=SimpleNamespace(launch=AsyncMock(return_value=browser)))
+        target = cf_signin.normalize_target({'bot': '@Levildebot',
+                                             'flow': 'click:签到|wait_result',
+                                             'steps': [{'type': 'click', 'text': '签到'},
+                                                       {'type': 'wait_result'}]})
+        with patch.object(cf_signin, '_drive_page', AsyncMock(return_value={'ok': True})):
+            asyncio.run(cf_signin._run_browser_session(
+                pw, '/usr/bin/google-chrome', ':99', False, 'https://example.test/app',
+                target, None, False, lambda message: None, None, [], None, None,
+                profile=cf_signin.browser_profile(target), timezone_name='Asia/Hong_Kong'))
+        kwargs = browser.new_context.call_args.kwargs
+        self.assertEqual(kwargs['viewport'], {'width': 1366, 'height': 848})
+        self.assertNotIn('user_agent', kwargs)
 
 
 class CfPayloadTests(unittest.TestCase):

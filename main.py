@@ -17048,7 +17048,9 @@ def _cf_payload():
         targets.append(row)
     account_id = get_runtime().id
     return {"targets": targets, "last": last, "env": cf_signin.env_status(),
-            "presets": cf_signin.PRESETS, "busy": _cf_guard().locked() or bool(_cf_run_state().get("running")),
+            "presets": cf_signin.PRESETS, "browser_presets": cf_signin.BROWSER_PRESETS,
+            "panel_tz": tz_name(),
+            "busy": _cf_guard().locked() or bool(_cf_run_state().get("running")),
             "queue": [{"id": key, "waiting": int(time.time() - ts)}
                       for (owner, key), ts in CF_QUEUE.items() if owner == account_id],
             "run": _cf_run_snapshot()}
@@ -17076,6 +17078,15 @@ async def cf_diagnose(target_id: str):
         "confirm": target.get("confirm", ""), "success_kw": target.get("success_kw", ""),
         "auto": bool(target.get("auto")), "auto_sign": bool(target.get("auto_sign")),
         "run_at": target.get("run_at", ""), "run_end": target.get("run_end", ""),
+        "browser_preset": target.get("browser_preset", "current"),
+        "ua": target.get("ua", ""), "screen_width": target.get("screen_width", 1366),
+        "screen_height": target.get("screen_height", 900),
+        "viewport_mode": target.get("viewport_mode", "off"),
+        "viewport_width": target.get("viewport_width", 1366),
+        "viewport_height": target.get("viewport_height", 900),
+        "is_mobile": bool(target.get("is_mobile")), "has_touch": bool(target.get("has_touch")),
+        "device_scale_factor": target.get("device_scale_factor", 1),
+        "timezone": tz_name(), "locale": "zh-CN",
         "flow": str(target.get("flow") or ""),
         "steps": [{"type": str(step.get("type") or ""), "text": str(step.get("text") or "")}
                   for step in (target.get("steps") or []) if isinstance(step, dict)],
@@ -17212,6 +17223,12 @@ async def _cf_run_worker(target, dry, emit, runtime, job):
                 emit("模式：AI 操控（CF 验证和签到按钮由 AI 看截图点击；原脚本点击不执行）")
             else:
                 emit("模式：脚本（按配置步骤点击）")
+            env_profile = cf_signin.browser_profile(target)
+            vp = ("%d×%d" % (env_profile["viewport_width"], env_profile["viewport_height"])
+                  if env_profile["viewport_mode"] == "on" else "关闭")
+            emit("浏览器环境：%s；窗口 %d×%d；viewport %s；时区 %s（跟随面板）；语言 %s"
+                 % (env_profile["label"], env_profile["screen_width"], env_profile["screen_height"],
+                    vp, tz_name(), env_profile["locale"]))
             async with runtime.lifecycle():
                 with use_runtime(runtime):
                     prepared = await asyncio.wait_for(
@@ -17263,7 +17280,8 @@ async def _cf_run_worker(target, dry, emit, runtime, job):
                                            shot_dir=str(CF_SHOTS), state=job,
                                            refresh_url=refresh_url,
                                            follow_return=follow_return,
-                                           ai_click=_cf_ai_click),
+                                           ai_click=_cf_ai_click,
+                                           timezone_name=tz_name()),
                     timeout=CF_RUN_TIMEOUT)
     except asyncio.TimeoutError:
         phase = str(job.get("phase") or "未知")
