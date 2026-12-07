@@ -2927,8 +2927,9 @@ async function test(name,fn){
     assert(fn.includes('THEME_COLORS[currentThemeColor()]')&&fn.includes('UI_COMPONENTS[currentComponentName()]'));
     assert(html.includes('id="msetThemeVal"'));
   });
-  await test('实例详情展示本机环形指标并保留远程扩展结构',async()=>{
+  await test('实例与资源展示本机环形指标并保留远程扩展结构',async()=>{
     assert(html.includes('id="instanceCard"')&&html.includes('id="instanceList"'));
+    assert(html.includes('data-mset-title="实例与资源"'));
     assert(html.includes('data-mset-target="instanceCard"')&&html.includes('id="msetInstanceVal"'));
     assert(html.includes('.inst-ring .bar')&&html.includes('.inst-gauge.warn'));
     run(slice('function instEsc','async function loadSettingsHub'));
