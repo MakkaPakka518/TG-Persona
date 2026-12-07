@@ -402,6 +402,16 @@
 4. 看点击后是验证弹窗、成功文本、失败文本还是无响应。
 5. 看最终 `hits.detail.error` / `text`，不要把“没拿到明确结果”说成“没找到按钮”。
 
+### 6.5 网页签到（账号密码站）
+
+- 任务表 `web_signins`；新增字段 `steps`、`success_kw`、`btn_kw`、`browser_url`、`token_storage_key`、`ua_preset`、`ua`，旧库启动时逐列 `ALTER TABLE`，旧任务默认空步骤。
+- `steps` 为空：继续走原叶子 emby 纯 HTTP 流程（`POST /api/auth/login` → `GET /api/auth/me/checkin/captcha` → `POST /api/auth/me/checkin`），只把 UA 换成任务配置的网页 UA，保证旧任务不变。
+- `steps` 非空：`web_signin_browser.run()` 启动 Playwright；先用页面上下文 `fetch` 登录拿 token，注入 localStorage/cookie，再打开 `browser_url`（默认站点根），按顺序执行 `wait_cf` / `click` / `wait_result`。有 `wait_result` 或 `click` 时只按页面结果判定，不再额外调叶子签到接口。
+- Web 步骤只允许 `wait_cf`、`click`、`wait_result`；`follow_return_url`（回机器人）会被过滤，前端也不提供这个选项。
+- Web UA 预设是 `web_default`、`web_windows`、`web_mac`、`web_android`、`web_iphone`、`custom`；全部是真实浏览器网页 UA，不复用 MiniApp 的 Telegram WebView UA。默认使用官方 Chrome Linux 146；自定义 UA 按 Android/iPhone/Windows/Mac 自动匹配窗口、触摸和 DPR。
+- 登录、验证码、签到接口路径目前仍固定为叶子 emby 的路径；`browser_url` 只改浏览器打开的签到页，不改接口。不同站点的接口路径适配仍属于后续工作。
+- 网页签到没有 `follow_return` 回调、没有 AI 操控模式，也不做「回机器人」；定时与手动执行都走 `_web_signin_run_core()`，步骤非空时直接 await 浏览器流程，避免香港机 Python 3.8 不支持 `asyncio.to_thread`。
+
 ## 7. AI 生成任务草稿规则
 
 - 只返回一个 JSON 对象，不执行任何操作；字段必须来自当前 `AutoIn` 和步骤白名单。

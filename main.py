@@ -90,6 +90,7 @@ import persona_store
 import persona_features
 import emby_keepalive
 import cf_signin
+import web_signin_browser
 import server_console
 from custom_workflow import (canonical_steps, canonical_trigger, group_matches, _has_extended_step,
                              parse_steps, parse_trigger, redact as redact_custom,
@@ -386,6 +387,13 @@ def db_init(database=None):
             run_at TEXT DEFAULT '08:30',
             run_end TEXT DEFAULT '',
             enabled INTEGER DEFAULT 1,
+            steps TEXT DEFAULT '[]',
+            success_kw TEXT DEFAULT '签到成功',
+            btn_kw TEXT DEFAULT '签到',
+            browser_url TEXT DEFAULT '',
+            token_storage_key TEXT DEFAULT 'accessToken',
+            ua_preset TEXT DEFAULT 'web_default',
+            ua TEXT DEFAULT '',
             last_day TEXT DEFAULT '',
             last_status TEXT DEFAULT '',
             last_detail TEXT DEFAULT '',
@@ -525,7 +533,14 @@ def db_init(database=None):
             conn.execute(f"ALTER TABLE rules ADD COLUMN {col} {ddl}")
         except sqlite3.OperationalError:
             pass
-    for col, ddl in (("run_end", "TEXT DEFAULT ''"),):
+    for col, ddl in (("run_end", "TEXT DEFAULT ''"),
+                     ("steps", "TEXT DEFAULT '[]'"),
+                     ("success_kw", "TEXT DEFAULT '签到成功'"),
+                     ("btn_kw", "TEXT DEFAULT '签到'"),
+                     ("browser_url", "TEXT DEFAULT ''"),
+                     ("token_storage_key", "TEXT DEFAULT 'accessToken'"),
+                     ("ua_preset", "TEXT DEFAULT 'web_default'"),
+                     ("ua", "TEXT DEFAULT ''")):
         try:
             conn.execute(f"ALTER TABLE web_signins ADD COLUMN {col} {ddl}")
         except sqlite3.OperationalError:
@@ -11743,9 +11758,9 @@ def _web_signin_solve(question):
     return int(value)
 
 
-def _web_signin_request(method, url, *, payload=None, token="", cookie=""):
+def _web_signin_request(method, url, *, payload=None, token="", cookie="", ua=""):
     import httpx
-    headers = {"User-Agent": WEB_SIGNIN_UA, "Accept": "application/json, text/plain, */*"}
+    headers = {"User-Agent": ua or WEB_SIGNIN_UA, "Accept": "application/json, text/plain, */*"}
     if payload is not None:
         headers["Content-Type"] = "application/json"
     if token:
@@ -11826,10 +11841,11 @@ def _web_signin_balance(data):
 
 
 def _web_signin_once(row):
-    """登录 -> 取算术验证码 -> 算答案 -> 提交签到。"""
+    """登录 -> 取算术验证码 -> 算答案 -> 提交签到（叶子兼容的纯 HTTP 流程）。"""
     site = str(row["site"] or "").strip().rstrip("/")
     username = str(row["username"] or "").strip()
     password = str(row["password"] or "")
+    ua = web_signin_browser.http_ua(row)
     result = {"site": site, "username": username, "question": "", "answer": None,
               "points": 0, "balance": 0, "message": "", "ok": False, "already": False,
               "stage": "login"}
@@ -11837,13 +11853,15 @@ def _web_signin_once(row):
         result["message"] = "站点地址需以 http:// 或 https:// 开头"
         return result
     status, data = _web_signin_request("POST", site + "/api/auth/login",
-                                       payload={"username": username, "password": password})
+                                       payload={"username": username, "password": password},
+                                       ua=ua)
     token = _web_signin_token(data)
     if status != 200 or not token:
         result["message"] = _web_signin_message(data) or f"登录失败(HTTP {status})"
         return result
     result["stage"] = "captcha"
-    status, data = _web_signin_request("GET", site + "/api/auth/me/checkin/captcha", token=token)
+    status, data = _web_signin_request("GET", site + "/api/auth/me/checkin/captcha",
+                                       token=token, ua=ua)
     if status != 200:
         result["message"] = _web_signin_message(data) or f"取验证码失败(HTTP {status})"
         return result
@@ -11861,7 +11879,8 @@ def _web_signin_once(row):
     result["stage"] = "checkin"
     status, data = _web_signin_request("POST", site + "/api/auth/me/checkin",
                                        payload={"captchaToken": captcha_token,
-                                                "captchaAnswer": str(answer)}, token=token)
+                                                "captchaAnswer": str(answer)},
+                                       token=token, ua=ua)
     result["points"] = _web_signin_points(data)
     result["balance"] = _web_signin_balance(data)
     checked = data.get("checkedIn") if isinstance(data, dict) else None
@@ -16664,6 +16683,38 @@ class WebSigninIn(BaseModel):
     run_at: str = Field("08:30", max_length=5)
     run_end: str = Field("", max_length=5)
     enabled: int = 1
+    steps: List[dict] = Field(default_factory=list)
+    success_kw: str = Field("签到成功", max_length=100)
+    btn_kw: str = Field("签到", max_length=40)
+    browser_url: str = Field("", max_length=500)
+    token_storage_key: str = Field("accessToken", max_length=100)
+    ua_preset: str = Field("web_default", max_length=40)
+    ua: str = Field("", max_length=512)
+
+
+def _web_signin_payload(body: WebSigninIn):
+    steps = cf_signin.normalize_steps(body.steps, body.btn_kw.strip() or "签到")
+    steps = [step for step in steps if step.get("type") in web_signin_browser.WEB_STEP_TYPES][:8]
+    preset = str(body.ua_preset or "web_default").strip()
+    if preset not in web_signin_browser.WEB_BROWSER_PRESET_MAP and preset != "custom":
+        preset = "web_default"
+    ua = re.sub(r"[\r\n]+", " ", str(body.ua or "")).strip()[:512]
+    return {
+        "name": body.name.strip(),
+        "site": body.site.strip().rstrip("/"),
+        "username": body.username.strip(),
+        "password": body.password.strip(),
+        "run_at": body.run_at.strip(),
+        "run_end": body.run_end.strip(),
+        "enabled": 1 if body.enabled else 0,
+        "steps": json.dumps(steps, ensure_ascii=False),
+        "success_kw": body.success_kw.strip()[:100] or "签到成功",
+        "btn_kw": body.btn_kw.strip()[:40] or "签到",
+        "browser_url": body.browser_url.strip()[:500],
+        "token_storage_key": body.token_storage_key.strip()[:100] or "accessToken",
+        "ua_preset": preset,
+        "ua": ua,
+    }
 
 
 def _web_signin_validate(body: WebSigninIn):
@@ -16682,6 +16733,9 @@ def _web_signin_validate(body: WebSigninIn):
         end = _web_signin_minutes(raw_end, 0)
         if start >= end:
             raise HTTPException(400, "随机窗口的结束时间要晚于开始时间")
+    browser_url = body.browser_url.strip()
+    if browser_url and not browser_url.startswith(("http://", "https://")):
+        raise HTTPException(400, "签到页地址需以 http:// 或 https:// 开头")
 
 
 class GameTaskIn(BaseModel):
@@ -16864,17 +16918,24 @@ async def toggle_game_task(tid: int):
 @app.get("/api/web-signins")
 async def list_web_signins():
     rows = get_account_db().execute("SELECT * FROM web_signins ORDER BY id DESC").fetchall()
-    return {"items": [dict(row) for row in rows]}
+    return {"items": [dict(row) for row in rows],
+            "browser_presets": web_signin_browser.WEB_BROWSER_PRESETS,
+            "panel_tz": tz_name()}
 
 
 @app.post("/api/web-signins")
 async def create_web_signin(body: WebSigninIn):
     _web_signin_validate(body)
+    data = _web_signin_payload(body)
     db = get_account_db()
     cursor = db.execute(
-        "INSERT INTO web_signins(name,site,username,password,run_at,run_end,enabled,created_at) VALUES(?,?,?,?,?,?,?,?)",
-        (body.name.strip(), body.site.strip().rstrip("/"), body.username.strip(), body.password.strip(),
-         body.run_at.strip(), body.run_end.strip(), 1 if body.enabled else 0, int(time.time())))
+        "INSERT INTO web_signins(name,site,username,password,run_at,run_end,enabled,"
+        "steps,success_kw,btn_kw,browser_url,token_storage_key,ua_preset,ua,created_at) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (data["name"], data["site"], data["username"], data["password"],
+         data["run_at"], data["run_end"], data["enabled"], data["steps"],
+         data["success_kw"], data["btn_kw"], data["browser_url"],
+         data["token_storage_key"], data["ua_preset"], data["ua"], int(time.time())))
     db.commit()
     return {"id": cursor.lastrowid}
 
@@ -16882,13 +16943,17 @@ async def create_web_signin(body: WebSigninIn):
 @app.put("/api/web-signins/{wid}")
 async def update_web_signin(wid: int, body: WebSigninIn):
     _web_signin_validate(body)
+    data = _web_signin_payload(body)
     db = get_account_db()
     if db.execute("SELECT 1 FROM web_signins WHERE id=?", (wid,)).fetchone() is None:
         raise HTTPException(404, "任务不存在")
-    db.execute("UPDATE web_signins SET name=?,site=?,username=?,password=?,run_at=?,run_end=?,enabled=? WHERE id=?",
-               (body.name.strip(), body.site.strip().rstrip("/"), body.username.strip(),
-                body.password.strip(), body.run_at.strip(), body.run_end.strip(),
-                1 if body.enabled else 0, wid))
+    db.execute("UPDATE web_signins SET name=?,site=?,username=?,password=?,run_at=?,run_end=?,"
+               "enabled=?,steps=?,success_kw=?,btn_kw=?,browser_url=?,token_storage_key=?,"
+               "ua_preset=?,ua=? WHERE id=?",
+               (data["name"], data["site"], data["username"], data["password"],
+                data["run_at"], data["run_end"], data["enabled"], data["steps"],
+                data["success_kw"], data["btn_kw"], data["browser_url"],
+                data["token_storage_key"], data["ua_preset"], data["ua"], wid))
     db.commit()
     return {"ok": True}
 
@@ -16922,12 +16987,30 @@ def _web_signin_row(wid):
 
 def _web_signin_config(wid):
     row = _web_signin_row(wid)
-    return {field: row[field] for field in ("name", "site", "username", "password", "run_at", "run_end", "enabled")}
+    return {field: row[field] for field in (
+        "name", "site", "username", "password", "run_at", "run_end", "enabled",
+        "steps", "success_kw", "btn_kw", "browser_url", "token_storage_key",
+        "ua_preset", "ua")}
+
+
+async def _web_signin_browser_core(row):
+    try:
+        result = await web_signin_browser.run(row, log=log.info, timezone_name=tz_name())
+    except Exception as error:
+        result = {"site": str(row.get("site") or ""), "username": str(row.get("username") or ""),
+                  "question": "", "answer": None, "points": 0, "balance": 0,
+                  "message": ("浏览器流程异常: %s: %s" % (type(error).__name__, error))[:300],
+                  "ok": False, "already": False, "stage": "browser"}
+    _web_signin_record(int(row["id"]), result)
+    return {"result": result}
 
 
 async def _web_signin_run_core(wid: int):
     row = _web_signin_row(wid)
-    result = await asyncio.get_running_loop().run_in_executor(None, _web_signin_once, dict(row))
+    data = dict(row)
+    if web_signin_browser.steps_of(data):
+        return await _web_signin_browser_core(data)
+    result = await asyncio.get_running_loop().run_in_executor(None, _web_signin_once, data)
     _web_signin_record(wid, result)
     return {"result": result}
 

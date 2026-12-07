@@ -3403,6 +3403,32 @@ async function test(name,fn){
     assert.strictEqual(element('#cfMobile').checked,false);assert.strictEqual(element('#cfDpr').value,'1');
     assert(run("cfEnvCompact({browser_preset:'current',screen_width:1366,screen_height:900,viewport_mode:'off'})").includes('VP 关'),'viewport 关闭时卡片要标 VP 关');
   });
+  await test('网页签到流程可配置并只提供真实网页 UA',async()=>{
+    assert(html.includes('id="wUaPreset"'),'网页签到要有 UA 预设');
+    assert(html.includes('id="wUA"'),'网页签到要有可编辑 UA');
+    assert(html.includes('id="wSuccess"'),'网页签到要能改成功关键词');
+    assert(html.includes('id="wSteps"'),'网页签到要有步骤容器');
+    assert(html.includes('id="wBrowserUrl"'),'网页签到要能改签到页地址');
+    assert(html.includes('id="wTokenKey"'),'网页签到要能改 token 存储键');
+    const save=js.slice(js.indexOf('async function saveWebSignin('),js.indexOf('async function runWebSignin('));
+    for(const key of ['steps:','success_kw:','browser_url:','token_storage_key:','ua_preset:','ua:']){
+      assert(save.includes(key),'网页签到保存要带 '+key);
+    }
+    assert(!save.includes('follow_return_url'),'网页签到保存不包含回机器人');
+    run(js.slice(js.indexOf('// ---------- 网页签到 ----------'),js.indexOf('async function loadWebSignins')));
+    run("webBrowserPresets=[{key:'web_default',label:'默认（桌面 Chrome）',ua:''},{key:'web_android',label:'Android Chrome（网页）',ua:'Mozilla/5.0 (Linux; Android 15; Pixel 8) Chrome/146.0.0.0 Mobile Safari/537.36'}]");
+    run('renderWebUaOptions()');
+    assert(element('#wUaPreset').children.some(o=>String(o.textContent).includes('Android Chrome')),'网页 UA 预设要渲染');
+    run("$('#wUaPreset').value='web_android';applyWebUaPreset('web_android')");
+    assert(element('#wUA').value.includes('Android 15'),'选网页 UA 要回填真实浏览器 UA');
+    assert(!/Telegram|WebView/i.test(element('#wUA').value),'网页 UA 不能是 Telegram WebView');
+    run("webStepData=webStepsOf({steps:[{type:'wait_cf'},{type:'click',text:'签到'},{type:'follow_return_url'}]});renderWebSteps()");
+    assert.strictEqual(element('#wSteps').children.length,2,'网页签到过滤回机器人步骤');
+    const clickRow=element('#wSteps').children[1];
+    const clickSel=clickRow&&clickRow.children[1]&&clickRow.children[1].children[0]&&clickRow.children[1].children[0].children[1];
+    assert(clickSel&&clickSel.children.some(o=>String(o.textContent).includes('点击按钮')),'点击步骤要显示按钮类型');
+    assert.strictEqual(run("webStepsOf({steps:[{type:'click',text:'签到'},{type:'follow_return_url'}]}).length"),1,'解析时丢弃回机器人');
+  });
   await test('MiniApp 签到支持独立 AI 操控模式',async()=>{
     assert(html.includes('id="cfAiMode"'),'表单要有 AI 操控模式开关');
     assert(html.includes('两种模式互不影响'),'要说明 AI 与原脚本互相独立');
@@ -3912,7 +3938,7 @@ async function test(name,fn){
   });
   await test('原生选择框全部接入自绘智能选择器',async()=>{
     const selects=(html.match(/<select\b/g)||[]).length;
-    assert.strictEqual(selects,61,'页面原生 select 应包含消息草稿、统一执行规则与 MiniApp 环境预设/Viewport，共 61 个');
+    assert.strictEqual(selects,62,'页面原生 select 应包含消息草稿、统一执行规则、MiniApp 与网页签到环境预设，共 62 个');
     assert(html.includes('<style id="cs-select-styles">'),'缺少自绘选择器样式');
     assert(html.includes('.cs-native{position:absolute!important'),'原生 select 必须视觉隐藏但保留表单值');
     assert(html.includes('var FORCE_SHEET=new Set(['),'动态数据类 select 必须强制走底部面板');

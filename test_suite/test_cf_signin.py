@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from pathlib import Path
 
 import cf_signin
+import web_signin_browser
 from account_runtime import get_runtime, use_runtime
 from test_backend import load_backend
 
@@ -2016,6 +2017,95 @@ class CfAiSuggestionTests(unittest.TestCase):
         self.assertFalse(cf_signin.ai_suggestion_ok('steps', []))
         self.assertFalse(cf_signin.ai_suggestion_ok('run_at', '8:30'))
         self.assertFalse(cf_signin.ai_suggestion_ok('auto_sign', 'yes'))
+
+
+class WebSigninBrowserTests(unittest.TestCase):
+    """网页签到：真实浏览器 UA、步骤过滤、默认 HTTP 兼容和载荷归一化。"""
+
+    def setUp(self):
+        self.b = load_backend()
+        self.b['web_signin_browser'] = web_signin_browser
+
+    def test_web_presets_are_real_browser_uas(self):
+        for preset in web_signin_browser.WEB_BROWSER_PRESETS:
+            if preset['ua']:
+                self.assertTrue(preset['ua'].startswith('Mozilla/5.0'), preset['key'])
+            self.assertNotIn('Telegram', preset['ua'])
+            self.assertNotIn('WebView', preset['ua'])
+        ua = web_signin_browser.http_ua({'ua_preset': 'web_default', 'ua': ''})
+        self.assertIn('Chrome/', ua)
+        self.assertNotIn('Headless', ua)
+
+    def test_custom_android_ua_gets_mobile_geometry(self):
+        profile = web_signin_browser.web_browser_profile({
+            'ua_preset': 'custom',
+            'ua': 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 Chrome/146.0.0.0 Mobile Safari/537.36',
+        })
+        self.assertIn('Android 15', profile['ua'])
+        self.assertTrue(profile['is_mobile'])
+        self.assertTrue(profile['has_touch'])
+        self.assertGreater(profile['device_scale_factor'], 1)
+
+    def test_steps_keep_only_web_actions_and_require_click_text(self):
+        steps = web_signin_browser.steps_of({
+            'btn_kw': '签到',
+            'steps': json.dumps([
+                {'type': 'wait_cf'},
+                {'type': 'click', 'text': ' 立即签到 '},
+                {'type': 'click', 'text': '  '},
+                {'type': 'follow_return_url'},
+                {'type': 'wait_result'},
+            ], ensure_ascii=False),
+        })
+        self.assertEqual([step['type'] for step in steps], ['wait_cf', 'click', 'click', 'wait_result'])
+        self.assertEqual(steps[1]['text'], '立即签到')
+        self.assertEqual(steps[2]['text'], '签到')
+
+    def test_empty_steps_keep_legacy_http_flow(self):
+        self.assertEqual(web_signin_browser.steps_of({'steps': ''}), [])
+        self.assertEqual(web_signin_browser.steps_of({'steps': '[]'}), [])
+
+    def test_payload_strips_newlines_and_invalid_preset(self):
+        body = self.b['WebSigninIn'](
+            site='https://example.com/', username='u', password='p', run_at='08:30',
+            ua_preset='not-a-preset', ua='Mozilla/5.0\r\nTelegram-WebView',
+            steps=[{'type': 'wait_cf'}, {'type': 'follow_return_url'}],
+        )
+        data = self.b['_web_signin_payload'](body)
+        self.assertEqual(data['ua_preset'], 'web_default')
+        self.assertNotIn('\n', data['ua'])
+        self.assertNotIn('\r', data['ua'])
+        self.assertEqual(json.loads(data['steps']), [{'type': 'wait_cf', 'text': ''}])
+
+
+class WebSigninWiringTests(unittest.TestCase):
+    """网页签到必须把新字段、UA 和浏览器分支真正接到主程序。"""
+
+    def setUp(self):
+        self.source = (Path(__file__).resolve().parents[1] / 'main.py').read_text(encoding='utf-8')
+
+    def test_create_and_update_persist_new_fields(self):
+        for name in ('async def create_web_signin(', 'async def update_web_signin('):
+            start = self.source.index(name)
+            end = self.source.index('\n@app.', start + 10)
+            block = self.source[start:end]
+            for field in ('steps', 'success_kw', 'browser_url', 'token_storage_key', 'ua_preset', 'ua'):
+                self.assertIn(field, block, name + ' 缺少 ' + field)
+
+    def test_run_core_uses_browser_only_when_steps_exist(self):
+        start = self.source.index('async def _web_signin_run_core(')
+        end = self.source.index('\n@app.', start + 10)
+        block = self.source[start:end]
+        self.assertIn('web_signin_browser.steps_of(data)', block)
+        self.assertIn('_web_signin_browser_core(data)', block)
+        self.assertIn('_web_signin_once', block)
+
+    def test_http_flow_uses_configured_web_ua(self):
+        start = self.source.index('def _web_signin_once(')
+        end = self.source.index('\ndef _web_signin_record(', start)
+        block = self.source[start:end]
+        self.assertIn('web_signin_browser.http_ua(row)', block)
+        self.assertNotIn('"User-Agent": WEB_SIGNIN_UA', block)
 
 
 class FollowReturnWiringTests(unittest.TestCase):
