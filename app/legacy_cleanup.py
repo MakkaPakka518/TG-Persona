@@ -132,7 +132,11 @@ def _latest_backup_name(base):
         return ""
     names = []
     for item in root.iterdir():
-        if item.is_dir() and not item.is_symlink() and _valid_backup_name(item.name):
+        if not item.is_dir() or item.is_symlink() or not _valid_backup_name(item.name):
+            continue
+        # 恢复成功后备份里只剩 manifest，不再提供“恢复上次清理”，
+        # 避免按钮一直可点、点了却因根目录已存在同名文件而失败。
+        if any(item.glob("*.py")):
             names.append(item.name)
     return max(names) if names else ""
 

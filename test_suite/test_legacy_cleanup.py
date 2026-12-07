@@ -66,6 +66,9 @@ class LegacyCleanupTests(unittest.TestCase):
             self.assertTrue((self.base / (name + ".py")).is_file(), name)
         self.assertEqual(digest(keep), before_keep)
         self.assertEqual(digest(notes), before_notes)
+        self.assertEqual(legacy_cleanup.preview(self.base)["latest_backup"], "")
+        with self.assertRaises(legacy_cleanup.LegacyCleanupError):
+            legacy_cleanup.restore_latest(self.base)
 
     def test_missing_app_module_blocks_that_file(self):
         self._legacy_roots()
