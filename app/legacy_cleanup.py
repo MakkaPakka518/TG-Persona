@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import errno
 import fcntl
 import hashlib
 import json
@@ -13,6 +14,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -76,6 +78,78 @@ def _regular_file(path):
     return stat.S_ISREG(info.st_mode)
 
 
+def _safe_subdir(base, *parts):
+    """创建/校验项目内的真实目录，拒绝符号链接和越界路径。"""
+    current = base
+    for part in parts:
+        current = current / part
+        try:
+            info = current.lstat()
+        except FileNotFoundError:
+            try:
+                current.mkdir()
+            except FileExistsError:
+                pass
+            except OSError as error:
+                raise LegacyCleanupError("清理目录不可创建：%s（%s）" % (
+                    current.relative_to(base), error)) from error
+            try:
+                info = current.lstat()
+            except OSError as error:
+                raise LegacyCleanupError("清理目录不可读取：%s（%s）" % (
+                    current.relative_to(base), error)) from error
+        except OSError as error:
+            raise LegacyCleanupError("清理目录不可读取：%s（%s）" % (
+                current.relative_to(base), error)) from error
+        if stat.S_ISLNK(info.st_mode):
+            raise LegacyCleanupError("清理目录是符号链接，拒绝操作：%s" %
+                                     current.relative_to(base))
+        if not stat.S_ISDIR(info.st_mode):
+            raise LegacyCleanupError("清理目录不是目录：%s" %
+                                     current.relative_to(base))
+        try:
+            current.resolve().relative_to(base)
+        except ValueError as error:
+            raise LegacyCleanupError("清理目录越出项目：%s" %
+                                     current.relative_to(base)) from error
+    return current
+
+
+def _move_file(source, target):
+    """移动文件；Docker 的 data 卷与项目根目录可能跨文件系统。"""
+    try:
+        os.replace(source, target)
+        return
+    except OSError as error:
+        if error.errno != errno.EXDEV:
+            raise
+    temp = None
+    try:
+        fd, name = tempfile.mkstemp(prefix=".legacy-move-", dir=str(target.parent))
+        os.close(fd)
+        temp = Path(name)
+        shutil.copy2(source, temp, follow_symlinks=False)
+        with temp.open("rb") as handle:
+            os.fsync(handle.fileno())
+        os.replace(temp, target)
+        temp = None
+        try:
+            source.unlink()
+        except OSError:
+            # 源文件仍在时不要把目标副本留下，避免同一模块出现两份。
+            try:
+                target.unlink()
+            except OSError:
+                pass
+            raise
+    finally:
+        if temp is not None:
+            try:
+                temp.unlink()
+            except OSError:
+                pass
+
+
 def _candidate(base, name):
     root = base / (name + ".py")
     app_file = base / "app" / (name + ".py")
@@ -127,6 +201,9 @@ def preview(base=None):
 
 
 def _latest_backup_name(base):
+    data = base / "data"
+    if data.is_symlink():
+        return ""
     root = base / BACKUP_ROOT
     if not root.is_dir() or root.is_symlink():
         return ""
@@ -148,8 +225,7 @@ def _valid_backup_name(name):
 
 
 def _new_backup_dir(base):
-    root = base / BACKUP_ROOT
-    root.mkdir(parents=True, exist_ok=True)
+    root = _safe_subdir(base, "data", "legacy-cleanup")
     stamp = time.strftime("%Y%m%d-%H%M%S")
     for attempt in range(100):
         name = stamp if attempt == 0 else "%s-%d" % (stamp, attempt)
@@ -163,9 +239,11 @@ def _new_backup_dir(base):
 
 
 def _lock(base):
-    data = base / "data"
-    data.mkdir(parents=True, exist_ok=True)
-    fd = os.open(str(data / LOCK_NAME), os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    data = _safe_subdir(base, "data")
+    try:
+        fd = os.open(str(data / LOCK_NAME), os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    except OSError as error:
+        raise LegacyCleanupError("更新锁文件不安全：%s" % error) from error
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
@@ -212,7 +290,7 @@ def _restore_files(base, backup_dir, files):
         checked.append((name, source, target))
     restored = []
     for name, source, target in checked:
-        os.replace(source, target)
+        _move_file(source, target)
         restored.append(name)
     return restored
 
@@ -263,7 +341,7 @@ def cleanup(base=None, self_check=True):
                 # 再次确认不是符号链接或目录，拒绝跟随任何替换。
                 if source.is_symlink() or not _regular_file(source):
                     raise LegacyCleanupError("根目录文件已变化，停止清理：" + name)
-                os.replace(source, target)
+                _move_file(source, target)
                 moved.append(name)
             if self_check:
                 _self_check(base)

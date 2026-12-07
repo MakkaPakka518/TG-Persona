@@ -333,6 +333,12 @@ class OpsServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(perms["effective"]["tasks_write"])
         self.assertTrue(perms["effective"]["project_read"])
 
+    def test_plus_prompt_file_example_uses_app_package_path(self):
+        prompt = self.service._plus_prompt("读一下项目文件", {}, [],
+                                           self.service.permissions("acct"))
+        self.assertIn('"path":"app/ai_ops.py"', prompt)
+        self.assertNotIn('"path":"ai_ops.py"', prompt)
+
     def test_files_are_confined_to_project(self):
         (self.service.base / "main.py").write_text("print('ok')\n", encoding="utf-8")
         secret = self.service.base / "data" / "secret.txt"

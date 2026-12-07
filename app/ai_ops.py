@@ -1288,7 +1288,7 @@ class OpsService:
         if effective.get("project_read"):
             tools.extend([
                 '{"tool":"files","action":"list","path":"."}',
-                '{"tool":"files","action":"read","path":"ai_ops.py"}',
+                '{"tool":"files","action":"read","path":"app/ai_ops.py"}',
                 '{"tool":"files","action":"read","path":"main.py","offset":0}',
                 '{"tool":"files","action":"search","query":"ai_flock"}',
             ])

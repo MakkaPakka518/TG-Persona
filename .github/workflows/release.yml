@@ -38,7 +38,9 @@ jobs:
           python-version: '3.12'
 
       - name: 语法检查（回归测试由本地手动执行）
-        run: python3 -m py_compile main.py updater.py release_tools/release_version.py release_tools/sync_readme_version.py release_tools/generate_release_notes.py
+        run: |
+          python3 -m py_compile main.py updater.py release_tools/release_version.py release_tools/sync_readme_version.py release_tools/generate_release_notes.py
+          python3 -m compileall -q app
 
       - name: 校验版本与 README 徽章
         id: ver

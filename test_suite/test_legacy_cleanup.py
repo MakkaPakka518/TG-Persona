@@ -1,5 +1,8 @@
 """旧版根目录模块清理的白名单、备份和恢复测试。"""
+import errno
 import hashlib
+import os
+import shutil
 import tempfile
 from pathlib import Path
 import unittest
@@ -111,6 +114,42 @@ class LegacyCleanupTests(unittest.TestCase):
             legacy_cleanup.restore_latest(self.base)
         self.assertEqual((self.base / "ai_ops.py").read_text(encoding="utf-8"), "NEW = 1\n")
         self.assertTrue((self.base / result["backup"] / "manifest.json").is_file())
+
+    def test_backup_root_symlink_is_rejected(self):
+        self._legacy_roots()
+        (self.base / "data").mkdir()
+        outside = Path(tempfile.mkdtemp(prefix="tgp-cleanup-outside-"))
+        self.addCleanup(shutil.rmtree, outside, True)
+        (self.base / "data" / "legacy-cleanup").symlink_to(outside, target_is_directory=True)
+        with self.assertRaises(legacy_cleanup.LegacyCleanupError):
+            legacy_cleanup.cleanup(self.base, self_check=False)
+        self.assertTrue((self.base / "account_runtime.py").is_file())
+        self.assertEqual(list(outside.rglob("*.py")), [])
+        self.assertEqual(legacy_cleanup.preview(self.base)["latest_backup"], "")
+
+    def test_cleanup_and_restore_survive_cross_device_move(self):
+        self._legacy_roots()
+        real_replace = legacy_cleanup.os.replace
+
+        def fake_replace(src, dst):
+            src, dst = Path(src), Path(dst)
+            # 模拟 Docker 中 /app 与 /app/data 是不同挂载点。
+            if src.parent == self.base and "legacy-cleanup" in dst.parts:
+                raise OSError(errno.EXDEV, "cross-device link")
+            if "legacy-cleanup" in src.parts and dst.parent == self.base:
+                raise OSError(errno.EXDEV, "cross-device link")
+            return real_replace(src, dst)
+
+        with mock.patch.object(legacy_cleanup.os, "replace", side_effect=fake_replace):
+            result = legacy_cleanup.cleanup(self.base, self_check=False)
+            self.assertEqual(len(result["moved"]), 17)
+            self.assertFalse((self.base / "account_runtime.py").exists())
+            backup = self.base / result["backup"]
+            self.assertEqual(len(list(backup.glob("*.py"))), 17)
+            restored = legacy_cleanup.restore_latest(self.base)
+            self.assertEqual(len(restored["restored"]), 17)
+        for name in legacy_cleanup.LEGACY_MODULES:
+            self.assertTrue((self.base / (name + ".py")).is_file(), name)
 
 
 if __name__ == "__main__":

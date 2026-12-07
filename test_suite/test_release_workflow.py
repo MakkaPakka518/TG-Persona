@@ -84,9 +84,13 @@ class WorkflowSandbox:
             "README.md": "# Fixture\n\n![version](https://img.shields.io/badge/version-v" + version + "-blue)\n",
             "main.py": "FIXTURE = 'main fixture, no application imports'\n",
             "updater.py": "FIXTURE = 'updater fixture, no network'\n",
+            "app/__init__.py": "",
+            "app/example.py": "VALUE = 1\n",
         }
         for name, content in files.items():
-            (self.seed / name).write_text(content, encoding="utf-8")
+            path = self.seed / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
         (self.seed / "release_tools").mkdir()
         for name in ("release_version.py", "sync_readme_version.py", "generate_release_notes.py"):
             shutil.copyfile(ROOT / "release_tools" / name, self.seed / "release_tools" / name)
@@ -216,6 +220,10 @@ class ReleaseWorkflowTests(unittest.TestCase):
 
     def sandbox(self, **kwargs):
         return WorkflowSandbox(self, self.workflow, **kwargs)
+
+    def test_syntax_step_compiles_app_package(self):
+        scripts = "\n".join(str(step.get("run", "")) for step in self.workflow["jobs"]["release"]["steps"])
+        self.assertIn("compileall -q app", scripts)
 
     def assert_released(self, box, result):
         self.assertEqual(result.returncode, 0, "\n".join(
