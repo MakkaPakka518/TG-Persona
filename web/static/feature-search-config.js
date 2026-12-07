@@ -145,7 +145,7 @@
     f('settings-proxy', '出口 IP 设置', ['设置', '出口 IP 设置'], 'settings', 'proxyCard', 'globe', ['出口', 'ip', '代理', 'proxy', 'socks5'], 'ckip', {settingsGroup: 'proxyCard'}),
     f('settings-cf', 'CF 验证环境', ['设置', 'CF 验证环境'], 'settings', 'cfEnvCard', 'monitor', ['cf', '验证环境', '浏览器', 'swap', '虚拟内存', 'cloak', 'cloudflare'], 'cfyz cf swap xn', {settingsGroup: 'cfEnvCard', weight: 2}),
     f('settings-cf-swap', 'CF Swap / 虚拟内存', ['设置', 'CF 验证环境', 'Swap'], 'settings', 'cfSwapGb', 'server', ['swap', '虚拟内存', '内存', 'cf'], 'cfswap swap xn', {settingsGroup: 'cfEnvCard'}),
-    f('settings-instances', '实例与资源', ['设置', '实例与资源'], 'settings', 'instanceCard', 'server', ['实例', '资源', '本机', '监控', '探针', 'cpu', '内存', '磁盘', 'vps', '各实例详情'], 'gslxq', {settingsGroup: 'instanceCard'}),
+    f('settings-instances', '实例与资源', ['设置', '实例与资源'], 'settings', 'instanceCard', 'server', ['实例', '资源', '本机', '监控', '探针', 'cpu', '内存', '磁盘', 'vps', '各实例详情', '续费', '续费提醒', '公网ip', 'ipv4', 'ipv6', '价格', '币种'], 'gslxq', {settingsGroup: 'instanceCard'}),
     f('settings-server', '服务器管理', ['设置', '服务器管理'], 'settings', 'serverConsoleCard', 'server', ['服务器', 'vps', '主机', '终端', 'ssh', 'docker'], 'fwqgl fwq vps', {settingsGroup: 'serverConsoleCard', locked: true, lockTarget: 'serverLocked', weight: 3}),
     f('settings-server-term', '服务器终端', ['设置', '服务器管理', '终端'], 'settings', '[data-svc-tab="term"]', 'terminal', ['终端', '命令行', 'ssh', 'shell'], 'fwqzd', {settingsGroup: 'serverConsoleCard', locked: true, lockTarget: 'serverLocked'}),
     f('settings-server-files', '服务器文件', ['设置', '服务器管理', '文件'], 'settings', '[data-svc-tab="files"]', 'folder', ['文件', '目录', '上传', 'files'], 'fwqwj', {settingsGroup: 'serverConsoleCard', locked: true, lockTarget: 'serverLocked'}),
