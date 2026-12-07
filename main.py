@@ -83,6 +83,7 @@ import data_migration
 import webdav_backup
 import docker_ops
 import diagnostics
+import instance_metrics
 import ai_ops
 import ai_control
 import background_jobs
@@ -90,6 +91,7 @@ import persona_store
 import persona_features
 import emby_keepalive
 import cf_signin
+import web_signin_browser
 import server_console
 from custom_workflow import (canonical_steps, canonical_trigger, group_matches, _has_extended_step,
                              parse_steps, parse_trigger, redact as redact_custom,
@@ -214,6 +216,22 @@ def db_init(database=None):
         CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
         CREATE TABLE IF NOT EXISTS panel_sessions (
             token TEXT PRIMARY KEY, created INTEGER, ip TEXT, ua TEXT, last_seen INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS instance_meta (
+            instance_id TEXT PRIMARY KEY,
+            note TEXT NOT NULL DEFAULT '',
+            currency TEXT NOT NULL DEFAULT 'CNY',
+            price REAL NOT NULL DEFAULT 0,
+            cycle TEXT NOT NULL DEFAULT 'month',
+            next_renewal TEXT NOT NULL DEFAULT '',
+            updated_at INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS instance_renewal_reminders (
+            instance_id TEXT NOT NULL,
+            renewal_date TEXT NOT NULL,
+            days INTEGER NOT NULL,
+            sent_at INTEGER NOT NULL,
+            PRIMARY KEY (instance_id, renewal_date, days)
         );
         CREATE TABLE IF NOT EXISTS watched_groups (chat_id TEXT PRIMARY KEY, name TEXT, added_at INTEGER);
         CREATE TABLE IF NOT EXISTS registration_events (
@@ -386,6 +404,18 @@ def db_init(database=None):
             run_at TEXT DEFAULT '08:30',
             run_end TEXT DEFAULT '',
             enabled INTEGER DEFAULT 1,
+            steps TEXT DEFAULT '[]',
+            cf_stages TEXT DEFAULT '[]',
+            login_url TEXT DEFAULT '',
+            login_user_selector TEXT DEFAULT '',
+            login_pass_selector TEXT DEFAULT '',
+            login_submit_selector TEXT DEFAULT '',
+            success_kw TEXT DEFAULT '签到成功',
+            btn_kw TEXT DEFAULT '签到',
+            browser_url TEXT DEFAULT '',
+            token_storage_key TEXT DEFAULT 'accessToken',
+            ua_preset TEXT DEFAULT 'web_default',
+            ua TEXT DEFAULT '',
             last_day TEXT DEFAULT '',
             last_status TEXT DEFAULT '',
             last_detail TEXT DEFAULT '',
@@ -525,7 +555,19 @@ def db_init(database=None):
             conn.execute(f"ALTER TABLE rules ADD COLUMN {col} {ddl}")
         except sqlite3.OperationalError:
             pass
-    for col, ddl in (("run_end", "TEXT DEFAULT ''"),):
+    for col, ddl in (("run_end", "TEXT DEFAULT ''"),
+                     ("steps", "TEXT DEFAULT '[]'"),
+                     ("cf_stages", "TEXT DEFAULT '[]'"),
+                     ("login_url", "TEXT DEFAULT ''"),
+                     ("login_user_selector", "TEXT DEFAULT ''"),
+                     ("login_pass_selector", "TEXT DEFAULT ''"),
+                     ("login_submit_selector", "TEXT DEFAULT ''"),
+                     ("success_kw", "TEXT DEFAULT '签到成功'"),
+                     ("btn_kw", "TEXT DEFAULT '签到'"),
+                     ("browser_url", "TEXT DEFAULT ''"),
+                     ("token_storage_key", "TEXT DEFAULT 'accessToken'"),
+                     ("ua_preset", "TEXT DEFAULT 'web_default'"),
+                     ("ua", "TEXT DEFAULT ''")):
         try:
             conn.execute(f"ALTER TABLE web_signins ADD COLUMN {col} {ddl}")
         except sqlite3.OperationalError:
@@ -619,6 +661,12 @@ def db_init(database=None):
     emby_keepalive.init_schema(conn)
 
 
+# 总览与每日汇总共用的自动化结果口径：两边都只统计这些动作，数字才能对上。
+AUTO_RESULT_ACTIONS = ("signin", "signin_poem", "scheduled_register", "link_register",
+                       "button_register", "code_register", "grabcodes", "redpacket",
+                       "custom", "keepalive", "emby", "web_signin", "ai_flock", "game")
+
+
 def add_hit(action, ok, *, chat_id="", rule_id=0, msg_id=0, content="", reply="",
             grp_name="", sender="", detail=None):
     """统一写命中日志:kind(动作) + 成败 + 结构化详情(前端展开用)"""
@@ -642,6 +690,15 @@ def add_hit(action, ok, *, chat_id="", rule_id=0, msg_id=0, content="", reply=""
     )
     get_account_db().commit()
     persona_store.event(get_account_db(), "result", {"action": action, "ok": bool(ok), "hit_id": cursor.lastrowid})
+    # 每日汇总按真实结果记账，而不是按“有没有发即时通知”记账：
+    # 成功推送关闭、失败推送关闭或处于静默时段时，任务结果仍要进入当天汇总。
+    try:
+        if action in AUTO_RESULT_ACTIONS and get_setting("notify_digest", "0") == "1":
+            label = grp_name or content or action
+            note = reply or content or ""
+            notify_digest_record("success" if ok else "fail", label, note)
+    except Exception:
+        log.warning("每日汇总记账失败", exc_info=True)
     return cursor.lastrowid
 
 
@@ -1223,23 +1280,30 @@ async def _notify_update_available():
 def notify_event(kind, name, detail="", force=False):
     """kind: success/fail;按设置决定是否推送。
     force=True 表示任务自己已经配了通知策略（如观看保号的成功/失败都通知、仅失败通知）：
-    这种一律照任务设置发，不受系统「成功/失败」开关、每日汇总和静默时段影响。
-    其余（走全局开关的）在开启每日汇总后成功只记账，静默时段内不推。"""
+    这种一律照任务设置发，不受系统「成功/失败」开关、静默时段影响。
+    其余（走全局开关的）在开启每日汇总后成功只记账，静默时段内不推。
+    每日汇总的计数由 add_hit() 按任务真实结果写入，不受这里的即时推送开关影响。"""
     if force:
         send_notify(f"{'✅' if kind=='success' else '❌'} {name}", detail)
         return
-    key = "notify_on_success" if kind == "success" else "notify_on_fail"
-    if get_setting(key, "0") != "1":
+    digest = get_setting("notify_digest", "0") == "1"
+    if kind == "success":
+        # 汇总开启时成功不再逐条推送，结果已经在 add_hit() 里计入汇总。
+        if digest:
+            return
+        if get_setting("notify_on_success", "0") != "1":
+            return
+        if notify_quiet_active() > 0:
+            log.info("静默时段内，跳过自动化通知：%s", name)
+            return
+        send_notify(f"✅ {name}", detail)
+        return
+    if get_setting("notify_on_fail", "0") != "1":
         return
     if notify_quiet_active() > 0:
         log.info("静默时段内，跳过自动化通知：%s", name)
         return
-    if kind == "success" and get_setting("notify_digest", "0") == "1":
-        notify_digest_record("success", name, detail)
-        return
-    if get_setting("notify_digest", "0") == "1":
-        notify_digest_record("fail", name, detail)
-    send_notify(f"{'✅' if kind=='success' else '❌'} {name}", detail)
+    send_notify(f"❌ {name}", detail)
 
 
 PROXY_TYPES = ("socks5", "socks4", "http")
@@ -11743,9 +11807,9 @@ def _web_signin_solve(question):
     return int(value)
 
 
-def _web_signin_request(method, url, *, payload=None, token="", cookie=""):
+def _web_signin_request(method, url, *, payload=None, token="", cookie="", ua=""):
     import httpx
-    headers = {"User-Agent": WEB_SIGNIN_UA, "Accept": "application/json, text/plain, */*"}
+    headers = {"User-Agent": ua or WEB_SIGNIN_UA, "Accept": "application/json, text/plain, */*"}
     if payload is not None:
         headers["Content-Type"] = "application/json"
     if token:
@@ -11826,10 +11890,11 @@ def _web_signin_balance(data):
 
 
 def _web_signin_once(row):
-    """登录 -> 取算术验证码 -> 算答案 -> 提交签到。"""
+    """登录 -> 取算术验证码 -> 算答案 -> 提交签到（叶子兼容的纯 HTTP 流程）。"""
     site = str(row["site"] or "").strip().rstrip("/")
     username = str(row["username"] or "").strip()
     password = str(row["password"] or "")
+    ua = web_signin_browser.http_ua(row)
     result = {"site": site, "username": username, "question": "", "answer": None,
               "points": 0, "balance": 0, "message": "", "ok": False, "already": False,
               "stage": "login"}
@@ -11837,13 +11902,15 @@ def _web_signin_once(row):
         result["message"] = "站点地址需以 http:// 或 https:// 开头"
         return result
     status, data = _web_signin_request("POST", site + "/api/auth/login",
-                                       payload={"username": username, "password": password})
+                                       payload={"username": username, "password": password},
+                                       ua=ua)
     token = _web_signin_token(data)
     if status != 200 or not token:
         result["message"] = _web_signin_message(data) or f"登录失败(HTTP {status})"
         return result
     result["stage"] = "captcha"
-    status, data = _web_signin_request("GET", site + "/api/auth/me/checkin/captcha", token=token)
+    status, data = _web_signin_request("GET", site + "/api/auth/me/checkin/captcha",
+                                       token=token, ua=ua)
     if status != 200:
         result["message"] = _web_signin_message(data) or f"取验证码失败(HTTP {status})"
         return result
@@ -11861,7 +11928,8 @@ def _web_signin_once(row):
     result["stage"] = "checkin"
     status, data = _web_signin_request("POST", site + "/api/auth/me/checkin",
                                        payload={"captchaToken": captcha_token,
-                                                "captchaAnswer": str(answer)}, token=token)
+                                                "captchaAnswer": str(answer)},
+                                       token=token, ua=ua)
     result["points"] = _web_signin_points(data)
     result["balance"] = _web_signin_balance(data)
     checked = data.get("checkedIn") if isinstance(data, dict) else None
@@ -12702,6 +12770,64 @@ def _scheduled_register_tick():
             raise
 
 
+async def _instance_renewal_tick():
+    """到期前 14/7/3 天推送一次，按实例+续费日+天数去重。"""
+    bark = str(get_setting("notify_bark", "") or "").strip()
+    bt = str(get_setting("notify_bt", "") or "").strip()
+    bc = str(get_setting("notify_bc", "") or "").strip()
+    if not bark and not (bt and bc):
+        return 0
+    db = get_root_db()
+    today = now_local().date()
+    sent = 0
+    for row in db.execute("SELECT * FROM instance_meta WHERE next_renewal!=''").fetchall():
+        try:
+            due = datetime.strptime(str(row["next_renewal"]), "%Y-%m-%d").date()
+        except ValueError:
+            continue
+        days = (due - today).days
+        if days not in INSTANCE_REMINDER_DAYS:
+            continue
+        if db.execute(
+                "SELECT 1 FROM instance_renewal_reminders WHERE instance_id=? AND renewal_date=? AND days=?",
+                (row["instance_id"], row["next_renewal"], days)).fetchone():
+            continue
+        name = "本机" if row["instance_id"] == "local" else str(row["instance_id"])
+        title = "实例续费提醒：%s" % name
+        lines = ["实例：%s" % name]
+        if row["note"]:
+            lines.append("备注：%s" % row["note"])
+        price_text = _instance_money_text(row["price"], row["currency"])
+        cycle_text = "年" if row["cycle"] == "year" else "月"
+        if float(row["price"] or 0) > 0:
+            lines.append("费用：%s / %s" % (price_text, cycle_text))
+        lines.append("下次续费：%s（%s）" % (row["next_renewal"], "%d 天后到期" % days if days else "今天到期"))
+        lines.append("提前提醒：到期前 14 / 7 / 3 天")
+        text = "\n".join(lines)
+        bark_ok = await _send_bark_notify(title, text) if bark else False
+        tg_ok = await _send_tg_notify(title, text) if (bt and bc) else False
+        if not (bark_ok or tg_ok):
+            log.warning("实例续费提醒未送达：%s（%s 天后）", name, days)
+            continue
+        db.execute(
+            "INSERT OR IGNORE INTO instance_renewal_reminders(instance_id,renewal_date,days,sent_at) "
+            "VALUES(?,?,?,?)", (row["instance_id"], row["next_renewal"], days, int(time.time())))
+        db.commit()
+        sent += 1
+        log.info("实例续费提醒已发送：%s（%s 天后）", name, days)
+    return sent
+
+
+async def instance_renewal_loop():
+    await asyncio.sleep(20)
+    while True:
+        try:
+            await _instance_renewal_tick()
+        except Exception as error:
+            log.warning("实例续费提醒循环异常: %s", error)
+        await asyncio.sleep(3600)
+
+
 async def scheduled_register_loop():
     """Check one-shot tasks on each wall-clock second."""
     while True:
@@ -13399,6 +13525,7 @@ async def lifespan(app):
         # CF 签到定时器跟服务一起起：它只看「到点没到点」，不依赖手动登录那次 spawn，
         # 否则重启后自动签到会静默停掉。
         cf_task = asyncio.create_task(cf_schedule_loop())
+        renewal_task = asyncio.create_task(instance_renewal_loop())
         yield
     finally:
         for task in (locals().get("backup_task"), locals().get("unified_task"),
@@ -13407,7 +13534,7 @@ async def lifespan(app):
                      locals().get("feedback_task"), locals().get("pending_cleanup_task"),
                      locals().get("digest_task"), locals().get("update_watch_task"),
                      locals().get("proxy_task"), locals().get("retention_task"),
-                     locals().get("cf_task")):
+                     locals().get("cf_task"), locals().get("renewal_task")):
             try:
                 task.cancel()
             except AttributeError:
@@ -13463,7 +13590,7 @@ async def panel_auth(request: Request, call_next):
         if not session_ok(request.cookies.get("panel_token", "")):
             return JSONResponse({"error": "未登录面板"}, status_code=401)
         # These namespaces never select a Telegram profile, regardless of header.
-        global_route = (path.startswith(("/api/panel/", "/api/backups", "/api/accounts", "/api/icons", "/api/icon-libraries", "/api/migration", "/api/server"))
+        global_route = (path.startswith(("/api/panel/", "/api/backups", "/api/accounts", "/api/icons", "/api/icon-libraries", "/api/migration", "/api/server", "/api/instances"))
                         or path.startswith("/api/version")
                         or path in ("/api/update", "/api/ai/test", "/api/captcha/test"))
         if global_route:
@@ -13508,6 +13635,127 @@ class AccountInput(BaseModel):
     api_mode: str = ""
     api_id: str = ""
     api_hash: str = ""
+
+
+INSTANCE_CURRENCIES = {
+    "CNY": "¥", "USD": "US$", "EUR": "€", "CAD": "C$", "GBP": "£",
+    "JPY": "JP¥", "HKD": "HK$", "SGD": "S$", "AUD": "A$", "TWD": "NT$",
+}
+INSTANCE_CYCLES = ("month", "year")
+INSTANCE_REMINDER_DAYS = (14, 7, 3)
+
+
+def _instance_meta_defaults():
+    return {
+        "note": "", "currency": "CNY", "price": 0.0,
+        "cycle": "month", "next_renewal": "", "days_left": None,
+        "reminder_days": list(INSTANCE_REMINDER_DAYS),
+    }
+
+
+def _instance_meta_payload(row=None):
+    meta = _instance_meta_defaults()
+    if row is not None:
+        meta.update({
+            "note": str(row["note"] or ""),
+            "currency": str(row["currency"] or "CNY"),
+            "price": float(row["price"] or 0),
+            "cycle": str(row["cycle"] or "month"),
+            "next_renewal": str(row["next_renewal"] or ""),
+        })
+    if meta["next_renewal"]:
+        try:
+            due = datetime.strptime(meta["next_renewal"], "%Y-%m-%d").date()
+            meta["days_left"] = (due - now_local().date()).days
+        except ValueError:
+            meta["days_left"] = None
+    return meta
+
+
+def _instance_money_text(price, currency):
+    amount = float(price or 0)
+    if amount <= 0:
+        return "未填写单价"
+    digits = 0 if currency == "JPY" else 2
+    text = ("{:,.%df}" % digits).format(amount)
+    if digits:
+        text = text.rstrip("0").rstrip(".")
+    return (INSTANCE_CURRENCIES.get(currency) or currency + " ") + text
+
+
+class InstanceMetaIn(BaseModel):
+    note: str = ""
+    price: float = 0
+    currency: str = "CNY"
+    cycle: str = "month"
+    next_renewal: str = ""
+
+
+def _clean_instance_meta(body):
+    note = str(body.note or "").strip()[:200]
+    currency = str(body.currency or "CNY").strip().upper()
+    if currency not in INSTANCE_CURRENCIES:
+        raise HTTPException(400, "不支持的币种")
+    cycle = str(body.cycle or "month").strip().lower()
+    if cycle not in INSTANCE_CYCLES:
+        raise HTTPException(400, "计费周期只能是 month 或 year")
+    try:
+        price = float(body.price or 0)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "单价必须是数字")
+    if not math.isfinite(price) or price < 0 or price > 100000000:
+        raise HTTPException(400, "单价超出可用范围")
+    next_renewal = str(body.next_renewal or "").strip()
+    if next_renewal:
+        try:
+            datetime.strptime(next_renewal, "%Y-%m-%d")
+        except ValueError:
+            raise HTTPException(400, "下次续费日期格式应为 YYYY-MM-DD")
+    return {
+        "note": note, "price": round(price, 2), "currency": currency,
+        "cycle": cycle, "next_renewal": next_renewal,
+    }
+
+
+@app.get("/api/instances")
+async def list_instances():
+    """实例快照；接口按多实例返回，后续探针只追加数组项。"""
+    instances = await _to_thread(instance_metrics.collect_instances)
+    try:
+        rows = {row["instance_id"]: row for row in get_root_db().execute(
+            "SELECT * FROM instance_meta").fetchall()}
+    except Exception:
+        rows = {}
+    for item in instances:
+        item["meta"] = _instance_meta_payload(rows.get(item.get("id")))
+    return {"instances": instances}
+
+
+@app.post("/api/instances/{instance_id}/meta")
+async def save_instance_meta(instance_id: str, body: InstanceMetaIn):
+    if instance_id != "local":
+        raise HTTPException(404, "实例不存在")
+    data = _clean_instance_meta(body)
+    db = get_root_db()
+    now = int(time.time())
+    db.execute(
+        "INSERT INTO instance_meta(instance_id,note,currency,price,cycle,next_renewal,updated_at) "
+        "VALUES(?,?,?,?,?,?,?) ON CONFLICT(instance_id) DO UPDATE SET "
+        "note=excluded.note,currency=excluded.currency,price=excluded.price,"
+        "cycle=excluded.cycle,next_renewal=excluded.next_renewal,updated_at=excluded.updated_at",
+        (instance_id, data["note"], data["currency"], data["price"],
+         data["cycle"], data["next_renewal"], now),
+    )
+    db.commit()
+    row = db.execute("SELECT * FROM instance_meta WHERE instance_id=?", (instance_id,)).fetchone()
+    return {"ok": True, "meta": _instance_meta_payload(row)}
+
+
+@app.get("/api/instances/{instance_id}/ip")
+async def get_instance_ip(instance_id: str):
+    if instance_id != "local":
+        raise HTTPException(404, "实例不存在")
+    return await _to_thread(instance_metrics.public_ips)
 
 
 @app.get("/api/accounts")
@@ -16664,6 +16912,50 @@ class WebSigninIn(BaseModel):
     run_at: str = Field("08:30", max_length=5)
     run_end: str = Field("", max_length=5)
     enabled: int = 1
+    steps: List[dict] = Field(default_factory=list)
+    cf_stages: List[str] = Field(default_factory=list)
+    login_url: str = Field("", max_length=500)
+    login_user_selector: str = Field("", max_length=200)
+    login_pass_selector: str = Field("", max_length=200)
+    login_submit_selector: str = Field("", max_length=200)
+    success_kw: str = Field("签到成功", max_length=100)
+    btn_kw: str = Field("签到", max_length=40)
+    browser_url: str = Field("", max_length=500)
+    token_storage_key: str = Field("accessToken", max_length=100)
+    ua_preset: str = Field("web_default", max_length=40)
+    ua: str = Field("", max_length=512)
+
+
+def _web_signin_payload(body: WebSigninIn):
+    steps = cf_signin.normalize_steps(body.steps, body.btn_kw.strip() or "签到")
+    steps = [step for step in steps if step.get("type") in web_signin_browser.WEB_STEP_TYPES][:8]
+    wanted = {str(item or "").strip().lower() for item in (body.cf_stages or [])}
+    cf_stages = [key for key in web_signin_browser.WEB_CF_STAGES if key in wanted]
+    preset = str(body.ua_preset or "web_default").strip()
+    if preset not in web_signin_browser.WEB_BROWSER_PRESET_MAP and preset != "custom":
+        preset = "web_default"
+    ua = re.sub(r"[\r\n]+", " ", str(body.ua or "")).strip()[:512]
+    return {
+        "name": body.name.strip(),
+        "site": body.site.strip().rstrip("/"),
+        "username": body.username.strip(),
+        "password": body.password.strip(),
+        "run_at": body.run_at.strip(),
+        "run_end": body.run_end.strip(),
+        "enabled": 1 if body.enabled else 0,
+        "steps": json.dumps(steps, ensure_ascii=False),
+        "cf_stages": json.dumps(cf_stages, ensure_ascii=False),
+        "login_url": body.login_url.strip()[:500],
+        "login_user_selector": body.login_user_selector.strip()[:200],
+        "login_pass_selector": body.login_pass_selector.strip()[:200],
+        "login_submit_selector": body.login_submit_selector.strip()[:200],
+        "success_kw": body.success_kw.strip()[:100] or "签到成功",
+        "btn_kw": body.btn_kw.strip()[:40] or "签到",
+        "browser_url": body.browser_url.strip()[:500],
+        "token_storage_key": body.token_storage_key.strip()[:100] or "accessToken",
+        "ua_preset": preset,
+        "ua": ua,
+    }
 
 
 def _web_signin_validate(body: WebSigninIn):
@@ -16682,6 +16974,12 @@ def _web_signin_validate(body: WebSigninIn):
         end = _web_signin_minutes(raw_end, 0)
         if start >= end:
             raise HTTPException(400, "随机窗口的结束时间要晚于开始时间")
+    browser_url = body.browser_url.strip()
+    if browser_url and not browser_url.startswith(("http://", "https://")):
+        raise HTTPException(400, "签到页地址需以 http:// 或 https:// 开头")
+    login_url = body.login_url.strip()
+    if login_url and not login_url.startswith(("http://", "https://")):
+        raise HTTPException(400, "登录页地址需以 http:// 或 https:// 开头")
 
 
 class GameTaskIn(BaseModel):
@@ -16864,17 +17162,28 @@ async def toggle_game_task(tid: int):
 @app.get("/api/web-signins")
 async def list_web_signins():
     rows = get_account_db().execute("SELECT * FROM web_signins ORDER BY id DESC").fetchall()
-    return {"items": [dict(row) for row in rows]}
+    return {"items": [dict(row) for row in rows],
+            "browser_presets": web_signin_browser.WEB_BROWSER_PRESETS,
+            "cf_stages": web_signin_browser.WEB_CF_STAGE_OPTIONS,
+            "panel_tz": tz_name()}
 
 
 @app.post("/api/web-signins")
 async def create_web_signin(body: WebSigninIn):
     _web_signin_validate(body)
+    data = _web_signin_payload(body)
     db = get_account_db()
     cursor = db.execute(
-        "INSERT INTO web_signins(name,site,username,password,run_at,run_end,enabled,created_at) VALUES(?,?,?,?,?,?,?,?)",
-        (body.name.strip(), body.site.strip().rstrip("/"), body.username.strip(), body.password.strip(),
-         body.run_at.strip(), body.run_end.strip(), 1 if body.enabled else 0, int(time.time())))
+        "INSERT INTO web_signins(name,site,username,password,run_at,run_end,enabled,"
+        "steps,cf_stages,login_url,login_user_selector,login_pass_selector,login_submit_selector,"
+        "success_kw,btn_kw,browser_url,token_storage_key,ua_preset,ua,created_at) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (data["name"], data["site"], data["username"], data["password"],
+         data["run_at"], data["run_end"], data["enabled"], data["steps"],
+         data["cf_stages"], data["login_url"], data["login_user_selector"],
+         data["login_pass_selector"], data["login_submit_selector"],
+         data["success_kw"], data["btn_kw"], data["browser_url"],
+         data["token_storage_key"], data["ua_preset"], data["ua"], int(time.time())))
     db.commit()
     return {"id": cursor.lastrowid}
 
@@ -16882,13 +17191,20 @@ async def create_web_signin(body: WebSigninIn):
 @app.put("/api/web-signins/{wid}")
 async def update_web_signin(wid: int, body: WebSigninIn):
     _web_signin_validate(body)
+    data = _web_signin_payload(body)
     db = get_account_db()
     if db.execute("SELECT 1 FROM web_signins WHERE id=?", (wid,)).fetchone() is None:
         raise HTTPException(404, "任务不存在")
-    db.execute("UPDATE web_signins SET name=?,site=?,username=?,password=?,run_at=?,run_end=?,enabled=? WHERE id=?",
-               (body.name.strip(), body.site.strip().rstrip("/"), body.username.strip(),
-                body.password.strip(), body.run_at.strip(), body.run_end.strip(),
-                1 if body.enabled else 0, wid))
+    db.execute("UPDATE web_signins SET name=?,site=?,username=?,password=?,run_at=?,run_end=?,"
+               "enabled=?,steps=?,cf_stages=?,login_url=?,login_user_selector=?,"
+               "login_pass_selector=?,login_submit_selector=?,success_kw=?,btn_kw=?,"
+               "browser_url=?,token_storage_key=?,ua_preset=?,ua=? WHERE id=?",
+               (data["name"], data["site"], data["username"], data["password"],
+                data["run_at"], data["run_end"], data["enabled"], data["steps"],
+                data["cf_stages"], data["login_url"], data["login_user_selector"],
+                data["login_pass_selector"], data["login_submit_selector"],
+                data["success_kw"], data["btn_kw"], data["browser_url"],
+                data["token_storage_key"], data["ua_preset"], data["ua"], wid))
     db.commit()
     return {"ok": True}
 
@@ -16922,12 +17238,31 @@ def _web_signin_row(wid):
 
 def _web_signin_config(wid):
     row = _web_signin_row(wid)
-    return {field: row[field] for field in ("name", "site", "username", "password", "run_at", "run_end", "enabled")}
+    return {field: row[field] for field in (
+        "name", "site", "username", "password", "run_at", "run_end", "enabled",
+        "steps", "cf_stages", "login_url", "login_user_selector", "login_pass_selector",
+        "login_submit_selector", "success_kw", "btn_kw", "browser_url",
+        "token_storage_key", "ua_preset", "ua")}
+
+
+async def _web_signin_browser_core(row):
+    try:
+        result = await web_signin_browser.run(row, log=log.info, timezone_name=tz_name())
+    except Exception as error:
+        result = {"site": str(row.get("site") or ""), "username": str(row.get("username") or ""),
+                  "question": "", "answer": None, "points": 0, "balance": 0,
+                  "message": ("浏览器流程异常: %s: %s" % (type(error).__name__, error))[:300],
+                  "ok": False, "already": False, "stage": "browser"}
+    _web_signin_record(int(row["id"]), result)
+    return {"result": result}
 
 
 async def _web_signin_run_core(wid: int):
     row = _web_signin_row(wid)
-    result = await asyncio.get_running_loop().run_in_executor(None, _web_signin_once, dict(row))
+    data = dict(row)
+    if web_signin_browser.configured(data):
+        return await _web_signin_browser_core(data)
+    result = await asyncio.get_running_loop().run_in_executor(None, _web_signin_once, data)
     _web_signin_record(wid, result)
     return {"result": result}
 
@@ -17048,7 +17383,9 @@ def _cf_payload():
         targets.append(row)
     account_id = get_runtime().id
     return {"targets": targets, "last": last, "env": cf_signin.env_status(),
-            "presets": cf_signin.PRESETS, "busy": _cf_guard().locked() or bool(_cf_run_state().get("running")),
+            "presets": cf_signin.PRESETS, "browser_presets": cf_signin.BROWSER_PRESETS,
+            "panel_tz": tz_name(),
+            "busy": _cf_guard().locked() or bool(_cf_run_state().get("running")),
             "queue": [{"id": key, "waiting": int(time.time() - ts)}
                       for (owner, key), ts in CF_QUEUE.items() if owner == account_id],
             "run": _cf_run_snapshot()}
@@ -17076,6 +17413,15 @@ async def cf_diagnose(target_id: str):
         "confirm": target.get("confirm", ""), "success_kw": target.get("success_kw", ""),
         "auto": bool(target.get("auto")), "auto_sign": bool(target.get("auto_sign")),
         "run_at": target.get("run_at", ""), "run_end": target.get("run_end", ""),
+        "browser_preset": target.get("browser_preset", "current"),
+        "ua": target.get("ua", ""), "screen_width": target.get("screen_width", 1366),
+        "screen_height": target.get("screen_height", 900),
+        "viewport_mode": target.get("viewport_mode", "off"),
+        "viewport_width": target.get("viewport_width", 1366),
+        "viewport_height": target.get("viewport_height", 900),
+        "is_mobile": bool(target.get("is_mobile")), "has_touch": bool(target.get("has_touch")),
+        "device_scale_factor": target.get("device_scale_factor", 1),
+        "timezone": tz_name(), "locale": "zh-CN",
         "flow": str(target.get("flow") or ""),
         "steps": [{"type": str(step.get("type") or ""), "text": str(step.get("text") or "")}
                   for step in (target.get("steps") or []) if isinstance(step, dict)],
@@ -17212,6 +17558,12 @@ async def _cf_run_worker(target, dry, emit, runtime, job):
                 emit("模式：AI 操控（CF 验证和签到按钮由 AI 看截图点击；原脚本点击不执行）")
             else:
                 emit("模式：脚本（按配置步骤点击）")
+            env_profile = cf_signin.browser_profile(target)
+            vp = ("%d×%d" % (env_profile["viewport_width"], env_profile["viewport_height"])
+                  if env_profile["viewport_mode"] == "on" else "关闭")
+            emit("浏览器环境：%s；窗口 %d×%d；viewport %s；时区 %s（跟随面板）；语言 %s"
+                 % (env_profile["label"], env_profile["screen_width"], env_profile["screen_height"],
+                    vp, tz_name(), env_profile["locale"]))
             async with runtime.lifecycle():
                 with use_runtime(runtime):
                     prepared = await asyncio.wait_for(
@@ -17263,7 +17615,8 @@ async def _cf_run_worker(target, dry, emit, runtime, job):
                                            shot_dir=str(CF_SHOTS), state=job,
                                            refresh_url=refresh_url,
                                            follow_return=follow_return,
-                                           ai_click=_cf_ai_click),
+                                           ai_click=_cf_ai_click,
+                                           timezone_name=tz_name()),
                     timeout=CF_RUN_TIMEOUT)
     except asyncio.TimeoutError:
         phase = str(job.get("phase") or "未知")
@@ -20362,9 +20715,7 @@ async def dashboard(days: int = 7):
     now_ts = int(time.time())
     today_start = int(now_local().replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
     window_start = today_start - (days - 1) * 86400
-    auto_actions = ("signin", "signin_poem", "scheduled_register", "link_register", "button_register",
-                    "code_register", "grabcodes", "redpacket", "custom", "keepalive", "emby",
-                    "web_signin", "ai_flock", "game")
+    auto_actions = AUTO_RESULT_ACTIONS
     tasks = {row["id"]: dict(row) for row in db.execute("SELECT * FROM automations").fetchall()}
     latest = _latest_auto_results()
 

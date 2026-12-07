@@ -2927,6 +2927,34 @@ async function test(name,fn){
     assert(fn.includes('THEME_COLORS[currentThemeColor()]')&&fn.includes('UI_COMPONENTS[currentComponentName()]'));
     assert(html.includes('id="msetThemeVal"'));
   });
+  await test('实例与资源展示本机环形指标并保留远程扩展结构',async()=>{
+    assert(html.includes('id="instanceCard"')&&html.includes('id="instanceList"'));
+    assert(html.includes('data-mset-title="实例与资源"'));
+    assert(html.includes('data-mset-target="instanceCard"')&&html.includes('id="msetInstanceVal"'));
+    assert(html.includes('.inst-ring .bar')&&html.includes('.inst-gauge.warn'));
+    run(slice('function instEsc','async function loadSettingsHub'));
+    assert.strictEqual(run('fmtInstBytes(1536)'),'1.5 KB');
+    assert.strictEqual(run('fmtInstDuration(154320)'),'1天 18小时');
+    const markup=run("renderInstance({id:'local',name:'本机',online:true,hostname:'vps',os:'Linux',cpu:{usage:1,cores:4},load:{'1':0.12,'5':0.08,'15':0.05},memory:{total:26959585280,used:1825361101},disk:{total:222157586432,used:11381663334},network:{rx:3758096384,tx:1288490189,rx_rate:1024,tx_rate:512},io:{read:1181116006,write:26414070170,read_rate:2048,write_rate:4096},uptime:154320,boot_time:1764890000,processes:88,meta:{note:'香港节点 · 年付',price:35,currency:'CAD',cycle:'year',next_renewal:'2026-12-14',days_left:7,reminder_days:[14,7,3]}})");
+    assert(markup.includes('inst-ring')&&markup.includes('aria-valuenow="1.0"'));
+    assert(markup.includes('1.7 GB / 25.1 GB')&&markup.includes('10.6 GB / 206.9 GB'));
+    assert(markup.includes('0.12 / 0.08 / 0.05')&&markup.includes('88 个'));
+    assert(markup.includes('inst-dot')&&markup.includes('inst-state'));
+    assert(markup.includes('inst-billing')&&markup.includes('续费提醒')&&markup.includes('到期前 14 / 7 / 3 天推送'));
+    assert(markup.includes('C$35')&&markup.includes('/ 年')&&markup.includes('还剩 7 天')&&markup.includes('2026-12-14'));
+    assert(markup.includes('香港节点 · 年付')&&markup.includes('inst-bill-form hidden'));
+    assert(markup.includes('dt-picker type="date"')&&markup.includes('data-inst-price')&&markup.includes('data-inst-currency'));
+    assert(markup.includes('人民币 CNY')&&markup.includes('美元 USD')&&markup.includes('欧元 EUR')&&markup.includes('加拿大元 CAD'));
+    assert(markup.includes('inst-ip-row')&&markup.includes('data-inst-eye')&&markup.includes('••••'));
+    assert.strictEqual(run("fmtInstMoney({price:1200,currency:'JPY'})"),'JP¥1,200');
+    assert.strictEqual(run("fmtInstMoney({price:35.5,currency:'USD'})"),'US$35.5');
+    assert(run('instDaysBadge(3)').includes('danger')&&run('instDaysBadge(7)').includes('warn'));
+    run("globalThis.instIpVisible={local:true};globalThis.instIpCache={local:{v4:'45.196.235.7',v6:'2400:cb00::1'}}");
+    const ip=run("instIpValuesHtml('local')");
+    assert(ip.includes('45.196.235.7')&&ip.includes('2400:cb00::1'),'眼睛打开后显示 v4/v6');
+    assert(js.includes("api('/api/instances/'+encodeURIComponent(id)+'/meta'"),'续费表单接保存接口');
+    assert(html.includes('.inst-eye.on .eye-on{display:none}'),'眼睛按钮有显隐状态样式');
+  });
   await test('移动详情移动真实节点并按占位原位恢复',async()=>{
     const fn=slice('function openSettingsDetail','function closeSettingsDetail');
     assert(fn.includes('document.createComment')&&fn.includes('insertBefore')&&fn.includes('mset-detail-target'));
@@ -3369,6 +3397,69 @@ async function test(name,fn){
     assert(open.includes("$('#cfAuto').checked"),'编辑时要回填自动开关');
     assert(js.includes("t.auto?('自动 '"),'卡片要显示自动窗口');
     assert(html.includes('当天成功后不再重复'),'要说明当天不重复与重试规则');
+  });
+  await test('MiniApp 任务可独立设置浏览器环境预设与 viewport',async()=>{
+    assert(html.includes('id="cfEnvPreset"'),'表单要有环境预设选择');
+    assert(html.includes('id="cfViewportMode"'),'表单要有 viewport 开关');
+    assert(html.includes('id="cfPanelTz"'),'表单要显示面板时区');
+    const save=js.slice(js.indexOf('async function saveCfTarget('),js.indexOf('async function delCfTarget('));
+    for(const key of ['browser_preset:','ua:','screen_width:','screen_height:','viewport_mode:','viewport_width:','viewport_height:','is_mobile:','has_touch:','device_scale_factor:']){
+      assert(save.includes(key),'保存要带 '+key);
+    }
+    assert(js.includes('fillCfEnvForm(t)'),'打开编辑要回填环境字段');
+    run(slice('function cfEnvFallback','function openCfForm'));
+    const presets=[
+      {key:'current',label:'默认',ua:'',screen_width:1366,screen_height:900,viewport:'off',viewport_width:1366,viewport_height:900,is_mobile:false,has_touch:false,device_scale_factor:1},
+      {key:'android_pixel8',label:'Pixel 8',ua:'Mozilla/5.0 (Linux; Android 14; Pixel 8)',screen_width:412,screen_height:915,viewport:'on',viewport_width:412,viewport_height:915,is_mobile:true,has_touch:true,device_scale_factor:2.625}
+    ];
+    run(`cfData={browser_presets:${JSON.stringify(presets)},panel_tz:'Asia/Hong_Kong'}`);
+    run('renderCfEnvPresetOptions()');
+    assert(element('#cfEnvPreset').innerHTML.includes('默认'),'默认模板要显示为「默认」');
+    assert(element('#cfEnvPreset').innerHTML.includes('Pixel 8'),'预设要渲染到选择器');
+    assert.strictEqual(element('#cfPanelTz').textContent,'Asia/Hong_Kong','时区要显示面板当前值');
+    run("applyCfEnvPreset('android_pixel8')");
+    assert.strictEqual(element('#cfScreenW').value,'412');assert.strictEqual(element('#cfScreenH').value,'915');
+    assert.strictEqual(element('#cfViewportMode').value,'on');assert.strictEqual(element('#cfViewportW').value,'412');
+    assert.strictEqual(element('#cfMobile').checked,true);assert.strictEqual(element('#cfTouch').checked,true);
+    assert.strictEqual(element('#cfDpr').value,'2.625');
+    assert(!element('#cfViewportDims').classList.contains('hidden'),'viewport 开启时要显示尺寸');
+    run("cfEnvEdited()");
+    assert.strictEqual(element('#cfEnvPreset').value,'custom','手改环境后要切到自定义');
+    run("$('#cfUA').value='Mozilla/5.0 (Windows NT 10.0; Win64; x64)';fitCfEnvToUA()");
+    assert.strictEqual(element('#cfScreenW').value,'1920');assert.strictEqual(element('#cfScreenH').value,'1080');
+    assert.strictEqual(element('#cfViewportW').value,'1920');assert.strictEqual(element('#cfViewportH').value,'969');
+    assert.strictEqual(element('#cfMobile').checked,false);assert.strictEqual(element('#cfDpr').value,'1');
+    assert(run("cfEnvCompact({browser_preset:'current',screen_width:1366,screen_height:900,viewport_mode:'off'})").includes('VP 关'),'viewport 关闭时卡片要标 VP 关');
+  });
+  await test('网页签到流程可配置并只提供真实网页 UA',async()=>{
+    assert(html.includes('id="wUaPreset"'),'网页签到要有 UA 预设');
+    assert(html.includes('id="wUA"'),'网页签到要有可编辑 UA');
+    assert(html.includes('id="wSuccess"'),'网页签到要能改成功关键词');
+    assert(html.includes('id="wSteps"'),'网页签到要有步骤容器');
+    assert(html.includes('id="wBrowserUrl"'),'网页签到要能改签到页地址');
+    assert(html.includes('id="wTokenKey"'),'网页签到要能改 token 存储键');
+    assert(html.includes('id="wCfOpen"')&&html.includes('id="wCfLogin"')&&html.includes('id="wCfCheckin"'),'网页签到要能选人机验证阶段');
+    assert(html.includes('id="wLoginUrl"')&&html.includes('id="wLoginUser"')&&html.includes('id="wLoginPass"')&&html.includes('id="wLoginSubmit"'),'网页签到要能配登录页和表单选择器');
+    const save=js.slice(js.indexOf('async function saveWebSignin('),js.indexOf('async function runWebSignin('));
+    for(const key of ['steps:','cf_stages:','login_url:','login_user_selector:','login_pass_selector:','login_submit_selector:','success_kw:','browser_url:','token_storage_key:','ua_preset:','ua:']){
+      assert(save.includes(key),'网页签到保存要带 '+key);
+    }
+    assert(!save.includes('follow_return_url'),'网页签到保存不包含回机器人');
+    run(js.slice(js.indexOf('// ---------- 网页签到 ----------'),js.indexOf('async function loadWebSignins')));
+    run("webBrowserPresets=[{key:'web_default',label:'默认（桌面 Chrome）',ua:''},{key:'web_android',label:'Android Chrome（网页）',ua:'Mozilla/5.0 (Linux; Android 15; Pixel 8) Chrome/146.0.0.0 Mobile Safari/537.36'}]");
+    run('renderWebUaOptions()');
+    assert(element('#wUaPreset').children.some(o=>String(o.textContent).includes('Android Chrome')),'网页 UA 预设要渲染');
+    run("$('#wUaPreset').value='web_android';applyWebUaPreset('web_android')");
+    assert(element('#wUA').value.includes('Android 15'),'选网页 UA 要回填真实浏览器 UA');
+    assert(!/Telegram|WebView/i.test(element('#wUA').value),'网页 UA 不能是 Telegram WebView');
+    run("webStepData=webStepsOf({steps:[{type:'wait_cf'},{type:'click',text:'签到'},{type:'follow_return_url'}]});renderWebSteps()");
+    assert.strictEqual(element('#wSteps').children.length,2,'网页签到过滤回机器人步骤');
+    const clickRow=element('#wSteps').children[1];
+    const clickSel=clickRow&&clickRow.children[1]&&clickRow.children[1].children[0]&&clickRow.children[1].children[0].children[1];
+    assert(clickSel&&clickSel.children.some(o=>String(o.textContent).includes('点击按钮')),'点击步骤要显示按钮类型');
+    assert.strictEqual(run("webStepsOf({steps:[{type:'click',text:'签到'},{type:'follow_return_url'}]}).length"),1,'解析时丢弃回机器人');
+    assert.strictEqual(run("webCfStagesOf({cf_stages:'[\\\"checkin\\\",\\\"open\\\",\\\"checkin\\\",\\\"x\\\"]'}).join(',')"),'open,checkin','解析人机验证阶段并去重');
+    assert(run("webFlowText({cf_stages:'[\\\"login\\\"]'})").includes('登录时'),'任务卡摘要要显示人机验证阶段');
   });
   await test('MiniApp 签到支持独立 AI 操控模式',async()=>{
     assert(html.includes('id="cfAiMode"'),'表单要有 AI 操控模式开关');
@@ -3879,7 +3970,7 @@ async function test(name,fn){
   });
   await test('原生选择框全部接入自绘智能选择器',async()=>{
     const selects=(html.match(/<select\b/g)||[]).length;
-    assert.strictEqual(selects,59,'页面原生 select 应包含消息草稿的两个选择项和统一执行规则，共 59 个');
+    assert.strictEqual(selects,62,'页面原生 select 应包含消息草稿、统一执行规则、MiniApp 与网页签到环境预设，共 62 个');
     assert(html.includes('<style id="cs-select-styles">'),'缺少自绘选择器样式');
     assert(html.includes('.cs-native{position:absolute!important'),'原生 select 必须视觉隐藏但保留表单值');
     assert(html.includes('var FORCE_SHEET=new Set(['),'动态数据类 select 必须强制走底部面板');

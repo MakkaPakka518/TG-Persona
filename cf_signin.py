@@ -61,14 +61,95 @@ LANG_ARGS = ["--lang=zh-CN", "--accept-lang=zh-CN,zh;q=0.9"]
 CF_NATIVE_TIMEOUT = 150
 CF_FALLBACK_TIMEOUT = 180
 
-# 与 Telegram Android 内置 webview 接近的 UA，避免一上来就被判成桌面自动化
-WEBAPP_UA = (
-    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
-)
+# 预设必须是一整套互相一致的参数：UA、窗口、viewport、移动端/触摸、DPR 不能拆开混搭。
+# current 是用户可见的「默认」模板：刻意不带 UA，保持官方 Chrome 在 Linux 上的真实默认 UA；
+# 这也是当前能签到成功的基线，旧任务没有环境字段时继续落在这里。
+BROWSER_PRESETS = [
+    {
+        "key": "current",
+        "label": "默认",
+        "ua": "",
+        "screen_width": 1366,
+        "screen_height": 900,
+        "viewport": "off",
+        "viewport_width": 1366,
+        "viewport_height": 900,
+        "is_mobile": False,
+        "has_touch": False,
+        "device_scale_factor": 1,
+    },
+    {
+        "key": "android_pixel8",
+        "label": "Android 手机 · Pixel 8（Telegram WebView）",
+        "ua": ("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 "
+               "(KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"),
+        "screen_width": 412,
+        "screen_height": 915,
+        "viewport": "on",
+        "viewport_width": 412,
+        "viewport_height": 915,
+        "is_mobile": True,
+        "has_touch": True,
+        "device_scale_factor": 2.625,
+    },
+    {
+        "key": "ios_iphone15",
+        "label": "iPhone 15 · iOS 17（Telegram WebView）",
+        "ua": ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) "
+               "AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"),
+        "screen_width": 393,
+        "screen_height": 852,
+        "viewport": "on",
+        "viewport_width": 393,
+        "viewport_height": 852,
+        "is_mobile": True,
+        "has_touch": True,
+        "device_scale_factor": 3,
+    },
+    {
+        "key": "windows_chrome",
+        "label": "Windows Chrome · 1920×1080",
+        "ua": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+               "(KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"),
+        "screen_width": 1920,
+        "screen_height": 1080,
+        "viewport": "on",
+        "viewport_width": 1920,
+        "viewport_height": 969,
+        "is_mobile": False,
+        "has_touch": False,
+        "device_scale_factor": 1,
+    },
+    {
+        "key": "mac_chrome",
+        "label": "macOS Chrome · 1512×982",
+        "ua": ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+               "(KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"),
+        "screen_width": 1512,
+        "screen_height": 982,
+        "viewport": "on",
+        "viewport_width": 1512,
+        "viewport_height": 871,
+        "is_mobile": False,
+        "has_touch": False,
+        "device_scale_factor": 2,
+    },
+]
+BROWSER_PRESET_MAP = {item["key"]: item for item in BROWSER_PRESETS}
+ENV_DEFAULTS = {key: BROWSER_PRESET_MAP["current"][key] for key in
+                ("ua", "screen_width", "screen_height", "viewport", "viewport_width",
+                 "viewport_height", "is_mobile", "has_touch", "device_scale_factor")}
+# Linux 上 --app 窗口的内容区比外框少约 52px；viewport 开启时补回去，让页面内容区接近目标高度。
+NATIVE_APP_FRAME_H = 52
+
+# 兼容旧引用：这是 Android Pixel 8 预设的 UA，不再作为全局默认。
+WEBAPP_UA = BROWSER_PRESET_MAP["android_pixel8"]["ua"]
 
 TARGET_FIELDS = ("id", "name", "bot", "start_cmd", "panel_kw", "btn_kw", "btn_chain", "confirm",
-                 "success_kw", "auto", "auto_sign", "flow", "steps", "run_at", "run_end")
+                 "success_kw", "auto", "auto_sign", "flow", "steps", "run_at", "run_end",
+                 "browser_preset", "ua", "screen_width", "screen_height", "viewport_mode",
+                 "viewport_width", "viewport_height", "is_mobile", "has_touch",
+                 "device_scale_factor")
 
 DEFAULTS = {
     "name": "",
@@ -258,6 +339,140 @@ def control_mode(target):
     return "ai" if value == "ai" else "script"
 
 
+def _bool_value(value, default=False):
+    if isinstance(value, bool):
+        return value
+    if value is None or value == "":
+        return bool(default)
+    return str(value).strip().lower() in ("1", "true", "yes", "on", "y")
+
+
+def _int_range(value, default, low, high):
+    try:
+        number = int(float(value))
+    except (TypeError, ValueError):
+        number = int(default)
+    return max(low, min(high, number))
+
+
+def _float_range(value, default, low, high):
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        number = float(default)
+    if number != number:  # NaN
+        number = float(default)
+    return max(low, min(high, number))
+
+
+def browser_profile(target):
+    """把任务里的环境字段整理成浏览器实际使用的参数。"""
+    target = target or {}
+    preset_key = str(target.get("browser_preset") or "current").strip()
+    if preset_key != "custom" and preset_key not in BROWSER_PRESET_MAP:
+        preset_key = "current"
+    preset = BROWSER_PRESET_MAP.get(preset_key) or BROWSER_PRESET_MAP["current"]
+    ua = re.sub(r"[\r\n]+", " ", str(target.get("ua") if "ua" in target else preset["ua"]) or "").strip()
+    ua = ua[:512]
+    # 已知预设必须整套一致：显式空 UA 不能把手机窗口变成“手机尺寸 + 桌面 UA”。
+    # 「默认」和「自定义」允许空 UA（前者用官方默认 UA，后者由用户自己负责）。
+    if not ua and preset_key not in ("custom", "current"):
+        ua = preset["ua"]
+    screen_width = _int_range(target.get("screen_width", preset["screen_width"]),
+                              preset["screen_width"], 200, 7680)
+    screen_height = _int_range(target.get("screen_height", preset["screen_height"]),
+                               preset["screen_height"], 200, 4320)
+    viewport_mode = str(target.get("viewport_mode") if "viewport_mode" in target
+                        else preset["viewport"]).strip().lower()
+    if viewport_mode not in ("on", "off"):
+        viewport_mode = preset["viewport"]
+    viewport_width = _int_range(target.get("viewport_width", preset["viewport_width"]),
+                                preset["viewport_width"], 200, 7680)
+    viewport_height = _int_range(target.get("viewport_height", preset["viewport_height"]),
+                                 preset["viewport_height"], 200, 4320)
+    is_mobile = _bool_value(target.get("is_mobile"), preset["is_mobile"])
+    has_touch = _bool_value(target.get("has_touch"), preset["has_touch"])
+    dpr = _float_range(target.get("device_scale_factor", preset["device_scale_factor"]),
+                       preset["device_scale_factor"], 1, 4)
+    return {
+        "preset": (preset_key if (preset_key in BROWSER_PRESET_MAP or preset_key == "custom")
+                   else "current"),
+        "label": ("自定义" if preset_key == "custom"
+                  else BROWSER_PRESET_MAP.get(preset_key, BROWSER_PRESET_MAP["current"])["label"]),
+        "ua": ua,
+        "screen_width": screen_width,
+        "screen_height": screen_height,
+        "viewport_mode": viewport_mode,
+        "viewport": ({"width": viewport_width, "height": viewport_height}
+                     if viewport_mode == "on" else None),
+        "viewport_width": viewport_width,
+        "viewport_height": viewport_height,
+        "is_mobile": is_mobile,
+        "has_touch": has_touch,
+        "device_scale_factor": dpr,
+        "locale": "zh-CN",
+    }
+
+
+def native_window_size(profile):
+    """原生 Chrome 的 --window-size：viewport 开启时补回 Linux --app 的标题栏高度。"""
+    if profile.get("viewport_mode") == "on":
+        return profile["viewport_width"], profile["viewport_height"] + NATIVE_APP_FRAME_H
+    return profile["screen_width"], profile["screen_height"]
+
+
+def native_extra_args(profile):
+    """只返回和任务环境有关的 Chrome 参数，方便测试参数是否成套。"""
+    args = []
+    if profile.get("ua"):
+        args.append("--user-agent=" + profile["ua"])
+    if profile.get("has_touch"):
+        args.append("--touch-events=enabled")
+    if float(profile.get("device_scale_factor") or 1) != 1:
+        args.append("--force-device-scale-factor=%g" % float(profile["device_scale_factor"]))
+    return args
+
+
+def normalize_env(raw):
+    """只接收已知环境字段；未知/越界值回到默认模板，避免老任务被静默改成手机模板。"""
+    raw = raw if isinstance(raw, dict) else {}
+    preset_key = str(raw.get("browser_preset") or "current").strip()
+    if preset_key not in BROWSER_PRESET_MAP and preset_key != "custom":
+        preset_key = "current"
+    preset = BROWSER_PRESET_MAP.get(preset_key) or BROWSER_PRESET_MAP["current"]
+    ua = raw.get("ua") if "ua" in raw else preset["ua"]
+    ua = re.sub(r"[\r\n]+", " ", str(ua or "")).strip()[:512]
+    # 已知预设不接受空 UA：避免 API 直传 preset=android_pixel8 + ua="" 时破坏整套一致性。
+    if not ua and preset_key not in ("custom", "current"):
+        ua = preset["ua"]
+    screen_width = _int_range(raw.get("screen_width", preset["screen_width"]),
+                              preset["screen_width"], 200, 7680)
+    screen_height = _int_range(raw.get("screen_height", preset["screen_height"]),
+                               preset["screen_height"], 200, 4320)
+    viewport_mode = str(raw.get("viewport_mode") if "viewport_mode" in raw
+                        else preset["viewport"]).strip().lower()
+    if viewport_mode not in ("on", "off"):
+        viewport_mode = preset["viewport"]
+    viewport_width = _int_range(raw.get("viewport_width", preset["viewport_width"]),
+                                preset["viewport_width"], 200, 7680)
+    viewport_height = _int_range(raw.get("viewport_height", preset["viewport_height"]),
+                                 preset["viewport_height"], 200, 4320)
+    return {
+        "browser_preset": preset_key,
+        "ua": ua,
+        "screen_width": screen_width,
+        "screen_height": screen_height,
+        "viewport_mode": viewport_mode,
+        "viewport_width": viewport_width,
+        "viewport_height": viewport_height,
+        "is_mobile": _bool_value(raw.get("is_mobile"), preset["is_mobile"]),
+        "has_touch": _bool_value(raw.get("has_touch"), preset["has_touch"]),
+        "device_scale_factor": _float_range(
+            raw.get("device_scale_factor", preset["device_scale_factor"]),
+            preset["device_scale_factor"], 1, 4),
+    }
+
+
 def normalize_target(raw, existing_id=""):
     """把一条前端提交的配置整理成可入库的结构；非法直接抛 ValueError。"""
     raw = raw if isinstance(raw, dict) else {}
@@ -280,6 +495,8 @@ def normalize_target(raw, existing_id=""):
     row["auto_sign"] = bool(raw.get("auto_sign"))
     # 两种模式独立：旧目标没有这个字段时一律按脚本模式，不能因为升级就改行为。
     row["control_mode"] = control_mode(raw)
+    # 环境预设与字段：旧目标缺失时保持当前桌面 Chrome 1366×900、viewport 关闭的基线。
+    row.update(normalize_env(raw))
     # 自动签到型没有确认按钮，confirm 允许留空；其余站点仍兜底「立即签到」
     row["confirm"] = (str(raw.get("confirm") or "").strip()[:40] if row["auto_sign"]
                       else _text(raw, "confirm", DEFAULTS["confirm"], 40))
@@ -1303,17 +1520,39 @@ def sweep_stale_chrome(log=None):
     return killed
 
 
-_DISPLAY = {"value": "", "proc": None}
+_DISPLAY = {"value": "", "proc": None, "size": (0, 0)}
+
+
+def _stop_display():
+    proc = _DISPLAY.get("proc")
+    if proc is not None:
+        try:
+            proc.terminate()
+            proc.wait(timeout=3)
+        except Exception:  # noqa: BLE001
+            try:
+                proc.kill()
+            except Exception:  # noqa: BLE001
+                pass
+    _DISPLAY.update(value="", proc=None, size=(0, 0))
+    if os.environ.get("DISPLAY") == ":99":
+        os.environ.pop("DISPLAY", None)
 
 
 def ensure_display(width=1366, height=900):
-    """尽量用 Xvfb 跑有头 Chromium：Turnstile 对无头环境更敏感。"""
+    """尽量用 Xvfb 跑有头 Chromium：Turnstile 对无头环境更敏感。
+
+    不同任务可能用不同屏幕尺寸；浏览器是串行的，尺寸变化时重启自己启动的 Xvfb，
+    保证 window.screen 与任务预设一致，而不是一直沿用第一台任务的尺寸。
+    """
+    width, height = max(200, int(width or 1366)), max(200, int(height or 900))
     if os.environ.get("DISPLAY"):
         return os.environ["DISPLAY"]
-    if _DISPLAY["value"]:
+    if _DISPLAY["value"] and _DISPLAY["size"] == (width, height):
         return _DISPLAY["value"]
     if not shutil.which("Xvfb"):
         return ""
+    _stop_display()
     display = ":99"
     try:
         import subprocess
@@ -1325,9 +1564,10 @@ def ensure_display(width=1366, height=900):
         )
         time.sleep(1.2)
         os.environ["DISPLAY"] = display
-        _DISPLAY.update(value=display, proc=proc)
+        _DISPLAY.update(value=display, proc=proc, size=(width, height))
         return display
     except Exception:
+        _stop_display()
         return ""
 
 
@@ -3200,7 +3440,8 @@ def _chrome_stderr_tail(path, limit=600):
 
 
 async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir, shots,
-                      deadline=None, job_state=None, refresh_url=None, follow_return=None):
+                      deadline=None, job_state=None, refresh_url=None, follow_return=None,
+                      profile=None, timezone_name="Asia/Shanghai"):
     """原生 Chromium 模式：验证期间不连调试通道，过了再接管去点按钮。
 
     Turnstile 会检测 DevTools 通道（Runtime.enable 之类的副作用），所以挑战开始后
@@ -3222,7 +3463,10 @@ async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir
         if left is not None:
             wait = min(wait, max(2, int(left - 15)))
         port = _free_port()
-        profile = tempfile.mkdtemp(prefix="cf-chrome-")
+        profile_cfg = profile or browser_profile(target)
+        profile_dir = tempfile.mkdtemp(prefix="cf-chrome-")
+        timezone_name = str(timezone_name or "Asia/Shanghai")
+        window_width, window_height = native_window_size(profile_cfg)
         args = [
             chrome,
             "--no-sandbox",
@@ -3231,11 +3475,12 @@ async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir
             "--disable-dev-shm-usage",
             "--disable-blink-features=AutomationControlled",
             "--lang=zh-CN",
-            "--window-size=1366,900",
+            "--window-size=%d,%d" % (window_width, window_height),
             "--window-position=0,0",
-            "--user-data-dir=" + profile,
+            "--user-data-dir=" + profile_dir,
             "--remote-debugging-port=%d" % port,
         ]
+        args.extend(native_extra_args(profile_cfg))
         if proxy_cfg:
             args.append("--proxy-server=%s" % proxy_cfg["server"])
         args.extend(LANG_ARGS)
@@ -3243,11 +3488,12 @@ async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir
         args.append("--app=" + url)
         env = dict(os.environ)
         env["DISPLAY"] = display
+        env["TZ"] = timezone_name
         _set_phase(job_state, "原生 Chrome 第 %d 次" % attempt, log)
         log("原生 %s 第 %d 次：先让它自己验证 %d 秒（这期间不连调试通道）"
             % ("Chrome" if chrome_official(chrome) else "Chromium", attempt, wait))
         # 独立进程组：超时/异常时能连同渲染、GPU 子进程一起收掉，不然会留在后台吃内存
-        stderr_path = Path(profile) / "chrome-stderr.log"
+        stderr_path = Path(profile_dir) / "chrome-stderr.log"
         try:
             stderr_file = open(stderr_path, "wb")
         except Exception:  # noqa: BLE001
@@ -3350,12 +3596,12 @@ async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir
                 tail = _chrome_stderr_tail(stderr_path)
                 if tail:
                     log("Chrome 错误输出：%s" % tail)
-            shutil.rmtree(profile, ignore_errors=True)
+            shutil.rmtree(profile_dir, ignore_errors=True)
     raise RuntimeError("原生模式都没过验证：%s" % (str(last_error)[:80] if last_error else ""))
 
 
 async def run_browser(url, target, proxy, log, shot_dir=None, state=None, refresh_url=None,
-                      follow_return=None, ai_click=None):
+                      follow_return=None, ai_click=None, timezone_name=""):
     """打开小程序页面 → 过 Turnstile → 点签到 → 回读结果。
 
     state 是 main.py 的任务 job，用于记录当前阶段和超时截图。
@@ -3366,11 +3612,25 @@ async def run_browser(url, target, proxy, log, shot_dir=None, state=None, refres
     if not chrome:
         raise RuntimeError("没有检测到官方 Chrome，MiniApp 签到需要它：点「装 Chrome」，"
                            "或手动装 google-chrome-stable")
-    display = ensure_display()
+    profile = browser_profile(target)
+    timezone_name = str(timezone_name or "Asia/Shanghai")
+    xs = max(200, int(round(profile["screen_width"] * profile["device_scale_factor"])))
+    ys = max(200, int(round(profile["screen_height"] * profile["device_scale_factor"])))
+    display = ensure_display(xs, ys)
     headless = not bool(display)
     proxy_cfg = _proxy_of(proxy)
     log("环境：%s，浏览器 %s" % ("有头 + Xvfb" if display else "无头（没有 Xvfb）",
                              chromium_version(chrome) or chrome))
+    viewport_text = ("%d×%d" % (profile["viewport_width"], profile["viewport_height"])
+                     if profile["viewport_mode"] == "on" else "关闭")
+    log("浏览器环境：%s；窗口 %d×%d；viewport %s；时区 %s；语言 %s；移动端 %s；触摸 %s；DPR %g"
+        % (profile["label"], profile["screen_width"], profile["screen_height"], viewport_text,
+           timezone_name, profile["locale"], "开" if profile["is_mobile"] else "关",
+           "开" if profile["has_touch"] else "关", profile["device_scale_factor"]))
+    if profile["ua"]:
+        log("UA：%s" % profile["ua"][:160])
+    else:
+        log("UA：官方 Chrome 默认（Linux 桌面）")
     bridge = None
     if proxy and str(proxy.get("type") or "").lower().startswith("socks") and proxy.get("user"):
         bridge = _Socks5Bridge(proxy)
@@ -3397,7 +3657,8 @@ async def run_browser(url, target, proxy, log, shot_dir=None, state=None, refres
         async with async_playwright() as pw:
             return await _run_browser_session(
                 pw, chrome, display, headless, url, target, proxy_cfg, signed_proxy,
-                log, shot_dir, shots, state, refresh_url, follow_return, ai_click)
+                log, shot_dir, shots, state, refresh_url, follow_return, ai_click,
+                profile=profile, timezone_name=timezone_name)
     finally:
         if bridge is not None:
             try:
@@ -3408,10 +3669,13 @@ async def run_browser(url, target, proxy, log, shot_dir=None, state=None, refres
 
 async def _run_browser_session(pw, chrome, display, headless, url, target, proxy_cfg,
                                signed_proxy, log, shot_dir, shots, state, refresh_url,
-                               follow_return=None, ai_click=None):
+                               follow_return=None, ai_click=None, profile=None,
+                               timezone_name="Asia/Shanghai"):
     # 流程里没有 wait_cf 就别进原生 Turnstile 阶段：那一步是 CF 专用，
     # 不是所有 MiniApp 的固定前置。否则「模块化步骤」会被这条硬编码流程架空。
     has_cf = needs_cf(target)
+    profile = profile or browser_profile(target)
+    timezone_name = str(timezone_name or "Asia/Shanghai")
     if not has_cf:
         log("流程没有「等人机验证」，跳过原生 Chrome/Turnstile 阶段")
     # --proxy-server 带不了账号密码，带认证的 HTTP 节点只能走 Playwright 的代理通道
@@ -3425,7 +3689,8 @@ async def _run_browser_session(pw, chrome, display, headless, url, target, proxy
             result = await asyncio.wait_for(
                 _run_native(pw, chrome, display, url, target, proxy_cfg, log,
                             shot_dir, shots, deadline=native_deadline, job_state=state,
-                            refresh_url=refresh_url, follow_return=follow_return),
+                            refresh_url=refresh_url, follow_return=follow_return,
+                            profile=profile, timezone_name=timezone_name),
                 timeout=CF_NATIVE_TIMEOUT + 5)
             if result.get("ok"):
                 return result
@@ -3442,6 +3707,8 @@ async def _run_browser_session(pw, chrome, display, headless, url, target, proxy
     _set_phase(state, fallback_label, log)
     log("阶段预算：%s最多 %d 秒" % (fallback_label, CF_FALLBACK_TIMEOUT))
 
+    window_width = profile["viewport_width"] if profile["viewport_mode"] == "on" else profile["screen_width"]
+    window_height = profile["viewport_height"] if profile["viewport_mode"] == "on" else profile["screen_height"]
     browser = await pw.chromium.launch(
         executable_path=chrome,
         headless=headless,
@@ -3453,17 +3720,33 @@ async def _run_browser_session(pw, chrome, display, headless, url, target, proxy
             "--lang=zh-CN",
             "--no-first-run",
             "--no-default-browser-check",
-            "--window-size=1366,900",
+            "--window-size=%d,%d" % (window_width, window_height),
             "--window-position=0,0",
             "--disable-backgrounding-occluded-windows",
             "--disable-renderer-backgrounding",
             "--disable-background-timer-throttling",
         ] + LANG_ARGS + GL_ARGS,
     )
-    # 和原生模式保持同样的窗口/视口：有 viewport 时 Playwright 会额外模拟尺寸，
-    # 页面拿到的内宽和原生 Chrome 不一致，验证页有时会走另一套布局。
-    context_kwargs = {"locale": "zh-CN", "timezone_id": "Asia/Shanghai",
-                      "viewport": None, "screen": {"width": 1366, "height": 900}}
+    # 每个任务独立设置 UA、screen、viewport、移动端/触摸和 DPR；timezone 统一跟随面板。
+    # Playwright 没有原生 Chrome 的 --app 窗口；viewport 关闭时用窗口内容区尺寸兜底，
+    # 避免 Playwright 默认的 1280×720 覆盖任务窗口。
+    playwright_viewport = profile["viewport"]
+    if playwright_viewport is None:
+        playwright_viewport = {
+            "width": profile["screen_width"],
+            "height": max(200, profile["screen_height"] - NATIVE_APP_FRAME_H),
+        }
+    context_kwargs = {
+        "locale": profile["locale"],
+        "timezone_id": timezone_name,
+        "viewport": playwright_viewport,
+        "screen": {"width": profile["screen_width"], "height": profile["screen_height"]},
+        "is_mobile": profile["is_mobile"],
+        "has_touch": profile["has_touch"],
+        "device_scale_factor": profile["device_scale_factor"],
+    }
+    if profile["ua"]:
+        context_kwargs["user_agent"] = profile["ua"]
     if proxy_cfg:
         context_kwargs["proxy"] = proxy_cfg
     context = await browser.new_context(**context_kwargs)

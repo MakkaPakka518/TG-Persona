@@ -150,6 +150,7 @@
 - 测试接口会实际发起一次外部发送，返回“已提交”不代表已送达；失败信息会隐藏 Bot Token、Bark Key 和完整地址，前端在按钮下方显示状态并 toast。
 - Bark / TG 通知默认跟随「出口IP设置」的当前出口，也可以在通知推送里单独选本机直连或指定节点；`POST /api/proxy/notify` 保存 `proxy_notify_node`，`notify_egress_url()` 统一解析。显式指定但节点失效时必须报错，不能静默回落到本机直连。Docker / 国内 NAS 直连 `api.telegram.org` 不通时，给通知单独选节点即可。
 - 设置 → 通知推送的测试按钮会显示本次使用的通知出口；Bark 与 TG 共用同一个通知出口，避免一个通道走代理、另一个仍直连。
+- 每日汇总的成功/失败计数在 `add_hit()` 写入任务结果时记账，与 `/api/dashboard` 共用 `AUTO_RESULT_ACTIONS` 动作口径；关闭「成功时推送」「失败时推送」或处于静默时段时仍会计数。`notify_event()` 只负责即时推送，开启每日汇总后成功不再逐条推送，失败按「失败时推送」开关决定是否立即提醒。
 - 活动中心「全部已读」放在卡片标题栏，点击时先 `stopPropagation()`，不能触发标题栏的折叠。
 - 观看保号的自动化账号卡片和保活中心都支持搜索；账号卡默认只显示图标、标题、状态和下次观看，展开后才渲染设备、参数、最近详情和操作按钮。保活中心队列/排期同样默认折叠，排期头保留状态和下次观看；排期按 `next_run_at` 由近到远排列。
 - 保活中心排期卡「立即执行」走 `POST /api/emby/accounts/{id}/immediate`：并发未满时以 `emby_jobs.priority=1` 入队并立即 `advance`；并发已满时先返回 `needs_confirm`，不写任何状态，前端复用 `pcConfirm` 自定义弹窗。确认后把账号 `next_run_at` 提前到当前时间、任务优先级提到等待队列最前；取消则数据库完全不变。任务结束会主动 `advance`，不用再等 20 秒调度。
@@ -359,6 +360,11 @@
 1. 给机器人发 `/sign` 或配置的 `start_cmd`。
 2. 找到“打开小程序”的按钮，取 `requestWebView` 或按钮 URL（`peer=bot`，带签名）。
 3. 启动 Chrome（有头 + Xvfb）或 Playwright，打开 MiniApp 页面。
+   - 浏览器环境按任务保存：`browser_preset`、`ua`、`screen_width/height`、`viewport_mode`（on/off）、`viewport_width/height`、`is_mobile`、`has_touch`、`device_scale_factor`。
+   - 预设必须整套一致：UA、窗口、viewport、移动端/触摸、DPR 一起切换，不能只改 UA。默认模板「默认」（`current`）保持当前能签到的桌面 Chrome 1366×900、viewport 关闭、官方 Chrome 默认 Linux UA；旧任务没有环境字段时也落在这个默认，不能静默改成手机模板。已知预设显式传空 UA 时，后端会回填该预设 UA，避免“手机尺寸 + 桌面 UA”。
+   - 预设：`current`（显示「默认」）、`android_pixel8`、`ios_iphone15`、`windows_chrome`、`mac_chrome`、`custom`。前端手改任一环境项会切到 `custom`；后端会按边界夹取数值并清理 UA 换行。
+   - 时区统一跟随面板设置：`run_browser(..., timezone_name=tz_name())`；原生 Chrome 写入 `TZ`，Playwright 写入 `timezone_id`。语言固定 `zh-CN`。
+   - 原生 Chrome 用 Xvfb 屏幕尺寸 = `screen_width*dpr` × `screen_height*dpr`，窗口尺寸按 viewport/屏幕换算；Playwright 用 `viewport`、`screen`、`is_mobile`、`has_touch`、`device_scale_factor` 精确模拟。不同任务尺寸变化时会重启自己启动的 Xvfb。
 4. 可选：等 Turnstile 人机验证（`wait_cf`）。
 5. 等签到按钮真正渲染；回到页面顶部；点「签到」等明确按钮。
    目标开启 AI 操控模式（`control_mode="ai"`）时，第 4、5 步的“等人机验证”和“点击按钮”改由 AI 看页面截图与可见元素后点击；原生 Chrome 脚本验证阶段也会跳过，改走 Playwright。AI 模式失败只报错，不会回退到脚本点击。
@@ -396,6 +402,28 @@
 3. 看有没有“已点击”；没有则看坐标/滚动/遮挡/点击超时。
 4. 看点击后是验证弹窗、成功文本、失败文本还是无响应。
 5. 看最终 `hits.detail.error` / `text`，不要把“没拿到明确结果”说成“没找到按钮”。
+
+### 6.5 网页签到（账号密码站）
+
+- 任务表 `web_signins`；新增字段 `steps`、`cf_stages`、`login_url`、`login_user_selector`、`login_pass_selector`、`login_submit_selector`、`success_kw`、`btn_kw`、`browser_url`、`token_storage_key`、`ua_preset`、`ua`，旧库启动时逐列 `ALTER TABLE`，旧任务默认空步骤、空阶段。
+- `cf_stages` 是模块化的人机验证时机，取值为 `open`（打开站点后）、`login`（登录时）、`checkin`（签到时），顺序固定、去重、忽略未知值；可多选。只有 `cf_stages`、没有显式 `steps` 的任务也会进入浏览器流程。
+- `steps` 为空且 `cf_stages` 为空：继续走原叶子 emby 纯 HTTP 流程（`POST /api/auth/login` → `GET /api/auth/me/checkin/captcha` → `POST /api/auth/me/checkin`），只把 UA 换成任务配置的网页 UA，保证旧任务不变。
+- 有 `steps` 或 `cf_stages`：`web_signin_browser.run()` 启动 Playwright。打开站点后先跑旧配置开头的 `wait_cf` 步骤；`open` 阶段在首页等 CF；`login` 阶段打开 `login_url`（默认站点根）等 CF，再回站点同源页发 API 登录；`checkin` 阶段在 `browser_url`（默认站点根）等 CF 后执行点击/等结果步骤。
+- 登录阶段在 API 登录失败时退回真实登录表单：按 `login_user_selector` / `login_pass_selector` / `login_submit_selector` 填表，留空则自动找常见账号、密码和提交控件；提交前、提交后都按需等 CF，CF 通过后只补点一次提交。表单登录成功但 token 不在 localStorage/sessionStorage/cookie 时，依赖浏览器 Cookie 继续。
+- Web 步骤只允许 `wait_cf`、`click`、`wait_result`；`follow_return_url`（回机器人）会被过滤，前端也不提供这个选项。
+- Web UA 预设是 `web_default`、`web_windows`、`web_mac`、`web_android`、`web_iphone`、`custom`；全部是真实浏览器网页 UA，不复用 MiniApp 的 Telegram WebView UA。默认使用官方 Chrome Linux 146；自定义 UA 按 Android/iPhone/Windows/Mac 自动匹配窗口、触摸和 DPR。
+- 登录、验证码、签到接口路径目前仍固定为叶子 emby 的路径；`browser_url` 只改浏览器打开的签到页，`login_url` 只改登录页，不改接口。不同站点的接口路径适配仍属于后续工作。
+- 网页签到没有 `follow_return` 回调、没有 AI 操控模式，也不做「回机器人」；定时与手动执行都走 `_web_signin_run_core()`，步骤非空时直接 await 浏览器流程，避免香港机 Python 3.8 不支持 `asyncio.to_thread`。
+
+### 6.6 实例与资源（本机指标）
+
+- 接口 `GET /api/instances`，返回 `{instances:[...]}`；当前只有 `id=local`、`kind=local` 的本机，后续远程 VPS 探针按同一结构追加。
+- 本机指标来自 `instance_metrics.collect_local()`：CPU 用两次 `/proc/stat` 差分，内存读 `/proc/meminfo`，磁盘用 `shutil.disk_usage('/')`，网络读 `/proc/net/dev` 的非 `lo` 接口，磁盘 I/O 读 `/sys/block/*/stat`，负载用 `os.getloadavg()`。
+- `network.rx/tx` 与 `io.read/write` 是开机以来累计值；`rx_rate/tx_rate/read_rate/write_rate` 是两次接口调用之间的瞬时速率，首次为 0。前端设置页每 5 秒静默刷新一次。
+- 前端 `renderInstance()` 生成三枚 SVG 环形仪表（CPU / 内存 / 磁盘）和网络、磁盘 I/O、负载、运行时间等事实格；阈值 70% 变黄、90% 变红。全部使用现有主题变量，390px 下三环一行、事实格两列。
+- 续费信息存 `instance_meta`（`instance_id/note/currency/price/cycle/next_renewal/updated_at`），`GET /api/instances` 会为每项合并 `meta`（含 `days_left`、`reminder_days=[14,7,3]`）；`POST /api/instances/{instance_id}/meta` 保存，当前只允许 `local`。币种支持 `CNY/USD/EUR/CAD/GBP/JPY/HKD/SGD/AUD/TWD`，周期只允许 `month/year`，续费日期必须是 `YYYY-MM-DD`。
+- 续费提醒由 `instance_renewal_loop()` 每小时后扫描一次（启动后先等 20 秒），按面板时区计算剩余天数；只在正好 14 / 7 / 3 天触发，并把 `(instance_id, renewal_date, days)` 写入 `instance_renewal_reminders` 去重。推送直接分别调用 `_send_bark_notify()` 和 `_send_tg_notify()`，不经过成功/失败任务通知的静默时段与每日汇总；只配置其中一个通道时，另一个通道不会误判成功。
+- 公网 IP 走 `GET /api/instances/{instance_id}/ip`，`instance_metrics.public_ips()` 先取默认路由出口地址，只有公网地址才采用；否则回退 `api.ipify.org` / `api6.ipify.org`，结果缓存 10 分钟、失败缓存 2 分钟。前端默认 `••••`，点小眼睛才请求并显示 v4/v6；`instIpVisible/instIpCache/instIpBusy` 跨 5 秒刷新保留。
 
 ## 7. AI 生成任务草稿规则
 
@@ -474,6 +502,8 @@ AI 风格学习的记忆蒸馏默认 1600 Token，截断时用 3 倍预算重试
 `(?i)(?<![A-Za-z0-9_@./?&=#%+\-])(?:snow|epx|eplayerx|雪佬)(?![A-Za-z0-9_@./?&=#%+\-])`。
 
 设置 →「账号AI与工具」→「不懂就问我」的配置入口使用原生顶层 `dialog`，背景页面锁定且不可滚动；「配置」里权限设置和 opencode 连接设置都默认折叠，点标题才展开。权限区提供「开放全部权限」总开关、只读/询问改动单选和 8 个逐项开关，保存后立即影响当前账号的巡检工具；只读/询问改动两个胶囊固定同高同尺寸并对齐，消息区不会被配置面板隐藏。切换问答/巡检/代维会自动收起配置并回到对话，避免看起来点了没反应。写操作始终需要用户在对话里明确确认。未安装巡检依赖时点「巡检」会提示先安装 psutil；代维未通过连接测试时点「代维」会提示先测试连接，并自动展开 opencode 配置。`GET /api/ai/ops` 的 `pro.ready` 只反映最近一次成功测试，保存代维配置会重置为 false，需重新测试。
+
+设置页新增「实例与资源」，当前展示本机指标，接口为 `GET /api/instances`。返回 `{instances:[...]}`，每项包含 `id/name/kind/online/hostname/os/arch/cpu/load/memory/disk/network/io/uptime/boot_time/processes/updated_at/meta`；本机 `id=local`、`kind=local`。前端 `loadInstances()` 只渲染数组，后续远程探针在 `instance_metrics.collect_instances()` 追加节点即可；网络与磁盘 I/O 的 `*_rate` 是两次请求间的瞬时速率，首次请求为 0。指标全部来自 `/proc`、`/sys/block` 和 `shutil.disk_usage`，不依赖 psutil。续费信息、Bark/TG 提醒和公网 IPv4/IPv6 眼睛展示见 6.6。
 
 设置首页会主动刷新入口摘要，不再要求先进入详情再退出：共享图标库摘要显示当前启用图标库的备注（多个用「、」连接，默认 `TFEL`），只请求 `/api/icon-libraries` 配置而不加载图标；「不懂就问我」通过摘要接口读取当前工作方式；服务器管理读取宿主 Agent 状态并显示「未安装 / 需升级 / 异常 / 已锁定 / 已解锁」。打开任务图标选择器时才自动加载已启用图标库的图标，普通浏览设置页不预加载图标。
 

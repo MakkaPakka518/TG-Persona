@@ -21,12 +21,14 @@ class IsolatedAPITests(unittest.TestCase):
 
 
 def probe():
+    import asyncio
     import logging
     import time
+    from datetime import timedelta
     from fastapi.testclient import TestClient
     with tempfile.TemporaryDirectory(prefix='tg-api-test-') as tmp:
         base = Path(tmp)
-        for name in ('main.py', 'updater.py', 'diagnostics.py', 'docker_ops.py', 'ai_ops.py', 'rule_match.py', 'VERSION', 'CHANGELOG.md', 'account_runtime.py', 'task_management.py', 'icon_library.py', 'ai_assistant.py', 'ai_control.py', 'background_jobs.py', 'data_migration.py', 'webdav_backup.py', 'custom_workflow.py', 'persona_store.py', 'persona_features.py', 'emby_keepalive.py', 'proxy_kernel.py', 'cf_signin.py', 'knowledge.md', 'server_console.py'):
+        for name in ('main.py', 'updater.py', 'diagnostics.py', 'instance_metrics.py', 'docker_ops.py', 'ai_ops.py', 'rule_match.py', 'VERSION', 'CHANGELOG.md', 'account_runtime.py', 'task_management.py', 'icon_library.py', 'ai_assistant.py', 'ai_control.py', 'background_jobs.py', 'data_migration.py', 'webdav_backup.py', 'custom_workflow.py', 'persona_store.py', 'persona_features.py', 'emby_keepalive.py', 'proxy_kernel.py', 'cf_signin.py', 'web_signin_browser.py', 'knowledge.md', 'server_console.py'):
             (base / name).write_bytes((ROOT / name).read_bytes())
         (base / 'web').mkdir()
         (base / 'web/index.html').write_bytes((ROOT / 'web/index.html').read_bytes())
@@ -70,6 +72,7 @@ def probe():
             resp = client.get('/static/vendor/' + asset)
             check(resp.status_code == 200 and len(resp.content) > 100, '终端静态资源可访问: ' + asset)
         check(client.get('/api/settings').status_code == 401, '未登录API必须拒绝')
+        check(client.get('/api/instances').status_code == 401, '未登录不能读取实例指标')
         check(client.post('/api/notify/test', json={'channel': 'bark'}).status_code == 401, '未登录不能测试通知')
         check(client.get('/api/jobs/not-a-job').status_code == 401, '未登录不能查询后台任务')
         check(client.get('/api/server/agent/install/status').status_code == 401, '未登录不能查询安装任务')
@@ -91,12 +94,78 @@ def probe():
         check('ab12' not in (response.text or ''), '登录响应不回显验证码')
         check('secure' not in response.headers['set-cookie'].lower(), '不可信XFP不能伪造HTTPS')
         check(client.get('/api/settings').status_code == 200, '有效会话可访问API')
+        instances = client.get('/api/instances')
+        check(instances.status_code == 200, '已登录可读取实例指标')
+        instances_payload = instances.json().get('instances') or []
+        check(len(instances_payload) == 1 and instances_payload[0].get('id') == 'local', '实例列表先返回本机')
+        local = instances_payload[0]
+        check(local.get('name') == '本机' and local.get('online') is True, '本机实例在线')
+        check((local.get('cpu') or {}).get('cores', 0) > 0, 'CPU 核心数可读')
+        check((local.get('memory') or {}).get('total', 0) > 0, '内存总量可读')
+        check((local.get('disk') or {}).get('total', 0) > 0, '磁盘总量可读')
+        check('rx_rate' in (local.get('network') or {}) and 'read_rate' in (local.get('io') or {}), '网络与磁盘 I/O 速率字段存在')
+        check((local.get('meta') or {}).get('reminder_days') == [14, 7, 3], '实例默认带续费提醒节点')
+        saved = client.post('/api/instances/local/meta', json={
+            'note': '香港节点，年付', 'price': 35, 'currency': 'CAD',
+            'cycle': 'year', 'next_renewal': '2099-01-01'})
+        check(saved.status_code == 200 and saved.json().get('meta', {}).get('currency') == 'CAD',
+              '续费信息可保存加拿大元')
+        saved_meta = saved.json()['meta']
+        check(saved_meta.get('price') == 35 and saved_meta.get('cycle') == 'year', '续费金额和周期可回读')
+        check(saved_meta.get('next_renewal') == '2099-01-01' and saved_meta.get('days_left') is not None,
+              '下次续费日期可回读并计算剩余天数')
+        local_meta = (client.get('/api/instances').json().get('instances') or [{}])[0].get('meta') or {}
+        check(local_meta.get('note') == '香港节点，年付', '实例列表带出续费备注')
+        check(client.post('/api/instances/local/meta', json={'currency': 'XXX'}).status_code == 400,
+              '未知币种被拒绝')
+        check(client.post('/api/instances/local/meta', json={'next_renewal': '2099/01/01'}).status_code == 400,
+              '非法续费日期被拒绝')
+        check(client.post('/api/instances/remote/meta', json={}).status_code == 404,
+              '未知实例不能写续费信息')
+        main.instance_metrics.public_ips = lambda force=False: {
+            'v4': '203.0.113.8', 'v6': '2001:db8::8', 'checked_at': int(time.time())}
+        ip_resp = client.get('/api/instances/local/ip')
+        check(ip_resp.status_code == 200 and ip_resp.json().get('v4') == '203.0.113.8',
+              '本机公网 IPv4 可读取')
+        check(ip_resp.json().get('v6') == '2001:db8::8', '本机公网 IPv6 可读取')
         check(client.post('/api/notify/test', json={'channel': 'bad'}).status_code == 400,
               '通知测试拒绝未知通道')
         check(client.post('/api/notify/test', json={'channel': 'bark'}).status_code == 400,
               '未配置 Bark 时测试按钮要明确报错')
         check(client.post('/api/notify/test', json={'channel': 'tg'}).status_code == 400,
               '未配置 TG 时测试按钮要明确报错')
+        renewal_date = (main.now_local().date() + timedelta(days=14)).strftime('%Y-%m-%d')
+        client.post('/api/instances/local/meta', json={
+            'note': '到期提醒测试', 'price': 12.5, 'currency': 'EUR',
+            'cycle': 'month', 'next_renewal': renewal_date})
+        delivered = []
+        async def fake_bark(title, text, **kwargs):
+            delivered.append(('bark', title, text)); return True
+        async def fake_tg(title, text, **kwargs):
+            delivered.append(('tg', title, text)); return True
+        main._send_bark_notify = fake_bark
+        main._send_tg_notify = fake_tg
+        main.set_setting('notify_bark', 'https://api.day.app/testkey')
+        main.set_setting('notify_bt', '123456:testtoken')
+        main.set_setting('notify_bc', '123')
+        asyncio.run(main._instance_renewal_tick())
+        check(len(delivered) == 2 and {item[0] for item in delivered} == {'bark', 'tg'},
+              '到期前 14 天同时推送 Bark 与 TG')
+        check('12.5' in delivered[0][2] and 'EUR' not in delivered[0][2], '续费提醒包含金额')
+        asyncio.run(main._instance_renewal_tick())
+        check(len(delivered) == 2, '同一次续费提醒不会重复推送')
+        for days_left in (7, 3):
+            due = (main.now_local().date() + timedelta(days=days_left)).strftime('%Y-%m-%d')
+            client.post('/api/instances/local/meta', json={
+                'note': '到期提醒测试', 'price': 12.5, 'currency': 'EUR',
+                'cycle': 'month', 'next_renewal': due})
+            asyncio.run(main._instance_renewal_tick())
+        check(len(delivered) == 6, '到期前 7 天和 3 天也会各推送一次')
+        check(any('7 天后到期' in item[2] for item in delivered)
+              and any('3 天后到期' in item[2] for item in delivered), '提醒文案带剩余天数')
+        main.set_setting('notify_bark', '')
+        main.set_setting('notify_bt', '')
+        main.set_setting('notify_bc', '')
         check(client.get('/api/server/agent/install/status').json().get('job') is None, '无安装任务时返回空状态')
         check(client.get('/api/settings').json().get('ui_dock') == 'float', '默认底部导航为浮岛')
         job_start = client.post('/api/ai/bulk-apply', json={'changes': [], 'confirm': True},

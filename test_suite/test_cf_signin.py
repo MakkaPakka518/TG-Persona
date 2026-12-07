@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from pathlib import Path
 
 import cf_signin
+import web_signin_browser
 from account_runtime import get_runtime, use_runtime
 from test_backend import load_backend
 
@@ -82,6 +83,86 @@ class CfConfigTests(unittest.TestCase):
         self.assertEqual(row['steps'], [{'type': 'click', 'text': '立即签到'}])
         self.assertEqual(cf_signin.control_mode(row), 'ai')
 
+    def test_browser_env_defaults_keep_current_desktop_baseline(self):
+        row = cf_signin.normalize_target({'bot': '@Levildebot'})
+        self.assertEqual(row['browser_preset'], 'current')
+        self.assertEqual(row['ua'], '')
+        self.assertEqual((row['screen_width'], row['screen_height']), (1366, 900))
+        self.assertEqual(row['viewport_mode'], 'off')
+        self.assertFalse(row['is_mobile'])
+        self.assertFalse(row['has_touch'])
+        self.assertEqual(row['device_scale_factor'], 1)
+        profile = cf_signin.browser_profile(row)
+        self.assertIsNone(profile['viewport'])
+        self.assertEqual(profile['locale'], 'zh-CN')
+        self.assertFalse(profile['is_mobile'])
+
+    def test_browser_presets_keep_ua_and_geometry_together(self):
+        default = next(p for p in cf_signin.BROWSER_PRESETS if p['key'] == 'current')
+        self.assertEqual(default['label'], '默认')
+        for preset in cf_signin.BROWSER_PRESETS:
+            row = cf_signin.normalize_target({'bot': '@Levildebot',
+                                              'browser_preset': preset['key']})
+            self.assertEqual(row['screen_width'], preset['screen_width'])
+            self.assertEqual(row['screen_height'], preset['screen_height'])
+            self.assertEqual(row['viewport_mode'], preset['viewport'])
+            self.assertEqual(row['is_mobile'], preset['is_mobile'])
+            self.assertEqual(row['has_touch'], preset['has_touch'])
+            self.assertAlmostEqual(row['device_scale_factor'], preset['device_scale_factor'])
+            if preset['key'] == 'current':
+                self.assertEqual(row['ua'], '')
+            else:
+                self.assertTrue(row['ua'])
+            if row['is_mobile']:
+                self.assertTrue(row['has_touch'])
+                self.assertLessEqual(row['screen_width'], 500)
+            else:
+                self.assertFalse(row['has_touch'])
+                self.assertGreaterEqual(row['screen_width'], 1200)
+
+    def test_known_preset_refuses_empty_ua_override(self):
+        row = cf_signin.normalize_env({'browser_preset': 'android_pixel8', 'ua': ''})
+        self.assertIn('Pixel 8', row['ua'])
+        profile = cf_signin.browser_profile({'browser_preset': 'android_pixel8', 'ua': ''})
+        self.assertIn('Pixel 8', profile['ua'])
+        self.assertTrue(profile['is_mobile'])
+        self.assertTrue(profile['has_touch'])
+        custom = cf_signin.normalize_env({'browser_preset': 'custom', 'ua': ''})
+        self.assertEqual(custom['ua'], '')
+
+    def test_custom_browser_env_is_clamped_and_sanitized(self):
+        row = cf_signin.normalize_target({
+            'bot': '@Levildebot', 'browser_preset': 'custom',
+            'ua': '  Mozilla/5.0\r\n(Windows NT 10.0; Win64; x64)  ',
+            'screen_width': 99999, 'screen_height': 1,
+            'viewport_mode': 'on', 'viewport_width': 1, 'viewport_height': 99999,
+            'is_mobile': 'true', 'has_touch': 'yes', 'device_scale_factor': 9,
+        })
+        self.assertEqual(row['browser_preset'], 'custom')
+        self.assertEqual(row['ua'], 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)')
+        self.assertEqual(row['screen_width'], 7680)
+        self.assertEqual(row['screen_height'], 200)
+        self.assertEqual(row['viewport_mode'], 'on')
+        self.assertEqual(row['viewport_width'], 200)
+        self.assertEqual(row['viewport_height'], 4320)
+        self.assertTrue(row['is_mobile'])
+        self.assertTrue(row['has_touch'])
+        self.assertEqual(row['device_scale_factor'], 4)
+        self.assertEqual(cf_signin.browser_profile(row)['viewport'],
+                         {'width': 200, 'height': 4320})
+
+    def test_native_window_and_args_follow_preset(self):
+        android = cf_signin.browser_profile(cf_signin.normalize_target(
+            {'bot': '@Levildebot', 'browser_preset': 'android_pixel8'}))
+        self.assertEqual(cf_signin.native_window_size(android), (412, 915 + cf_signin.NATIVE_APP_FRAME_H))
+        args = cf_signin.native_extra_args(android)
+        self.assertTrue(any(a.startswith('--user-agent=Mozilla/5.0 (Linux; Android 14; Pixel 8)') for a in args))
+        self.assertIn('--touch-events=enabled', args)
+        self.assertIn('--force-device-scale-factor=2.625', args)
+        current = cf_signin.browser_profile(cf_signin.normalize_target({'bot': '@Levildebot'}))
+        self.assertEqual(cf_signin.native_window_size(current), (1366, 900))
+        self.assertEqual(cf_signin.native_extra_args(current), [])
+
     def test_existing_id_is_kept(self):
         row = cf_signin.normalize_target({'bot': '@Levildebot'}, existing_id='abc123')
         self.assertEqual(row['id'], 'abc123')
@@ -149,6 +230,56 @@ class CfConfigTests(unittest.TestCase):
         self.assertIsInstance(env['playwright'], bool)
         self.assertIsInstance(env['xvfb'], bool)
         self.assertIsInstance(env['fonts'], bool)
+
+
+class CfBrowserEnvRuntimeTests(unittest.IsolatedAsyncioTestCase):
+    def test_playwright_context_uses_task_profile_and_panel_timezone(self):
+        context = SimpleNamespace(
+            set_default_timeout=Mock(),
+            add_init_script=AsyncMock(),
+            new_page=AsyncMock(return_value=object()),
+            close=AsyncMock(),
+        )
+        browser = SimpleNamespace(new_context=AsyncMock(return_value=context), close=AsyncMock())
+        pw = SimpleNamespace(chromium=SimpleNamespace(launch=AsyncMock(return_value=browser)))
+        target = cf_signin.normalize_target({
+            'bot': '@Levildebot', 'browser_preset': 'android_pixel8',
+            'flow': 'click:签到|wait_result',
+            'steps': [{'type': 'click', 'text': '签到'}, {'type': 'wait_result'}],
+        })
+        with patch.object(cf_signin, '_drive_page', AsyncMock(return_value={'ok': True})):
+            result = asyncio.run(cf_signin._run_browser_session(
+                pw, '/usr/bin/google-chrome', ':99', False, 'https://example.test/app',
+                target, None, False, lambda message: None, None, [], None, None,
+                profile=cf_signin.browser_profile(target), timezone_name='Asia/Hong_Kong'))
+        self.assertTrue(result['ok'])
+        kwargs = browser.new_context.call_args.kwargs
+        self.assertIn('Pixel 8', kwargs['user_agent'])
+        self.assertEqual(kwargs['timezone_id'], 'Asia/Hong_Kong')
+        self.assertEqual(kwargs['viewport'], {'width': 412, 'height': 915})
+        self.assertEqual(kwargs['screen'], {'width': 412, 'height': 915})
+        self.assertTrue(kwargs['is_mobile'])
+        self.assertTrue(kwargs['has_touch'])
+        self.assertEqual(kwargs['device_scale_factor'], 2.625)
+        self.assertEqual(kwargs['locale'], 'zh-CN')
+
+    def test_playwright_viewport_off_uses_screen_content_area(self):
+        context = SimpleNamespace(set_default_timeout=Mock(), add_init_script=AsyncMock(),
+                                  new_page=AsyncMock(return_value=object()), close=AsyncMock())
+        browser = SimpleNamespace(new_context=AsyncMock(return_value=context), close=AsyncMock())
+        pw = SimpleNamespace(chromium=SimpleNamespace(launch=AsyncMock(return_value=browser)))
+        target = cf_signin.normalize_target({'bot': '@Levildebot',
+                                             'flow': 'click:签到|wait_result',
+                                             'steps': [{'type': 'click', 'text': '签到'},
+                                                       {'type': 'wait_result'}]})
+        with patch.object(cf_signin, '_drive_page', AsyncMock(return_value={'ok': True})):
+            asyncio.run(cf_signin._run_browser_session(
+                pw, '/usr/bin/google-chrome', ':99', False, 'https://example.test/app',
+                target, None, False, lambda message: None, None, [], None, None,
+                profile=cf_signin.browser_profile(target), timezone_name='Asia/Hong_Kong'))
+        kwargs = browser.new_context.call_args.kwargs
+        self.assertEqual(kwargs['viewport'], {'width': 1366, 'height': 848})
+        self.assertNotIn('user_agent', kwargs)
 
 
 class CfPayloadTests(unittest.TestCase):
@@ -1886,6 +2017,127 @@ class CfAiSuggestionTests(unittest.TestCase):
         self.assertFalse(cf_signin.ai_suggestion_ok('steps', []))
         self.assertFalse(cf_signin.ai_suggestion_ok('run_at', '8:30'))
         self.assertFalse(cf_signin.ai_suggestion_ok('auto_sign', 'yes'))
+
+
+class WebSigninBrowserTests(unittest.TestCase):
+    """网页签到：真实浏览器 UA、步骤过滤、默认 HTTP 兼容和载荷归一化。"""
+
+    def setUp(self):
+        self.b = load_backend()
+        self.b['web_signin_browser'] = web_signin_browser
+
+    def test_web_presets_are_real_browser_uas(self):
+        for preset in web_signin_browser.WEB_BROWSER_PRESETS:
+            if preset['ua']:
+                self.assertTrue(preset['ua'].startswith('Mozilla/5.0'), preset['key'])
+            self.assertNotIn('Telegram', preset['ua'])
+            self.assertNotIn('WebView', preset['ua'])
+        ua = web_signin_browser.http_ua({'ua_preset': 'web_default', 'ua': ''})
+        self.assertIn('Chrome/', ua)
+        self.assertNotIn('Headless', ua)
+
+    def test_custom_android_ua_gets_mobile_geometry(self):
+        profile = web_signin_browser.web_browser_profile({
+            'ua_preset': 'custom',
+            'ua': 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 Chrome/146.0.0.0 Mobile Safari/537.36',
+        })
+        self.assertIn('Android 15', profile['ua'])
+        self.assertTrue(profile['is_mobile'])
+        self.assertTrue(profile['has_touch'])
+        self.assertGreater(profile['device_scale_factor'], 1)
+
+    def test_steps_keep_only_web_actions_and_require_click_text(self):
+        steps = web_signin_browser.steps_of({
+            'btn_kw': '签到',
+            'steps': json.dumps([
+                {'type': 'wait_cf'},
+                {'type': 'click', 'text': ' 立即签到 '},
+                {'type': 'click', 'text': '  '},
+                {'type': 'follow_return_url'},
+                {'type': 'wait_result'},
+            ], ensure_ascii=False),
+        })
+        self.assertEqual([step['type'] for step in steps], ['wait_cf', 'click', 'click', 'wait_result'])
+        self.assertEqual(steps[1]['text'], '立即签到')
+        self.assertEqual(steps[2]['text'], '签到')
+
+    def test_empty_steps_keep_legacy_http_flow(self):
+        self.assertEqual(web_signin_browser.steps_of({'steps': ''}), [])
+        self.assertEqual(web_signin_browser.steps_of({'steps': '[]'}), [])
+
+    def test_browser_sessions_always_close_context_and_browser(self):
+        """网页任务结束后不能把 Chrome 留在后台吃内存。"""
+        import inspect
+
+        for func in (web_signin_browser.run, cf_signin._run_browser_session):
+            source = inspect.getsource(func)
+            cleanup = source[source.rindex("finally:"):]
+            self.assertIn("await context.close()", cleanup, func.__name__)
+            self.assertIn("await browser.close()", cleanup, func.__name__)
+
+    def test_cf_stages_parse_and_drive_browser_flow(self):
+        self.assertEqual(web_signin_browser.cf_stages_of({'cf_stages': '["login","open","login","bogus"]'}),
+                         ['open', 'login'])
+        self.assertFalse(web_signin_browser.configured({'steps': '[]', 'cf_stages': '[]'}))
+        self.assertTrue(web_signin_browser.configured({'steps': '[]', 'cf_stages': '["checkin"]'}))
+
+    def test_payload_keeps_only_known_cf_stages_and_login_fields(self):
+        body = self.b['WebSigninIn'](
+            site='https://example.com/', username='u', password='p', run_at='08:30',
+            cf_stages=['checkin', 'open', 'nope', 'open'],
+            login_url=' https://example.com/login ', login_user_selector=' #user ',
+            login_pass_selector=' #pass ', login_submit_selector=' #submit ',
+        )
+        data = self.b['_web_signin_payload'](body)
+        self.assertEqual(json.loads(data['cf_stages']), ['open', 'checkin'])
+        self.assertEqual(data['login_url'], 'https://example.com/login')
+        self.assertEqual(data['login_user_selector'], '#user')
+        self.assertEqual(data['login_pass_selector'], '#pass')
+        self.assertEqual(data['login_submit_selector'], '#submit')
+
+    def test_payload_strips_newlines_and_invalid_preset(self):
+        body = self.b['WebSigninIn'](
+            site='https://example.com/', username='u', password='p', run_at='08:30',
+            ua_preset='not-a-preset', ua='Mozilla/5.0\r\nTelegram-WebView',
+            steps=[{'type': 'wait_cf'}, {'type': 'follow_return_url'}],
+        )
+        data = self.b['_web_signin_payload'](body)
+        self.assertEqual(data['ua_preset'], 'web_default')
+        self.assertNotIn('\n', data['ua'])
+        self.assertNotIn('\r', data['ua'])
+        self.assertEqual(json.loads(data['steps']), [{'type': 'wait_cf', 'text': ''}])
+
+
+class WebSigninWiringTests(unittest.TestCase):
+    """网页签到必须把新字段、UA 和浏览器分支真正接到主程序。"""
+
+    def setUp(self):
+        self.source = (Path(__file__).resolve().parents[1] / 'main.py').read_text(encoding='utf-8')
+
+    def test_create_and_update_persist_new_fields(self):
+        for name in ('async def create_web_signin(', 'async def update_web_signin('):
+            start = self.source.index(name)
+            end = self.source.index('\n@app.', start + 10)
+            block = self.source[start:end]
+            for field in ('steps', 'cf_stages', 'login_url', 'login_user_selector',
+                          'login_pass_selector', 'login_submit_selector', 'success_kw',
+                          'browser_url', 'token_storage_key', 'ua_preset', 'ua'):
+                self.assertIn(field, block, name + ' 缺少 ' + field)
+
+    def test_run_core_uses_browser_when_steps_or_cf_stages_exist(self):
+        start = self.source.index('async def _web_signin_run_core(')
+        end = self.source.index('\n@app.', start + 10)
+        block = self.source[start:end]
+        self.assertIn('web_signin_browser.configured(data)', block)
+        self.assertIn('_web_signin_browser_core(data)', block)
+        self.assertIn('_web_signin_once', block)
+
+    def test_http_flow_uses_configured_web_ua(self):
+        start = self.source.index('def _web_signin_once(')
+        end = self.source.index('\ndef _web_signin_record(', start)
+        block = self.source[start:end]
+        self.assertIn('web_signin_browser.http_ua(row)', block)
+        self.assertNotIn('"User-Agent": WEB_SIGNIN_UA', block)
 
 
 class FollowReturnWiringTests(unittest.TestCase):

@@ -98,10 +98,29 @@ class NotifyQuietTests(unittest.TestCase):
         self.assertIn('观看保号', self.b['send_notify'].call_args[0][0])
 
     def test_digest_counts_success_without_push(self):
-        self.b['set_setting']('notify_on_success', '1')
+        self.b['set_setting']('notify_on_success', '0')
         self.b['set_setting']('notify_digest', '1')
+        # 每日汇总按真实任务结果记账，成功即时推送关闭也要计数。
+        self.b['add_hit']('signin', True, grp_name='签到A', content='签到成功')
+        self.assertEqual(self.b['_notify_digest_state']()['success'], 1)
         self.b['notify_event']('success', '签到A', '')
         self.assertEqual(self.b['send_notify'].call_count, 0)
+        self.assertEqual(self.b['_notify_digest_state']()['success'], 1)
+
+    def test_digest_counts_failure_without_push(self):
+        self.b['set_setting']('notify_on_fail', '0')
+        self.b['set_setting']('notify_digest', '1')
+        self.b['add_hit']('signin', False, grp_name='签到B', reply='按钮没找到')
+        st = self.b['_notify_digest_state']()
+        self.assertEqual(st['fail'], 1)
+        self.b['notify_event']('fail', '签到B', '按钮没找到')
+        self.assertEqual(self.b['send_notify'].call_count, 0)
+        self.assertEqual(self.b['_notify_digest_state']()['fail'], 1)
+
+    def test_digest_counts_during_quiet_hours(self):
+        self.b['set_setting']('notify_digest', '1')
+        self._quiet_on()
+        self.b['add_hit']('signin', True, grp_name='签到C', content='签到成功')
         self.assertEqual(self.b['_notify_digest_state']()['success'], 1)
 
     def test_digest_text_and_due(self):
