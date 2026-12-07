@@ -26,7 +26,7 @@ def probe():
     from fastapi.testclient import TestClient
     with tempfile.TemporaryDirectory(prefix='tg-api-test-') as tmp:
         base = Path(tmp)
-        for name in ('main.py', 'updater.py', 'diagnostics.py', 'docker_ops.py', 'ai_ops.py', 'rule_match.py', 'VERSION', 'CHANGELOG.md', 'account_runtime.py', 'task_management.py', 'icon_library.py', 'ai_assistant.py', 'ai_control.py', 'background_jobs.py', 'data_migration.py', 'webdav_backup.py', 'custom_workflow.py', 'persona_store.py', 'persona_features.py', 'emby_keepalive.py', 'proxy_kernel.py', 'cf_signin.py', 'web_signin_browser.py', 'knowledge.md', 'server_console.py'):
+        for name in ('main.py', 'updater.py', 'diagnostics.py', 'instance_metrics.py', 'docker_ops.py', 'ai_ops.py', 'rule_match.py', 'VERSION', 'CHANGELOG.md', 'account_runtime.py', 'task_management.py', 'icon_library.py', 'ai_assistant.py', 'ai_control.py', 'background_jobs.py', 'data_migration.py', 'webdav_backup.py', 'custom_workflow.py', 'persona_store.py', 'persona_features.py', 'emby_keepalive.py', 'proxy_kernel.py', 'cf_signin.py', 'web_signin_browser.py', 'knowledge.md', 'server_console.py'):
             (base / name).write_bytes((ROOT / name).read_bytes())
         (base / 'web').mkdir()
         (base / 'web/index.html').write_bytes((ROOT / 'web/index.html').read_bytes())
@@ -70,6 +70,7 @@ def probe():
             resp = client.get('/static/vendor/' + asset)
             check(resp.status_code == 200 and len(resp.content) > 100, '终端静态资源可访问: ' + asset)
         check(client.get('/api/settings').status_code == 401, '未登录API必须拒绝')
+        check(client.get('/api/instances').status_code == 401, '未登录不能读取实例指标')
         check(client.post('/api/notify/test', json={'channel': 'bark'}).status_code == 401, '未登录不能测试通知')
         check(client.get('/api/jobs/not-a-job').status_code == 401, '未登录不能查询后台任务')
         check(client.get('/api/server/agent/install/status').status_code == 401, '未登录不能查询安装任务')
@@ -91,6 +92,16 @@ def probe():
         check('ab12' not in (response.text or ''), '登录响应不回显验证码')
         check('secure' not in response.headers['set-cookie'].lower(), '不可信XFP不能伪造HTTPS')
         check(client.get('/api/settings').status_code == 200, '有效会话可访问API')
+        instances = client.get('/api/instances')
+        check(instances.status_code == 200, '已登录可读取实例指标')
+        instances_payload = instances.json().get('instances') or []
+        check(len(instances_payload) == 1 and instances_payload[0].get('id') == 'local', '实例列表先返回本机')
+        local = instances_payload[0]
+        check(local.get('name') == '本机' and local.get('online') is True, '本机实例在线')
+        check((local.get('cpu') or {}).get('cores', 0) > 0, 'CPU 核心数可读')
+        check((local.get('memory') or {}).get('total', 0) > 0, '内存总量可读')
+        check((local.get('disk') or {}).get('total', 0) > 0, '磁盘总量可读')
+        check('rx_rate' in (local.get('network') or {}) and 'read_rate' in (local.get('io') or {}), '网络与磁盘 I/O 速率字段存在')
         check(client.post('/api/notify/test', json={'channel': 'bad'}).status_code == 400,
               '通知测试拒绝未知通道')
         check(client.post('/api/notify/test', json={'channel': 'bark'}).status_code == 400,

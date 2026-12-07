@@ -1606,6 +1606,57 @@ html[data-palette="capsule"][data-theme="dark"]{--brand-tile:#ffbd66;--brand-ink
 .dev-kick:hover,.dev-kick:focus-visible{background:rgba(255,90,90,.16);border-color:rgba(255,120,120,.45)}
 .dev-kick:hover span,.dev-kick:focus-visible span{max-width:48px;opacity:1;margin-left:5px}
 @media(max-width:560px){.uiv-row{padding:8px 10px}.flood-bar{font-size:12px}}
+/* ---------- 各实例详情（本机指标；远程探针复用同一结构） ---------- */
+#instanceCard .fold-b{margin-top:0;padding-top:0;border-top:0}
+.inst-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 10px}
+.inst-toolbar .inst-updated{font-size:10.5px;color:var(--dim);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.inst-toolbar .inst-refresh{min-height:30px;padding:5px 10px;font-size:10.5px;flex:none}
+.inst-list{display:flex;flex-direction:column;gap:12px}
+.inst-unit{border:1px solid var(--hair);border-radius:14px;padding:12px;min-width:0;
+  background:radial-gradient(120% 110% at 0 0,var(--acc-soft),transparent 58%),rgba(6,25,20,.14)}
+html[data-theme="light"] .inst-unit{background:radial-gradient(120% 110% at 0 0,var(--acc-soft),transparent 58%),rgba(255,253,244,.72)}
+.inst-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.inst-id{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.inst-dot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px var(--ok-soft);position:relative;flex:none;margin-top:4px}
+.inst-dot::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:1px solid var(--ok);opacity:.24;animation:instPulse 2.6s ease-out infinite}
+.inst-dot.off{background:var(--dim);box-shadow:none}
+.inst-dot.off::after{display:none}
+@keyframes instPulse{0%{transform:scale(.72);opacity:.3}70%{transform:scale(1.55);opacity:0}100%{opacity:0}}
+.inst-name{font-size:14px;font-weight:720;line-height:1.25;color:var(--txt)}
+.inst-meta{font-size:10.5px;color:var(--dim);line-height:1.4;margin-top:2px;overflow-wrap:anywhere}
+.inst-state{font-size:10px;font-weight:650;color:var(--ok);background:var(--ok-soft);border-radius:999px;padding:4px 8px;white-space:nowrap;flex:none}
+.inst-state.off{color:var(--dim);background:var(--panel2)}
+.inst-overview{display:grid;grid-template-columns:minmax(0,1.18fr) minmax(0,.82fr);gap:10px;margin-top:12px;align-items:stretch}
+.inst-gauges{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;min-width:0}
+.inst-gauge{--gc:var(--acc);--gg:var(--acc-soft);display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:5px;padding:8px 3px;border:1px solid var(--hair);border-radius:11px;background:rgba(255,255,255,.015);min-width:0}
+.inst-gauge.warn{--gc:var(--warn);--gg:var(--warn-soft)}
+.inst-gauge.danger{--gc:var(--err);--gg:var(--err-soft)}
+.inst-ring{position:relative;width:68px;height:68px;flex:none}
+.inst-ring svg{display:block;width:100%;height:100%;transform:rotate(-90deg)}
+.inst-ring .track{fill:none;stroke:var(--hair);stroke-width:6}
+.inst-ring .bar{fill:none;stroke:var(--gc);stroke-width:6;stroke-linecap:round;filter:drop-shadow(0 0 4px var(--gg));transition:stroke-dashoffset .55s cubic-bezier(.32,.72,0,1),stroke .25s ease}
+.inst-ring b{position:absolute;inset:0;display:grid;place-items:center;font-size:13px;font-weight:760;color:var(--txt);font-variant-numeric:tabular-nums}
+.inst-gauge .k{font-size:10.5px;color:var(--sub);font-weight:650;line-height:1.2}
+.inst-gauge .v{font-size:9.5px;color:var(--dim);line-height:1.3;text-align:center;min-height:12px}
+.inst-side{display:flex;flex-direction:column;gap:7px;min-width:0}
+.inst-net{border:1px solid var(--hair);border-radius:10px;padding:7px 9px;background:rgba(6,25,20,.14);min-width:0}
+html[data-theme="light"] .inst-net{background:rgba(255,253,244,.66)}
+.inst-net-h{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:10px;color:var(--dim);font-weight:600;margin-bottom:3px;white-space:nowrap}
+.inst-net-h b{color:var(--sub);font-weight:650}
+.inst-net-row{display:flex;align-items:baseline;justify-content:space-between;gap:6px;font-size:10.5px;line-height:1.55;font-variant-numeric:tabular-nums}
+.inst-net-row span{font-size:9.5px;color:var(--dim);flex:none}
+.inst-net-row b{font-weight:650;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.inst-net-row .up{color:var(--acc)}
+.inst-net-row .down{color:var(--ok)}
+.inst-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;margin-top:10px;border:1px solid var(--hair);border-radius:10px;overflow:hidden;background:var(--hair)}
+.inst-fact{background:var(--panel);padding:7px 9px;min-width:0}
+.inst-fact .k{font-size:9.5px;color:var(--dim);line-height:1.35}
+.inst-fact .v{font-size:11px;font-weight:620;color:var(--txt);line-height:1.45;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.inst-empty{padding:18px 8px;text-align:center;font-size:11.5px;color:var(--dim);border:1px dashed var(--hair);border-radius:10px}
+.inst-note{margin-top:9px;font-size:10px;color:var(--dim);line-height:1.55}
+@media(min-width:760px){.inst-facts{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:759px){.inst-overview{grid-template-columns:1fr}.inst-side{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(prefers-reduced-motion:reduce){.inst-dot::after{animation:none}.inst-ring .bar{transition:none}}
 /* ---------- 移动端设置分组入口 ---------- */
 #mSettingsHub,#mSettingsDetail{display:none}
 .mset-hero{padding:2px 2px 0}
@@ -4856,6 +4907,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="cfEnvCard" data-mset-title="CF 验证环境"><span class="mset-ico"><svg viewBox="0 0 24 24"><path d="M4 6h16v12H4z"/><path d="M8 10h8M8 14h5"/></svg></span><span class="mset-copy"><b>CF 验证环境</b></span><span class="mset-val" id="msetCfVal">—</span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
       </div></div>
       <div class="mset-group"><div class="mset-label">系统</div><div class="mset-list">
+        <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="instanceCard" data-mset-title="各实例详情"><span class="mset-ico"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="7" rx="2"/><rect x="4" y="14" width="16" height="7" rx="2"/><path d="M8 6.5h.01M8 17.5h.01"/></svg></span><span class="mset-copy"><b>各实例详情</b><span class="mset-sub">本机 · CPU/内存/磁盘</span></span><span class="mset-val" id="msetInstanceVal">—</span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
         <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="systemUpdateCard" data-mset-title="系统与更新"><span class="mset-ico"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg></span><span class="mset-copy"><b>系统与更新</b></span><span class="mset-val" id="msetUpdVal">—</span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
         <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="configIoCard,migrationCard" data-mset-title="导出与迁移"><span class="mset-ico"><svg viewBox="0 0 24 24"><path d="M7 4v14m0 0-3-3m3 3 3-3M17 20V6m0 0-3 3m3-3 3 3"/></svg></span><span class="mset-copy"><b>导出与迁移</b></span><span class="mset-val"></span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
         <button class="mset-row" type="button" onclick="openSettingsDetail(this)" data-mset-target="notificationCard,timezoneCard" data-mset-title="通知与时区"><span class="mset-ico"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/></svg></span><span class="mset-copy"><b>通知与时区</b></span><span class="mset-val"></span><svg class="mset-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
@@ -5131,6 +5183,14 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <div id="iconLibrariesResult" class="hint" role="status" aria-live="polite"></div><pre id="iconLibraryErrors" class="hint" style="white-space:pre-wrap"></pre>
         </div>
       </div>
+      </div>
+    </div>
+    <div class="card fold open" id="instanceCard">
+      <h3 class="fold-h" onclick="foldToggle(this);loadInstances()"><span class="lbl"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="7" rx="2"/><rect x="4" y="14" width="16" height="7" rx="2"/><path d="M8 6.5h.01M8 17.5h.01"/></svg>各实例详情</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+      <div class="fold-b">
+        <div class="inst-toolbar"><span class="inst-updated" id="instUpdated">读取中…</span><button class="ghost inst-refresh" type="button" onclick="loadInstances(true)">刷新</button></div>
+        <div class="inst-list" id="instanceList"><div class="inst-empty">正在读取本机指标…</div></div>
+        <div class="inst-note">当前先展示本机；后续接入远程 VPS 探针后，会按实例追加到列表，不改变现有布局。</div>
       </div>
     </div>
       <div class="card fold" id="proxyCard">
@@ -6881,7 +6941,7 @@ let tgDepsPrompt=false, tgDepsJob=null, tgDepsMissing=[], tgDepsTimer=null, tgDe
 try{selectedAccount=localStorage.getItem('tgp_selected_id')||'default'}catch(e){}
 function accountContext(){return {id:selectedAccount,epoch:accountEpoch}}
 function isCurrentAccount(c){return c.id===selectedAccount&&c.epoch===accountEpoch}
-function accountScoped(path){return !/^\/api\/(?:panel(?:\/|$)|accounts(?:\/|$)|backups(?:\/|$)|migration(?:\/|$)|icon-libraries(?:\/|$|\?)|icons(?:\/|$|\?)|version(?:\?|$)|update(?:\/|$|\?)|ui-order(?:\/|$|\?))/.test(path)}
+function accountScoped(path){return !/^\/api\/(?:panel(?:\/|$)|accounts(?:\/|$)|backups(?:\/|$)|migration(?:\/|$)|icon-libraries(?:\/|$|\?)|icons(?:\/|$|\?)|instances(?:\/|$|\?)|version(?:\?|$)|update(?:\/|$|\?)|ui-order(?:\/|$|\?))/.test(path)}
 function staleAccountError(){const e=new Error('');e.staleAccount=true;return e}
 function apiErrorMessage(data,status){
   const pending=typeof updServicePending==='function'&&updServicePending();
@@ -7601,11 +7661,117 @@ async function loadApiSummary(){
   await loadAIProviders();
   if(aiProvidersLoaded)updateSettingsHub();
 }
+let instancesData=[], instancesBusy=false, instancesLoaded=false;
+function instEsc(value){
+  return String(value==null?'':value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
+function fmtInstBytes(value){
+  let n=Number(value);
+  if(!isFinite(n)||n<=0)return '0 B';
+  const units=['B','KB','MB','GB','TB','PB'];let i=0;
+  while(n>=1024&&i<units.length-1){n/=1024;i++}
+  const digits=n>=10?1:2;
+  return n.toFixed(digits).replace(/\.0+$/,'').replace(/(\.\d*[1-9])0+$/,'$1')+' '+units[i];
+}
+function fmtInstRate(value){return fmtInstBytes(value)+'/s'}
+function fmtInstDuration(value){
+  let sec=Math.max(0,Math.floor(Number(value)||0));
+  const days=Math.floor(sec/86400);sec%=86400;
+  const hours=Math.floor(sec/3600);sec%=3600;
+  const mins=Math.floor(sec/60);
+  if(days)return days+'天 '+hours+'小时';
+  if(hours)return hours+'小时 '+mins+'分';
+  return mins+'分';
+}
+function fmtInstDate(epoch){
+  const date=new Date((Number(epoch)||0)*1000);
+  if(isNaN(date.getTime())||!Number(epoch))return '—';
+  try{return date.toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})}
+  catch(e){return date.toLocaleString()}
+}
+function fmtInstClock(){
+  try{return new Date().toLocaleTimeString('zh-CN',{hour12:false})}
+  catch(e){return new Date().toTimeString().slice(0,8)}
+}
+function instGauge(label,pct,value){
+  const n=Math.max(0,Math.min(100,Number(pct)||0));
+  const tone=n>=90?'danger':n>=70?'warn':'';
+  const circumference=2*Math.PI*30;
+  const offset=circumference*(1-n/100);
+  return '<div class="inst-gauge '+tone+'" role="meter" aria-label="'+instEsc(label)+'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+n.toFixed(1)+'">'
+    +'<div class="inst-ring"><svg viewBox="0 0 72 72" aria-hidden="true"><circle class="track" cx="36" cy="36" r="30"/><circle class="bar" cx="36" cy="36" r="30" stroke-dasharray="'+circumference.toFixed(2)+'" stroke-dashoffset="'+offset.toFixed(2)+'"/></svg><b>'+Math.round(n)+'%</b></div>'
+    +'<span class="k">'+instEsc(label)+'</span><span class="v">'+value+'</span></div>';
+}
+function renderInstance(inst){
+  inst=inst||{};
+  const cpu=inst.cpu||{},mem=inst.memory||{},disk=inst.disk||{},net=inst.network||{},io=inst.io||{},load=inst.load||{};
+  const cpuPct=Number(cpu.usage)||0;
+  const memPct=mem.total?Math.max(0,Math.min(100,(Number(mem.used)||0)/mem.total*100)):0;
+  const diskPct=disk.total?Math.max(0,Math.min(100,(Number(disk.used)||0)/disk.total*100)):0;
+  const memText=mem.total?fmtInstBytes(mem.used)+' / '+fmtInstBytes(mem.total):'—';
+  const diskText=disk.total?fmtInstBytes(disk.used)+' / '+fmtInstBytes(disk.total):'—';
+  const state=inst.online===false?'离线':'在线';
+  const facts=[
+    ['运行时间',fmtInstDuration(inst.uptime)],
+    ['开机时间',fmtInstDate(inst.boot_time)],
+    ['负载 (1/5/15)',(load['1']??0)+' / '+(load['5']??0)+' / '+(load['15']??0)],
+    ['内存',memText],
+    ['磁盘',diskText],
+    ['进程',(Number(inst.processes)||0)+' 个'],
+    ['网络累计','↑ '+fmtInstBytes(net.tx)+' / ↓ '+fmtInstBytes(net.rx)],
+    ['磁盘 I/O','读 '+fmtInstBytes(io.read)+' / 写 '+fmtInstBytes(io.write)]
+  ];
+  return '<div class="inst-unit" data-instance-id="'+instEsc(inst.id||'')+'">'
+    +'<div class="inst-head"><div class="inst-id"><span class="inst-dot '+(inst.online===false?'off':'')+'" aria-hidden="true"></span><div style="min-width:0"><div class="inst-name">'+instEsc(inst.name||inst.hostname||'实例')+'</div><div class="inst-meta">'+instEsc([inst.hostname,inst.os].filter(Boolean).join(' · ')||'本机')+'</div></div></div>'
+    +'<span class="inst-state '+(inst.online===false?'off':'')+'">'+state+'</span></div>'
+    +'<div class="inst-overview"><div class="inst-gauges">'
+    +instGauge('CPU',cpuPct,(Number(cpu.cores)||0)+' 核')
+    +instGauge('内存',memPct,memText)
+    +instGauge('磁盘',diskPct,diskText)
+    +'</div><div class="inst-side">'
+    +'<div class="inst-net"><div class="inst-net-h"><b>网络</b><span>实时</span></div>'
+    +'<div class="inst-net-row"><span>上传</span><b class="up">↑ '+fmtInstRate(net.tx_rate)+'</b></div>'
+    +'<div class="inst-net-row"><span>下载</span><b class="down">↓ '+fmtInstRate(net.rx_rate)+'</b></div>'
+    +'<div class="inst-net-row"><span>累计</span><b>↑ '+fmtInstBytes(net.tx)+' / ↓ '+fmtInstBytes(net.rx)+'</b></div></div>'
+    +'<div class="inst-net"><div class="inst-net-h"><b>磁盘 I/O</b><span>实时</span></div>'
+    +'<div class="inst-net-row"><span>读</span><b class="up">'+fmtInstRate(io.read_rate)+'</b></div>'
+    +'<div class="inst-net-row"><span>写</span><b class="down">'+fmtInstRate(io.write_rate)+'</b></div>'
+    +'<div class="inst-net-row"><span>累计</span><b>读 '+fmtInstBytes(io.read)+'</b></div></div>'
+    +'</div></div>'
+    +'<div class="inst-facts">'+facts.map(item=>'<div class="inst-fact"><div class="k">'+item[0]+'</div><div class="v">'+item[1]+'</div></div>').join('')+'</div>'
+    +'</div>';
+}
+function renderInstances(){
+  const box=document.getElementById('instanceList');if(!box)return;
+  if(!instancesData.length){box.innerHTML='<div class="inst-empty">没有读取到实例指标</div>';return}
+  box.innerHTML=instancesData.map(renderInstance).join('');
+}
+async function loadInstances(showToast){
+  if(instancesBusy)return;
+  instancesBusy=true;
+  const label=document.getElementById('instUpdated');
+  if(label&&!instancesLoaded)label.textContent='读取中…';
+  try{
+    const data=await api('/api/instances');
+    instancesData=Array.isArray(data&&data.instances)?data.instances:[];
+    instancesLoaded=true;
+    renderInstances();
+    if(label)label.textContent='更新于 '+fmtInstClock();
+    const summary=document.getElementById('msetInstanceVal');
+    if(summary)summary.textContent=instancesData.length?(instancesData[0].online===false?'本机离线':'本机在线'):'—';
+  }catch(e){
+    if(!instancesLoaded){const box=document.getElementById('instanceList');if(box)box.innerHTML='<div class="inst-empty">'+instEsc(e.message||'实例指标读取失败')+'</div>'}
+    if(label)label.textContent=instancesLoaded?'更新失败，显示上次数据':'读取失败';
+    if(showToast&&typeof toast==='function')toast(e.message||'实例指标读取失败',1);
+  }finally{instancesBusy=false}
+}
+
 async function loadSettingsHub(){
   if(typeof updateSettingsHub==='function')updateSettingsHub();
   loadOpsSummary();
   loadServerSummary();
   loadApiSummary();
+  loadInstances();
   if(!iconLibrariesLoaded&&!iconLibrariesBusy)loadIconLibraries();
   try{settingsProxyData=await api('/api/proxy');updateSettingsHub()}catch(e){}
   if(!Object.keys(cfEnvState.status||{}).length){
@@ -7659,6 +7825,7 @@ function openSettingsDetail(btn){
   if(ids.includes('appearanceCard')){renderThemeColor();renderComponentChoice()}
   if(ids.includes('systemUpdateCard')){loadUpd(false);loadDockerRepair()}
   if(ids.includes('serverConsoleCard')&&typeof loadServerConsole==='function')loadServerConsole();
+  if(ids.includes('instanceCard'))loadInstances();
   if(ids.includes('iconLibraryCard'))loadIconLibraries();
   window.scrollTo(0,0);
 }
@@ -17659,7 +17826,7 @@ function refreshVisibleTab(){
   else if(activeTab==='rules')loadRules();
   else if(activeTab==='settings')loadSettings();
 }
-function pollVisibleState(){if(panelLocked||pageIsHidden())return;loadState();if(activeTab==='logs'){const reading=logLoadedMore||logMoreBusy||logOpenIds.size>0||window.scrollY>120;if(!reading)loadLogs()}else{loadLogs()}if(activeTab==='settings'&&!waterAISkillBusy&&!waterAISkillLoading)loadFlockSkill(true)}
+function pollVisibleState(){if(panelLocked||pageIsHidden())return;loadState();if(activeTab==='logs'){const reading=logLoadedMore||logMoreBusy||logOpenIds.size>0||window.scrollY>120;if(!reading)loadLogs()}else{loadLogs()}if(activeTab==='settings'){if(!waterAISkillBusy&&!waterAISkillLoading)loadFlockSkill(true);loadInstances()}}
 if(document.addEventListener)document.addEventListener('visibilitychange',()=>{if(!pageIsHidden())refreshVisibleTab()});
 // ---------- 群游戏 ----------
 let gameTasks=[],gameEditId=null,gameLogStats={},gameLogItems=[];

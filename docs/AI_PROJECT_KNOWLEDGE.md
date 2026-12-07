@@ -414,6 +414,13 @@
 - 登录、验证码、签到接口路径目前仍固定为叶子 emby 的路径；`browser_url` 只改浏览器打开的签到页，`login_url` 只改登录页，不改接口。不同站点的接口路径适配仍属于后续工作。
 - 网页签到没有 `follow_return` 回调、没有 AI 操控模式，也不做「回机器人」；定时与手动执行都走 `_web_signin_run_core()`，步骤非空时直接 await 浏览器流程，避免香港机 Python 3.8 不支持 `asyncio.to_thread`。
 
+### 6.6 各实例详情（本机指标）
+
+- 接口 `GET /api/instances`，返回 `{instances:[...]}`；当前只有 `id=local`、`kind=local` 的本机，后续远程 VPS 探针按同一结构追加。
+- 本机指标来自 `instance_metrics.collect_local()`：CPU 用两次 `/proc/stat` 差分，内存读 `/proc/meminfo`，磁盘用 `shutil.disk_usage('/')`，网络读 `/proc/net/dev` 的非 `lo` 接口，磁盘 I/O 读 `/sys/block/*/stat`，负载用 `os.getloadavg()`。
+- `network.rx/tx` 与 `io.read/write` 是开机以来累计值；`rx_rate/tx_rate/read_rate/write_rate` 是两次接口调用之间的瞬时速率，首次为 0。前端设置页每 5 秒静默刷新一次。
+- 前端 `renderInstance()` 生成三枚 SVG 环形仪表（CPU / 内存 / 磁盘）和网络、磁盘 I/O、负载、运行时间等事实格；阈值 70% 变黄、90% 变红。全部使用现有主题变量，390px 下三环一行、事实格两列。
+
 ## 7. AI 生成任务草稿规则
 
 - 只返回一个 JSON 对象，不执行任何操作；字段必须来自当前 `AutoIn` 和步骤白名单。
@@ -491,6 +498,8 @@ AI 风格学习的记忆蒸馏默认 1600 Token，截断时用 3 倍预算重试
 `(?i)(?<![A-Za-z0-9_@./?&=#%+\-])(?:snow|epx|eplayerx|雪佬)(?![A-Za-z0-9_@./?&=#%+\-])`。
 
 设置 →「账号AI与工具」→「不懂就问我」的配置入口使用原生顶层 `dialog`，背景页面锁定且不可滚动；「配置」里权限设置和 opencode 连接设置都默认折叠，点标题才展开。权限区提供「开放全部权限」总开关、只读/询问改动单选和 8 个逐项开关，保存后立即影响当前账号的巡检工具；只读/询问改动两个胶囊固定同高同尺寸并对齐，消息区不会被配置面板隐藏。切换问答/巡检/代维会自动收起配置并回到对话，避免看起来点了没反应。写操作始终需要用户在对话里明确确认。未安装巡检依赖时点「巡检」会提示先安装 psutil；代维未通过连接测试时点「代维」会提示先测试连接，并自动展开 opencode 配置。`GET /api/ai/ops` 的 `pro.ready` 只反映最近一次成功测试，保存代维配置会重置为 false，需重新测试。
+
+设置页新增「各实例详情」，当前展示本机指标，接口为 `GET /api/instances`。返回 `{instances:[...]}`，每项包含 `id/name/kind/online/hostname/os/arch/cpu/load/memory/disk/network/io/uptime/boot_time/processes/updated_at`；本机 `id=local`、`kind=local`。前端 `loadInstances()` 只渲染数组，后续远程探针在 `instance_metrics.collect_instances()` 追加节点即可；网络与磁盘 I/O 的 `*_rate` 是两次请求间的瞬时速率，首次请求为 0。指标全部来自 `/proc`、`/sys/block` 和 `shutil.disk_usage`，不依赖 psutil。
 
 设置首页会主动刷新入口摘要，不再要求先进入详情再退出：共享图标库摘要显示当前启用图标库的备注（多个用「、」连接，默认 `TFEL`），只请求 `/api/icon-libraries` 配置而不加载图标；「不懂就问我」通过摘要接口读取当前工作方式；服务器管理读取宿主 Agent 状态并显示「未安装 / 需升级 / 异常 / 已锁定 / 已解锁」。打开任务图标选择器时才自动加载已启用图标库的图标，普通浏览设置页不预加载图标。
 

@@ -83,6 +83,7 @@ import data_migration
 import webdav_backup
 import docker_ops
 import diagnostics
+import instance_metrics
 import ai_ops
 import ai_control
 import background_jobs
@@ -13492,7 +13493,7 @@ async def panel_auth(request: Request, call_next):
         if not session_ok(request.cookies.get("panel_token", "")):
             return JSONResponse({"error": "未登录面板"}, status_code=401)
         # These namespaces never select a Telegram profile, regardless of header.
-        global_route = (path.startswith(("/api/panel/", "/api/backups", "/api/accounts", "/api/icons", "/api/icon-libraries", "/api/migration", "/api/server"))
+        global_route = (path.startswith(("/api/panel/", "/api/backups", "/api/accounts", "/api/icons", "/api/icon-libraries", "/api/migration", "/api/server", "/api/instances"))
                         or path.startswith("/api/version")
                         or path in ("/api/update", "/api/ai/test", "/api/captcha/test"))
         if global_route:
@@ -13537,6 +13538,12 @@ class AccountInput(BaseModel):
     api_mode: str = ""
     api_id: str = ""
     api_hash: str = ""
+
+
+@app.get("/api/instances")
+async def list_instances():
+    """本机实例快照；接口按多实例返回，后续探针只追加数组项。"""
+    return {"instances": await _to_thread(instance_metrics.collect_instances)}
 
 
 @app.get("/api/accounts")

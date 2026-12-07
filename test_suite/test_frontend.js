@@ -2927,6 +2927,19 @@ async function test(name,fn){
     assert(fn.includes('THEME_COLORS[currentThemeColor()]')&&fn.includes('UI_COMPONENTS[currentComponentName()]'));
     assert(html.includes('id="msetThemeVal"'));
   });
+  await test('实例详情展示本机环形指标并保留远程扩展结构',async()=>{
+    assert(html.includes('id="instanceCard"')&&html.includes('id="instanceList"'));
+    assert(html.includes('data-mset-target="instanceCard"')&&html.includes('id="msetInstanceVal"'));
+    assert(html.includes('.inst-ring .bar')&&html.includes('.inst-gauge.warn'));
+    run(slice('function instEsc','async function loadSettingsHub'));
+    assert.strictEqual(run('fmtInstBytes(1536)'),'1.5 KB');
+    assert.strictEqual(run('fmtInstDuration(154320)'),'1天 18小时');
+    const markup=run("renderInstance({id:'local',name:'本机',online:true,hostname:'vps',os:'Linux',cpu:{usage:1,cores:4},load:{'1':0.12,'5':0.08,'15':0.05},memory:{total:26959585280,used:1825361101},disk:{total:222157586432,used:11381663334},network:{rx:3758096384,tx:1288490189,rx_rate:1024,tx_rate:512},io:{read:1181116006,write:26414070170,read_rate:2048,write_rate:4096},uptime:154320,boot_time:1764890000,processes:88})");
+    assert(markup.includes('inst-ring')&&markup.includes('aria-valuenow="1.0"'));
+    assert(markup.includes('1.7 GB / 25.1 GB')&&markup.includes('10.6 GB / 206.9 GB'));
+    assert(markup.includes('0.12 / 0.08 / 0.05')&&markup.includes('88 个'));
+    assert(markup.includes('inst-dot')&&markup.includes('inst-state'));
+  });
   await test('移动详情移动真实节点并按占位原位恢复',async()=>{
     const fn=slice('function openSettingsDetail','function closeSettingsDetail');
     assert(fn.includes('document.createComment')&&fn.includes('insertBefore')&&fn.includes('mset-detail-target'));
