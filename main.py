@@ -217,6 +217,22 @@ def db_init(database=None):
         CREATE TABLE IF NOT EXISTS panel_sessions (
             token TEXT PRIMARY KEY, created INTEGER, ip TEXT, ua TEXT, last_seen INTEGER
         );
+        CREATE TABLE IF NOT EXISTS instance_meta (
+            instance_id TEXT PRIMARY KEY,
+            note TEXT NOT NULL DEFAULT '',
+            currency TEXT NOT NULL DEFAULT 'CNY',
+            price REAL NOT NULL DEFAULT 0,
+            cycle TEXT NOT NULL DEFAULT 'month',
+            next_renewal TEXT NOT NULL DEFAULT '',
+            updated_at INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS instance_renewal_reminders (
+            instance_id TEXT NOT NULL,
+            renewal_date TEXT NOT NULL,
+            days INTEGER NOT NULL,
+            sent_at INTEGER NOT NULL,
+            PRIMARY KEY (instance_id, renewal_date, days)
+        );
         CREATE TABLE IF NOT EXISTS watched_groups (chat_id TEXT PRIMARY KEY, name TEXT, added_at INTEGER);
         CREATE TABLE IF NOT EXISTS registration_events (
             task_id INTEGER, chat_id TEXT, message_id INTEGER,
@@ -12732,6 +12748,64 @@ def _scheduled_register_tick():
             raise
 
 
+async def _instance_renewal_tick():
+    """到期前 14/7/3 天推送一次，按实例+续费日+天数去重。"""
+    bark = str(get_setting("notify_bark", "") or "").strip()
+    bt = str(get_setting("notify_bt", "") or "").strip()
+    bc = str(get_setting("notify_bc", "") or "").strip()
+    if not bark and not (bt and bc):
+        return 0
+    db = get_root_db()
+    today = now_local().date()
+    sent = 0
+    for row in db.execute("SELECT * FROM instance_meta WHERE next_renewal!=''").fetchall():
+        try:
+            due = datetime.strptime(str(row["next_renewal"]), "%Y-%m-%d").date()
+        except ValueError:
+            continue
+        days = (due - today).days
+        if days not in INSTANCE_REMINDER_DAYS:
+            continue
+        if db.execute(
+                "SELECT 1 FROM instance_renewal_reminders WHERE instance_id=? AND renewal_date=? AND days=?",
+                (row["instance_id"], row["next_renewal"], days)).fetchone():
+            continue
+        name = "本机" if row["instance_id"] == "local" else str(row["instance_id"])
+        title = "实例续费提醒：%s" % name
+        lines = ["实例：%s" % name]
+        if row["note"]:
+            lines.append("备注：%s" % row["note"])
+        price_text = _instance_money_text(row["price"], row["currency"])
+        cycle_text = "年" if row["cycle"] == "year" else "月"
+        if float(row["price"] or 0) > 0:
+            lines.append("费用：%s / %s" % (price_text, cycle_text))
+        lines.append("下次续费：%s（%s）" % (row["next_renewal"], "%d 天后到期" % days if days else "今天到期"))
+        lines.append("提前提醒：到期前 14 / 7 / 3 天")
+        text = "\n".join(lines)
+        bark_ok = await _send_bark_notify(title, text) if bark else False
+        tg_ok = await _send_tg_notify(title, text) if (bt and bc) else False
+        if not (bark_ok or tg_ok):
+            log.warning("实例续费提醒未送达：%s（%s 天后）", name, days)
+            continue
+        db.execute(
+            "INSERT OR IGNORE INTO instance_renewal_reminders(instance_id,renewal_date,days,sent_at) "
+            "VALUES(?,?,?,?)", (row["instance_id"], row["next_renewal"], days, int(time.time())))
+        db.commit()
+        sent += 1
+        log.info("实例续费提醒已发送：%s（%s 天后）", name, days)
+    return sent
+
+
+async def instance_renewal_loop():
+    await asyncio.sleep(20)
+    while True:
+        try:
+            await _instance_renewal_tick()
+        except Exception as error:
+            log.warning("实例续费提醒循环异常: %s", error)
+        await asyncio.sleep(3600)
+
+
 async def scheduled_register_loop():
     """Check one-shot tasks on each wall-clock second."""
     while True:
@@ -13429,6 +13503,7 @@ async def lifespan(app):
         # CF 签到定时器跟服务一起起：它只看「到点没到点」，不依赖手动登录那次 spawn，
         # 否则重启后自动签到会静默停掉。
         cf_task = asyncio.create_task(cf_schedule_loop())
+        renewal_task = asyncio.create_task(instance_renewal_loop())
         yield
     finally:
         for task in (locals().get("backup_task"), locals().get("unified_task"),
@@ -13437,7 +13512,7 @@ async def lifespan(app):
                      locals().get("feedback_task"), locals().get("pending_cleanup_task"),
                      locals().get("digest_task"), locals().get("update_watch_task"),
                      locals().get("proxy_task"), locals().get("retention_task"),
-                     locals().get("cf_task")):
+                     locals().get("cf_task"), locals().get("renewal_task")):
             try:
                 task.cancel()
             except AttributeError:
@@ -13540,10 +13615,125 @@ class AccountInput(BaseModel):
     api_hash: str = ""
 
 
+INSTANCE_CURRENCIES = {
+    "CNY": "¥", "USD": "US$", "EUR": "€", "CAD": "C$", "GBP": "£",
+    "JPY": "JP¥", "HKD": "HK$", "SGD": "S$", "AUD": "A$", "TWD": "NT$",
+}
+INSTANCE_CYCLES = ("month", "year")
+INSTANCE_REMINDER_DAYS = (14, 7, 3)
+
+
+def _instance_meta_defaults():
+    return {
+        "note": "", "currency": "CNY", "price": 0.0,
+        "cycle": "month", "next_renewal": "", "days_left": None,
+        "reminder_days": list(INSTANCE_REMINDER_DAYS),
+    }
+
+
+def _instance_meta_payload(row=None):
+    meta = _instance_meta_defaults()
+    if row is not None:
+        meta.update({
+            "note": str(row["note"] or ""),
+            "currency": str(row["currency"] or "CNY"),
+            "price": float(row["price"] or 0),
+            "cycle": str(row["cycle"] or "month"),
+            "next_renewal": str(row["next_renewal"] or ""),
+        })
+    if meta["next_renewal"]:
+        try:
+            due = datetime.strptime(meta["next_renewal"], "%Y-%m-%d").date()
+            meta["days_left"] = (due - now_local().date()).days
+        except ValueError:
+            meta["days_left"] = None
+    return meta
+
+
+def _instance_money_text(price, currency):
+    amount = float(price or 0)
+    if amount <= 0:
+        return "未填写单价"
+    digits = 0 if currency == "JPY" else 2
+    text = ("{:,.%df}" % digits).format(amount)
+    if digits:
+        text = text.rstrip("0").rstrip(".")
+    return (INSTANCE_CURRENCIES.get(currency) or currency + " ") + text
+
+
+class InstanceMetaIn(BaseModel):
+    note: str = ""
+    price: float = 0
+    currency: str = "CNY"
+    cycle: str = "month"
+    next_renewal: str = ""
+
+
+def _clean_instance_meta(body):
+    note = str(body.note or "").strip()[:200]
+    currency = str(body.currency or "CNY").strip().upper()
+    if currency not in INSTANCE_CURRENCIES:
+        raise HTTPException(400, "不支持的币种")
+    cycle = str(body.cycle or "month").strip().lower()
+    if cycle not in INSTANCE_CYCLES:
+        raise HTTPException(400, "计费周期只能是 month 或 year")
+    try:
+        price = float(body.price or 0)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "单价必须是数字")
+    if not math.isfinite(price) or price < 0 or price > 100000000:
+        raise HTTPException(400, "单价超出可用范围")
+    next_renewal = str(body.next_renewal or "").strip()
+    if next_renewal:
+        try:
+            datetime.strptime(next_renewal, "%Y-%m-%d")
+        except ValueError:
+            raise HTTPException(400, "下次续费日期格式应为 YYYY-MM-DD")
+    return {
+        "note": note, "price": round(price, 2), "currency": currency,
+        "cycle": cycle, "next_renewal": next_renewal,
+    }
+
+
 @app.get("/api/instances")
 async def list_instances():
-    """本机实例快照；接口按多实例返回，后续探针只追加数组项。"""
-    return {"instances": await _to_thread(instance_metrics.collect_instances)}
+    """实例快照；接口按多实例返回，后续探针只追加数组项。"""
+    instances = await _to_thread(instance_metrics.collect_instances)
+    try:
+        rows = {row["instance_id"]: row for row in get_root_db().execute(
+            "SELECT * FROM instance_meta").fetchall()}
+    except Exception:
+        rows = {}
+    for item in instances:
+        item["meta"] = _instance_meta_payload(rows.get(item.get("id")))
+    return {"instances": instances}
+
+
+@app.post("/api/instances/{instance_id}/meta")
+async def save_instance_meta(instance_id: str, body: InstanceMetaIn):
+    if instance_id != "local":
+        raise HTTPException(404, "实例不存在")
+    data = _clean_instance_meta(body)
+    db = get_root_db()
+    now = int(time.time())
+    db.execute(
+        "INSERT INTO instance_meta(instance_id,note,currency,price,cycle,next_renewal,updated_at) "
+        "VALUES(?,?,?,?,?,?,?) ON CONFLICT(instance_id) DO UPDATE SET "
+        "note=excluded.note,currency=excluded.currency,price=excluded.price,"
+        "cycle=excluded.cycle,next_renewal=excluded.next_renewal,updated_at=excluded.updated_at",
+        (instance_id, data["note"], data["currency"], data["price"],
+         data["cycle"], data["next_renewal"], now),
+    )
+    db.commit()
+    row = db.execute("SELECT * FROM instance_meta WHERE instance_id=?", (instance_id,)).fetchone()
+    return {"ok": True, "meta": _instance_meta_payload(row)}
+
+
+@app.get("/api/instances/{instance_id}/ip")
+async def get_instance_ip(instance_id: str):
+    if instance_id != "local":
+        raise HTTPException(404, "实例不存在")
+    return await _to_thread(instance_metrics.public_ips)
 
 
 @app.get("/api/accounts")

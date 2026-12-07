@@ -1654,6 +1654,49 @@ html[data-theme="light"] .inst-net{background:rgba(255,253,244,.66)}
 .inst-fact .v{font-size:11px;font-weight:620;color:var(--txt);line-height:1.45;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .inst-empty{padding:18px 8px;text-align:center;font-size:11.5px;color:var(--dim);border:1px dashed var(--hair);border-radius:10px}
 .inst-note{margin-top:9px;font-size:10px;color:var(--dim);line-height:1.55}
+.inst-ip-row{display:flex;align-items:center;gap:8px;margin-top:9px;padding:7px 9px;border:1px solid var(--hair);border-radius:10px;background:rgba(6,25,20,.12);min-width:0}
+html[data-theme="light"] .inst-ip-row{background:rgba(255,253,244,.6)}
+.inst-ip-main{flex:1;min-width:0;display:flex;align-items:flex-start;gap:8px}
+.inst-ip-label{font-size:9.5px;color:var(--dim);flex:none;padding-top:1px}
+.inst-ip-values{display:flex;flex-direction:column;gap:1px;min-width:0;font-size:10.5px;line-height:1.5;font-variant-numeric:tabular-nums}
+.inst-ip-val{overflow-wrap:anywhere}
+.inst-ip-val b{font-weight:650;color:var(--sub);margin-right:4px}
+.inst-ip-val.muted{color:var(--dim)}
+.inst-eye{width:32px;height:32px;min-height:32px;padding:0;display:grid;place-items:center;flex:none}
+.inst-eye svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.inst-eye .eye-off{display:none}
+.inst-eye.on .eye-on{display:none}
+.inst-eye.on .eye-off{display:block}
+.inst-billing{margin-top:10px;border-top:1px solid var(--hair);padding-top:10px}
+.inst-bill-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.inst-bill-title{display:flex;align-items:baseline;gap:6px;min-width:0;flex-wrap:wrap}
+.inst-bill-title b{font-size:12px;font-weight:680;color:var(--txt)}
+.inst-bill-title span{font-size:9.5px;color:var(--dim)}
+.inst-bill-edit{min-height:28px;padding:4px 8px;font-size:10.5px;flex:none}
+.inst-bill-view{margin-top:7px;min-width:0}
+.inst-bill-empty{font-size:10.5px;color:var(--dim);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.inst-bill-empty button{min-height:28px;padding:4px 8px;font-size:10.5px}
+.inst-bill-line{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.inst-bill-price{font-size:14px;font-weight:720;color:var(--txt);font-variant-numeric:tabular-nums}
+.inst-bill-cycle{font-size:10px;color:var(--dim)}
+.inst-bill-days{font-size:9.5px;font-weight:650;color:var(--sub);background:var(--panel2);border-radius:999px;padding:3px 7px;white-space:nowrap}
+.inst-bill-days.warn{color:var(--warn);background:var(--warn-soft)}
+.inst-bill-days.danger{color:var(--err);background:var(--err-soft)}
+.inst-bill-date{font-size:10.5px;color:var(--sub);margin-top:3px;line-height:1.45}
+.inst-bill-note{font-size:10.5px;color:var(--dim);margin-top:3px;line-height:1.5;overflow-wrap:anywhere}
+.inst-bill-form{margin-top:8px;display:flex;flex-direction:column;gap:7px}
+.inst-bill-form.hidden{display:none}
+.inst-bill-field{min-width:0}
+.inst-bill-field label{display:block;font-size:10px;color:var(--dim);margin-bottom:4px}
+.inst-bill-field input,.inst-bill-field textarea{width:100%;box-sizing:border-box;font-size:12px;min-height:36px}
+.inst-bill-field textarea{min-height:46px;resize:vertical;padding-top:7px}
+.inst-bill-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.inst-bill-wide{grid-column:1/-1}
+.inst-bill-price-row{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:5px;min-width:0}
+.inst-bill-price-row select{min-width:0}
+.inst-bill-actions{display:flex;gap:7px;margin-top:1px}
+.inst-bill-actions .btn,.inst-bill-actions .ghost{flex:1;min-height:34px;font-size:11.5px}
+@media(max-width:420px){.inst-bill-grid{grid-template-columns:1fr}.inst-bill-wide{grid-column:auto}}
 @media(min-width:760px){.inst-facts{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:759px){.inst-overview{grid-template-columns:1fr}.inst-side{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(prefers-reduced-motion:reduce){.inst-dot::after{animation:none}.inst-ring .bar{transition:none}}
@@ -7662,6 +7705,7 @@ async function loadApiSummary(){
   if(aiProvidersLoaded)updateSettingsHub();
 }
 let instancesData=[], instancesBusy=false, instancesLoaded=false;
+let instIpVisible={}, instIpCache={}, instIpBusy={};
 function instEsc(value){
   return String(value==null?'':value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 }
@@ -7702,6 +7746,159 @@ function instGauge(label,pct,value){
     +'<div class="inst-ring"><svg viewBox="0 0 72 72" aria-hidden="true"><circle class="track" cx="36" cy="36" r="30"/><circle class="bar" cx="36" cy="36" r="30" stroke-dasharray="'+circumference.toFixed(2)+'" stroke-dashoffset="'+offset.toFixed(2)+'"/></svg><b>'+Math.round(n)+'%</b></div>'
     +'<span class="k">'+instEsc(label)+'</span><span class="v">'+value+'</span></div>';
 }
+const INST_CURRENCY_SYMBOLS={CNY:'¥',USD:'US$',EUR:'€',CAD:'C$',GBP:'£',JPY:'JP¥',HKD:'HK$',SGD:'S$',AUD:'A$',TWD:'NT$'};
+const INST_CURRENCY_OPTIONS=[['CNY','人民币 CNY'],['USD','美元 USD'],['EUR','欧元 EUR'],['CAD','加拿大元 CAD'],['GBP','英镑 GBP'],['JPY','日元 JPY'],['HKD','港币 HKD'],['SGD','新加坡元 SGD'],['AUD','澳元 AUD'],['TWD','新台币 TWD']];
+function instMeta(inst){return (inst&&inst.meta)||{}}
+function fmtInstMoney(meta){
+  const price=Number(meta&&meta.price)||0;
+  if(!price)return '未填写单价';
+  const currency=String((meta&&meta.currency)||'CNY').toUpperCase();
+  const zero=currency==='JPY';
+  let text=price.toLocaleString('en-US',{minimumFractionDigits:zero?0:2,maximumFractionDigits:zero?0:2});
+  if(!zero)text=text.replace(/\.?0+$/,'');
+  return (INST_CURRENCY_SYMBOLS[currency]||currency+' ')+text;
+}
+function instCycleLabel(meta){return (meta&&meta.cycle)==='year'?'年':'月'}
+function instDaysBadge(days){
+  if(days===null||days===undefined)return '';
+  const n=Number(days);
+  if(!Number.isFinite(n))return '';
+  let cls='',text='';
+  if(n<0){cls='danger';text='已逾期 '+Math.abs(n)+' 天'}
+  else if(n===0){cls='danger';text='今天到期'}
+  else if(n<=3){cls='danger';text='还剩 '+n+' 天'}
+  else if(n<=7){cls='warn';text='还剩 '+n+' 天'}
+  else{text='还剩 '+n+' 天'}
+  return '<span class="inst-bill-days '+cls+'">'+text+'</span>';
+}
+function instBillView(meta,id){
+  meta=meta||{};
+  const note=String(meta.note||'');
+  const price=Number(meta.price)||0;
+  const date=String(meta.next_renewal||'');
+  const hasAny=!!(note||price||date);
+  if(!hasAny)return '<div class="inst-bill-view"><div class="inst-bill-empty"><span>未设置续费信息</span><button class="ghost" type="button" onclick="startInstEdit(\''+instEsc(id)+'\')">设置</button></div></div>';
+  const amount=price>0
+    ?'<span class="inst-bill-price">'+instEsc(fmtInstMoney(meta))+'</span><span class="inst-bill-cycle">/ '+instCycleLabel(meta)+'</span>'
+    :'<span class="inst-bill-price" style="font-size:11px;color:var(--dim)">未填写单价</span>';
+  const dateLine=date?'下次续费：'+instEsc(date):'未设置续费日期';
+  const noteHtml=note?'<div class="inst-bill-note">'+instEsc(note)+'</div>':'';
+  return '<div class="inst-bill-view"><div class="inst-bill-line">'+amount+instDaysBadge(meta.days_left)+'</div><div class="inst-bill-date">'+dateLine+'</div>'+noteHtml+'</div>';
+}
+function instBillForm(inst,meta){
+  const id=String(inst.id||'');
+  meta=meta||{};
+  const currency=String(meta.currency||'CNY').toUpperCase();
+  const cycle=String(meta.cycle||'month');
+  const note=String(meta.note||'');
+  const price=Number(meta.price)||0;
+  const date=String(meta.next_renewal||'');
+  const currencyOptions=INST_CURRENCY_OPTIONS.map(item=>'<option value="'+item[0]+'"'+(item[0]===currency?' selected':'')+'>'+item[1]+'</option>').join('');
+  const cycleOptions=[['month','每月'],['year','每年']].map(item=>'<option value="'+item[0]+'"'+(item[0]===cycle?' selected':'')+'>'+item[1]+'</option>').join('');
+  return '<form class="inst-bill-form hidden" data-inst-form="'+instEsc(id)+'" onsubmit="saveInstanceMeta(event,\''+instEsc(id)+'\')">'
+    +'<div class="inst-bill-field inst-bill-wide"><label>备注</label><input data-inst-note maxlength="200" value="'+instEsc(note)+'" placeholder="例如：香港节点，年付"></div>'
+    +'<div class="inst-bill-grid">'
+    +'<div class="inst-bill-field"><label>计费周期</label><'+'select data-inst-cycle>'+cycleOptions+'</'+'select></div>'
+    +'<div class="inst-bill-field"><label>单价</label><div class="inst-bill-price-row"><input data-inst-price type="number" min="0" step="0.01" inputmode="decimal" value="'+(price||'')+'" placeholder="0.00"><'+'select data-inst-currency>'+currencyOptions+'</'+'select></div></div>'
+    +'<div class="inst-bill-field inst-bill-wide"><label>下次续费日期</label><dt-picker type="date" data-inst-date value="'+instEsc(date)+'"></dt-picker></div>'
+    +'<div class="inst-bill-actions inst-bill-wide"><button class="btn" type="submit">保存</button><button class="ghost" type="button" onclick="cancelInstEdit(\''+instEsc(id)+'\')">取消</button></div>'
+    +'</div></form>';
+}
+function instBilling(inst){
+  const meta=instMeta(inst),id=String(inst.id||'');
+  const hasAny=!!(String(meta.note||'')||Number(meta.price)||String(meta.next_renewal||''));
+  return '<div class="inst-billing"><div class="inst-bill-head"><div class="inst-bill-title"><b>续费提醒</b><span>到期前 14 / 7 / 3 天推送</span></div><button class="ghost inst-bill-edit" type="button" onclick="startInstEdit(\''+instEsc(id)+'\')">'+(hasAny?'编辑':'设置')+'</button></div>'+instBillView(meta,id)+instBillForm(inst,meta)+'</div>';
+}
+function instIpEyeIcon(){
+  return '<svg class="eye-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.2 12s3.5-6.5 9.8-6.5S21.8 12 21.8 12s-3.5 6.5-9.8 6.5S2.2 12 2.2 12Z"/><circle cx="12" cy="12" r="2.7"/></svg>'
+    +'<svg class="eye-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 6.2A10.8 10.8 0 0 1 12 6c6.3 0 9.8 6 9.8 6a16 16 0 0 1-3.1 3.4M6.4 6.7A16 16 0 0 0 2.2 12s3.5 6 9.8 6a10.8 10.8 0 0 0 4.2-.8"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+}
+function instIpRuntime(){
+  if(typeof instIpVisible==='undefined'){
+    globalThis.instIpVisible=globalThis.instIpVisible||{};
+    globalThis.instIpCache=globalThis.instIpCache||{};
+    globalThis.instIpBusy=globalThis.instIpBusy||{};
+    return {visible:globalThis.instIpVisible,cache:globalThis.instIpCache,busy:globalThis.instIpBusy};
+  }
+  return {visible:instIpVisible,cache:instIpCache,busy:instIpBusy};
+}
+function instIpValuesHtml(id){
+  const rt=instIpRuntime(),show=!!rt.visible[id],cache=rt.cache[id];
+  if(!show)return '<span class="inst-ip-val muted"><b>v4</b>••••</span><span class="inst-ip-val muted"><b>v6</b>••••</span>';
+  if(!cache)return '<span class="inst-ip-val muted">读取中…</span>';
+  if(cache.error)return '<span class="inst-ip-val muted">读取失败</span>';
+  return '<span class="inst-ip-val"><b>v4</b>'+instEsc(cache.v4||'未获取')+'</span><span class="inst-ip-val"><b>v6</b>'+instEsc(cache.v6||'未获取')+'</span>';
+}
+function instIpRow(inst){
+  const rt=instIpRuntime(),id=String(inst.id||''),on=!!rt.visible[id];
+  return '<div class="inst-ip-row"><div class="inst-ip-main"><span class="inst-ip-label">公网 IP</span><div class="inst-ip-values" data-inst-ip-values>'+instIpValuesHtml(id)+'</div></div><button class="ghost inst-eye'+(on?' on':'')+'" type="button" data-inst-eye onclick="toggleInstanceIp(\''+instEsc(id)+'\')" aria-pressed="'+(on?'true':'false')+'" aria-label="'+(on?'隐藏公网 IP':'显示公网 IP')+'">'+instIpEyeIcon()+'</button></div>';
+}
+function instUnit(id){
+  return Array.from(document.querySelectorAll('#instanceList .inst-unit')).find(el=>el.dataset.instanceId===String(id))||null;
+}
+function renderInstanceIp(id){
+  const unit=instUnit(id);if(!unit)return;
+  const rt=instIpRuntime();
+  const box=unit.querySelector('[data-inst-ip-values]');if(box)box.innerHTML=instIpValuesHtml(id);
+  const btn=unit.querySelector('[data-inst-eye]');if(btn){btn.classList.toggle('on',!!rt.visible[id]);btn.setAttribute('aria-pressed',rt.visible[id]?'true':'false');btn.setAttribute('aria-label',rt.visible[id]?'隐藏公网 IP':'显示公网 IP');}
+}
+async function loadInstanceIp(id){
+  id=String(id);
+  const rt=instIpRuntime();
+  if(rt.busy[id])return;
+  rt.busy[id]=true;
+  renderInstanceIp(id);
+  try{
+    const data=await api('/api/instances/'+encodeURIComponent(id)+'/ip');
+    rt.cache[id]=data||{};
+  }catch(e){
+    rt.cache[id]={error:e.message||'读取失败'};
+    if(typeof toast==='function')toast(e.message||'公网 IP 读取失败',1);
+  }finally{
+    rt.busy[id]=false;
+    renderInstanceIp(id);
+  }
+}
+async function toggleInstanceIp(id){
+  id=String(id);
+  const rt=instIpRuntime();
+  rt.visible[id]=!rt.visible[id];
+  if(rt.visible[id]&&rt.cache[id]&&rt.cache[id].error)delete rt.cache[id];
+  renderInstanceIp(id);
+  if(rt.visible[id]&&!rt.cache[id])await loadInstanceIp(id);
+}
+function startInstEdit(id){
+  const unit=instUnit(id);if(!unit)return;
+  const form=unit.querySelector('[data-inst-form]'),view=unit.querySelector('.inst-bill-view'),edit=unit.querySelector('.inst-bill-edit');
+  if(!form)return;
+  unit.dataset.editing='1';
+  form.classList.remove('hidden');if(view)view.classList.add('hidden');if(edit)edit.classList.add('hidden');
+  const input=form.querySelector('[data-inst-note]');if(input){try{input.focus({preventScroll:true})}catch(e){input.focus()}}
+}
+function cancelInstEdit(id){
+  renderInstances();
+}
+async function saveInstanceMeta(event,id){
+  if(event){event.preventDefault();event.stopPropagation()}
+  const unit=instUnit(id);if(!unit)return;
+  const form=unit.querySelector('[data-inst-form]');if(!form)return;
+  const noteEl=form.querySelector('[data-inst-note]'),priceEl=form.querySelector('[data-inst-price]');
+  const cycleEl=form.querySelector('[data-inst-cycle]'),currencyEl=form.querySelector('[data-inst-currency]'),dateEl=form.querySelector('[data-inst-date]');
+  const price=priceEl?Number(priceEl.value):0;
+  if(!Number.isFinite(price)||price<0){if(typeof toast==='function')toast('单价必须是大于等于 0 的数字',1);return}
+  const payload={note:noteEl?noteEl.value.trim():'',price:price,cycle:cycleEl?cycleEl.value:'month',currency:currencyEl?currencyEl.value:'CNY',next_renewal:dateEl?String(dateEl.value||'').trim():''};
+  const btn=form.querySelector('button[type="submit"]');if(btn){btn.disabled=true;btn.textContent='保存中…'}
+  try{
+    const result=await api('/api/instances/'+encodeURIComponent(id)+'/meta',{method:'POST',body:JSON.stringify(payload)});
+    const inst=instancesData.find(item=>String(item.id)===String(id));
+    if(inst)inst.meta=(result&&result.meta)||payload;
+    renderInstances();
+    if(typeof toast==='function')toast('续费信息已保存');
+  }catch(e){
+    if(btn){btn.disabled=false;btn.textContent='保存'}
+    if(typeof toast==='function')toast(e.message||'续费信息保存失败',1);
+  }
+}
 function renderInstance(inst){
   inst=inst||{};
   const cpu=inst.cpu||{},mem=inst.memory||{},disk=inst.disk||{},net=inst.network||{},io=inst.io||{},load=inst.load||{};
@@ -7739,14 +7936,22 @@ function renderInstance(inst){
     +'<div class="inst-net-row"><span>累计</span><b>读 '+fmtInstBytes(io.read)+'</b></div></div>'
     +'</div></div>'
     +'<div class="inst-facts">'+facts.map(item=>'<div class="inst-fact"><div class="k">'+item[0]+'</div><div class="v">'+item[1]+'</div></div>').join('')+'</div>'
+    +instIpRow(inst)
+    +instBilling(inst)
     +'</div>';
 }
 function renderInstances(){
   const box=document.getElementById('instanceList');if(!box)return;
   if(!instancesData.length){box.innerHTML='<div class="inst-empty">没有读取到实例指标</div>';return}
   box.innerHTML=instancesData.map(renderInstance).join('');
+  const rt=instIpRuntime();
+  instancesData.forEach(function(inst){
+    const id=String(inst.id||'');
+    if(rt.visible[id]&&!rt.cache[id]&&!rt.busy[id])loadInstanceIp(id);
+  });
 }
 async function loadInstances(showToast){
+  if(document.querySelector('#instanceList .inst-unit[data-editing="1"]'))return;
   if(instancesBusy)return;
   instancesBusy=true;
   const label=document.getElementById('instUpdated');

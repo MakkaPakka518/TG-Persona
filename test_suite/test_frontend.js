@@ -2935,11 +2935,25 @@ async function test(name,fn){
     run(slice('function instEsc','async function loadSettingsHub'));
     assert.strictEqual(run('fmtInstBytes(1536)'),'1.5 KB');
     assert.strictEqual(run('fmtInstDuration(154320)'),'1天 18小时');
-    const markup=run("renderInstance({id:'local',name:'本机',online:true,hostname:'vps',os:'Linux',cpu:{usage:1,cores:4},load:{'1':0.12,'5':0.08,'15':0.05},memory:{total:26959585280,used:1825361101},disk:{total:222157586432,used:11381663334},network:{rx:3758096384,tx:1288490189,rx_rate:1024,tx_rate:512},io:{read:1181116006,write:26414070170,read_rate:2048,write_rate:4096},uptime:154320,boot_time:1764890000,processes:88})");
+    const markup=run("renderInstance({id:'local',name:'本机',online:true,hostname:'vps',os:'Linux',cpu:{usage:1,cores:4},load:{'1':0.12,'5':0.08,'15':0.05},memory:{total:26959585280,used:1825361101},disk:{total:222157586432,used:11381663334},network:{rx:3758096384,tx:1288490189,rx_rate:1024,tx_rate:512},io:{read:1181116006,write:26414070170,read_rate:2048,write_rate:4096},uptime:154320,boot_time:1764890000,processes:88,meta:{note:'香港节点 · 年付',price:35,currency:'CAD',cycle:'year',next_renewal:'2026-12-14',days_left:7,reminder_days:[14,7,3]}})");
     assert(markup.includes('inst-ring')&&markup.includes('aria-valuenow="1.0"'));
     assert(markup.includes('1.7 GB / 25.1 GB')&&markup.includes('10.6 GB / 206.9 GB'));
     assert(markup.includes('0.12 / 0.08 / 0.05')&&markup.includes('88 个'));
     assert(markup.includes('inst-dot')&&markup.includes('inst-state'));
+    assert(markup.includes('inst-billing')&&markup.includes('续费提醒')&&markup.includes('到期前 14 / 7 / 3 天推送'));
+    assert(markup.includes('C$35')&&markup.includes('/ 年')&&markup.includes('还剩 7 天')&&markup.includes('2026-12-14'));
+    assert(markup.includes('香港节点 · 年付')&&markup.includes('inst-bill-form hidden'));
+    assert(markup.includes('dt-picker type="date"')&&markup.includes('data-inst-price')&&markup.includes('data-inst-currency'));
+    assert(markup.includes('人民币 CNY')&&markup.includes('美元 USD')&&markup.includes('欧元 EUR')&&markup.includes('加拿大元 CAD'));
+    assert(markup.includes('inst-ip-row')&&markup.includes('data-inst-eye')&&markup.includes('••••'));
+    assert.strictEqual(run("fmtInstMoney({price:1200,currency:'JPY'})"),'JP¥1,200');
+    assert.strictEqual(run("fmtInstMoney({price:35.5,currency:'USD'})"),'US$35.5');
+    assert(run('instDaysBadge(3)').includes('danger')&&run('instDaysBadge(7)').includes('warn'));
+    run("globalThis.instIpVisible={local:true};globalThis.instIpCache={local:{v4:'45.196.235.7',v6:'2400:cb00::1'}}");
+    const ip=run("instIpValuesHtml('local')");
+    assert(ip.includes('45.196.235.7')&&ip.includes('2400:cb00::1'),'眼睛打开后显示 v4/v6');
+    assert(js.includes("api('/api/instances/'+encodeURIComponent(id)+'/meta'"),'续费表单接保存接口');
+    assert(html.includes('.inst-eye.on .eye-on{display:none}'),'眼睛按钮有显隐状态样式');
   });
   await test('移动详情移动真实节点并按占位原位恢复',async()=>{
     const fn=slice('function openSettingsDetail','function closeSettingsDetail');

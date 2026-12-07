@@ -7,12 +7,14 @@
 """
 from __future__ import annotations
 
+import ipaddress
 import os
 import platform
 import shutil
 import socket
 import threading
 import time
+import urllib.request
 
 _LOCK = threading.Lock()
 _LAST_CPU = None          # (total_jiffies, idle_jiffies)
@@ -242,3 +244,60 @@ def collect_local():
 def collect_instances():
     """当前只有本机；后续远程探针在此追加节点。"""
     return [collect_local()]
+
+
+_IP_LOCK = threading.Lock()
+_IP_CACHE = {"at": 0.0, "v4": "", "v6": ""}
+
+
+def _is_public_ip(value):
+    try:
+        ip = ipaddress.ip_address(value)
+    except ValueError:
+        return False
+    return ip.is_global and not ip.is_multicast
+
+
+def _local_source_ip(family):
+    """取默认路由出口地址；只有它是公网地址时才采用。"""
+    target = ("1.1.1.1", 80) if family == socket.AF_INET else ("2606:4700:4700::1111", 80)
+    sock = None
+    try:
+        sock = socket.socket(family, socket.SOCK_DGRAM)
+        sock.settimeout(1.2)
+        sock.connect(target)
+        value = sock.getsockname()[0]
+        return value if _is_public_ip(value) else ""
+    except OSError:
+        return ""
+    finally:
+        if sock is not None:
+            try:
+                sock.close()
+            except OSError:
+                pass
+
+
+def _fetch_public_ip(url):
+    try:
+        request = urllib.request.Request(url, headers={"User-Agent": "TG-Persona/1.0"})
+        with urllib.request.urlopen(request, timeout=2.5) as response:
+            value = response.read(64).decode("ascii", "ignore").strip()
+        return value if _is_public_ip(value) else ""
+    except Exception:
+        return ""
+
+
+def public_ips(force=False):
+    """公网 IPv4 / IPv6，10 分钟缓存；失败结果 2 分钟缓存，避免拖慢点击。"""
+    now = time.time()
+    with _IP_LOCK:
+        age = now - float(_IP_CACHE.get("at") or 0)
+        if not force and _IP_CACHE.get("at") and age < (120 if not (_IP_CACHE.get("v4") or _IP_CACHE.get("v6")) else 600):
+            return {"v4": _IP_CACHE["v4"], "v6": _IP_CACHE["v6"],
+                    "checked_at": int(_IP_CACHE["at"])}
+    v4 = _local_source_ip(socket.AF_INET) or _fetch_public_ip("https://api.ipify.org")
+    v6 = _local_source_ip(socket.AF_INET6) or _fetch_public_ip("https://api6.ipify.org")
+    with _IP_LOCK:
+        _IP_CACHE.update({"at": now, "v4": v4, "v6": v6})
+    return {"v4": v4, "v6": v6, "checked_at": int(now)}

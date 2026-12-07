@@ -420,6 +420,9 @@
 - 本机指标来自 `instance_metrics.collect_local()`：CPU 用两次 `/proc/stat` 差分，内存读 `/proc/meminfo`，磁盘用 `shutil.disk_usage('/')`，网络读 `/proc/net/dev` 的非 `lo` 接口，磁盘 I/O 读 `/sys/block/*/stat`，负载用 `os.getloadavg()`。
 - `network.rx/tx` 与 `io.read/write` 是开机以来累计值；`rx_rate/tx_rate/read_rate/write_rate` 是两次接口调用之间的瞬时速率，首次为 0。前端设置页每 5 秒静默刷新一次。
 - 前端 `renderInstance()` 生成三枚 SVG 环形仪表（CPU / 内存 / 磁盘）和网络、磁盘 I/O、负载、运行时间等事实格；阈值 70% 变黄、90% 变红。全部使用现有主题变量，390px 下三环一行、事实格两列。
+- 续费信息存 `instance_meta`（`instance_id/note/currency/price/cycle/next_renewal/updated_at`），`GET /api/instances` 会为每项合并 `meta`（含 `days_left`、`reminder_days=[14,7,3]`）；`POST /api/instances/{instance_id}/meta` 保存，当前只允许 `local`。币种支持 `CNY/USD/EUR/CAD/GBP/JPY/HKD/SGD/AUD/TWD`，周期只允许 `month/year`，续费日期必须是 `YYYY-MM-DD`。
+- 续费提醒由 `instance_renewal_loop()` 每小时后扫描一次（启动后先等 20 秒），按面板时区计算剩余天数；只在正好 14 / 7 / 3 天触发，并把 `(instance_id, renewal_date, days)` 写入 `instance_renewal_reminders` 去重。推送直接分别调用 `_send_bark_notify()` 和 `_send_tg_notify()`，不经过成功/失败任务通知的静默时段与每日汇总；只配置其中一个通道时，另一个通道不会误判成功。
+- 公网 IP 走 `GET /api/instances/{instance_id}/ip`，`instance_metrics.public_ips()` 先取默认路由出口地址，只有公网地址才采用；否则回退 `api.ipify.org` / `api6.ipify.org`，结果缓存 10 分钟、失败缓存 2 分钟。前端默认 `••••`，点小眼睛才请求并显示 v4/v6；`instIpVisible/instIpCache/instIpBusy` 跨 5 秒刷新保留。
 
 ## 7. AI 生成任务草稿规则
 
@@ -499,7 +502,7 @@ AI 风格学习的记忆蒸馏默认 1600 Token，截断时用 3 倍预算重试
 
 设置 →「账号AI与工具」→「不懂就问我」的配置入口使用原生顶层 `dialog`，背景页面锁定且不可滚动；「配置」里权限设置和 opencode 连接设置都默认折叠，点标题才展开。权限区提供「开放全部权限」总开关、只读/询问改动单选和 8 个逐项开关，保存后立即影响当前账号的巡检工具；只读/询问改动两个胶囊固定同高同尺寸并对齐，消息区不会被配置面板隐藏。切换问答/巡检/代维会自动收起配置并回到对话，避免看起来点了没反应。写操作始终需要用户在对话里明确确认。未安装巡检依赖时点「巡检」会提示先安装 psutil；代维未通过连接测试时点「代维」会提示先测试连接，并自动展开 opencode 配置。`GET /api/ai/ops` 的 `pro.ready` 只反映最近一次成功测试，保存代维配置会重置为 false，需重新测试。
 
-设置页新增「实例与资源」，当前展示本机指标，接口为 `GET /api/instances`。返回 `{instances:[...]}`，每项包含 `id/name/kind/online/hostname/os/arch/cpu/load/memory/disk/network/io/uptime/boot_time/processes/updated_at`；本机 `id=local`、`kind=local`。前端 `loadInstances()` 只渲染数组，后续远程探针在 `instance_metrics.collect_instances()` 追加节点即可；网络与磁盘 I/O 的 `*_rate` 是两次请求间的瞬时速率，首次请求为 0。指标全部来自 `/proc`、`/sys/block` 和 `shutil.disk_usage`，不依赖 psutil。
+设置页新增「实例与资源」，当前展示本机指标，接口为 `GET /api/instances`。返回 `{instances:[...]}`，每项包含 `id/name/kind/online/hostname/os/arch/cpu/load/memory/disk/network/io/uptime/boot_time/processes/updated_at/meta`；本机 `id=local`、`kind=local`。前端 `loadInstances()` 只渲染数组，后续远程探针在 `instance_metrics.collect_instances()` 追加节点即可；网络与磁盘 I/O 的 `*_rate` 是两次请求间的瞬时速率，首次请求为 0。指标全部来自 `/proc`、`/sys/block` 和 `shutil.disk_usage`，不依赖 psutil。续费信息、Bark/TG 提醒和公网 IPv4/IPv6 眼睛展示见 6.6。
 
 设置首页会主动刷新入口摘要，不再要求先进入详情再退出：共享图标库摘要显示当前启用图标库的备注（多个用「、」连接，默认 `TFEL`），只请求 `/api/icon-libraries` 配置而不加载图标；「不懂就问我」通过摘要接口读取当前工作方式；服务器管理读取宿主 Agent 状态并显示「未安装 / 需升级 / 异常 / 已锁定 / 已解锁」。打开任务图标选择器时才自动加载已启用图标库的图标，普通浏览设置页不预加载图标。
 
