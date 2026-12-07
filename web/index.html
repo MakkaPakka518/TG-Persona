@@ -7777,7 +7777,7 @@ function instBillView(meta,id){
   const price=Number(meta.price)||0;
   const date=String(meta.next_renewal||'');
   const hasAny=!!(note||price||date);
-  if(!hasAny)return '<div class="inst-bill-view"><div class="inst-bill-empty"><span>未设置续费信息</span><button class="ghost" type="button" onclick="startInstEdit(\''+instEsc(id)+'\')">设置</button></div></div>';
+  if(!hasAny)return '<div class="inst-bill-view"><div class="inst-bill-empty"><span>未设置续费信息</span></div></div>';
   const amount=price>0
     ?'<span class="inst-bill-price">'+instEsc(fmtInstMoney(meta))+'</span><span class="inst-bill-cycle">/ '+instCycleLabel(meta)+'</span>'
     :'<span class="inst-bill-price" style="font-size:11px;color:var(--dim)">未填写单价</span>';
