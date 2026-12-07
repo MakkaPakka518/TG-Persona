@@ -2065,6 +2065,16 @@ class WebSigninBrowserTests(unittest.TestCase):
         self.assertEqual(web_signin_browser.steps_of({'steps': ''}), [])
         self.assertEqual(web_signin_browser.steps_of({'steps': '[]'}), [])
 
+    def test_browser_sessions_always_close_context_and_browser(self):
+        """网页任务结束后不能把 Chrome 留在后台吃内存。"""
+        import inspect
+
+        for func in (web_signin_browser.run, cf_signin._run_browser_session):
+            source = inspect.getsource(func)
+            cleanup = source[source.rindex("finally:"):]
+            self.assertIn("await context.close()", cleanup, func.__name__)
+            self.assertIn("await browser.close()", cleanup, func.__name__)
+
     def test_cf_stages_parse_and_drive_browser_flow(self):
         self.assertEqual(web_signin_browser.cf_stages_of({'cf_stages': '["login","open","login","bogus"]'}),
                          ['open', 'login'])
