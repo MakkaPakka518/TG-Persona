@@ -661,6 +661,12 @@ def db_init(database=None):
     emby_keepalive.init_schema(conn)
 
 
+# 总览与每日汇总共用的自动化结果口径：两边都只统计这些动作，数字才能对上。
+AUTO_RESULT_ACTIONS = ("signin", "signin_poem", "scheduled_register", "link_register",
+                       "button_register", "code_register", "grabcodes", "redpacket",
+                       "custom", "keepalive", "emby", "web_signin", "ai_flock", "game")
+
+
 def add_hit(action, ok, *, chat_id="", rule_id=0, msg_id=0, content="", reply="",
             grp_name="", sender="", detail=None):
     """统一写命中日志:kind(动作) + 成败 + 结构化详情(前端展开用)"""
@@ -684,6 +690,15 @@ def add_hit(action, ok, *, chat_id="", rule_id=0, msg_id=0, content="", reply=""
     )
     get_account_db().commit()
     persona_store.event(get_account_db(), "result", {"action": action, "ok": bool(ok), "hit_id": cursor.lastrowid})
+    # 每日汇总按真实结果记账，而不是按“有没有发即时通知”记账：
+    # 成功推送关闭、失败推送关闭或处于静默时段时，任务结果仍要进入当天汇总。
+    try:
+        if action in AUTO_RESULT_ACTIONS and get_setting("notify_digest", "0") == "1":
+            label = grp_name or content or action
+            note = reply or content or ""
+            notify_digest_record("success" if ok else "fail", label, note)
+    except Exception:
+        log.warning("每日汇总记账失败", exc_info=True)
     return cursor.lastrowid
 
 
@@ -1265,23 +1280,30 @@ async def _notify_update_available():
 def notify_event(kind, name, detail="", force=False):
     """kind: success/fail;按设置决定是否推送。
     force=True 表示任务自己已经配了通知策略（如观看保号的成功/失败都通知、仅失败通知）：
-    这种一律照任务设置发，不受系统「成功/失败」开关、每日汇总和静默时段影响。
-    其余（走全局开关的）在开启每日汇总后成功只记账，静默时段内不推。"""
+    这种一律照任务设置发，不受系统「成功/失败」开关、静默时段影响。
+    其余（走全局开关的）在开启每日汇总后成功只记账，静默时段内不推。
+    每日汇总的计数由 add_hit() 按任务真实结果写入，不受这里的即时推送开关影响。"""
     if force:
         send_notify(f"{'✅' if kind=='success' else '❌'} {name}", detail)
         return
-    key = "notify_on_success" if kind == "success" else "notify_on_fail"
-    if get_setting(key, "0") != "1":
+    digest = get_setting("notify_digest", "0") == "1"
+    if kind == "success":
+        # 汇总开启时成功不再逐条推送，结果已经在 add_hit() 里计入汇总。
+        if digest:
+            return
+        if get_setting("notify_on_success", "0") != "1":
+            return
+        if notify_quiet_active() > 0:
+            log.info("静默时段内，跳过自动化通知：%s", name)
+            return
+        send_notify(f"✅ {name}", detail)
+        return
+    if get_setting("notify_on_fail", "0") != "1":
         return
     if notify_quiet_active() > 0:
         log.info("静默时段内，跳过自动化通知：%s", name)
         return
-    if kind == "success" and get_setting("notify_digest", "0") == "1":
-        notify_digest_record("success", name, detail)
-        return
-    if get_setting("notify_digest", "0") == "1":
-        notify_digest_record("fail", name, detail)
-    send_notify(f"{'✅' if kind=='success' else '❌'} {name}", detail)
+    send_notify(f"❌ {name}", detail)
 
 
 PROXY_TYPES = ("socks5", "socks4", "http")
@@ -20693,9 +20715,7 @@ async def dashboard(days: int = 7):
     now_ts = int(time.time())
     today_start = int(now_local().replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
     window_start = today_start - (days - 1) * 86400
-    auto_actions = ("signin", "signin_poem", "scheduled_register", "link_register", "button_register",
-                    "code_register", "grabcodes", "redpacket", "custom", "keepalive", "emby",
-                    "web_signin", "ai_flock", "game")
+    auto_actions = AUTO_RESULT_ACTIONS
     tasks = {row["id"]: dict(row) for row in db.execute("SELECT * FROM automations").fetchall()}
     latest = _latest_auto_results()
 

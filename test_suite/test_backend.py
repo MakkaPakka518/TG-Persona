@@ -131,7 +131,7 @@ def load_backend():
                         '_REDPACKET_SUCCESS_WORDS', '_REDPACKET_HINT_WORDS', '_REDPACKET_RESULT_LABELS',
                         'EMOJI_SEQ_WORDS', '_EMOJI_CHAR_RE', '_EMOJI_SPLIT_RE', 'SESSION_PROBE_GRACE',
                         'FLOOD_GATE_MAX_WAIT', '_flood_gate', '_flood_gate_lock',
-                        'NOTIFY_DIGEST_ITEMS', '_notify_digest_lock',
+                        'NOTIFY_DIGEST_ITEMS', '_notify_digest_lock', 'AUTO_RESULT_ACTIONS',
                         'PROXY_TYPES', 'PROXY_MAX_NODES', 'DEPS_TABLE', '_SESSION_DEAD_ERRORS', '_SESSION_DUP_ERRORS',
                         'GUARD_DEFAULT_BOT', 'GUARD_DEFAULT_BTN', 'GUARD_BUTTON_HINTS', 'GUARD_BUTTON_SKIP'}
     selected = []
