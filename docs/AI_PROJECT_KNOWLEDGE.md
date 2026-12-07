@@ -404,12 +404,14 @@
 
 ### 6.5 网页签到（账号密码站）
 
-- 任务表 `web_signins`；新增字段 `steps`、`success_kw`、`btn_kw`、`browser_url`、`token_storage_key`、`ua_preset`、`ua`，旧库启动时逐列 `ALTER TABLE`，旧任务默认空步骤。
-- `steps` 为空：继续走原叶子 emby 纯 HTTP 流程（`POST /api/auth/login` → `GET /api/auth/me/checkin/captcha` → `POST /api/auth/me/checkin`），只把 UA 换成任务配置的网页 UA，保证旧任务不变。
-- `steps` 非空：`web_signin_browser.run()` 启动 Playwright；先用页面上下文 `fetch` 登录拿 token，注入 localStorage/cookie，再打开 `browser_url`（默认站点根），按顺序执行 `wait_cf` / `click` / `wait_result`。有 `wait_result` 或 `click` 时只按页面结果判定，不再额外调叶子签到接口。
+- 任务表 `web_signins`；新增字段 `steps`、`cf_stages`、`login_url`、`login_user_selector`、`login_pass_selector`、`login_submit_selector`、`success_kw`、`btn_kw`、`browser_url`、`token_storage_key`、`ua_preset`、`ua`，旧库启动时逐列 `ALTER TABLE`，旧任务默认空步骤、空阶段。
+- `cf_stages` 是模块化的人机验证时机，取值为 `open`（打开站点后）、`login`（登录时）、`checkin`（签到时），顺序固定、去重、忽略未知值；可多选。只有 `cf_stages`、没有显式 `steps` 的任务也会进入浏览器流程。
+- `steps` 为空且 `cf_stages` 为空：继续走原叶子 emby 纯 HTTP 流程（`POST /api/auth/login` → `GET /api/auth/me/checkin/captcha` → `POST /api/auth/me/checkin`），只把 UA 换成任务配置的网页 UA，保证旧任务不变。
+- 有 `steps` 或 `cf_stages`：`web_signin_browser.run()` 启动 Playwright。打开站点后先跑旧配置开头的 `wait_cf` 步骤；`open` 阶段在首页等 CF；`login` 阶段打开 `login_url`（默认站点根）等 CF，再回站点同源页发 API 登录；`checkin` 阶段在 `browser_url`（默认站点根）等 CF 后执行点击/等结果步骤。
+- 登录阶段在 API 登录失败时退回真实登录表单：按 `login_user_selector` / `login_pass_selector` / `login_submit_selector` 填表，留空则自动找常见账号、密码和提交控件；提交前、提交后都按需等 CF，CF 通过后只补点一次提交。表单登录成功但 token 不在 localStorage/sessionStorage/cookie 时，依赖浏览器 Cookie 继续。
 - Web 步骤只允许 `wait_cf`、`click`、`wait_result`；`follow_return_url`（回机器人）会被过滤，前端也不提供这个选项。
 - Web UA 预设是 `web_default`、`web_windows`、`web_mac`、`web_android`、`web_iphone`、`custom`；全部是真实浏览器网页 UA，不复用 MiniApp 的 Telegram WebView UA。默认使用官方 Chrome Linux 146；自定义 UA 按 Android/iPhone/Windows/Mac 自动匹配窗口、触摸和 DPR。
-- 登录、验证码、签到接口路径目前仍固定为叶子 emby 的路径；`browser_url` 只改浏览器打开的签到页，不改接口。不同站点的接口路径适配仍属于后续工作。
+- 登录、验证码、签到接口路径目前仍固定为叶子 emby 的路径；`browser_url` 只改浏览器打开的签到页，`login_url` 只改登录页，不改接口。不同站点的接口路径适配仍属于后续工作。
 - 网页签到没有 `follow_return` 回调、没有 AI 操控模式，也不做「回机器人」；定时与手动执行都走 `_web_signin_run_core()`，步骤非空时直接 await 浏览器流程，避免香港机 Python 3.8 不支持 `asyncio.to_thread`。
 
 ## 7. AI 生成任务草稿规则

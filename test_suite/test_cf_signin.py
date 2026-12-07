@@ -2065,6 +2065,26 @@ class WebSigninBrowserTests(unittest.TestCase):
         self.assertEqual(web_signin_browser.steps_of({'steps': ''}), [])
         self.assertEqual(web_signin_browser.steps_of({'steps': '[]'}), [])
 
+    def test_cf_stages_parse_and_drive_browser_flow(self):
+        self.assertEqual(web_signin_browser.cf_stages_of({'cf_stages': '["login","open","login","bogus"]'}),
+                         ['open', 'login'])
+        self.assertFalse(web_signin_browser.configured({'steps': '[]', 'cf_stages': '[]'}))
+        self.assertTrue(web_signin_browser.configured({'steps': '[]', 'cf_stages': '["checkin"]'}))
+
+    def test_payload_keeps_only_known_cf_stages_and_login_fields(self):
+        body = self.b['WebSigninIn'](
+            site='https://example.com/', username='u', password='p', run_at='08:30',
+            cf_stages=['checkin', 'open', 'nope', 'open'],
+            login_url=' https://example.com/login ', login_user_selector=' #user ',
+            login_pass_selector=' #pass ', login_submit_selector=' #submit ',
+        )
+        data = self.b['_web_signin_payload'](body)
+        self.assertEqual(json.loads(data['cf_stages']), ['open', 'checkin'])
+        self.assertEqual(data['login_url'], 'https://example.com/login')
+        self.assertEqual(data['login_user_selector'], '#user')
+        self.assertEqual(data['login_pass_selector'], '#pass')
+        self.assertEqual(data['login_submit_selector'], '#submit')
+
     def test_payload_strips_newlines_and_invalid_preset(self):
         body = self.b['WebSigninIn'](
             site='https://example.com/', username='u', password='p', run_at='08:30',
@@ -2089,14 +2109,16 @@ class WebSigninWiringTests(unittest.TestCase):
             start = self.source.index(name)
             end = self.source.index('\n@app.', start + 10)
             block = self.source[start:end]
-            for field in ('steps', 'success_kw', 'browser_url', 'token_storage_key', 'ua_preset', 'ua'):
+            for field in ('steps', 'cf_stages', 'login_url', 'login_user_selector',
+                          'login_pass_selector', 'login_submit_selector', 'success_kw',
+                          'browser_url', 'token_storage_key', 'ua_preset', 'ua'):
                 self.assertIn(field, block, name + ' 缺少 ' + field)
 
-    def test_run_core_uses_browser_only_when_steps_exist(self):
+    def test_run_core_uses_browser_when_steps_or_cf_stages_exist(self):
         start = self.source.index('async def _web_signin_run_core(')
         end = self.source.index('\n@app.', start + 10)
         block = self.source[start:end]
-        self.assertIn('web_signin_browser.steps_of(data)', block)
+        self.assertIn('web_signin_browser.configured(data)', block)
         self.assertIn('_web_signin_browser_core(data)', block)
         self.assertIn('_web_signin_once', block)
 

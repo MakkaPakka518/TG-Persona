@@ -388,6 +388,11 @@ def db_init(database=None):
             run_end TEXT DEFAULT '',
             enabled INTEGER DEFAULT 1,
             steps TEXT DEFAULT '[]',
+            cf_stages TEXT DEFAULT '[]',
+            login_url TEXT DEFAULT '',
+            login_user_selector TEXT DEFAULT '',
+            login_pass_selector TEXT DEFAULT '',
+            login_submit_selector TEXT DEFAULT '',
             success_kw TEXT DEFAULT '签到成功',
             btn_kw TEXT DEFAULT '签到',
             browser_url TEXT DEFAULT '',
@@ -535,6 +540,11 @@ def db_init(database=None):
             pass
     for col, ddl in (("run_end", "TEXT DEFAULT ''"),
                      ("steps", "TEXT DEFAULT '[]'"),
+                     ("cf_stages", "TEXT DEFAULT '[]'"),
+                     ("login_url", "TEXT DEFAULT ''"),
+                     ("login_user_selector", "TEXT DEFAULT ''"),
+                     ("login_pass_selector", "TEXT DEFAULT ''"),
+                     ("login_submit_selector", "TEXT DEFAULT ''"),
                      ("success_kw", "TEXT DEFAULT '签到成功'"),
                      ("btn_kw", "TEXT DEFAULT '签到'"),
                      ("browser_url", "TEXT DEFAULT ''"),
@@ -16684,6 +16694,11 @@ class WebSigninIn(BaseModel):
     run_end: str = Field("", max_length=5)
     enabled: int = 1
     steps: List[dict] = Field(default_factory=list)
+    cf_stages: List[str] = Field(default_factory=list)
+    login_url: str = Field("", max_length=500)
+    login_user_selector: str = Field("", max_length=200)
+    login_pass_selector: str = Field("", max_length=200)
+    login_submit_selector: str = Field("", max_length=200)
     success_kw: str = Field("签到成功", max_length=100)
     btn_kw: str = Field("签到", max_length=40)
     browser_url: str = Field("", max_length=500)
@@ -16695,6 +16710,8 @@ class WebSigninIn(BaseModel):
 def _web_signin_payload(body: WebSigninIn):
     steps = cf_signin.normalize_steps(body.steps, body.btn_kw.strip() or "签到")
     steps = [step for step in steps if step.get("type") in web_signin_browser.WEB_STEP_TYPES][:8]
+    wanted = {str(item or "").strip().lower() for item in (body.cf_stages or [])}
+    cf_stages = [key for key in web_signin_browser.WEB_CF_STAGES if key in wanted]
     preset = str(body.ua_preset or "web_default").strip()
     if preset not in web_signin_browser.WEB_BROWSER_PRESET_MAP and preset != "custom":
         preset = "web_default"
@@ -16708,6 +16725,11 @@ def _web_signin_payload(body: WebSigninIn):
         "run_end": body.run_end.strip(),
         "enabled": 1 if body.enabled else 0,
         "steps": json.dumps(steps, ensure_ascii=False),
+        "cf_stages": json.dumps(cf_stages, ensure_ascii=False),
+        "login_url": body.login_url.strip()[:500],
+        "login_user_selector": body.login_user_selector.strip()[:200],
+        "login_pass_selector": body.login_pass_selector.strip()[:200],
+        "login_submit_selector": body.login_submit_selector.strip()[:200],
         "success_kw": body.success_kw.strip()[:100] or "签到成功",
         "btn_kw": body.btn_kw.strip()[:40] or "签到",
         "browser_url": body.browser_url.strip()[:500],
@@ -16736,6 +16758,9 @@ def _web_signin_validate(body: WebSigninIn):
     browser_url = body.browser_url.strip()
     if browser_url and not browser_url.startswith(("http://", "https://")):
         raise HTTPException(400, "签到页地址需以 http:// 或 https:// 开头")
+    login_url = body.login_url.strip()
+    if login_url and not login_url.startswith(("http://", "https://")):
+        raise HTTPException(400, "登录页地址需以 http:// 或 https:// 开头")
 
 
 class GameTaskIn(BaseModel):
@@ -16920,6 +16945,7 @@ async def list_web_signins():
     rows = get_account_db().execute("SELECT * FROM web_signins ORDER BY id DESC").fetchall()
     return {"items": [dict(row) for row in rows],
             "browser_presets": web_signin_browser.WEB_BROWSER_PRESETS,
+            "cf_stages": web_signin_browser.WEB_CF_STAGE_OPTIONS,
             "panel_tz": tz_name()}
 
 
@@ -16930,10 +16956,13 @@ async def create_web_signin(body: WebSigninIn):
     db = get_account_db()
     cursor = db.execute(
         "INSERT INTO web_signins(name,site,username,password,run_at,run_end,enabled,"
-        "steps,success_kw,btn_kw,browser_url,token_storage_key,ua_preset,ua,created_at) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "steps,cf_stages,login_url,login_user_selector,login_pass_selector,login_submit_selector,"
+        "success_kw,btn_kw,browser_url,token_storage_key,ua_preset,ua,created_at) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (data["name"], data["site"], data["username"], data["password"],
          data["run_at"], data["run_end"], data["enabled"], data["steps"],
+         data["cf_stages"], data["login_url"], data["login_user_selector"],
+         data["login_pass_selector"], data["login_submit_selector"],
          data["success_kw"], data["btn_kw"], data["browser_url"],
          data["token_storage_key"], data["ua_preset"], data["ua"], int(time.time())))
     db.commit()
@@ -16948,10 +16977,13 @@ async def update_web_signin(wid: int, body: WebSigninIn):
     if db.execute("SELECT 1 FROM web_signins WHERE id=?", (wid,)).fetchone() is None:
         raise HTTPException(404, "任务不存在")
     db.execute("UPDATE web_signins SET name=?,site=?,username=?,password=?,run_at=?,run_end=?,"
-               "enabled=?,steps=?,success_kw=?,btn_kw=?,browser_url=?,token_storage_key=?,"
-               "ua_preset=?,ua=? WHERE id=?",
+               "enabled=?,steps=?,cf_stages=?,login_url=?,login_user_selector=?,"
+               "login_pass_selector=?,login_submit_selector=?,success_kw=?,btn_kw=?,"
+               "browser_url=?,token_storage_key=?,ua_preset=?,ua=? WHERE id=?",
                (data["name"], data["site"], data["username"], data["password"],
                 data["run_at"], data["run_end"], data["enabled"], data["steps"],
+                data["cf_stages"], data["login_url"], data["login_user_selector"],
+                data["login_pass_selector"], data["login_submit_selector"],
                 data["success_kw"], data["btn_kw"], data["browser_url"],
                 data["token_storage_key"], data["ua_preset"], data["ua"], wid))
     db.commit()
@@ -16989,8 +17021,9 @@ def _web_signin_config(wid):
     row = _web_signin_row(wid)
     return {field: row[field] for field in (
         "name", "site", "username", "password", "run_at", "run_end", "enabled",
-        "steps", "success_kw", "btn_kw", "browser_url", "token_storage_key",
-        "ua_preset", "ua")}
+        "steps", "cf_stages", "login_url", "login_user_selector", "login_pass_selector",
+        "login_submit_selector", "success_kw", "btn_kw", "browser_url",
+        "token_storage_key", "ua_preset", "ua")}
 
 
 async def _web_signin_browser_core(row):
@@ -17008,7 +17041,7 @@ async def _web_signin_browser_core(row):
 async def _web_signin_run_core(wid: int):
     row = _web_signin_row(wid)
     data = dict(row)
-    if web_signin_browser.steps_of(data):
+    if web_signin_browser.configured(data):
         return await _web_signin_browser_core(data)
     result = await asyncio.get_running_loop().run_in_executor(None, _web_signin_once, data)
     _web_signin_record(wid, result)

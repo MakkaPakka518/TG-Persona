@@ -4109,6 +4109,27 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
               <div class="hint">这里只使用真实浏览器的网页 UA，不使用 Telegram WebView。选预设会同时匹配窗口、触摸和 DPR；手改 UA 会切成「自定义」。</div>
             </div>
           </details>
+          <label>人机验证出现阶段（可多选）</label>
+          <div class="flex" style="gap:12px;flex-wrap:wrap;margin-top:2px">
+            <label class="check"><input type="checkbox" id="wCfOpen"> 打开站点后</label>
+            <label class="check"><input type="checkbox" id="wCfLogin"> 登录时</label>
+            <label class="check"><input type="checkbox" id="wCfCheckin"> 签到时</label>
+          </div>
+          <div class="hint">勾选后会在对应阶段自动等人机验证。登录时验证支持真实登录表单：接口登录被 CF 挡住时，会填表提交、过验证，再继续签到。</div>
+          <details class="cf-env-box" id="wLoginBox">
+            <summary><span>登录页与表单选择器（可选）</span><span class="s">自动识别</span></summary>
+            <div class="cf-env-body">
+              <label for="wLoginUrl">登录页地址（留空 = 站点根）</label>
+              <input type="text" id="wLoginUrl" maxlength="500" placeholder="https://example.com/login">
+              <label for="wLoginUser">账号输入框选择器</label>
+              <input type="text" id="wLoginUser" maxlength="200" placeholder="input[name=username]">
+              <label for="wLoginPass">密码输入框选择器</label>
+              <input type="text" id="wLoginPass" maxlength="200" placeholder="input[type=password]">
+              <label for="wLoginSubmit">登录按钮选择器</label>
+              <input type="text" id="wLoginSubmit" maxlength="200" placeholder="button[type=submit]">
+              <div class="hint">留空会按常见登录表单自动找；站点结构特殊时再填 CSS 选择器。</div>
+            </div>
+          </details>
           <label for="wSuccess">成功关键词</label><input type="text" id="wSuccess" maxlength="100" placeholder="如: 签到成功">
           <label for="wBrowserUrl">签到页地址（留空 = 站点根）</label><input type="text" id="wBrowserUrl" maxlength="500" placeholder="https://example.com/checkin">
           <label for="wTokenKey">登录 token 存储键</label><input type="text" id="wTokenKey" maxlength="100" placeholder="accessToken">
@@ -9178,6 +9199,7 @@ async function retryFailedSignins(){
 var webSignins=[],editingWebId=null,webRunBusy=new Set();
 var webBrowserPresets=[],webStepData=[];
 var WEB_STEP_NAMES={wait_cf:'等人机验证',click:'点击按钮',wait_result:'等签到结果'};
+var WEB_CF_STAGE_NAMES={open:'打开站点后',login:'登录时',checkin:'签到时'};
 var WEB_UA_FALLBACK=[
   {key:'web_default',label:'默认（桌面 Chrome）',ua:''},
   {key:'web_windows',label:'Windows Chrome',ua:'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36'},
@@ -9211,6 +9233,12 @@ function applyWebUaPreset(key){
 function webUaEdited(){
   const sel=$('#wUaPreset');if(sel)sel.value='custom';
   renderWebEnvSummary();
+}
+function webCfStagesOf(w){
+  w=w||{};
+  let list=Array.isArray(w.cf_stages)?w.cf_stages:[];
+  if(typeof w.cf_stages==='string'){try{list=JSON.parse(w.cf_stages||'[]')}catch(e){list=[]}}
+  return ['open','login','checkin'].filter(key=>(list||[]).includes(key));
 }
 function webStepsOf(w){
   w=w||{};
@@ -9312,15 +9340,17 @@ function webDragEnd(){
   }
   webDragState=null;
 }
+function webFlowText(w){
+  const stages=webCfStagesOf(w),steps=webStepsOf(w);
+  const parts=[];
+  if(stages.length)parts.push('人机验证：'+stages.map(key=>WEB_CF_STAGE_NAMES[key]).join(' / '));
+  if(steps.length)parts.push(steps.map(s=>s.type==='click'?('点「'+(s.text||'签到')+'」'):WEB_STEP_NAMES[s.type]).join(' → '));
+  return parts.join(' · ');
+}
 async function loadWebSignins(){
   try{const d=await api('/api/web-signins');webSignins=(d.items||[]).filter(w=>Number.isSafeInteger(w.id));if(Array.isArray(d.browser_presets)&&d.browser_presets.length)webBrowserPresets=d.browser_presets}
   catch(e){webSignins=[]}
   renderWebSignins();
-}
-function webFlowText(w){
-  const steps=webStepsOf(w);
-  if(!steps.length)return '';
-  return steps.map(s=>s.type==='click'?('点「'+(s.text||'签到')+'」'):WEB_STEP_NAMES[s.type]).join(' → ');
 }
 function renderWebSignins(){
   const box=$('#aListWeb');if(!box)return;
@@ -9363,6 +9393,14 @@ function openWebForm(id){
   $('#wUser').value=w?w.username:'';
   $('#wPass').value=w?w.password:'';
   $('#wSuccess').value=w?(w.success_kw||'签到成功'):'签到成功';
+  const stages=webCfStagesOf(w||{});
+  $('#wCfOpen').checked=stages.includes('open');
+  $('#wCfLogin').checked=stages.includes('login');
+  $('#wCfCheckin').checked=stages.includes('checkin');
+  $('#wLoginUrl').value=w?(w.login_url||''):'';
+  $('#wLoginUser').value=w?(w.login_user_selector||''):'';
+  $('#wLoginPass').value=w?(w.login_pass_selector||''):'';
+  $('#wLoginSubmit').value=w?(w.login_submit_selector||''):'';
   $('#wBrowserUrl').value=w?(w.browser_url||''):'';
   $('#wTokenKey').value=w?(w.token_storage_key||'accessToken'):'accessToken';
   renderWebUaOptions();
@@ -9383,7 +9421,10 @@ function closeWebForm(){
 async function saveWebSignin(){
   const body={name:$('#wName').value.trim(),site:$('#wSite').value.trim(),username:$('#wUser').value.trim(),
     password:$('#wPass').value,run_at:$('#wRunAt').value.trim(),run_end:$('#wRunEnd').value.trim(),enabled:$('#wEnabled').checked?1:0,
-    steps:webStepData,success_kw:$('#wSuccess').value.trim()||'签到成功',btn_kw:'签到',
+    steps:webStepData,cf_stages:['open','login','checkin'].filter(key=>$('#wCf'+key[0].toUpperCase()+key.slice(1))?.checked),
+    login_url:$('#wLoginUrl').value.trim(),login_user_selector:$('#wLoginUser').value.trim(),
+    login_pass_selector:$('#wLoginPass').value.trim(),login_submit_selector:$('#wLoginSubmit').value.trim(),
+    success_kw:$('#wSuccess').value.trim()||'签到成功',btn_kw:'签到',
     browser_url:$('#wBrowserUrl').value.trim(),token_storage_key:$('#wTokenKey').value.trim()||'accessToken',
     ua_preset:$('#wUaPreset').value||'web_default',ua:$('#wUA').value.trim()};
   const wasEditing=!!editingWebId;

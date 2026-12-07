@@ -3410,8 +3410,10 @@ async function test(name,fn){
     assert(html.includes('id="wSteps"'),'网页签到要有步骤容器');
     assert(html.includes('id="wBrowserUrl"'),'网页签到要能改签到页地址');
     assert(html.includes('id="wTokenKey"'),'网页签到要能改 token 存储键');
+    assert(html.includes('id="wCfOpen"')&&html.includes('id="wCfLogin"')&&html.includes('id="wCfCheckin"'),'网页签到要能选人机验证阶段');
+    assert(html.includes('id="wLoginUrl"')&&html.includes('id="wLoginUser"')&&html.includes('id="wLoginPass"')&&html.includes('id="wLoginSubmit"'),'网页签到要能配登录页和表单选择器');
     const save=js.slice(js.indexOf('async function saveWebSignin('),js.indexOf('async function runWebSignin('));
-    for(const key of ['steps:','success_kw:','browser_url:','token_storage_key:','ua_preset:','ua:']){
+    for(const key of ['steps:','cf_stages:','login_url:','login_user_selector:','login_pass_selector:','login_submit_selector:','success_kw:','browser_url:','token_storage_key:','ua_preset:','ua:']){
       assert(save.includes(key),'网页签到保存要带 '+key);
     }
     assert(!save.includes('follow_return_url'),'网页签到保存不包含回机器人');
@@ -3428,6 +3430,8 @@ async function test(name,fn){
     const clickSel=clickRow&&clickRow.children[1]&&clickRow.children[1].children[0]&&clickRow.children[1].children[0].children[1];
     assert(clickSel&&clickSel.children.some(o=>String(o.textContent).includes('点击按钮')),'点击步骤要显示按钮类型');
     assert.strictEqual(run("webStepsOf({steps:[{type:'click',text:'签到'},{type:'follow_return_url'}]}).length"),1,'解析时丢弃回机器人');
+    assert.strictEqual(run("webCfStagesOf({cf_stages:'[\\\"checkin\\\",\\\"open\\\",\\\"checkin\\\",\\\"x\\\"]'}).join(',')"),'open,checkin','解析人机验证阶段并去重');
+    assert(run("webFlowText({cf_stages:'[\\\"login\\\"]'})").includes('登录时'),'任务卡摘要要显示人机验证阶段');
   });
   await test('MiniApp 签到支持独立 AI 操控模式',async()=>{
     assert(html.includes('id="cfAiMode"'),'表单要有 AI 操控模式开关');
