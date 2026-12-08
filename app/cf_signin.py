@@ -29,7 +29,7 @@ import sys
 import time
 import uuid
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 # 只用官方 Chrome：Playwright 自带的 Chromium 在 CF 挑战里基本拿不到 token，
 # 同一个出口 IP 换成官方 Chrome 就能过（实测）。所以不认 chromium/chromium-browser，
@@ -258,9 +258,71 @@ PRESETS = [
                       {"type": "wait_result", "text": ""}],
         },
     },
+    {
+        "key": "nebula",
+        "label": "Nebula Emby（@Nebula_Account_bot）",
+        "target": {
+            "name": "Nebula",
+            "bot": "@Nebula_Account_bot",
+            "start_cmd": "/start",
+            "panel_kw": "查看",
+            "btn_kw": "查看",
+            "btn_chain": "",
+            "confirm": "签到",
+            "success_kw": "签到成功,今日已签到,已签到,今日份的奖励已到帐,时辰未到",
+            "auto_sign": False,
+            # Nebula 没有 Cloudflare/Turnstile：进入小程序先点「前往签到」，
+            # 弹窗里再点「签到」，最后等「签到成功」。
+            "flow": "click:前往签到|click:签到|wait_result",
+            "steps": [{"type": "click", "text": "前往签到"},
+                      {"type": "click", "text": "签到"},
+                      {"type": "wait_result", "text": ""}],
+        },
+    },
 ]
 
 MAX_TARGETS = 20
+
+# Telegram 原生 WebView 打开小程序时会在地址里带 tgWebAppThemeParams；
+# 部分服务端/客户端组合下 RequestWebView 返回的地址只有 tgWebAppData、没有主题参数，
+# Nebula 这类用 @telegram-apps/sdk 校验 launch params 的小程序会直接判定为非法并显示 Oops。
+# 主题参数不参与签名，这里补一份中性浅色主题，保证地址结构完整。
+DEFAULT_TG_THEME_PARAMS = {
+    "bg_color": "#ffffff",
+    "secondary_bg_color": "#f1f1f1",
+    "text_color": "#000000",
+    "hint_color": "#999999",
+    "link_color": "#2481cc",
+    "button_color": "#2481cc",
+    "button_text_color": "#ffffff",
+    "header_bg_color": "#ffffff",
+    "accent_text_color": "#2481cc",
+    "section_bg_color": "#ffffff",
+    "section_header_text_color": "#6d6d72",
+    "subtitle_text_color": "#999999",
+    "destructive_text_color": "#ff3b30",
+}
+
+
+def ensure_theme_params(url):
+    """给缺少 tgWebAppThemeParams 的小程序地址补主题参数；已有则原样返回。"""
+    value = str(url or "")
+    if not value or "tgWebAppThemeParams=" in value:
+        return value
+    theme = quote(json.dumps(DEFAULT_TG_THEME_PARAMS, ensure_ascii=False, separators=(",", ":")),
+                  safe="")
+    if "#" in value:
+        return value + ("&" if value.rsplit("#", 1)[1] else "") + "tgWebAppThemeParams=" + theme
+    return value + ("&" if "?" in value else "?") + "tgWebAppThemeParams=" + theme
+
+
+# 只补浏览器侧最小的 Telegram WebView 桥。小程序里 @telegram-apps/sdk 初始化时会调用
+# TelegramWebviewProxy.postEvent；纯 Chromium 没有这个对象会抛 UnknownEnvError，
+# 页面路由直接进 Oops，连签到按钮都不会渲染。原生 WebView 已有该对象时不覆盖。
+TG_WEBVIEW_BRIDGE_JS = (
+    "window.TelegramWebviewProxy=window.TelegramWebviewProxy||{postEvent:function(){}};"
+)
+
 
 
 # ---------------- 配置 ----------------
@@ -1473,6 +1535,7 @@ async def _signed_url(client, target, button_url, log):
             if not url:
                 raise RuntimeError("Telegram 未返回地址")
             signed = "tgWebAppData" in url
+            url = ensure_theme_params(url)
             log("拿到小程序地址（peer=%s，%s）" % (label, "含签名" if signed else "无签名参数"))
             return url, signed
         except Exception as error:  # noqa: BLE001
@@ -2030,8 +2093,13 @@ BUTTON_SELECTORS = ("button", "[role=button]", "a[href]", "input[type=submit]",
 
 
 async def _confirm_buttons(page, confirm_text, limit=10):
-    """列出所有文字匹配的按钮，按页面顺序返回；不因第一个不可见就放弃后面的。"""
+    """列出所有文字匹配的按钮，按页面顺序返回；不因第一个不可见就放弃后面的。
+
+    文案完全相同的按钮优先于「包含该文字」的容器/复合按钮。比如 Nebula 首页有
+    「前往签到」，点开后弹窗里才是「签到」；如果按包含匹配，第二次会又点回首页按钮。
+    """
     found = []
+    wants = str(confirm_text or "").strip()
     for selector in BUTTON_SELECTORS:
         locator = page.locator(selector).filter(has_text=confirm_text)
         try:
@@ -2040,7 +2108,14 @@ async def _confirm_buttons(page, confirm_text, limit=10):
             continue
         for index in range(count):
             found.append(locator.nth(index))
-    return found
+    exact, partial = [], []
+    for button in found:
+        try:
+            text = re.sub(r"\s+", "", await button.inner_text())
+        except Exception:
+            text = ""
+        (exact if wants and text == re.sub(r"\s+", "", wants) else partial).append(button)
+    return exact + partial
 
 
 async def _element_debug(button):
@@ -3754,6 +3829,7 @@ async def _run_browser_session(pw, chrome, display, headless, url, target, proxy
     await context.add_init_script(
         "Object.defineProperty(navigator,'webdriver',{get:()=>undefined});"
         "window.chrome=window.chrome||{runtime:{}};"
+        + TG_WEBVIEW_BRIDGE_JS
     )
     page = await context.new_page()
     if state is not None:

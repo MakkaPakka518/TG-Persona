@@ -366,6 +366,8 @@
    - 预设：`current`（显示「默认」）、`android_pixel8`、`ios_iphone15`、`windows_chrome`、`mac_chrome`、`custom`。前端手改任一环境项会切到 `custom`；后端会按边界夹取数值并清理 UA 换行。
    - 时区统一跟随面板设置：`run_browser(..., timezone_name=tz_name())`；原生 Chrome 写入 `TZ`，Playwright 写入 `timezone_id`。语言固定 `zh-CN`。
    - 原生 Chrome 用 Xvfb 屏幕尺寸 = `screen_width*dpr` × `screen_height*dpr`，窗口尺寸按 viewport/屏幕换算；Playwright 用 `viewport`、`screen`、`is_mobile`、`has_touch`、`device_scale_factor` 精确模拟。不同任务尺寸变化时会重启自己启动的 Xvfb。
+   - 地址兼容：`RequestWebView` 返回的签名地址可能只有 `tgWebAppData`、没有 `tgWebAppThemeParams`；`_signed_url()` 会通过 `ensure_theme_params()` 补一份中性浅色主题（不参与签名）。使用 `@telegram-apps/sdk` 的小程序（如 Nebula）缺少该字段会直接判 launch params 非法并显示 Oops。
+   - 浏览器桥：Playwright 启动时注入最小 `window.TelegramWebviewProxy.postEvent`。没有它时 SDK 初始化会抛 `UnknownEnvError`，页面路由进入 Oops，签到按钮不会渲染；原生 WebView 已有该对象时不覆盖。
 4. 可选：等 Turnstile 人机验证（`wait_cf`）。
 5. 等签到按钮真正渲染；回到页面顶部；点「签到」等明确按钮。
    目标开启 AI 操控模式（`control_mode="ai"`）时，第 4、5 步的“等人机验证”和“点击按钮”改由 AI 看页面截图与可见元素后点击；原生 Chrome 脚本验证阶段也会跳过，改走 Playwright。AI 模式失败只报错，不会回退到脚本点击。
@@ -374,11 +376,13 @@
 
 - 「只取地址」仍会向机器人发开始命令，但不点击回调按钮、不启动浏览器；探测状态只显示在本次运行中，不覆盖最近一次正式签到的结果、截图或次数。旧版写入 `cf_last` 的 `dry: true` 记录不参与展示、排障和定时判断。
 - 定时器每分钟检查所有已登录账号的 MiniApp 目标，按各自账号的配置和结果排期，共用浏览器队列，逐个执行。未登录不会消耗尝试次数。窗口只用于选当天固定的计划时刻；因排队、服务重启等错过窗口，仍在当天补跑。当天正式签到成功后跳过，失败间隔 15 分钟再试，当天累计两次正式尝试后停止自动重试。
+- 内置模板 `nebula`（`@Nebula_Account_bot`）：无 Turnstile，流程固定为「前往签到 → 签到 → 等结果」；成功关键词包含 `签到成功`、`今日已签到`、`已签到`、`今日份的奖励已到帐` 和 `时辰未到`（冷却中说明今天已经签过）。
 - `POST /api/cf/run` 返回本次 `job.run_id`；面板轮询 `GET /api/cf/run/status?run_id=…`，只显示所属账号的这次执行。同一目标下一轮开始后仍能查询上一轮；每个账号内存保留最近 8 次，超时收尾只作用于原来那次还在运行的任务。切换面板账号清空旧运行详情，账号退出 TG 则取消其运行。
 
 ### 6.2 常见误判
 
 - **加载页不是“没有按钮”**：`正在进入 Mini App`、`正在同步您的账户与服务`、`正在加载`、`加载中` 都是加载态；应继续等，不能马上判定失败。
+- **`Oops` / `No initData found` 不是按钮问题**：先区分两种初始化失败。`No initData found` 是 launch params 校验失败，常见原因是签名地址缺 `tgWebAppThemeParams`；页面停在 `Oops` 且路由错误为 `UnknownEnvError` 则是缺少 `TelegramWebviewProxy.postEvent`。这两种情况都应先修启动环境，不要报“没找到前往签到”。
 - **按钮在视口外**：MiniApp 打开后可能自动滚到中部；签到区在顶部。点击前必须回到顶部，或按按钮自身位置滚到可见区域。
 - **按钮存在但点击超时**：页面自动滚动会让 `locator.click()` 等不到“元素稳定”；优先滚到按钮后按坐标点击，坐标点击失败才退回 DOM click。
 - **`return_url` 污染**：Telegram 头像地址（`https://t.me/i/userpic/...`）不是回跳地址；只接受匹配目标 bot 的机器人深链，拒绝头像、静态资源和其它 bot。

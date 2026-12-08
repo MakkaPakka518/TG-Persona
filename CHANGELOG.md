@@ -1,5 +1,14 @@
 # 更新日志
 
+## 未发布 · 2026-12-08
+
+### 修复
+- 修复 Nebula 等使用 `@telegram-apps/sdk` 的 MiniApp 打开后只显示 `Oops` 的问题：签名地址缺少 `tgWebAppThemeParams` 时自动补齐；Playwright 启动时注入最小 `TelegramWebviewProxy.postEvent`，避免 SDK 初始化抛 `UnknownEnvError`。
+- 「点击」步骤改为优先匹配文案完全相同的按钮，避免页面已有「前往签到」时把弹窗里的「签到」误点回首页按钮。
+
+### 新增
+- MiniApp 内置模板新增 `nebula`（`@Nebula_Account_bot`）：无 Cloudflare 验证，流程为「前往签到 → 签到 → 等结果」，成功关键词覆盖「时辰未到」（今日已签的冷却提示）。
+
 ## 2.9.16 · 2026-12-07
 
 ### 新增

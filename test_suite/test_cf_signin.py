@@ -224,6 +224,23 @@ class CfConfigTests(unittest.TestCase):
         self.assertEqual(preset['target']['confirm'], '立即签到')
         self.assertTrue(cf_signin.normalize_target(preset['target'])['id'])
 
+    def test_ensure_theme_params_for_nebula(self):
+        url = 'https://web.example.org/#tgWebAppData=abc&tgWebAppVersion=9.6'
+        filled = cf_signin.ensure_theme_params(url)
+        self.assertIn('tgWebAppThemeParams=', filled)
+        self.assertTrue(filled.startswith(url))
+        self.assertEqual(cf_signin.ensure_theme_params(filled), filled)
+
+    def test_nebula_preset_has_no_turnstile(self):
+        preset = next(item for item in cf_signin.PRESETS if item['key'] == 'nebula')
+        target = preset['target']
+        self.assertEqual(target['bot'], '@Nebula_Account_bot')
+        self.assertNotIn('wait_cf', target['flow'])
+        self.assertEqual([step['type'] for step in target['steps']],
+                         ['click', 'click', 'wait_result'])
+        self.assertEqual([step['text'] for step in target['steps'][:2]],
+                         ['前往签到', '签到'])
+
     def test_env_status_shape(self):
         env = cf_signin.env_status()
         self.assertEqual(set(env), {'chromium', 'playwright', 'xvfb', 'fonts'})
