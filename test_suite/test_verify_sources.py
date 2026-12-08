@@ -28,6 +28,24 @@ class TextCaptchaTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(answer('欢迎使用 2024-11 月会员'), '')
         self.assertEqual(answer(''), '')
 
+    def test_math_image_recognition_cross_check(self):
+        parse = self.b['_parse_math_recognition']
+        self.assertEqual(parse('8+5=13'), ('13', '8+5'))
+        self.assertEqual(parse('8+5=14'), ('13', '8+5'))   # AI 算错时本地重算纠正
+        self.assertEqual(parse('8+5＝１３'), ('13', '8+5'))
+        self.assertEqual(parse('13'), ('13', '13'))
+        self.assertEqual(parse('8*7'), ('56', '8*7'))
+        self.assertEqual(parse(''), ('', ''))
+
+    def test_answer_button_tolerant_match(self):
+        match = self.b['_match_answer_button']
+        self.assertEqual(match('13', ['13', '18']), '13')
+        self.assertEqual(match('13', ['13 分', '18']), '13 分')
+        self.assertEqual(match('13', ['１３', '18']), '１３')
+        self.assertEqual(match('13.0', ['13', '18']), '13')
+        self.assertEqual(match('13', ['12', '18']), '')
+        self.assertEqual(match('', ['13']), '')
+
     def test_prompt_detection(self):
         prompt = self.b['_text_captcha_prompt']
         self.assertTrue(prompt('请计算：9 × 7 = ?\n直接回复数字答案即可完成签到（2分钟内有效）'))
@@ -72,6 +90,11 @@ class AnswerActionTests(unittest.TestCase):
     def test_poem_always_clicks(self):
         self.assertEqual(self.b['_signin_answer_action']({}, 'poem'), 'click')
 
+    def test_math_always_clicks(self):
+        action = self.b['_signin_answer_action']
+        self.assertEqual(action({}, 'math'), 'click')
+        self.assertEqual(action({'signin_image_action': 'reply'}, 'math', has_image=True), 'click')
+
     def test_no_content_stays_reply(self):
         action = self.b['_signin_answer_action']
         self.assertEqual(action({'signin_image_action': 'click'}, 'text', has_text=False), 'reply')
@@ -96,6 +119,7 @@ class SourceFieldTests(unittest.IsolatedAsyncioTestCase):
     def test_text_mode_accepted(self):
         mode = self.b['_signin_recognition_mode']
         self.assertEqual(mode({'signin_recognition_mode': 'text'}), 'text')
+        self.assertEqual(mode({'signin_recognition_mode': 'math'}), 'math')
 
     def test_validation(self):
         AutoIn = self.b['AutoIn']; valid = self.b['_valid_auto']
@@ -111,6 +135,12 @@ class SourceFieldTests(unittest.IsolatedAsyncioTestCase):
         valid(AutoIn(signin_recognition_mode='emoji', **base))
         with self.assertRaises(HTTPException):
             valid(AutoIn(signin_recognition_mode='emoji', signin_captcha_source='image', **base))
+        # 图片数学题固定点按钮：不需要验证来源，也不能与旧验证码开关同时开
+        valid(AutoIn(signin_recognition_mode='math', **base))
+        with self.assertRaises(HTTPException):
+            valid(AutoIn(signin_recognition_mode='math', signin_captcha_source='image', **base))
+        with self.assertRaises(HTTPException):
+            valid(AutoIn(signin_recognition_mode='math', signin_captcha=1, **base))
 
     async def test_custom_captcha_lookup_text(self):
         lookup = self.b['_custom_captcha_lookup']

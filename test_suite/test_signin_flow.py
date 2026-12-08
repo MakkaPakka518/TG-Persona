@@ -19,7 +19,7 @@ class SigninFlowTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.b=load_backend()
         self.b['now_local']=lambda: datetime(2026,10,30,9,0,tzinfo=timezone.utc)
-        self.events=[];self.phase='before';self.fetch_count=0;self.answer_result='签到成功';self.deliver=True;self.image_mode=False;self.image_click=False;self.button_popup=''
+        self.events=[];self.phase='before';self.fetch_count=0;self.answer_result='签到成功';self.deliver=True;self.image_mode=False;self.image_click=False;self.math_click=False;self.button_popup=''
         outer=self
         async def send(ent,text):
             outer.events.append(('send',text))
@@ -37,10 +37,13 @@ class SigninFlowTests(unittest.IsolatedAsyncioTestCase):
                 return [photo_message(101,'欢迎使用测试机器人，请选择功能',1,buttons=[[button]])]
             if outer.phase=='prompt':
                 buttons=None
-                if outer.image_click:
+                if outer.math_click:
+                    async def pick_13(): outer.events.append(('math_click','13'));outer.phase='result'
+                    buttons=[[SimpleNamespace(text='13',click=AsyncMock(side_effect=pick_13)),SimpleNamespace(text='18',click=AsyncMock())]]
+                elif outer.image_click:
                     async def choose_apple(): outer.events.append(('image_click','苹果'));outer.phase='result'
                     buttons=[[SimpleNamespace(text='苹果',click=AsyncMock(side_effect=choose_apple)),SimpleNamespace(text='香蕉',click=AsyncMock())]]
-                return [photo_message(102,'请选择图片中的物体' if outer.image_mode else '请输入验证码（测试消息）',2,buttons=buttons),photo_message(101,'欢迎使用测试机器人',1)]
+                return [photo_message(102,'8 + 5 = ?' if outer.math_click else ('请选择图片中的物体' if outer.image_mode else '请输入验证码（测试消息）'),2,buttons=buttons),photo_message(101,'欢迎使用测试机器人',1)]
             if outer.phase=='result': return [message(104,outer.answer_result),photo_message(102,'请输入验证码（测试消息）',2)]
             return []
         async def recognize(data,*args,**kwargs):
@@ -171,6 +174,17 @@ class SigninFlowTests(unittest.IsolatedAsyncioTestCase):
         options=self.b['recognize_image_answer'].call_args.args[4]
         self.assertEqual(options,['苹果','香蕉']);self.assertIn(('image_click','苹果'),self.events)
         self.assertNotIn(('send','苹果'),self.events);self.assertEqual(self.row(aid)['last_status'],'success')
+
+    async def test_math_mode_reads_image_result_and_clicks_matching_answer_button(self):
+        self.image_mode=True;self.math_click=True;selected='0123456789abcdef'
+        self.b['recognize_math_answer']=AsyncMock(return_value=('13','8+5'))
+        aid=await self.create(signin_captcha=0,signin_recognition_mode='math',ai_provider_ids=selected)
+        await self.run_flow(aid)
+        args=self.b['recognize_math_answer'].call_args.args
+        self.assertEqual(args[2],selected)
+        self.assertIn(('math_click','13'),self.events)
+        self.assertNotIn(('send','13'),self.events)
+        self.assertEqual(self.row(aid)['last_status'],'success')
 
     async def test_text_math_can_click_answer_option(self):
         clicked=[]

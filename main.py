@@ -1821,6 +1821,12 @@ DEFAULT_TEXT_CAPTCHA_IMAGE_PROMPT = (
     "请先读清图中的题目，算出或推导出答案，最后只输出要回复给机器人的答案本身："
     "不要复述题目、不要解释、不要标点以外的任何多余字符。"
 )
+DEFAULT_MATH_IMAGE_PROMPT = (
+    "这是一张机器人防机器签到的数学验证图片，图上有算式（可能带干扰线或噪点），下方是答案按钮。"
+    "请忽略干扰，仔细读出算式并算出结果。只输出一行，格式为「算式=结果」，例如 8+5=13。"
+    "算式用 + - * / 连接数字，结果只写数字（负数保留负号）。"
+    "不要解释、不要多余文字、不要输出候选项。"
+)
 DEFAULT_AI_FLOCK_PROMPT = (
     "你在群里就是号主本人，不是什么助手。有想法就说，没想法就看。\n"
     "不硬凑长度：一句话能说完就一句，别为了显得热情硬加后半句。\n"
@@ -6895,6 +6901,47 @@ def _matched_image_option(answer, options):
     return matches[0] if len(matches) == 1 else ""
 
 
+def _normalize_answer_value(value):
+    """把答案与按钮文字归一，方便容错比较（全角数字、空格、标点、括号）。"""
+    table = str.maketrans("０１２３４５６７８９＋－．。—", "0123456789+-..-")
+    text = str(value or "").strip().translate(table)
+    text = re.sub(r"[\s,，、:：;；]", "", text)
+    return text.strip('"\'`“”‘’()（）[]【】')
+
+
+def _answer_as_number(value):
+    text = _normalize_answer_value(value)
+    if not re.fullmatch(r"[-+]?\d+(?:\.\d+)?", text):
+        return None
+    try:
+        return float(text)
+    except ValueError:
+        return None
+
+
+def _match_answer_button(answer, options):
+    """答案按钮容错匹配：原文 → 归一 → 数值 → 唯一包含，都不中返回空串。"""
+    if not answer or not options:
+        return ""
+    for option in options:
+        if str(option).strip() == str(answer).strip():
+            return option
+    normalized = _normalize_answer_value(answer)
+    for option in options:
+        if _normalize_answer_value(option) == normalized:
+            return option
+    number = _answer_as_number(answer)
+    if number is not None:
+        matches = [option for option in options
+                   if _answer_as_number(option) is not None
+                   and abs(_answer_as_number(option) - number) < 1e-9]
+        if len(matches) == 1:
+            return matches[0]
+    matches = [option for option in options
+               if normalized and normalized in _normalize_answer_value(option)]
+    return matches[0] if len(matches) == 1 else ""
+
+
 async def recognize_image_answer(image_bytes, prompt, caption="", provider_ids=None, options=None, max_tokens=IMAGE_RECOGNIZE_MAX_TOKENS):
     prompt = str(prompt or "").strip()
     if not prompt or len(prompt) > 2000:
@@ -9166,7 +9213,7 @@ def _signin_recognition_mode(task):
         mode = str(task["signin_recognition_mode"] or "").strip()
     except (KeyError, IndexError, TypeError):
         mode = ""
-    if mode in ("none", "captcha", "image", "poem", "text", "emoji"):
+    if mode in ("none", "captcha", "image", "poem", "text", "emoji", "math"):
         return mode
     try:
         return "captcha" if task["signin_captcha"] else "none"
@@ -9195,7 +9242,7 @@ def _signin_answer_action(task, mode, has_image=False, has_text=False):
     ``signin_image_action`` 原本只服务图片识别；数学/文字验证也复用它，
     这样旧任务不填新字段时仍然按回复处理，不需要额外迁移。
     """
-    if mode == "poem":
+    if mode in ("poem", "math"):
         return "click"
     if mode not in ("captcha", "text", "image") or not (has_image or has_text):
         return "reply"
@@ -9361,7 +9408,7 @@ async def run_signin(a):
                 return _task_failure(a, "本轮未收到文本验证题；机器人可能没发题或题目还没出现，未提交答案", cmd)
         else:
             want_text = recognition_mode == "captcha" and "text" in source
-            want_image = recognition_mode in ("image", "poem") or (recognition_mode == "captcha" and "image" in source)
+            want_image = recognition_mode in ("image", "poem", "math") or (recognition_mode == "captcha" and "image" in source)
             if want_image:
                 if recognition_mode == "captcha":
                     cap_m, img = await _await_signin_captcha(ent, 25, min_id=captcha_min_id, baseline=captcha_baseline)
@@ -9377,6 +9424,8 @@ async def run_signin(a):
                     ent, 25, min_id=captcha_min_id, baseline=captcha_baseline)
                 if not cap_m:
                     return _task_failure(a, "本轮未收到文本验证题；机器人可能没发题或题目还没出现，未提交答案", cmd)
+        if recognition_mode == "math" and not img:
+            return _task_failure(a, "本轮未收到图片数学题；题目可能还没出现，未提交答案", cmd)
         if recognition_mode != "poem" and not img and not text_question:
             message = ("本轮未收到带验证提示的新图片或文本题" if recognition_mode == "captcha"
                        else "本轮未收到可识别的验证内容")
@@ -9392,7 +9441,8 @@ async def run_signin(a):
             if recognition_mode == "poem" and poem_options:
                 image_options = poem_options
             if not image_options:
-                kind = "图片识别" if recognition_mode == "image" else "验证题"
+                kind = ("图片数学题的答案按钮" if recognition_mode == "math"
+                        else "图片识别" if recognition_mode == "image" else "验证题")
                 return _task_failure(a, kind + "未找到可选择的机器人按钮", cmd)
         poem_answers = []
         try:
@@ -9403,6 +9453,14 @@ async def run_signin(a):
                 cap_ans = await recognize_image_answer(
                     img, DEFAULT_TEXT_CAPTCHA_IMAGE_PROMPT, image_context, a["ai_provider_ids"])
                 log.info("签到文本验证（图片题）：%s", cap_ans)
+            elif recognition_mode == "math":
+                answer, expr = await recognize_math_answer(
+                    img, image_context, a["ai_provider_ids"])
+                matched = _match_answer_button(answer, image_options)
+                if not matched:
+                    raise ValueError("图片数学题算出「%s」，但答案按钮里没有匹配项" % answer)
+                cap_ans = matched
+                log.info("签到图片数学题：%s = %s → 按钮 %s", expr or "?", answer, matched)
             elif recognition_mode == "captcha":
                 cap_ans = await recognize_image_text(img, provider_ids=a["ai_provider_ids"])
             elif recognition_mode == "poem":
@@ -9417,11 +9475,13 @@ async def run_signin(a):
         except Exception as error:
             label = ("文本验证" if (text_question or (recognition_mode == "text" and img))
                      else "验证码" if recognition_mode == "captcha"
-                     else "古诗填空" if recognition_mode == "poem" else "图片")
+                     else "古诗填空" if recognition_mode == "poem"
+                     else "图片数学题" if recognition_mode == "math" else "图片")
             return _task_failure(a, label + "识别失败：" + _safe_ai_error(error), cmd)
         if not cap_ans:
             return _task_failure(a, ("文本验证" if (text_question or (recognition_mode == "text" and img))
-                                     else "验证码" if recognition_mode == "captcha" else "图片") + "识别为空", cmd)
+                                     else "验证码" if recognition_mode == "captcha"
+                                     else "图片数学题" if recognition_mode == "math" else "图片") + "识别为空", cmd)
         try:
             outcome_baseline = await _message_snapshot(ent)
             if image_action == "click":
@@ -9490,8 +9550,9 @@ async def run_signin(a):
             pass
     desc = f"发送: {cmd}"
     answer_action_label = ""
-    if recognition_mode in ("image", "captcha", "text"):
-        answer_action_label = ("选择答案" if str(a["signin_image_action"] or "reply").strip().lower() == "click"
+    if recognition_mode in ("image", "captcha", "text", "math"):
+        answer_action_label = ("选择答案" if recognition_mode == "math"
+                               or str(a["signin_image_action"] or "reply").strip().lower() == "click"
                                else "发送答案")
     if a["click_btn"]:
         desc += " + 点按钮"
@@ -9499,6 +9560,7 @@ async def run_signin(a):
         cap_label = ("表情顺序" if recognition_mode == "emoji" else "文本验证" if text_question
                      else "验证码" if recognition_mode == "captcha"
                      else "古诗填空" if recognition_mode == "poem"
+                     else "图片数学" if recognition_mode == "math"
                      else "图片选项" if image_btn_clicked and recognition_mode == "image"
                      else "选项" if image_btn_clicked else "图片答案")
         desc += f" + {cap_label}「{cap_ans}」"
@@ -10273,6 +10335,41 @@ def _text_math_answer(text):
             return str(int(round(value)))
         return ("%.6f" % value).rstrip("0").rstrip(".")
     return ""
+
+
+def _parse_math_recognition(reply):
+    """解析「8+5=13」：本地重算算式，AI 结果与本地冲突时以本地为准。"""
+    raw = str(reply or "").strip().strip('"`\'')
+    if not raw:
+        return "", ""
+    line = next((part.strip() for part in reversed(raw.splitlines()) if part.strip()), "")
+    expr, sep, result = line.replace("＝", "=").partition("=")
+    if not sep:
+        computed = _text_math_answer(line + "=?")
+        return (computed or _normalize_answer_value(line)), line
+    expr = expr.strip()
+    local = _text_math_answer(expr + "=?") if expr else ""
+    given = _normalize_answer_value(result)
+    if local and given and local != given:
+        return local, expr
+    return (local or given), expr
+
+
+async def recognize_math_answer(image_bytes, caption="", provider_ids=None):
+    """读图片算式并算出结果，返回 (结果, 读到的算式)。"""
+    text = DEFAULT_MATH_IMAGE_PROMPT
+    question = str(caption or "").strip()[:1000]
+    if question:
+        text += "\n\n机器人题目说明（仅作参考）：" + question
+    content = [{"type": "text", "text": text},
+               {"type": "image_url", "image_url": {
+                   "url": "data:" + _image_mime(image_bytes) + ";base64,"
+                          + base64.b64encode(image_bytes).decode("ascii")}}]
+    reply = (await _call_ai_any(content, max_tokens=120, provider_ids=provider_ids)).strip()
+    answer, expr = _parse_math_recognition(reply)
+    if not answer or len(answer) > 64:
+        raise ValueError("图片数学题未读出可提交的结果")
+    return answer, expr
 
 
 def _text_captcha_prompt(text):
@@ -15659,11 +15756,11 @@ def _valid_auto(body: AutoIn):
             raise HTTPException(400, "多时间段执行方式只能为全部执行或每日随机一个")
         _signin_windows_payload(body)
         mode = body.signin_recognition_mode.strip()
-        if mode not in ("", "none", "captcha", "image", "poem", "text", "emoji"):
-            raise HTTPException(400, "验证处理只能为不识别、验证码识别、文本验证、图片识别、古诗填空或表情顺序验证")
+        if mode not in ("", "none", "captcha", "image", "poem", "text", "emoji", "math"):
+            raise HTTPException(400, "验证处理只能为不识别、验证码识别、文本验证、图片识别、古诗填空、表情顺序验证或图片数学题")
         if mode == "image" and not body.signin_image_prompt.strip():
             raise HTTPException(400, "图片识别需要填写提示词")
-        if mode in ("none", "image") and body.signin_captcha:
+        if mode in ("none", "image", "math") and body.signin_captcha:
             raise HTTPException(400, "图片识别和验证码识别不能同时启用")
         source = {part.strip().lower() for part in re.split(r"[,，+\s]+", body.signin_captcha_source.strip()) if part.strip()}
         if source - {"image", "text"}:

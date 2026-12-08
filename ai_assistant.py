@@ -186,8 +186,8 @@ def normalized_draft(obj, model_type, validate, values, columns):
         if mode is None or (isinstance(mode,str) and not mode.strip()):
             mode = 'captcha' if data.get('signin_captcha') else 'none'
         mode = str(mode).strip().lower()
-        if mode not in ('none','captcha','text','emoji'):
-            warnings.append('验证处理只保留不识别、验证码识别、文本验证、表情顺序验证，其余已重置为不识别')
+        if mode not in ('none','captcha','text','emoji','math'):
+            warnings.append('验证处理只保留不识别、验证码识别、文本验证、表情顺序验证、图片数学题，其余已重置为不识别')
             mode = 'none'
         source = data.get('signin_captcha_source')
         picked = []
@@ -205,6 +205,8 @@ def normalized_draft(obj, model_type, validate, values, columns):
             warnings.append('文本验证已同时勾选图片：文字题和图片里的算式都会尝试，提交前请核对')
         elif mode in ('text','emoji'):
             warnings.append('已按描述开启%s，提交前请核对机器人实际验证方式' % ('文本验证' if mode == 'text' else '表情顺序验证'))
+        elif mode == 'math':
+            warnings.append('已按描述开启图片数学题（读图算结果并点答案按钮），提交前请核对')
         if kind == 'signin_poem' and mode != 'none':
             warnings.append('诗词群签到不能同时启用图片处理，已关闭验证处理')
             mode, picked = 'none', []
@@ -302,9 +304,10 @@ def build_ai_assistant_router(get_db, model_type, validate, values, columns, ai_
             'click_times,click_interval,refresh_buttons,result_delay,result_timeout,success_kw,fail_kw,retries,custom_trigger,custom_steps,reply_text,poll_interval,keep_window,'
             'keywords,action,link_mode,link_limit,link_wait,existing_kw,announcement_kw,announcement_button,history_first,cooldown,cooldown_unlimited,'
             'success_window_seconds,success_reply_enabled,success_reply_text,success_reply_delay,poem_box_wait,poem_guard_wait,poem_delete_on_success,chain_retry,'
-            'signin_recognition_mode(none/captcha/text/emoji),signin_captcha_source(image,text 或 image,text 两个都要，captcha 与 text 模式才需要)。'
+            'signin_recognition_mode(none/captcha/text/emoji/math),signin_captcha_source(image,text 或 image,text 两个都要，captcha 与 text 模式才需要)。'
             '用户说签到要算数学题、答文字题、文字验证码时用 signin_recognition_mode=text；说图片验证码/验证码图片时用 captcha，来源默认 image；'
-            '说签到要在聊天里按顺序点一串表情（表情顺序验证、点表情过关）时用 emoji，不需要验证来源；没说就不要开验证处理。'
+            '说签到要在聊天里按顺序点一串表情（表情顺序验证、点表情过关）时用 emoji；'
+            '说签到图片里是数学题且下方是答案按钮、要程序算完点按钮时用 math，不需要验证来源；没说就不要开验证处理。'
             '签到延迟单位秒0–120，结果判断前等待0–120秒、最终回复上限1–300秒，连点间隔毫秒50–3000，次数1–20；保号间隔秒60–7776000。'
             '群保号想随机时间段时同时给 keep_window=1 和 win_start/win_end(hh:mm)，表示在到期那天的这段时间里随机发送；不要窗口就不给这三个字段。'
             'custom_trigger是对象：manual仅mode；schedule含at(YYYY-MM-DDTHH:MM:SS)；group含mode,groups数组,sender(any/bot/user),logic(any/all),text,text_regex,button,button_regex,cooldown。'
