@@ -3259,6 +3259,24 @@ async function test(name,fn){
     context.autoInput={type:'signin',target:'@b',command:'/sign',signin_recognition_mode:'emoji'};
     assert(run('autoDesc(autoInput)').includes('· 表情顺序验证'));
   });
+  await test('图片数学题在签到表单显示说明且不带验证来源',async()=>{
+    prepareSignin();element('#sRecognitionMode').value='math';run('syncSigninRecognitionFields()');
+    assert.strictEqual(element('#sCaptchaSourceWrap').classList.contains('hidden'),true);
+    assert.strictEqual(element('#sMathHintWrap').classList.contains('hidden'),false);
+    assert.strictEqual(element('#sCaptchaProviderWrap').classList.contains('hidden'),false);
+    assert.strictEqual(element('#sImagePromptWrap').classList.contains('hidden'),true);
+    assert.strictEqual(element('#sSourceImage').checked,false);
+    assert.strictEqual(element('#sSourceText').checked,false);
+  });
+  await test('签到摘要显示图片数学题且数学模式可回填',async()=>{
+    context.autoInput={type:'signin',target:'@b',command:'/sign',signin_recognition_mode:'math'};
+    assert(run('autoDesc(autoInput)').includes('· 图片数学题'));
+    assert.strictEqual(run("signinRecognitionMode({signin_recognition_mode:'math'})"),'math');
+    assert.strictEqual(run("normalizeDraftRecognition({type:'signin',signin_recognition_mode:'math',signin_captcha_source:'image'}).signin_captcha_source"),'');
+    editSignin({signin_recognition_mode:'math'});
+    assert.strictEqual(element('#sRecognitionMode').value,'math');
+    assert.strictEqual(element('#sSourceImage').checked,false);
+  });
   await test('步骤摘要显示验证来源中文说明',async()=>{
     const text=run("readableCustomSteps(JSON.stringify([{t:'captcha',from:'target',send_to:'target',template:'{captcha}',source:'both'}]))");
     assert(text.includes('图片+文本'));
