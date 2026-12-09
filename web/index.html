@@ -8764,7 +8764,24 @@ function tpBindScroll(el){
     raf=requestAnimationFrame(()=>tpPaint(el));
   });
 }
+function tpBindWheel(el){
+  el.addEventListener('wheel',function(e){
+    if(e.ctrlKey||e.metaKey)return;
+    if(Math.abs(e.deltaY)<=Math.abs(e.deltaX))return;
+    const dy=e.deltaMode===1?e.deltaY*16:e.deltaMode===2?e.deltaY*el.clientHeight:e.deltaY;
+    // 触控板的小步滚动继续走原生；鼠标滚轮一格只走一行，避免一次跳过多个数字。
+    if(Math.abs(dy)<20)return;
+    e.preventDefault();
+    const cur=tpIndex(el);
+    const max=el.querySelectorAll('.tp-opt').length-1;
+    const next=Math.max(0,Math.min(max,cur+(dy>0?1:-1)));
+    if(next===cur)return;
+    el.scrollTop=next*TP_IH;
+    tpPaint(el);
+  },{passive:false});
+}
 tpBindScroll($('#tpHour'));tpBindScroll($('#tpMin'));tpBindScroll($('#tpSec'));
+tpBindWheel($('#tpHour'));tpBindWheel($('#tpMin'));tpBindWheel($('#tpSec'));
 function parseHMS(v){
   const m=/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec((v||'').trim());
   return m?[Math.min(23,+m[1]),Math.min(59,+m[2]),Math.min(59,+(m[3]||0))]:[0,0,0];

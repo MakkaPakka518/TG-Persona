@@ -3902,6 +3902,7 @@ async function test(name,fn){
     assert(html.includes('class="time-triple notify-times"')&&html.includes('class="ka-window-row"')&&html.includes('.notify-times>div:first-child{grid-column:1/-1}')&&html.includes('.ka-window-row>div:first-child{grid-column:1/-1}'),'推送汇总和保活范围要先整行，其余两个时间再并排');
     assert(html.includes('id="waterAiSkillUploadEnabled"')&&html.includes('id="waterAiSkillDistillEnabled"')&&html.indexOf('id="waterAiSkillUploadTime"')>html.indexOf('id="waterAiSkillDistillEnabled"'),'上传和提炼要先排两个开关，再排两个时间');
     assert(!html.includes('type="datetime-local"'),'目标日期时间字段不能再保留原生 datetime-local');
+    assert(html.includes('function tpBindWheel')&&html.includes("addEventListener('wheel'")&&html.includes('Math.abs(dy)<20')&&html.includes('el.scrollTop=next*TP_IH'),'桌面鼠标滚轮一格只走一行，触控板小步滚动保留原生');
   });
   await test('观看保号编辑已有账号时先加载并回填身份模板',async()=>{
     // 前面的用例把 loadEmbyTemplates 替换成空实现，这里恢复真实实现。
