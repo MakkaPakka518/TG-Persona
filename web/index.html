@@ -3127,7 +3127,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 </div>
 
 <header>
-  <div class="logo"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 96 96" focusable="false"><rect width="96" height="96" rx="24" class="bm-tile"/><g transform="translate(0 3)"><rect x="12" y="14" width="72" height="50" rx="20" class="bm-card"/><g class="bm-ink"><g fill-opacity=".34" transform="translate(16 0)"><circle cx="40" cy="31" r="7"/><path d="M27 56V52C27 45 33 41 40 41C47 41 53 45 53 52V56Z"/></g><circle cx="40" cy="31" r="7"/><path d="M27 56V52C27 45 33 41 40 41C47 41 53 45 53 52V56Z"/></g><g transform="translate(39 35.6) scale(.55)"><path d="M14 44 L84 16 L64 80 L47 58 Z" class="bm-ink bm-plane"/><path d="M14 44 L84 16 L64 80 L47 58 Z" class="bm-card"/><path d="M47 58L84 16" fill="none" class="bm-crease"/></g></g></svg></span><span class="dot" id="dotHead"></span><span class="logo-copy"><span class="logo-title"><svg class="brand-wordmark" viewBox="-20 -20 585 104" role="img" aria-label="TG Persona" focusable="false"><use href="#brandWordmark"></use></svg></span><small>人形分身 · <span id="brandVersion">v--</span><span id="brandUpdate" class="hidden"> · 有更新</span></small></span></div>
+  <div class="logo"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 96 96" focusable="false"><rect width="96" height="96" rx="24" class="bm-tile"/><g transform="translate(0 3)"><rect x="12" y="14" width="72" height="50" rx="20" class="bm-card"/><g class="bm-ink"><g fill-opacity=".34" transform="translate(16 0)"><circle cx="40" cy="31" r="7"/><path d="M27 56V52C27 45 33 41 40 41C47 41 53 45 53 52V56Z"/></g><circle cx="40" cy="31" r="7"/><path d="M27 56V52C27 45 33 41 40 41C47 41 53 45 53 52V56Z"/></g><g transform="translate(39 35.6) scale(.55)"><path d="M14 44 L84 16 L64 80 L47 58 Z" class="bm-ink bm-plane"/><path d="M14 44 L84 16 L64 80 L47 58 Z" class="bm-card"/><path d="M47 58L84 16" fill="none" class="bm-crease"/></g></g></svg></span><span class="dot" id="dotHead" role="status" aria-label="当前账号离线" title="当前账号离线"></span><span class="logo-copy"><span class="logo-title"><svg class="brand-wordmark" viewBox="-20 -20 585 104" role="img" aria-label="TG Persona" focusable="false"><use href="#brandWordmark"></use></svg></span><small>人形分身 · <span id="brandVersion">v--</span><span id="brandUpdate" class="hidden"> · 有更新</span></small></span></div>
   <div class="spacer"></div>
   <div class="hdr-set" id="hdrSet" data-comp="pixel">
   <div class="icon" id="btnTheme" tabindex="0" onclick="hdrThemeTap(event)" onkeydown="hdrThemeKey(event)" role="switch" aria-checked="false" aria-label="切换深色 / 浅色模式" title="切换深色 / 浅色模式">
@@ -3135,7 +3135,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
     <span class="fs-mount" id="fsMountTop" aria-hidden="true"></span>
     <span class="sk-mount" id="skMountTop" aria-hidden="true"><label class="sk-switch"><input type="checkbox" id="skChk" aria-label="切换深色 / 浅色模式"><div class="sk-box"><div class="sk-clouds"></div><div class="sk-circle"><div class="sk-sunmoon"><div class="sk-moon"><div class="sk-spot"></div><div class="sk-spot"></div><div class="sk-spot"></div></div></div></div><div class="sk-stars"><i></i><i></i><i></i><i></i><i></i></div><div class="sk-aurora"></div><div class="sk-comets"><i></i><i></i></div></div></label></span>
   </div>
-  <select id="accountTop" aria-label="当前 Telegram 账号" onchange="switchAccount(this.value)" style="width:auto;max-width:160px"><option value="default">默认账号</option></select>
+  <select id="accountTop" aria-label="切换账号" data-fixed-label="切换账号" onchange="switchAccount(this.value)" style="width:auto;max-width:160px"><option value="default">切换账号</option></select>
   <button class="pill" id="btnFeatureSearch" type="button" onclick="openFeatureSearch()" aria-label="搜索全部功能" title="搜索全部功能（Ctrl / ⌘ + K）"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/></svg><span class="fs-launch-label">搜索</span></button>
   </div>
 </header>
@@ -7124,14 +7124,28 @@ function visibleAccounts(){
   if(def.phase==='code_sent'||def.phase==='need_password')return accounts;
   return accounts.filter(a=>a.id!=='default');
 }
+function paintHeadDot(){
+  const a=accounts.find(x=>x.id===selectedAccount);
+  const on=a?!!a.logged_in:!!(typeof state!=='undefined'&&state&&state.logged_in);
+  const dot=$('#dotHead');if(!dot)return;
+  dot.classList.toggle('on',on);
+  const text=on?'当前账号在线':'当前账号离线';
+  dot.setAttribute('aria-label',text);dot.title=text;
+}
 function renderAccounts(){
   const shown=visibleAccounts();
   for(const selector of ['#accountTop','#accountSettings']){
     const el=$(selector);el.replaceChildren();
+    const fixed=selector==='#accountTop';
     const list=shown.length?shown:[{id:selectedAccount,label:selectedAccount}];
-    for(const a of list){const o=document.createElement('option');o.value=a.id;o.textContent=String(a.label||a.id)+(a.logged_in?' · 在线':' · 未登录');el.appendChild(o)}
+    for(const a of list){
+      const o=document.createElement('option');o.value=a.id;
+      o.textContent=String(a.label||a.id)+(fixed?'':(a.logged_in?' · 在线':' · 未登录'));
+      el.appendChild(o)
+    }
     el.value=shown.some(a=>a.id===selectedAccount)?selectedAccount:'';
   }
+  paintHeadDot();
   const a=accounts.find(x=>x.id===selectedAccount)||{label:selectedAccount};
   const phase=({ready:'就绪',idle:'',code_sent:'等待登录验证码',need_password:'等待两步密码',error:'需重新登录'})[a.phase]??String(a.phase||'');
   const stateText=a.logged_in?(a.paused?'已登录 · 已暂停':'已登录 · 运行中'):(a.error?String(a.error):'未登录');
@@ -16176,8 +16190,7 @@ async function loadState(){
   const c=accountContext();
   try{
     const next=await api('/api/state',{_account:c});if(!isCurrentAccount(c))return;state=next;
-    const on=state.logged_in&&state.running;
-    $('#dotHead').classList.toggle('on',on);
+    paintHeadDot();
     renderFlood(state.flood);
     if(state.logged_in){
       $('#ovName').textContent=state.tg.me.name;
@@ -19844,10 +19857,11 @@ header>.spacer{flex:1 1 0;min-width:0}
     }
     var trigger=control.querySelector('.cs-trigger');
     if(!trigger)return;
+    var fixed=cleanText(select.dataset.fixedLabel);
     var value=trigger.querySelector('.cs-value');
-    if(value)value.textContent=label;
+    if(value)value.textContent=fixed||label;
     trigger.disabled=select.disabled||!options.length;
-    trigger.setAttribute('aria-label',labelFor(select)+'，当前选择 '+label);
+    trigger.setAttribute('aria-label',fixed||labelFor(select)+'，当前选择 '+label);
     trigger.setAttribute('aria-expanded',activeSelect===select&&!sheetLayer.hidden?'true':'false');
   }
   function syncSelect(select){
