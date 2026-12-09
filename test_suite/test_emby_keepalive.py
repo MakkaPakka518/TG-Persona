@@ -626,9 +626,9 @@ class QuotaRunTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(ka.random, "choice", side_effect=lambda seq: seq[0]):
             result = await self._run(account)
         self.assertTrue(result["ok"], result["msg"])
-        # 目标 300 秒：短片 2 分钟(≤116s) 不够，必须换片
-        self.assertGreaterEqual(result["play_sec"], 250)
-        self.assertLessEqual(result["play_sec"], 300)
+        # 目标 300 秒：短片 2 分钟(≤116s) 不够，必须换片；实际会随机多看 10~180 秒。
+        self.assertGreaterEqual(result["play_sec"], 300)
+        self.assertLessEqual(result["play_sec"], 480)
         names = [s["name"] for s in result["steps"]]
         self.assertIn("继续看下一部", names)
         self.assertIn("观看时长任务", names)
@@ -680,6 +680,13 @@ class QuotaRunTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result["ok"], result["msg"])
         self.assertGreaterEqual(result["play_sec"], 50)
         self.assertIn("手动执行", [s["name"] for s in result["steps"]])
+
+    def test_quota_watch_plan_overshoots_by_ten_to_180_seconds(self):
+        with patch.object(ka.random, "randint", return_value=10):
+            self.assertEqual(ka.quota_watch_plan(600), 610)
+        with patch.object(ka.random, "randint", return_value=180):
+            self.assertEqual(ka.quota_watch_plan(600), 780)
+        self.assertEqual(ka.quota_watch_plan(0), 0)
 
     def test_quota_next_free_at_waits_for_oldest_record_to_expire(self):
         db = make_db()

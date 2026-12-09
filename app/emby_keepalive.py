@@ -1026,6 +1026,14 @@ def quota_progress(db, account_id: int, days: int, target_minutes: int) -> dict:
             "pct": min(100, int(watched * 100 / target_sec))}
 
 
+def quota_watch_plan(base_sec: int) -> int:
+    """quota 实际观看时长：在目标上随机多出 10 秒到 3 分钟，避免整分整秒太机械。"""
+    base = max(0, _as_int(base_sec))
+    if base <= 0:
+        return 0
+    return base + random.randint(10, 180)
+
+
 def quota_next_free_at(db, account_id: int, days: int, target_minutes: int,
                        grace_sec: int = 60) -> int:
     """累计观看已达标时，返回最早一条成功记录滚出窗口、重新需要观看的时间。
@@ -2540,7 +2548,6 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
         duration_mode = dur["mode"]
         quota = None
         quota_full = False
-        manual_quota_override = False
         if duration_mode == "quota":
             quota = quota_progress(db, account["id"], dur["quota_days"], dur["quota_minutes"])
             step("查看观看时长任务", True, "%d 天内已看 %.1f / %d 分钟" % (
@@ -2555,20 +2562,19 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                         "quota_full": True,
                         "quota_next_at": quota_next_free_at(
                             db, account["id"], dur["quota_days"], dur["quota_minutes"])}
+            # 手动执行按任务设置的完整时长观看，不按周期剩余时长折算；
+            # 自动任务按剩余时长观看。两者都在目标上随机多出 10 秒~3 分钟，
+            # 避免刚好卡在整分钟，例如 10 分钟目标实际看 10:10~13:00。
+            base_sec = quota["remaining_sec"] if quota["remaining_sec"] > 0 else (
+                quota["target_sec"] if (manual or target_id) else 0)
+            plan_sec = quota_watch_plan(base_sec)
             if manual:
-                # 手动执行按任务设置的完整时长观看，不按周期剩余时长折算：
-                # 设置 28 天 10 分钟，不管此前看了 0 还是 10 分钟，手动都再看 10 分钟。
-                manual_quota_override = True
-                step("手动执行", True, "按任务设置时长观看，本次目标 %d 分钟" %
-                     (quota["target_sec"] // 60))
-                plan_sec = max(10, int(quota["target_sec"]))
-                state["task_total_sec"] = plan_sec
-                state["task_target_sec"] = plan_sec
-                _set_live(key, job_id, plan_sec=plan_sec, watched_sec=0)
-            else:
-                state["task_total_sec"] = int(quota["remaining_sec"])
-                state["task_target_sec"] = int(quota["remaining_sec"])
-                _set_live(key, job_id, plan_sec=state["task_total_sec"], watched_sec=0)
+                minute, second = divmod(plan_sec, 60)
+                step("手动执行", True, "按任务设置时长观看，本次目标 %d 分 %d 秒" % (
+                    minute, second))
+            state["task_total_sec"] = plan_sec
+            state["task_target_sec"] = plan_sec
+            _set_live(key, job_id, plan_sec=plan_sec, watched_sec=0)
 
         series_episode_cache = {}
 
@@ -3105,9 +3111,7 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
         for seq in range(max_items):
             budget = None
             if duration_mode == "quota":
-                quota_budget = int(state.get("task_target_sec") or 0) \
-                    if manual_quota_override else int(quota["remaining_sec"])
-                budget = quota_budget - total_play
+                budget = int(state.get("task_target_sec") or 0) - total_play
             elif state.get("task_target_sec"):
                 budget = int(state["task_target_sec"]) - total_play
             if target_id:
