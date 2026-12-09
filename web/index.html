@@ -2678,6 +2678,9 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 #tab-groups .group-row .group-check{display:flex;align-items:center;justify-content:center;width:24px;flex:none;margin:0;align-self:stretch}
 #tab-groups .group-row .group-check input{width:20px;height:20px;margin:0}
 #tab-groups .group-batchbar{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:8px;margin:0 0 10px;padding:8px;border:1px solid var(--hair);border-radius:14px;background:var(--panel)}
+#tab-groups .group-more{display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;padding:12px;border:0;border-radius:0;background:transparent;color:var(--acc);font:inherit;font-size:12.5px;font-weight:650;cursor:pointer}
+#tab-groups .group-more:hover{background:var(--acc-soft)}
+#tab-groups .group-more:active{background:var(--acc-soft2)}
 #tab-groups .group-loading{margin-top:10px}
 @media(max-width:520px){
   #tab-groups .groups-title{font-size:30px}
@@ -7185,7 +7188,7 @@ function resetAccountCaches(){
   resetPersonaCenter();
   state={tg:{},logged_in:false,running:false,stats:{watched_groups:0,rules:0,hits:0}};
   autos=[];openedAutoIds.clear();persistAutoExpanded();autoStopBusy.clear();autoTestBusy.clear();autoReplayBusy.clear();autoReplayResults.clear();autoStopAllBusy=false;syncStopAllButton();closeIconPicker();signinGlobalDirty=false;signinGlobalBusy=false;$('#signinGlobalSave').disabled=false;$('#signinGlobalResult').textContent='';renderSigninGlobal();
-  allGroups=[];allRules=[];watchedGroups=[];ruleGroupSel.clear();groupView='all';groupBatch=false;groupSelected.clear();groupBusy=false;
+  allGroups=[];allRules=[];watchedGroups=[];ruleGroupSel.clear();groupView='all';groupBatch=false;groupSelected.clear();groupBusy=false;groupShown=15;
   Object.values(autoGroupSel).forEach(sel=>sel.clear());selectedAutoIds.clear();
   editingRule=null;editAuto=null;editAutoAccount=null;ruleEditAccount=null;tgPhase='idle';window._prevLoggedIn=null;if(typeof resetAIAssistant==='function')resetAIAssistant();
   logQ='';logKind='reply';resetLogOpenState();anomalySeq++;anomalies=[];anomalyBusyIds.clear();clearTimeout(logQtimer);$('#logQ').value='';$('#gSearch').value='';if($('#logKindMore'))$('#logKindMore').value='';document.querySelectorAll('#logSeg button').forEach(b=>b.classList.toggle('on',b.dataset.k==='reply'));
@@ -17462,7 +17465,8 @@ function btnPanelOut(){
 }
 
 // ---------- 群 ----------
-let allGroups=[], watchedGroups=[], groupView='all', groupBatch=false, groupSelected=new Set(), groupBusy=false;
+let allGroups=[], watchedGroups=[], groupView='all', groupBatch=false, groupSelected=new Set(), groupBusy=false, groupShown=15;
+const GROUP_PAGE=15;
 function mergedGroups(){
   const map=new Map();
   for(const g of allGroups||[])if(g&&g.chat_id!=null)map.set(String(g.chat_id),{...g,watched:Boolean(g.watched)});
@@ -17529,21 +17533,28 @@ function groupMemberText(value){
 function renderGroups(){
   updateGroupCounts();
   const q=String($('#gSearch')?.value||'').trim(), list=groupVisible(), c=accountContext();
-  $('#gAll').innerHTML=list.length?list.map(g=>`
+  const shown=Math.min(Math.max(1,groupShown),list.length), page=list.slice(0,shown);
+  const more=shown<list.length, moreLabel=shown<GROUP_PAGE*2?'查看更多':'加载全部';
+  $('#gAll').innerHTML=list.length?page.map(g=>`
     <div class="group-row${g.watched?' on':''}">
       ${groupBatch&&!g.watched?`<label class="group-check" title="选择这个群"><input type="checkbox" data-select-group="${esc(String(g.chat_id))}" ${groupSelected.has(String(g.chat_id))?'checked':''} aria-label="选择 ${esc(g.name||String(g.chat_id))}"></label>`:''}
       ${groupAvatarHTML(g,c)}
       <div class="grow"><div class="group-name">${esc(g.name||String(g.chat_id))}</div>
       ${groupMemberText(g.members)?'<div class="group-meta">'+esc(groupMemberText(g.members))+'</div>':''}</div>
       <button type="button" class="group-switch${g.watched?' on':''}" role="switch" aria-checked="${g.watched?'true':'false'}" aria-label="${g.watched?'取消监听':'加入监听'} ${esc(g.name||String(g.chat_id))}" ${g.watched?('data-remove-group="'+esc(String(g.chat_id))+'"'):('data-add-group="'+esc(String(g.chat_id))+'"')}><i></i></button>
-    </div>`).join(''):'<div class="empty empty-wf"><canvas class="wf-empty" aria-hidden="true"></canvas><span>'+esc(groupEmptyText(q))+'</span></div>';
+    </div>`).join('')+(more?`<button type="button" class="group-more" onclick="loadMoreGroups()">${moreLabel}</button>`:'') :'<div class="empty empty-wf"><canvas class="wf-empty" aria-hidden="true"></canvas><span>'+esc(groupEmptyText(q))+'</span></div>';
   renderGroupBatch();
+}
+function loadMoreGroups(){
+  const total=groupVisible().length;
+  groupShown=groupShown<GROUP_PAGE*2?Math.min(GROUP_PAGE*2,total):total;
+  renderGroups();
 }
 function setGroupView(view){
   if(!['all','watched','unwatched'].includes(view))return;
-  groupView=view; groupSelected.clear(); renderGroups();
+  groupView=view; groupSelected.clear(); groupShown=GROUP_PAGE; renderGroups();
 }
-function onGroupSearch(){groupSelected.clear();renderGroups();}
+function onGroupSearch(){groupSelected.clear();groupShown=GROUP_PAGE;renderGroups();}
 function toggleGroupBatch(){
   groupBatch=!groupBatch; groupSelected.clear(); renderGroups();
 }

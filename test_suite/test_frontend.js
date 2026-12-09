@@ -175,6 +175,22 @@ async function test(name,fn){
     element('#gAll').listeners.click({target:{closest:()=>({dataset:{removeGroup:'-10012'}})}});
     assert.deepStrictEqual(calls.at(-1),['removeGroup','-10012']);
   });
+  await test('群组列表按15条分段展开，第二次点击加载全部',async()=>{
+    context.groupInput=Array.from({length:31},(_,i)=>({chat_id:-1100-i,name:'分页群'+i,watched:false}));
+    run('allGroups=groupInput;watchedGroups=[];groupView="all";groupShown=15;renderGroups()');
+    let markup=element('#gAll').innerHTML;
+    assert.strictEqual((markup.match(/class="group-row/g)||[]).length,15,'首屏只显示15个群');
+    assert(markup.includes('>查看更多</button>'),'首屏底部显示查看更多');
+    run('loadMoreGroups()');
+    markup=element('#gAll').innerHTML;
+    assert.strictEqual((markup.match(/class="group-row/g)||[]).length,30,'查看更多后再显示15个');
+    assert(markup.includes('>加载全部</button>'),'第二批后底部显示加载全部');
+    run('loadMoreGroups()');
+    markup=element('#gAll').innerHTML;
+    assert.strictEqual((markup.match(/class="group-row/g)||[]).length,31,'点击加载全部后显示全部31个');
+    assert(!markup.includes('class="group-more"'),'全部加载后不再显示底部按钮');
+    run('groupShown=15;renderGroups()');
+  });
   await test('日志常用分类：抢注合并成一项，其余走下拉',async()=>{
     const area=html.slice(html.indexOf('<div class="seg log-kinds" id="logSeg">'),html.indexOf('<div class="card" id="logList">'));
     assert(area.includes('data-k="emby"')&&area.includes('观看保活'));
