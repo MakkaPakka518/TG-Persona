@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="TG Persona">
 <link rel="manifest" href="/manifest.webmanifest">
 <script>
-(function(){try{var L=localStorage;if(L.getItem('tgp_theme_v2')!=='1'){var old=L.getItem('tgp_theme_color');if(!old||old==='forest'){L.setItem('tgp_theme_color','daynight');L.setItem('tgp_theme','dark')}L.setItem('tgp_theme_v2','1')}var t=L.getItem('tgp_theme');if(t!=='light'&&t!=='dark')t='dark';var c=L.getItem('tgp_theme_color');var B={forest:['#f3f2e9','#0b211e'],paper:['#f6f4f0','#121210'],capsule:['#f2ecdc','#0a0d1c'],daynight:['#f1efea','#08080c']};if(!B[c])c='daynight';var bg=B[c][t==='light'?0:1];document.documentElement.dataset.theme=t;document.documentElement.dataset.palette=c;document.documentElement.style.colorScheme=t;document.documentElement.style.backgroundColor=bg;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',bg)}catch(e){}})();
+(function(){try{var L=localStorage;if(L.getItem('tgp_theme_v2')!=='1'){var old=L.getItem('tgp_theme_color');if(!old||old==='forest'){L.setItem('tgp_theme_color','daynight');L.setItem('tgp_theme','dark')}L.setItem('tgp_theme_v2','1')}var t=L.getItem('tgp_theme');if(t!=='light'&&t!=='dark')t='dark';var c=L.getItem('tgp_theme_color');var B={forest:['#f3f2e9','#0b211e'],paper:['#f6f4f0','#121210'],capsule:['#f2ecdc','#0a0d1c'],daynight:['#f1efea','#08080c']};if(!B[c])c='daynight';var bg=B[c][t==='light'?0:1];document.documentElement.dataset.theme=t;document.documentElement.dataset.palette=c;document.documentElement.style.colorScheme=t;document.documentElement.style.backgroundColor=bg;var m=document.querySelector('meta[name="theme-color"]');if(m&&m.parentNode){var n=document.createElement('meta');n.setAttribute('name','theme-color');n.setAttribute('id','themeColor');n.setAttribute('content',bg);m.parentNode.replaceChild(n,m)}}catch(e){}})();
 </script>
 <script>try{var _c=localStorage.getItem('tgp_component');document.documentElement.dataset.component=(_c==='focus'||_c==='sketch')?_c:'pixel'}catch(e){}</script>
 <script>(function(){try{var L=localStorage,d=L.getItem('tgp_dock'),v=L.getItem('tgp_dock_v');if(v!=='1'){d='float';L.setItem('tgp_dock',d);L.setItem('tgp_dock_v','1')}document.documentElement.dataset.dock=(d==='compact'||d==='float'||d==='hover')?d:'float'}catch(e){document.documentElement.dataset.dock='float'}})();</script>
@@ -69,7 +69,7 @@ html[data-theme="light"] .toast{box-shadow:var(--sh-lg)}
 html,body{background:var(--bg);color:var(--txt);font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;font-size:14px;line-height:1.5}
 body{min-height:100vh;min-height:100dvh}
 body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
-  background:radial-gradient(1100px 380px at 50% -12%,var(--acc-soft),transparent 62%)}
+  background:radial-gradient(1100px 380px at 50% -12%,var(--acc-soft),transparent 62%);background-color:var(--bg)}
 /* 背景氛围层：三团大柔光，颜色随主题走，只做体积不抢内容 */
 .bg-aura{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;contain:strict}
 .bg-aura i{position:absolute;display:block;border-radius:50%;transform:translate3d(-50%,-50%,0);will-change:transform;
@@ -957,8 +957,8 @@ html[data-theme="light"]{
 html{min-width:0;min-height:100%;scroll-behavior:auto;background:var(--bg)}
 html,body{overflow-x:hidden;overflow-x:clip}
 body{min-width:0;background:var(--bg);line-height:1.58;-webkit-text-size-adjust:100%}
-body::before{background:radial-gradient(800px 360px at 8% -4%,var(--glow-a),transparent 68%),radial-gradient(700px 340px at 96% 12%,var(--glow-b),transparent 64%)}
-html[data-theme="light"] body::before{background:radial-gradient(800px 360px at 8% -4%,var(--glow-a),transparent 68%),radial-gradient(650px 300px at 96% 10%,var(--glow-b),transparent 65%)}
+body::before{background:radial-gradient(800px 360px at 8% -4%,var(--glow-a),transparent 68%),radial-gradient(700px 340px at 96% 12%,var(--glow-b),transparent 64%);background-color:var(--bg)}
+html[data-theme="light"] body::before{background:radial-gradient(800px 360px at 8% -4%,var(--glow-a),transparent 68%),radial-gradient(650px 300px at 96% 10%,var(--glow-b),transparent 65%);background-color:var(--bg)}
 button,input,textarea,select{font:inherit}button,a,input,textarea,select,.switch,.fold-h{-webkit-tap-highlight-color:transparent}
 button{color:inherit}button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,[onclick]:focus-visible{outline:3px solid var(--acc);outline-offset:3px}
 button:disabled,input:disabled,select:disabled,textarea:disabled{cursor:not-allowed!important;opacity:.46!important;filter:saturate(.55)!important;box-shadow:none!important}
@@ -1194,7 +1194,7 @@ section.act,.fold.open .fold-b{animation:none}
 html[data-theme="light"]{--acc-line:#527923}
 .page-head,section>h2{border-left-width:2px;border-left-color:var(--acc-line)}
 html[data-theme="dark"] .page-head h1,html[data-theme="dark"] section>h2{font-weight:650}
-html[data-theme="dark"] body::before{background:radial-gradient(560px 260px at 8% -4%,var(--glow-a2),transparent 68%),radial-gradient(520px 240px at 96% 12%,var(--glow-b2),transparent 64%)}
+html[data-theme="dark"] body::before{background:radial-gradient(560px 260px at 8% -4%,var(--glow-a2),transparent 68%),radial-gradient(520px 240px at 96% 12%,var(--glow-b2),transparent 64%);background-color:var(--bg)}
 html[data-theme="dark"] .seg button.on{background:var(--acc-soft);border-color:var(--acc-border);color:var(--acc)}
 /* 立体按压按钮：凸起键帽 + 按下回弹，作用在筛选/工具按钮上 */
 .seg button,.log-toolbar button,.group-toolbar>button.ghost{
@@ -14736,6 +14736,21 @@ const THEME_COLORS=Object.freeze({
 function normalizeThemeColor(value){return THEME_COLORS[value]?value:'daynight'}
 function currentThemeColor(){return normalizeThemeColor(document.documentElement.dataset.palette)}
 function themeBackground(t){return THEME_COLORS[currentThemeColor()][t==='light'?'light':'dark']}
+// iOS 26 的 Safari/内嵌浏览器不再稳定跟踪 theme-color 的属性变更，会保留首次绘制时的状态栏底色；
+// 这里同步给 html/body 上真实背景，并整节点替换 meta，保证顶部安全区跟随主题切换。
+function syncThemeChrome(t){
+  const bg=themeBackground(t);
+  document.documentElement.style.backgroundColor=bg;
+  if(document.body)document.body.style.backgroundColor=bg;
+  const old=document.querySelector('meta[name="theme-color"]');
+  if(old&&old.parentNode){
+    const meta=document.createElement('meta');
+    meta.setAttribute('name','theme-color');meta.setAttribute('id','themeColor');meta.setAttribute('content',bg);
+    old.parentNode.replaceChild(meta,old);
+  }else if(old){
+    old.setAttribute('content',bg);
+  }
+}
 function renderThemeColor(){
   const color=currentThemeColor();
   for(const button of document.querySelectorAll('[data-theme-color]')){
@@ -15428,11 +15443,9 @@ function applyTheme(t){
   t=t==='light'?'light':'dark';
   const prevTheme=document.documentElement.dataset.theme;
   if(prevTheme&&prevTheme!==t){try{if(typeof PixelSwitch!=='undefined')PixelSwitch.sound(t==='light')}catch(e){}}
-  const bg=themeBackground(t);
   document.documentElement.dataset.theme=t;
   document.documentElement.style.colorScheme=t;
-  document.documentElement.style.backgroundColor=bg;
-  const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.setAttribute('content',bg);
+  syncThemeChrome(t);
   try{if(typeof PixelSwitch!=='undefined')PixelSwitch.set(t)}catch(e){}
   try{if(typeof FocusSwitchSet!=='undefined')FocusSwitchSet.syncTheme(t)}catch(e){}
   const tb=document.getElementById('btnTheme');if(tb)tb.setAttribute('aria-checked',t==='light'?'true':'false');
