@@ -12058,9 +12058,11 @@ function editAutoItem(id){
     $('#sRefreshButtons').value=String(a.refresh_buttons??1);
     $('#sRecognitionMode').value=signinRecognitionMode(a);$('#sImageAction').value=a.signin_image_action==='click'?'click':'reply';$('#sImagePrompt').value=a.signin_image_prompt||DEFAULT_SIGNIN_IMAGE_PROMPT;
     const capSource=signinCaptchaSource(a);const draftMode=signinRecognitionMode(a);
-    const useSource=draftMode==='captcha'||draftMode==='text';
-    $('#sSourceImage').checked=useSource&&(draftMode==='text'?false:capSource.includes('image'));
-    $('#sSourceText').checked=useSource&&(draftMode==='text'?true:capSource.includes('text'));
+    const rawSource=String(a?.signin_captcha_source||'').toLowerCase();
+    const explicitSource=rawSource.split(/[,，+\s]+/).some(x=>x==='image'||x==='text');
+    const showSource=draftMode==='captcha'||draftMode==='text';
+    $('#sSourceImage').checked=showSource&&(explicitSource?capSource.includes('image'):draftMode==='captcha');
+    $('#sSourceText').checked=showSource&&(explicitSource?capSource.includes('text'):draftMode==='text');
     signinAIProviderSel=new Set(String(a.ai_provider_ids||'').split(',').filter(Boolean));renderSigninAIProviders();syncSigninRecognitionFields();
     $('#sKw').value=a.success_kw||'';
     $('#sFw').value=a.fail_kw||'';
@@ -12925,7 +12927,7 @@ async function saveAuto(type){
       success_kw:$('#sKw').value.trim(),fail_kw:$('#sFw').value.trim(),
       points_pat:$('#sPts').value.trim(),retries:$('#sRetries').value.trim()===''?2:Number($('#sRetries').value),
       signin_recognition_mode:$('#sRecognitionMode').value,signin_image_prompt:$('#sImagePrompt').value.trim(),signin_image_action:$('#sImageAction').value,
-      signin_captcha_source:$('#sRecognitionMode').value==='captcha'?([($('#sSourceImage').checked?'image':''),($('#sSourceText').checked?'text':'')].filter(Boolean).join(',')||'image'):'',
+      signin_captcha_source:['captcha','text'].includes($('#sRecognitionMode').value)?([($('#sSourceImage').checked?'image':''),($('#sSourceText').checked?'text':'')].filter(Boolean).join(',')||($('#sRecognitionMode').value==='text'?'text':'image')):'',
       signin_captcha:$('#sRecognitionMode').value==='captcha'?1:0};
     if(signinAIProviderSel.size)body.ai_provider_ids=[...signinAIProviderSel].join(',');
     if(body.icon_url&&!safeHttpUrl(body.icon_url))return toast('图标仅支持安全的 HTTP / HTTPS URL',1);

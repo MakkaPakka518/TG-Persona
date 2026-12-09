@@ -3164,13 +3164,19 @@ async function test(name,fn){
     assert.strictEqual(element('#sSourceImage').checked,true);
     assert.strictEqual(element('#sSourceText').checked,false);
   });
-  await test('文本验证不提交验证来源且关闭旧验证码开关',async()=>{
-    prepareSignin();element('#sRecognitionMode').value='text';element('#sSourceText').checked=true;
+  await test('文本验证提交验证来源且关闭旧验证码开关',async()=>{
+    prepareSignin();element('#sRecognitionMode').value='text';element('#sSourceImage').checked=false;element('#sSourceText').checked=true;
     let request;context.api=async(p,o)=>{request=[p,o];return {}};await run("saveAuto('signin')");
     const body=JSON.parse(request[1].body);
     assert.strictEqual(body.signin_recognition_mode,'text');
-    assert.strictEqual(body.signin_captcha_source,'');
+    assert.strictEqual(body.signin_captcha_source,'text');
     assert.strictEqual(body.signin_captcha,0);
+    prepareSignin();element('#sRecognitionMode').value='text';element('#sSourceImage').checked=true;element('#sSourceText').checked=true;
+    let requestBoth;context.api=async(p,o)=>{requestBoth=[p,o];return {}};await run("saveAuto('signin')");
+    const bodyBoth=JSON.parse(requestBoth[1].body);
+    assert.strictEqual(bodyBoth.signin_recognition_mode,'text');
+    assert.strictEqual(bodyBoth.signin_captcha_source,'image,text');
+    assert.strictEqual(bodyBoth.signin_captcha,0);
     prepareSignin();element('#sRecognitionMode').value='emoji';
     let request2;context.api=async(p,o)=>{request2=[p,o];return {}};await run("saveAuto('signin')");
     const body2=JSON.parse(request2[1].body);
@@ -3202,6 +3208,15 @@ async function test(name,fn){
     editSignin({signin_recognition_mode:'emoji'});
     assert.strictEqual(element('#sCaptchaSourceWrap').classList.contains('hidden'),true);
     assert.strictEqual(element('#sEmojiHintWrap').classList.contains('hidden'),false);
+  });
+  await test('文本验证回填保留图片加文本来源',async()=>{
+    editSignin({signin_recognition_mode:'text',signin_captcha_source:'image,text'});
+    assert.strictEqual(element('#sCaptchaSourceWrap').classList.contains('hidden'),false);
+    assert.strictEqual(element('#sSourceImage').checked,true);
+    assert.strictEqual(element('#sSourceText').checked,true);
+    editSignin({signin_recognition_mode:'text',signin_captcha_source:'text'});
+    assert.strictEqual(element('#sSourceImage').checked,false);
+    assert.strictEqual(element('#sSourceText').checked,true);
   });
   await test('签到摘要显示文本验证与图片加文本来源',async()=>{
     context.autoInput={type:'signin',target:'@b',command:'/sign',signin_recognition_mode:'text'};
