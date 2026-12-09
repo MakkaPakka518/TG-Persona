@@ -612,13 +612,13 @@ class QuotaRunTests(unittest.IsolatedAsyncioTestCase):
             {"Id": "i1", "Name": "短片", "RunTimeTicks": 120 * 10000000},
             {"Id": "i2", "Name": "长片", "RunTimeTicks": 3600 * 10000000}])
 
-    async def _run(self, account):
+    async def _run(self, account, manual=False):
         with patch.object(ka.httpx, "AsyncClient", self.fake.factory), \
              patch.object(ka, "HEARTBEAT_SEC", 0.005), \
              patch.object(ka, "CLEAN_DELAY_SEC", 0), \
              patch.object(ka, "SEGMENT_MB", 1), \
              patch.object(ka, "STALL_RANGE", (0, 0)):
-            return await ka.run_keepalive(self.db, account, key="test")
+            return await ka.run_keepalive(self.db, account, key="test", manual=manual)
 
     async def test_quota_switches_to_next_item_when_short(self):
         account = account_row(self.db, duration_mode="quota", quota_days=21,
@@ -646,8 +646,71 @@ class QuotaRunTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result["ok"])
         self.assertEqual(result["play_sec"], 0)
         self.assertIn("已达标", result["msg"])
+        self.assertTrue(result.get("quota_full"))
+        self.assertGreater(result.get("quota_next_at", 0), int(time.time()))
         paths = [p for _m, p, _q in self.fake.requests]
         self.assertNotIn("/emby/Sessions/Playing", paths)
+
+    async def test_manual_quota_override_watches_instead_of_skipping(self):
+        account = account_row(self.db, duration_mode="quota", quota_days=7,
+                              quota_minutes=1, stream_cap_mb=1024)
+        self.db.execute("INSERT INTO emby_runs(account_id,ok,msg,item,play_sec,bytes,steps_json,finished_at) "
+                        "VALUES(?,?,?,?,?,?,?,?)",
+                        (account["id"], 1, "ok", "片", 60, 0, "[]", int(time.time()) - 3600))
+        self.db.commit()
+        account = ka.get_account(self.db, account["id"])
+        result = await self._run(account, manual=True)
+        self.assertTrue(result["ok"], result["msg"])
+        self.assertGreater(result["play_sec"], 0)
+        self.assertNotIn("已达标", result["msg"])
+        self.assertIn("手动执行", [s["name"] for s in result["steps"]])
+        paths = [p for _m, p, _q in self.fake.requests]
+        self.assertIn("/emby/Sessions/Playing", paths)
+
+    async def test_manual_quota_always_watches_full_configured_duration(self):
+        account = account_row(self.db, duration_mode="quota", quota_days=28,
+                              quota_minutes=1, stream_cap_mb=1024)
+        # 只看了 30 秒，周期尚未满；手动执行仍应看完整 1 分钟，而不是只补 30 秒。
+        self.db.execute("INSERT INTO emby_runs(account_id,ok,msg,item,play_sec,bytes,steps_json,finished_at) "
+                        "VALUES(?,?,?,?,?,?,?,?)",
+                        (account["id"], 1, "ok", "片", 30, 0, "[]", int(time.time()) - 3600))
+        self.db.commit()
+        account = ka.get_account(self.db, account["id"])
+        result = await self._run(account, manual=True)
+        self.assertTrue(result["ok"], result["msg"])
+        self.assertGreaterEqual(result["play_sec"], 50)
+        self.assertIn("手动执行", [s["name"] for s in result["steps"]])
+
+    def test_quota_next_free_at_waits_for_oldest_record_to_expire(self):
+        db = make_db()
+        account = account_row(db)
+        finished = int(time.time()) - 3600
+        db.execute("INSERT INTO emby_runs(account_id,ok,msg,item,play_sec,bytes,steps_json,finished_at) "
+                   "VALUES(?,?,?,?,?,?,?,?)",
+                   (account["id"], 1, "ok", "片", 600, 0, "[]", finished))
+        db.commit()
+        release = ka.quota_next_free_at(db, account["id"], 28, 10)
+        self.assertEqual(release, finished + 28 * 86400 + 60)
+
+    def test_quota_full_finish_keeps_last_watch_and_skips_zero_run(self):
+        db = make_db()
+        account = account_row(db, duration_mode="quota", quota_days=28,
+                              quota_minutes=10)
+        last_run = int(time.time()) - 1200
+        db.execute("UPDATE emby_accounts SET last_run_at=?, last_result='success', "
+                   "last_detail='上次观看' WHERE id=?", (last_run, account["id"]))
+        db.commit()
+        account = ka.get_account(db, account["id"])
+        next_at = int(time.time()) + 12345
+        ka._finish(db, "test", account, 0, {
+            "ok": True, "msg": "本周期已达标，本次不重复观看", "steps": [],
+            "quota_full": True, "quota_next_at": next_at}, ka.get_config(db), None)
+        row = ka.get_account(db, account["id"])
+        self.assertEqual(row["next_run_at"], next_at)
+        self.assertEqual(row["last_run_at"], last_run)
+        self.assertEqual(row["last_result"], "success")
+        self.assertIn("等待配额释放", row["last_detail"])
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM emby_runs").fetchone()[0], 0)
 
     async def test_single_run_still_capped_by_runtime(self):
         account = account_row(self.db, duration_mode="range", dur_min_sec=600,
