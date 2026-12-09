@@ -15467,6 +15467,9 @@ async function toggleTheme(){
   const cur=document.documentElement.dataset.theme==='light'?'dark':'light';
   applyTheme(cur);
   try{await api('/api/settings',{method:'POST',body:JSON.stringify({theme:cur})})}catch(e){}
+  // iOS WebKit 只在页面导航时重新取状态栏配色，运行时改 CSS/meta 都不会刷新顶部安全区。
+  // VPS 伪装版也是靠切换后整页 reload 才让状态栏跟着变，这里保持同样行为。
+  if(isIOSDevice())location.reload();
 }
 
 // ---------- AI API 池 ----------
