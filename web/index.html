@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" id="themeColor" content="#0b211e">
 <meta name="tgp-version" content="__TGP_VERSION__">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA5NiA5NiIgd2lkdGg9IjUxMiIgaGVpZ2h0PSI1MTIiIHJvbGU9ImltZyIgYXJpYS1sYWJlbD0iVEcgUGVyc29uYSI+CiAgPHRpdGxlPlRHIFBlcnNvbmE8L3RpdGxlPgogIDxyZWN0IHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgcng9IjI0IiBmaWxsPSIjN2M2YmZmIi8+CiAgPGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMCAzKSI+CiAgPHJlY3QgeD0iMTIiIHk9IjE0IiB3aWR0aD0iNzIiIGhlaWdodD0iNTAiIHJ4PSIyMCIgZmlsbD0iI2ZmZmZmZiIvPgogIDxnIGZpbGw9IiM3YzZiZmYiPgogICAgPGcgZmlsbC1vcGFjaXR5PSIwLjM1IiB0cmFuc2Zvcm09InRyYW5zbGF0ZSgxNiAwKSI+CiAgICAgIDxjaXJjbGUgY3g9IjQwIiBjeT0iMzEiIHI9IjciLz4KICAgICAgPHBhdGggZD0iTTI3IDU2VjUyQzI3IDQ1IDMzIDQxIDQwIDQxQzQ3IDQxIDUzIDQ1IDUzIDUyVjU2WiIvPgogICAgPC9nPgogICAgPGNpcmNsZSBjeD0iNDAiIGN5PSIzMSIgcj0iNyIvPgogICAgPHBhdGggZD0iTTI3IDU2VjUyQzI3IDQ1IDMzIDQxIDQwIDQxQzQ3IDQxIDUzIDQ1IDUzIDUyVjU2WiIvPgogIDwvZz4KICA8ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgzOSAzNS42KSBzY2FsZSguNTUpIj4KICAgIDxwYXRoIGQ9Ik0xNCA0NCBMODQgMTYgTDY0IDgwIEw0NyA1OCBaIiBmaWxsPSIjN2M2YmZmIiBzdHJva2U9IiM3YzZiZmYiIHN0cm9rZS13aWR0aD0iMTMiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz4KICAgIDxwYXRoIGQ9Ik0xNCA0NCBMODQgMTYgTDY0IDgwIEw0NyA1OCBaIiBmaWxsPSIjZmZmZmZmIi8+CiAgICA8cGF0aCBkPSJNNDcgNThMODQgMTYiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzdjNmJmZiIgc3Ryb2tlLXdpZHRoPSI1IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KICA8L2c+CiAgPC9nPgo8L3N2Zz4K">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-180x180.png?v=2">
@@ -10,7 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="TG Persona">
 <link rel="manifest" href="/manifest.webmanifest">
 <script>
-(function(){try{var L=localStorage;if(L.getItem('tgp_theme_v2')!=='1'){var old=L.getItem('tgp_theme_color');if(!old||old==='forest'){L.setItem('tgp_theme_color','daynight');L.setItem('tgp_theme','dark')}L.setItem('tgp_theme_v2','1')}var t=L.getItem('tgp_theme');if(t!=='light'&&t!=='dark')t='dark';var c=L.getItem('tgp_theme_color');var B={forest:['#f3f2e9','#0b211e'],paper:['#f6f4f0','#121210'],capsule:['#f2ecdc','#0a0d1c'],daynight:['#f1efea','#08080c']};if(!B[c])c='daynight';var bg=B[c][t==='light'?0:1];document.documentElement.dataset.theme=t;document.documentElement.dataset.palette=c;document.documentElement.style.colorScheme=t;document.documentElement.style.backgroundColor=bg;var ios=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);if(!ios){var n=document.createElement('meta');n.setAttribute('name','theme-color');n.setAttribute('id','themeColor');n.setAttribute('content',bg);document.head.appendChild(n)}}catch(e){}})();
+(function(){try{var L=localStorage;if(L.getItem('tgp_theme_v2')!=='1'){var old=L.getItem('tgp_theme_color');if(!old||old==='forest'){L.setItem('tgp_theme_color','daynight');L.setItem('tgp_theme','dark')}L.setItem('tgp_theme_v2','1')}var t=L.getItem('tgp_theme');if(t!=='light'&&t!=='dark')t='dark';var c=L.getItem('tgp_theme_color');var B={forest:['#f3f2e9','#0b211e'],paper:['#f6f4f0','#121210'],capsule:['#f2ecdc','#0a0d1c'],daynight:['#f1efea','#08080c']};if(!B[c])c='daynight';var bg=B[c][t==='light'?0:1];document.documentElement.dataset.theme=t;document.documentElement.dataset.palette=c;document.documentElement.style.colorScheme=t;document.documentElement.style.backgroundColor=bg;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',bg)}catch(e){}})();
 </script>
 <script>try{var _c=localStorage.getItem('tgp_component');document.documentElement.dataset.component=(_c==='focus'||_c==='sketch')?_c:'pixel'}catch(e){}</script>
 <script>(function(){try{var L=localStorage,d=L.getItem('tgp_dock'),v=L.getItem('tgp_dock_v');if(v!=='1'){d='float';L.setItem('tgp_dock',d);L.setItem('tgp_dock_v','1')}document.documentElement.dataset.dock=(d==='compact'||d==='float'||d==='hover')?d:'float'}catch(e){document.documentElement.dataset.dock='float'}})();</script>
@@ -68,7 +69,7 @@ html[data-theme="light"] .toast{box-shadow:var(--sh-lg)}
 html,body{background:var(--bg);color:var(--txt);font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;font-size:14px;line-height:1.5}
 body{min-height:100vh;min-height:100dvh}
 body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
-  background:radial-gradient(1100px 380px at 50% -12%,var(--acc-soft),transparent 62%);background-color:var(--bg)}
+  background:radial-gradient(1100px 380px at 50% -12%,var(--acc-soft),transparent 62%)}
 /* 背景氛围层：三团大柔光，颜色随主题走，只做体积不抢内容 */
 .bg-aura{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;contain:strict}
 .bg-aura i{position:absolute;display:block;border-radius:50%;transform:translate3d(-50%,-50%,0);will-change:transform;
@@ -956,8 +957,8 @@ html[data-theme="light"]{
 html{min-width:0;min-height:100%;scroll-behavior:auto;background:var(--bg)}
 html,body{overflow-x:hidden;overflow-x:clip}
 body{min-width:0;background:var(--bg);line-height:1.58;-webkit-text-size-adjust:100%}
-body::before{background:radial-gradient(800px 360px at 8% -4%,var(--glow-a),transparent 68%),radial-gradient(700px 340px at 96% 12%,var(--glow-b),transparent 64%);background-color:var(--bg)}
-html[data-theme="light"] body::before{background:radial-gradient(800px 360px at 8% -4%,var(--glow-a),transparent 68%),radial-gradient(650px 300px at 96% 10%,var(--glow-b),transparent 65%);background-color:var(--bg)}
+body::before{background:radial-gradient(800px 360px at 8% -4%,var(--glow-a),transparent 68%),radial-gradient(700px 340px at 96% 12%,var(--glow-b),transparent 64%)}
+html[data-theme="light"] body::before{background:radial-gradient(800px 360px at 8% -4%,var(--glow-a),transparent 68%),radial-gradient(650px 300px at 96% 10%,var(--glow-b),transparent 65%)}
 button,input,textarea,select{font:inherit}button,a,input,textarea,select,.switch,.fold-h{-webkit-tap-highlight-color:transparent}
 button{color:inherit}button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,[onclick]:focus-visible{outline:3px solid var(--acc);outline-offset:3px}
 button:disabled,input:disabled,select:disabled,textarea:disabled{cursor:not-allowed!important;opacity:.46!important;filter:saturate(.55)!important;box-shadow:none!important}
@@ -1193,7 +1194,7 @@ section.act,.fold.open .fold-b{animation:none}
 html[data-theme="light"]{--acc-line:#527923}
 .page-head,section>h2{border-left-width:2px;border-left-color:var(--acc-line)}
 html[data-theme="dark"] .page-head h1,html[data-theme="dark"] section>h2{font-weight:650}
-html[data-theme="dark"] body::before{background:radial-gradient(560px 260px at 8% -4%,var(--glow-a2),transparent 68%),radial-gradient(520px 240px at 96% 12%,var(--glow-b2),transparent 64%);background-color:var(--bg)}
+html[data-theme="dark"] body::before{background:radial-gradient(560px 260px at 8% -4%,var(--glow-a2),transparent 68%),radial-gradient(520px 240px at 96% 12%,var(--glow-b2),transparent 64%)}
 html[data-theme="dark"] .seg button.on{background:var(--acc-soft);border-color:var(--acc-border);color:var(--acc)}
 /* 立体按压按钮：凸起键帽 + 按下回弹，作用在筛选/工具按钮上 */
 .seg button,.log-toolbar button,.group-toolbar>button.ghost{
@@ -14735,33 +14736,6 @@ const THEME_COLORS=Object.freeze({
 function normalizeThemeColor(value){return THEME_COLORS[value]?value:'daynight'}
 function currentThemeColor(){return normalizeThemeColor(document.documentElement.dataset.palette)}
 function themeBackground(t){return THEME_COLORS[currentThemeColor()][t==='light'?'light':'dark']}
-// iOS 26 的 Safari/内嵌浏览器不再稳定跟踪 theme-color 的属性变更，会保留首次绘制时的状态栏底色；
-// 这里同步给 html/body 上真实背景，并整节点替换 meta，保证顶部安全区跟随主题切换。
-function isIOSDevice(){try{return /iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)}catch(e){return false}}
-function syncThemeChrome(t){
-  const bg=themeBackground(t);
-  document.documentElement.style.backgroundColor=bg;
-  document.documentElement.style.colorScheme=t;
-  if(document.body){document.body.style.backgroundColor=bg;document.body.style.colorScheme=t}
-  const old=document.querySelector('meta[name="theme-color"]');
-  // iOS 26 的 Safari/内嵌 WebView 对 theme-color 的首次取值有缓存，后续改属性或换节点都可能不生效；
-  // 直接不声明 theme-color，交给系统按页面背景/color-scheme 取色，和 VPS 伪装版保持一致。
-  if(isIOSDevice()){
-    if(old&&old.parentNode)old.parentNode.removeChild(old);
-    return;
-  }
-  if(old&&old.parentNode){
-    const meta=document.createElement('meta');
-    meta.setAttribute('name','theme-color');meta.setAttribute('id','themeColor');meta.setAttribute('content',bg);
-    old.parentNode.replaceChild(meta,old);
-  }else if(old){
-    old.setAttribute('content',bg);
-  }else if(document.head){
-    const meta=document.createElement('meta');
-    meta.setAttribute('name','theme-color');meta.setAttribute('id','themeColor');meta.setAttribute('content',bg);
-    document.head.appendChild(meta);
-  }
-}
 function renderThemeColor(){
   const color=currentThemeColor();
   for(const button of document.querySelectorAll('[data-theme-color]')){
@@ -15454,9 +15428,11 @@ function applyTheme(t){
   t=t==='light'?'light':'dark';
   const prevTheme=document.documentElement.dataset.theme;
   if(prevTheme&&prevTheme!==t){try{if(typeof PixelSwitch!=='undefined')PixelSwitch.sound(t==='light')}catch(e){}}
+  const bg=themeBackground(t);
   document.documentElement.dataset.theme=t;
   document.documentElement.style.colorScheme=t;
-  syncThemeChrome(t);
+  document.documentElement.style.backgroundColor=bg;
+  const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.setAttribute('content',bg);
   try{if(typeof PixelSwitch!=='undefined')PixelSwitch.set(t)}catch(e){}
   try{if(typeof FocusSwitchSet!=='undefined')FocusSwitchSet.syncTheme(t)}catch(e){}
   const tb=document.getElementById('btnTheme');if(tb)tb.setAttribute('aria-checked',t==='light'?'true':'false');
@@ -15467,9 +15443,6 @@ async function toggleTheme(){
   const cur=document.documentElement.dataset.theme==='light'?'dark':'light';
   applyTheme(cur);
   try{await api('/api/settings',{method:'POST',body:JSON.stringify({theme:cur})})}catch(e){}
-  // iOS WebKit 只在页面导航时重新取状态栏配色，运行时改 CSS/meta 都不会刷新顶部安全区。
-  // VPS 伪装版也是靠切换后整页 reload 才让状态栏跟着变，这里保持同样行为。
-  if(isIOSDevice())location.reload();
 }
 
 // ---------- AI API 池 ----------

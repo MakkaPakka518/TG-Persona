@@ -1192,12 +1192,13 @@ async function test(name,fn){
   function useConfig(data=mockConfig()){q('#configFile').files=[{name:'backup.json',type:'application/json',size:1024}];ex('readConfigFile()');readers.at(-1).complete(JSON.stringify(data))}
   function resetBatch(kind='window'){ex('batchBusy=false;selectedAutoIds=new Set([1,2]);invalidateBatchPreview()');q('#batchKind').value=kind;q('#batchStart').value='08:00';q('#batchEnd').value='12:00';q('#batchEvery').value='1';q('#batchUnit').value='60'}
   await test('浅色主题同步 iOS Safari 系统栏取色与 html 背景',async()=>{
+    const meta=q('meta[name="theme-color"]');
     ex("applyThemeColor('forest',false)");
     ex("applyTheme('light')");
-    assert.strictEqual(q('meta[name="theme-color"]').getAttribute('content'),'#f3f2e9');assert.strictEqual(app.document.documentElement.style.backgroundColor,'#f3f2e9');assert.strictEqual(app.document.documentElement.style.colorScheme,'light');assert.strictEqual(app.document.documentElement.dataset.theme,'light');
+    assert.strictEqual(meta.getAttribute('content'),'#f3f2e9');assert.strictEqual(app.document.documentElement.style.backgroundColor,'#f3f2e9');assert.strictEqual(app.document.documentElement.style.colorScheme,'light');assert.strictEqual(app.document.documentElement.dataset.theme,'light');
     ex("applyTheme('dark')");
-    assert.strictEqual(q('meta[name="theme-color"]').getAttribute('content'),'#0b211e');assert.strictEqual(app.document.documentElement.style.backgroundColor,'#0b211e');assert.strictEqual(app.document.documentElement.dataset.theme,'dark');
-    assert(!html.includes('<meta name="theme-color" id="themeColor"'));assert(html.includes('function isIOSDevice'));assert(html.includes("localStorage.getItem('tgp_theme')"));
+    assert.strictEqual(meta.getAttribute('content'),'#0b211e');assert.strictEqual(app.document.documentElement.style.backgroundColor,'#0b211e');assert.strictEqual(app.document.documentElement.dataset.theme,'dark');
+    assert(html.includes('<meta name="theme-color" id="themeColor"'));assert(html.includes("localStorage.getItem('tgp_theme')"));
   });
   await test('外观配色支持苍绿、墨纸、罐景与昼夜并同步服务器',async()=>{
     for(const c of ['forest','paper','capsule','daynight'])assert(html.includes(`data-theme-color="${c}"`));
@@ -1222,18 +1223,18 @@ async function test(name,fn){
     assert(html.includes('--sw-off:rgba(35,35,31,.19)')&&html.includes('--sw-off:rgba(244,241,232,.24)'));
     ex("applyThemeColor('paper',false);applyTheme('light')");
     const meta=q('meta[name="theme-color"]');
-    assert.strictEqual(app.document.documentElement.dataset.palette,'paper');assert.strictEqual(q('meta[name="theme-color"]').getAttribute('content'),'#f6f4f0');
+    assert.strictEqual(app.document.documentElement.dataset.palette,'paper');assert.strictEqual(meta.getAttribute('content'),'#f6f4f0');
     assert.strictEqual(store.get('tgp_theme_color'),'paper');
     ex("applyThemeColor('capsule',false);applyTheme('light')");
-    assert.strictEqual(app.document.documentElement.dataset.palette,'capsule');assert.strictEqual(q('meta[name="theme-color"]').getAttribute('content'),'#f2ecdc');
+    assert.strictEqual(app.document.documentElement.dataset.palette,'capsule');assert.strictEqual(meta.getAttribute('content'),'#f2ecdc');
     ex("applyThemeColor('capsule',false);applyTheme('dark')");
-    assert.strictEqual(q('meta[name="theme-color"]').getAttribute('content'),'#0a0d1c');
+    assert.strictEqual(meta.getAttribute('content'),'#0a0d1c');
     ex("applyThemeColor('daynight',false);applyTheme('dark')");
-    assert.strictEqual(app.document.documentElement.dataset.palette,'daynight');assert.strictEqual(q('meta[name="theme-color"]').getAttribute('content'),'#08080c');
+    assert.strictEqual(app.document.documentElement.dataset.palette,'daynight');assert.strictEqual(meta.getAttribute('content'),'#08080c');
     ex("applyThemeColor('daynight',false);applyTheme('light')");
-    assert.strictEqual(q('meta[name="theme-color"]').getAttribute('content'),'#f1efea');
+    assert.strictEqual(meta.getAttribute('content'),'#f1efea');
     ex("applyThemeColor('forest',false);applyTheme('dark')");
-    assert.strictEqual(app.document.documentElement.dataset.palette,'forest');assert.strictEqual(q('meta[name="theme-color"]').getAttribute('content'),'#0b211e');
+    assert.strictEqual(app.document.documentElement.dataset.palette,'forest');assert.strictEqual(meta.getAttribute('content'),'#0b211e');
   });
   await test('日夜切换为像素开关：随主题取色、带音效、可无障碍切换',async()=>{
     assert(html.includes('id="themeToggleCanvas"')&&html.includes('role="switch"')&&html.includes('aria-checked="false"'));
