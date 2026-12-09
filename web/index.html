@@ -7124,6 +7124,22 @@ function visibleAccounts(){
   if(def.phase==='code_sent'||def.phase==='need_password')return accounts;
   return accounts.filter(a=>a.id!=='default');
 }
+function accountNick(a){
+  const me=(a&&a.me)||{};
+  const name=String(me.name||'').trim();
+  if(name)return name;
+  const username=String(me.username||'').trim();
+  return username?'@'+username:'';
+}
+function accountMenuLabel(a){
+  const status=a&&a.logged_in?'在线':'离线';
+  const label=String(a&&a.label||'').trim();
+  const nick=accountNick(a);
+  const parts=[status];
+  if(label)parts.push(label);
+  if(nick&&nick!==label)parts.push(nick);
+  return parts.join(' · ');
+}
 function paintHeadDot(){
   const a=accounts.find(x=>x.id===selectedAccount);
   const on=a?!!a.logged_in:!!(typeof state!=='undefined'&&state&&state.logged_in);
@@ -7140,7 +7156,7 @@ function renderAccounts(){
     const list=shown.length?shown:[{id:selectedAccount,label:selectedAccount}];
     for(const a of list){
       const o=document.createElement('option');o.value=a.id;
-      o.textContent=String(a.label||a.id)+(fixed?'':(a.logged_in?' · 在线':' · 未登录'));
+      o.textContent=fixed?accountMenuLabel(a):String(a.label||a.id)+(a.logged_in?' · 在线':' · 未登录');
       el.appendChild(o)
     }
     el.value=shown.some(a=>a.id===selectedAccount)?selectedAccount:'';
@@ -19614,24 +19630,23 @@ body.cs-sheet-open{overflow:hidden}
 /* 顶栏账号选择：自绘触发器必须跟随像素 / 专注 / 手绘组件皮肤 */
 #accountTop+.cs-control.cs-header{max-width:160px;vertical-align:middle}
 #accountTop+.cs-control.cs-header .cs-trigger{
-  height:34px;min-height:34px;padding:0 8px 0 13px;gap:5px;border-radius:999px;
+  height:34px;min-height:34px;padding:0 13px;gap:5px;border-radius:999px;
   border:1px solid var(--hair2);background-color:var(--tg-track);
   background-image:linear-gradient(180deg,rgba(255,255,255,.12),rgba(0,0,0,.05));
   box-shadow:inset 0 1px 0 rgba(255,255,255,.18),inset 0 -1px 0 rgba(0,0,0,.16);
   color:var(--txt);font-size:12px;font-weight:600;line-height:1
 }
 #accountTop+.cs-control.cs-header .cs-value{font-size:12px;font-weight:600;line-height:1.2}
-#accountTop+.cs-control.cs-header .cs-chev{width:16px;height:16px;background:transparent;color:var(--sub);opacity:.8}
+#accountTop+.cs-control.cs-header .cs-chev{display:none}
 #accountTop+.cs-control.cs-header .cs-chev svg{width:11px;height:11px;stroke-width:2.2}
 html[data-component="focus"] #accountTop+.cs-control.cs-header .cs-trigger{
-  height:var(--focus-cap);min-height:var(--focus-cap);padding:0 9px 0 14px;border:0;border-radius:999px;
+  height:var(--focus-cap);min-height:var(--focus-cap);padding:0 14px;border:0;border-radius:999px;
   background-color:var(--panel);background-image:none;
   box-shadow:inset 0 1px 0 rgba(255,255,255,.10),0 0 0 1.5px rgba(12,15,20,.62),inset 0 0 0 1px rgba(255,255,255,.45);
   color:var(--txt);font-size:12px
 }
-html[data-component="focus"] #accountTop+.cs-control.cs-header .cs-chev{background:transparent;color:var(--txt);opacity:.55}
 html[data-component="sketch"] #accountTop+.cs-control.cs-header .cs-trigger{
-  --sk-ink:#221d16;height:var(--sk-chip);min-height:var(--sk-chip);padding:0 5px 0 10px;gap:4px;
+  --sk-ink:#221d16;height:var(--sk-chip);min-height:var(--sk-chip);padding:0 10px;gap:4px;
   border:2px solid var(--sk-ink);border-radius:9px 7px 11px 6px;
   background-color:transparent;
   background-image:repeating-linear-gradient(103deg,rgba(34,29,22,.05) 0 1px,transparent 1px 4px),radial-gradient(130% 130% at 28% 8%,#fdf8ea 0%,#f1e7d0 100%);
@@ -19639,21 +19654,18 @@ html[data-component="sketch"] #accountTop+.cs-control.cs-header .cs-trigger{
   box-shadow:3px 4px 0 1px rgba(26,26,26,.22);transform:rotate(-.7deg);filter:url(#sketchy-sm)
 }
 html[data-component="sketch"] #accountTop+.cs-control.cs-header .cs-trigger:active{transform:rotate(-.7deg) scale(.99)}
-html[data-component="sketch"] #accountTop+.cs-control.cs-header .cs-chev{width:14px;height:14px;background:transparent;color:inherit;opacity:.7}
-html[data-component="sketch"] #accountTop+.cs-control.cs-header .cs-chev svg{width:10px;height:10px}
 html[data-theme="dark"][data-component="sketch"] #accountTop+.cs-control.cs-header .cs-trigger{
   --sk-ink:#e9dfc7;background-image:repeating-linear-gradient(103deg,rgba(255,255,255,.05) 0 1px,transparent 1px 4px),radial-gradient(130% 130% at 28% 8%,#333842 0%,#21252d 100%);
   color:#f2ead8;box-shadow:3px 4px 0 1px rgba(0,0,0,.5)
 }
 @media(max-width:560px){
   #accountTop+.cs-control.cs-header{max-width:112px!important}
-  #accountTop+.cs-control.cs-header .cs-trigger{padding:0 5px 0 9px;font-size:11px}
+  #accountTop+.cs-control.cs-header .cs-trigger{padding:0 9px;font-size:11px}
   #accountTop+.cs-control.cs-header .cs-value{font-size:11px}
 }
 @media(max-width:390px){
   #accountTop+.cs-control.cs-header{max-width:78px!important}
-  #accountTop+.cs-control.cs-header .cs-trigger{padding:0 3px 0 7px;gap:2px}
-  #accountTop+.cs-control.cs-header .cs-chev{width:13px;height:13px}
+  #accountTop+.cs-control.cs-header .cs-trigger{padding:0 7px;gap:2px}
 }
 /* 顶栏宽度分配：Logo 与右侧操作固定，账号选择器先收缩并省略，退出按钮永不被顶出 */
 header{min-width:0}
