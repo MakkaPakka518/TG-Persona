@@ -2563,8 +2563,10 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 #tab-logs .log-act:hover{border-color:var(--acc-border);color:var(--acc);background:var(--acc-soft)}
 #tab-logs .log-act svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 #tab-logs .log-menu-wrap{position:relative}
-#tab-logs .log-menu-wrap>summary{list-style:none;padding-bottom:2px}
+#tab-logs .log-menu-wrap>summary{display:flex;align-items:center;justify-content:center;list-style:none;padding:0;overflow:hidden}
+#tab-logs .log-menu-wrap>summary::marker{content:'';display:none}
 #tab-logs .log-menu-wrap>summary::-webkit-details-marker{display:none}
+#tab-logs .log-menu-wrap>summary .log-dots{width:20px;height:20px;fill:currentColor;stroke:none}
 #tab-logs .log-menu{position:absolute;right:0;top:46px;z-index:60;min-width:160px;padding:6px;border:1px solid var(--hair2);border-radius:14px;background:var(--panel);box-shadow:var(--sh-lg)}
 #tab-logs .log-menu button{display:block;width:100%;min-height:40px;padding:9px 12px;border:0;border-radius:9px;background:transparent;color:var(--txt);font-size:12.5px;text-align:left;white-space:nowrap;cursor:pointer}
 #tab-logs .log-menu button:hover{background:var(--panel2)}
@@ -4867,7 +4869,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>
         </button>
         <details class="log-menu-wrap">
-          <summary class="log-act" aria-label="更多日志操作" title="更多操作">···</summary>
+          <summary class="log-act" aria-label="更多日志操作" title="更多操作"><svg class="log-dots" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></summary>
           <div class="log-menu">
             <button type="button" onclick="this.closest('details').open=false;clearLogs(30)">清理 30 天前</button>
             <button type="button" class="danger" onclick="this.closest('details').open=false;clearLogs(0)">清空全部日志</button>
@@ -5111,8 +5113,10 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <h4 style="margin:0 0 8px">各文件统一上传</h4>
           <label class="check"><input type="checkbox" id="unifiedBackupEnabled" onchange="syncUnifiedBackupForm()"> 开启统一上传（一条消息发送全部备份）</label>
           <div id="unifiedBackupFields">
+            <div id="unifiedBackupConfig">
             <div class="water-ai-time layout-time-stack"><div><label for="unifiedBackupTime">每天统一上传时间（北京时间）</label><input type="text" id="unifiedBackupTime" value="03:30" readonly onclick="openTimePicker('unifiedBackupTime')"></div><div><label for="unifiedBackupAccount">统一上传账号</label><select id="unifiedBackupAccount"></select></div></div>
             <div class="hint">开启后，skill.md、study.md、knowledge-auto.md、friends.md 与整机迁移包会在同一时间用一条消息一起发送到收藏夹；各文件原来的单独上传时间全部失效。整机迁移包需要已设置自动备份密码。每类文件仍只保留最近 3 份。</div>
+            </div>
             <div class="flex layout-actions" style="margin-top:10px"><button class="btn" type="button" id="unifiedBackupSave" onclick="saveUnifiedBackup()">保存统一上传</button><button class="ghost" type="button" id="unifiedBackupNow" onclick="runUnifiedBackupNow()">立即统一上传</button></div>
             <div class="hint" id="unifiedBackupStatus" role="status" aria-live="polite"></div>
           </div>
@@ -5120,10 +5124,12 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <h4 style="margin:0 0 8px">每日自动备份到收藏夹</h4>
           <label class="check"><input type="checkbox" id="autoBackupEnabled" onchange="syncAutoBackupForm()"> 启用每日自动整机备份</label>
           <div id="autoBackupFields">
+            <div id="autoBackupConfig">
             <div class="water-ai-time layout-time-stack"><div><label for="autoBackupTime">每天执行时间（北京时间）</label><input type="text" id="autoBackupTime" value="04:30" readonly onclick="openTimePicker('autoBackupTime')"></div><div><label for="autoBackupAccount">上传到哪个账号的收藏夹</label><select id="autoBackupAccount"></select></div></div>
             <label for="autoBackupPassword">自动备份密码（至少 8 位，留空沿用已保存）</label><input type="password" id="autoBackupPassword" autocomplete="new-password" placeholder="留空不修改">
             <label class="check"><input type="checkbox" id="autoBackupCaptionPassword"> 在收藏夹消息中附带密码文字</label>
             <div class="hint">每次生成完整迁移包后上传到所选账号收藏夹，本地临时文件立即删除；收藏夹只保留最近 3 份自动备份，超出时删除更旧的。附带密码会把密码以明文保存在 Telegram 收藏夹。</div>
+            </div>
             <div class="flex" style="margin-top:10px"><button class="btn" type="button" id="autoBackupSave" onclick="saveAutoBackup()">保存自动备份</button><button class="ghost" type="button" id="autoBackupNow" onclick="runAutoBackupNow()">立即备份</button></div>
             <div class="hint" id="autoBackupStatus" role="status" aria-live="polite"></div>
           </div>
@@ -5131,10 +5137,12 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <h4 style="margin:0 0 8px">同步到 WebDAV（坚果云、Nextcloud 等）</h4>
           <label class="check"><input type="checkbox" id="webdavEnabled" onchange="syncWebdavForm()"> 生成迁移包时同时上传到 WebDAV</label>
           <div id="webdavFields">
+            <div id="webdavConfig">
             <label for="webdavUrl">WebDAV 目录地址（HTTP(S)，不含账号、查询参数或片段）</label><input type="text" id="webdavUrl" placeholder="https://dav.jianguoyun.com/dav/backup" autocomplete="off">
             <label for="webdavUsername">WebDAV 用户名（留空为匿名）</label><input type="text" id="webdavUsername" autocomplete="off">
             <label for="webdavPassword">WebDAV 密码（留空沿用已保存）</label><input type="password" id="webdavPassword" autocomplete="new-password" placeholder="留空不修改">
             <div class="hint">开启后，自动备份和统一上传生成的整机迁移包会再传一份到该 WebDAV 目录，Telegram 未登录时也能只靠 WebDAV 完成备份。WebDAV 上传失败不会影响 Telegram 备份成功记录，错误单独显示。上传的是同一份加密迁移包，密码仍为自动备份密码。</div>
+            </div>
             <div class="flex" style="margin-top:10px"><button class="btn" type="button" id="webdavSave" onclick="saveWebdav()">保存 WebDAV</button></div>
             <div class="hint" id="webdavStatus" role="status" aria-live="polite"></div>
           </div>
@@ -15726,10 +15734,10 @@ async function loadAIUsage(){
 // ---------- 自动整机备份 ----------
 let autoBackupBusy=false,unifiedBackupBusy=false;
 function fillBackupAccounts(select,items,value){select.replaceChildren();for(const item of items||[]){const option=document.createElement('option');option.value=item.id;option.textContent=String(item.label||item.id)+(item.logged_in?' · 在线':' · 未登录');select.appendChild(option)}select.value=value||'default'}
-function syncAutoBackupForm(){$('#autoBackupFields').classList.toggle('hidden',!$('#autoBackupEnabled').checked)}
-function syncWebdavForm(){$('#webdavFields').classList.toggle('hidden',!$('#webdavEnabled').checked)}
+function syncAutoBackupForm(){$('#autoBackupConfig').classList.toggle('hidden',!$('#autoBackupEnabled').checked)}
+function syncWebdavForm(){$('#webdavConfig').classList.toggle('hidden',!$('#webdavEnabled').checked)}
 function syncUnifiedBackupForm(){
-  const on=$('#unifiedBackupEnabled').checked;$('#unifiedBackupFields').classList.toggle('hidden',!on);
+  const on=$('#unifiedBackupEnabled').checked;$('#unifiedBackupConfig').classList.toggle('hidden',!on);
   for(const selector of ['#autoBackupTime','#waterAiSkillUploadTime','#knowledgeUploadTime','#friendsUploadTime']){const el=$(selector);if(el)el.disabled=on}
 }
 async function loadAutoBackup(){
