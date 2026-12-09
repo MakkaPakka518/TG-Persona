@@ -1996,6 +1996,9 @@ async function test(name,fn){
     assert(html.includes("water:['AUTO / CHAT','水群']"));
     assert(html.includes('4500')&&html.includes('%tabs.length'));
     assert(html.includes("card.addEventListener('mouseenter',stop)")&&html.includes("document.addEventListener('visibilitychange'"));
+    assert(html.includes('class="demo-collapse"')&&html.includes('tgp_feature_demo_collapsed')&&html.includes('tgp_feature_demo_seen'),'功能演示要支持收起并记住首次展开');
+    assert(html.includes('name="tgp-version"')&&html.includes('FEATURE_DEMO_VERSION')&&html.includes("'tgp_feature_demo_collapsed:'+FEATURE_DEMO_VERSION"),'演示收起状态要按版本隔离，升级后重新首次展开');
+    assert(html.includes("card.classList.toggle('collapsed'")&&html.includes("localStorage.setItem(FEATURE_DEMO_COLLAPSED_KEY,collapsed?'1':'0')"),'收起状态要持久化');
   });
   await test('未登录首页先看功能演示，右下角再点登录',async()=>{
     assert(html.includes('id="previewGate"')&&html.includes('id="previewDemo"'));
@@ -2009,6 +2012,7 @@ async function test(name,fn){
     assert(!html.includes('{showLoginGate();throw'));
     assert(html.includes('function mountFeatureDemo(card){')&&html.includes('mountFeatureDemo(host)'));
     assert(html.includes('host.innerHTML=main.innerHTML'));
+    assert(html.includes("host.querySelectorAll('.demo-collapse').forEach(el=>el.remove())"),'登录页预览不显示收起按钮');
     assert(html.includes('if(main&&!host.dataset.built)')||html.includes('if(host&&main&&!host.dataset.built)'));
     const logout=slice('async function doBurnLogout(){','toast(\'已退出面板\');');
     assert(logout.includes('showAuthLanding()')&&!logout.includes('showLoginGate(true)'));

@@ -21263,6 +21263,7 @@ def _wants_desktop_ui(request: Request) -> bool:
 async def index(request: Request):
     # 面板是单文件前端，缓存住旧 HTML 会让新功能"看不见"，必须每次都向服务端确认。
     html = (BASE / "web" / "index.html").read_text(encoding="utf-8")
+    html = html.replace("__TGP_VERSION__", _panel_version() or "dev")
     html = _version_static_assets(html)
     if _wants_desktop_ui(request):
         link = f'  <link rel="stylesheet" href="{_desktop_css_href()}">\n</head>'

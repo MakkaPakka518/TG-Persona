@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" id="themeColor" content="#0b211e">
+<meta name="tgp-version" content="__TGP_VERSION__">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA5NiA5NiIgd2lkdGg9IjUxMiIgaGVpZ2h0PSI1MTIiIHJvbGU9ImltZyIgYXJpYS1sYWJlbD0iVEcgUGVyc29uYSI+CiAgPHRpdGxlPlRHIFBlcnNvbmE8L3RpdGxlPgogIDxyZWN0IHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgcng9IjI0IiBmaWxsPSIjN2M2YmZmIi8+CiAgPGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMCAzKSI+CiAgPHJlY3QgeD0iMTIiIHk9IjE0IiB3aWR0aD0iNzIiIGhlaWdodD0iNTAiIHJ4PSIyMCIgZmlsbD0iI2ZmZmZmZiIvPgogIDxnIGZpbGw9IiM3YzZiZmYiPgogICAgPGcgZmlsbC1vcGFjaXR5PSIwLjM1IiB0cmFuc2Zvcm09InRyYW5zbGF0ZSgxNiAwKSI+CiAgICAgIDxjaXJjbGUgY3g9IjQwIiBjeT0iMzEiIHI9IjciLz4KICAgICAgPHBhdGggZD0iTTI3IDU2VjUyQzI3IDQ1IDMzIDQxIDQwIDQxQzQ3IDQxIDUzIDQ1IDUzIDUyVjU2WiIvPgogICAgPC9nPgogICAgPGNpcmNsZSBjeD0iNDAiIGN5PSIzMSIgcj0iNyIvPgogICAgPHBhdGggZD0iTTI3IDU2VjUyQzI3IDQ1IDMzIDQxIDQwIDQxQzQ3IDQxIDUzIDQ1IDUzIDUyVjU2WiIvPgogIDwvZz4KICA8ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgzOSAzNS42KSBzY2FsZSguNTUpIj4KICAgIDxwYXRoIGQ9Ik0xNCA0NCBMODQgMTYgTDY0IDgwIEw0NyA1OCBaIiBmaWxsPSIjN2M2YmZmIiBzdHJva2U9IiM3YzZiZmYiIHN0cm9rZS13aWR0aD0iMTMiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz4KICAgIDxwYXRoIGQ9Ik0xNCA0NCBMODQgMTYgTDY0IDgwIEw0NyA1OCBaIiBmaWxsPSIjZmZmZmZmIi8+CiAgICA8cGF0aCBkPSJNNDcgNThMODQgMTYiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzdjNmJmZiIgc3Ryb2tlLXdpZHRoPSI1IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KICA8L2c+CiAgPC9nPgo8L3N2Zz4K">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-180x180.png?v=2">
 <link rel="apple-touch-icon-precomposed" sizes="180x180" href="/apple-touch-icon-180x180.png?v=2">
@@ -174,8 +175,17 @@ h2{display:none}
 /* ---------- 总览功能演示 ---------- */
 .demo-card{padding:0;overflow:hidden;position:relative}
 .demo-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 14px 10px;flex-wrap:wrap}
+.demo-head-main{min-width:0}
+.demo-kicker-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .demo-kicker{display:inline-block;font-size:9.5px;font-weight:700;letter-spacing:.8px;color:var(--acc);background:var(--acc-soft);padding:2px 7px;border-radius:999}
 .demo-title{font-size:15px;font-weight:700;margin-top:5px;letter-spacing:-.2px}
+.demo-collapse{display:inline-flex;align-items:center;gap:3px;border:0;background:transparent;color:var(--dim);font:inherit;font-size:10.5px;font-weight:600;padding:2px 4px;border-radius:6px;cursor:pointer}
+.demo-collapse:hover{color:var(--acc);background:var(--acc-soft)}
+.demo-collapse svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s}
+.demo-card.collapsed .demo-collapse svg{transform:rotate(180deg)}
+.demo-card.collapsed .demo-stage{display:none}
+.demo-card.collapsed .demo-tabs{display:none}
+.demo-card.collapsed .demo-head{padding-bottom:11px}
 .demo-tabs{display:inline-flex;padding:3px;background:var(--panel2);border:1px solid var(--hair);border-radius:999;gap:2px}
 .demo-tab{border:0;background:transparent;color:var(--sub);font-size:11.5px;font-weight:600;padding:5px 9px;border-radius:999;cursor:pointer;white-space:nowrap}
 .demo-tab.on{background:var(--panel);color:var(--acc);box-shadow:0 1px 3px rgba(0,0,0,.1)}
@@ -1743,7 +1753,7 @@ html[data-theme="light"] .inst-ip-row{background:rgba(255,253,244,.6)}
 .mset-detail-body>.card>.fold-b,.mset-detail-body>.fold>.fold-b{padding-bottom:4px}
 @media(max-width:759px){
   #tab-settings>h2,#tab-settings>.sub,#tab-settings>.card{display:none}
-  #tab-settings>#panelExitCard{display:flex}
+  #tab-settings>#panelExitCard{display:block}
   #mSettingsHub{display:block}
   #tab-settings.m-set-detail #mSettingsHub{display:none}
   #tab-settings.m-set-detail #mSettingsDetail{display:block}
@@ -1985,11 +1995,22 @@ html[data-component="sketch"] .fs-item.sel{border-color:var(--sk-ink,#221d16)}
 }
 /* 退出面板：从顶栏移到设置页最底部，默认折叠 */
 #panelExitCard{margin-top:16px;border-color:var(--hair2)}
+#panelExitCard>.fold-h{gap:12px;min-height:36px}
+#panelExitCard>.fold-h .lbl{font-size:14px;font-weight:650}
+#panelExitCard .panel-exit-ico{color:var(--sub)}
 #panelExitCard>.fold-b{padding-top:14px}
 #panelExitCard .panel-exit-copy{min-width:0}
 #panelExitCard .panel-exit-copy .hint{margin:0 0 12px}
 #panelExitCard #btnPanelOut{min-height:40px;padding:0 18px;font-size:12.5px}
-@media(max-width:560px){#panelExitCard #btnPanelOut{width:100%;min-height:44px}}
+@media(max-width:759px){
+  #panelExitCard{margin:19px 0 10px;padding:0;border-color:var(--hair);border-radius:16px;overflow:hidden;box-shadow:0 8px 26px rgba(0,0,0,.10)}
+  #panelExitCard>.fold-h{min-height:60px;padding:11px 13px;gap:12px}
+  #panelExitCard>.fold-h .arrow{width:15px;height:15px}
+  #panelExitCard>.fold-b{margin:0;padding:0 13px 13px;border-top:1px solid var(--hair)}
+  #panelExitCard .panel-exit-copy{padding-top:12px}
+  #panelExitCard .panel-exit-copy .hint{margin:0 0 12px;font-size:12px;line-height:1.55}
+  #panelExitCard #btnPanelOut{width:100%;min-height:44px}
+}
 </style>
 <style>
 /* ---------- 主题组件：主题 / 组件 ---------- */
@@ -3139,8 +3160,8 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
     </div>
     <div class="card demo-card" id="featureDemo">
       <div class="demo-head">
-        <div>
-          <span class="demo-kicker">功能演示</span>
+        <div class="demo-head-main">
+          <div class="demo-kicker-row"><span class="demo-kicker">功能演示</span><button class="demo-collapse" type="button" aria-expanded="true" aria-label="收起功能演示"><span class="demo-collapse-text">收起</span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button></div>
           <div class="demo-title">人形分身能干什么？</div>
         </div>
         <div class="demo-tabs" role="tablist" aria-label="功能演示">
@@ -5910,7 +5931,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       </div>
     </div>
     <div class="card fold" id="panelExitCard">
-      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl">退出面板</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+      <h3 class="fold-h" onclick="foldToggle(this)" aria-expanded="false"><span class="mset-ico panel-exit-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg></span><span class="lbl">退出面板</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
         <div class="panel-exit-copy">
           <div class="hint">退出后需要重新输入面板密码；已登录账号、任务和配置不会受影响。</div>
@@ -18373,19 +18394,31 @@ async function bootstrap(){
   bootstrapTimer=setInterval(pollVisibleState,5000);
 }
 /* ---------- 功能演示轮播（总览卡 + 未登录首页共用） ---------- */
+const FEATURE_DEMO_VERSION=(()=>{try{const v=(document.querySelector('meta[name="tgp-version"]')||{}).content||'';return /^\d/.test(v)?v.replace(/^v/i,''):'dev'}catch(e){return 'dev'}})();
+const FEATURE_DEMO_COLLAPSED_KEY='tgp_feature_demo_collapsed:'+FEATURE_DEMO_VERSION;
+const FEATURE_DEMO_SEEN_KEY='tgp_feature_demo_seen:'+FEATURE_DEMO_VERSION;
 function mountFeatureDemo(card){
   if(!card||card.__demoMounted)return;
   const tabs=Array.from(card.querySelectorAll('.demo-tab'));
   const scenes=Array.from(card.querySelectorAll('.demo-scene'));
   if(!tabs.length||!scenes.length)return;
   card.__demoMounted=true;
+  const toggle=card.querySelector('.demo-collapse');
   const cmdEl=card.querySelector('.demo-cmd'), tagEl=card.querySelector('.demo-tag');
   const meta={signin:['POST /sign','定时签到'],water:['AUTO / CHAT','水群'],keep:['AUTO / WATCH','观看'],interact:['AUTO / INTERACT','互动']};
-  let current=0, timer=null, onScreen=true;
+  let current=0, timer=null, onScreen=true, collapsed=false;
+  if(card.id==='featureDemo'){
+    try{
+      const firstVisit=localStorage.getItem(FEATURE_DEMO_SEEN_KEY)==null;
+      const saved=localStorage.getItem(FEATURE_DEMO_COLLAPSED_KEY);
+      collapsed=saved!==null?saved==='1':!firstVisit;
+      if(firstVisit)localStorage.setItem(FEATURE_DEMO_SEEN_KEY,'1');
+    }catch(e){}
+  }
   function stop(){if(timer){clearInterval(timer);timer=null}}
   function start(){
     stop();
-    if(!onScreen||document.hidden)return;
+    if(collapsed||!onScreen||document.hidden)return;
     timer=setInterval(()=>setStep((current+1)%tabs.length,false),4500);
   }
   function setStep(index,restart){
@@ -18396,6 +18429,24 @@ function mountFeatureDemo(card){
     if(cmdEl&&meta[key])cmdEl.textContent=meta[key][0];
     if(tagEl&&meta[key])tagEl.textContent=meta[key][1];
     if(restart)start();
+  }
+  function paintCollapsed(){
+    card.classList.toggle('collapsed',collapsed);
+    if(toggle){
+      toggle.setAttribute('aria-expanded',collapsed?'false':'true');
+      toggle.setAttribute('aria-label',(collapsed?'展开':'收起')+'功能演示');
+      const txt=toggle.querySelector('.demo-collapse-text');
+      if(txt)txt.textContent=collapsed?'展开':'收起';
+    }
+    if(collapsed)stop();else start();
+  }
+  if(toggle){
+    toggle.addEventListener('click',function(e){
+      e.stopPropagation();
+      collapsed=!collapsed;
+      try{localStorage.setItem(FEATURE_DEMO_COLLAPSED_KEY,collapsed?'1':'0')}catch(err){}
+      paintCollapsed();
+    });
   }
   tabs.forEach((tab,i)=>tab.addEventListener('click',()=>setStep(i,true)));
   card.addEventListener('mouseenter',stop);
@@ -18410,13 +18461,14 @@ function mountFeatureDemo(card){
     if(document.hidden)stop();else if(onScreen)start();
   });
   setStep(0,false);
-  start();
+  paintCollapsed();
 }
 (function(){
   const main=document.getElementById('featureDemo');
   const host=document.getElementById('previewDemo');
   if(host&&main&&!host.dataset.built){
     host.innerHTML=main.innerHTML;
+    host.querySelectorAll('.demo-collapse').forEach(el=>el.remove());
     Array.from(host.querySelectorAll('[id]')).forEach(el=>el.removeAttribute('id'));
     host.dataset.built='1';
   }
