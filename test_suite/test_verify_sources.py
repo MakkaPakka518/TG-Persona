@@ -20,6 +20,9 @@ class TextCaptchaTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(answer('12 + 8 = ?'), '20')
         self.assertEqual(answer('100 ÷ 4 = ?'), '25')
         self.assertEqual(answer('3 - 5 = ?'), '-2')
+        self.assertEqual(answer('4 − 1 = ?'), '3')
+        self.assertEqual(answer('8 − 5 = ?'), '3')
+        self.assertEqual(answer('7 − 7 = ?'), '0')
         self.assertEqual(answer('请问 6×6 等于多少？'), '36')
 
     def test_math_rejects_non_questions(self):
@@ -50,6 +53,8 @@ class TextCaptchaTests(unittest.IsolatedAsyncioTestCase):
         prompt = self.b['_text_captcha_prompt']
         self.assertTrue(prompt('请计算：9 × 7 = ?\n直接回复数字答案即可完成签到（2分钟内有效）'))
         self.assertTrue(prompt('验证：十二生肖里的第三个是什么？直接回复答案'))
+        self.assertTrue(prompt('🧮 签到验证\n\n4 − 1 = ?\n\n请选择正确答案，答对后完成签到。\n题目 2 分钟有效'))
+        self.assertTrue(prompt('签到验证：请选择正确答案'))
         self.assertFalse(prompt('签到成功'))
         self.assertFalse(prompt(''))
 
