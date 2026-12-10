@@ -10298,12 +10298,13 @@ TEXT_CAPTCHA_PROMPT = ("你正在处理 Telegram 机器人的签到验证题。�
                        "计算题只输出最终结果（纯数字，不带算式、单位或解释，负数保留负号）；"
                        "文字题只输出要提交的词或短语。不要解释、不要引号、不要输出第二行。")
 TEXT_CAPTCHA_WORDS = ("验证", "校验", "captcha", "verification", "请回答", "请计算", "答题")
-TEXT_CAPTCHA_ACTION_WORDS = ("回答", "回复", "输入", "填写", "发送", "answer", "reply", "send", "type")
+TEXT_CAPTCHA_ACTION_WORDS = ("回答", "回复", "输入", "填写", "发送", "选择", "选出", "答对", "作答", "answer", "reply", "send", "type")
 
 
 def _text_math_answer(text):
-    """本地解数学验证题；支持全角数字与 × ÷ x 乘号，算不出来返回空串。"""
+    """本地解数学验证题；支持全角数字、Unicode 减号与 × ÷ x 乘号，算不出来返回空串。"""
     raw = str(text or "")
+    raw = raw.replace("−", "-").replace("–", "-").replace("—", "-").replace("﹣", "-")
     table = str.maketrans("０１２３４５６７８９＋－×÷＝（）　．", "0123456789+-x/=() .")
     body = raw.translate(table)
     question = any(mark in body for mark in ("?", "？", "=")) or any(
