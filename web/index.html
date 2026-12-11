@@ -13703,12 +13703,19 @@ function renderDiagnosisUI(id){
   if(!entry||!isCurrentAccount(entry.account)){text.textContent='';return}
   text.textContent=entry.result;
   entry.suggestions.forEach((s,i)=>{
+    const done=!!(entry.applied&&entry.applied.has(i)),busy=!!entry.applying;
     const row=document.createElement('div');row.className='hint';row.style.marginBottom='10px';
+    if(done)row.style.opacity='0.55';
     const desc=document.createElement('div');desc.textContent=(AI_DIAG_LABELS[s.field]||s.field)+' → '+String(s.value)+(s.reason?' · '+s.reason:'');
-    const button=document.createElement('button');button.type='button';button.className='ghost';button.textContent='应用此建议';button.disabled=!!entry.applying;
-    button.addEventListener('click',()=>{if(isCurrentAccount(entry.account)&&aiDiagnoses.get(id)===entry)applyAISuggestion(id,i)});
+    const button=document.createElement('button');button.type='button';button.className='ghost';
+    button.textContent=done?'已应用':(busy&&entry.applyingIndex===i?'应用中…':'应用此建议');
+    button.disabled=done||busy;
+    if(!done)button.addEventListener('click',()=>{if(isCurrentAccount(entry.account)&&aiDiagnoses.get(id)===entry)applyAISuggestion(id,i)});
     row.appendChild(desc);row.appendChild(button);actions.appendChild(row);
   });
+  if(entry.suggestions.length&&entry.applied&&entry.applied.size>=entry.suggestions.length){
+    const done=document.createElement('div');done.className='hint';done.textContent='以上建议已全部应用。';actions.appendChild(done);
+  }
   const chat=document.createElement('div');actions.appendChild(chat);aiChatMount(chat,'auto',id,entry.chatId||'');
 }
 async function diagnoseAuto(id){
@@ -13738,18 +13745,28 @@ async function applyAISuggestion(id,index){
   const s=state.suggestions[index];
   if(!s||!aiSuggestionValid(s,a.type))return toast('该建议无效或与任务类型不符',1);
   const label=AI_DIAG_LABELS[s.field]||s.field;
-  if(!window.confirm('将「'+a.name+'」的'+label+'改为 '+String(s.value)+'？只修改这一项。'))return;
-  const c=state.account,patch=taskConfig(a);patch[s.field]=s.value;state.applying=true;
-  if(!('enabled' in patch))patch.enabled=a.enabled;
+  if(!window.confirm('将「'+a.name+'」的'+label+'改为 '+String(s.value)+'？只修改这一项，其余建议会保留，可继续应用。'))return;
+  const c=state.account;
+  state.applying=true;state.applyingIndex=index;renderDiagnosisUI(id);
   try{
     const latest=await api('/api/autos',{_account:c});
-    if(!isCurrentAccount(c))return;
+    if(!isCurrentAccount(c)||aiDiagnoses.get(id)!==state)return;
     const current=latest.autos?.find(x=>x.id===id);
     if(!current||taskFingerprint(current)!==state.fingerprint)throw new Error('任务配置已变化，请刷新并重新分析');
+    const patch=taskConfig(current);patch[s.field]=s.value;
+    if(!('enabled' in patch))patch.enabled=current.enabled;
     await api('/api/autos/'+id,{method:'PUT',body:JSON.stringify(patch),_account:c});
-    if(!isCurrentAccount(c))return;
-    state.applied.add(index);aiDiagnoses.delete(id);toast('已应用：'+label+' = '+String(s.value));loadAutos();
-  }catch(e){if(isCurrentAccount(c))toast('应用失败：'+e.message,1)}finally{state.applying=false}
+    if(!isCurrentAccount(c)||aiDiagnoses.get(id)!==state)return;
+    const local=autos.find(x=>x.id===id),taskType=(local&&local.type)||a.type;
+    if(local){const at=autos.indexOf(local);autos[at]={...local,...patch}}
+    state.applied.add(index);
+    // 用刚提交的配置推进指纹，让同一次分析里的其余建议可以继续应用。
+    state.fingerprint=taskFingerprint(patch);
+    const left=state.suggestions.length-state.applied.size;
+    toast('已应用：'+label+' = '+String(s.value)+(left?'，还剩 '+left+' 条可继续':'，全部建议已应用'));
+    if(local)renderAutoList(taskType);
+  }catch(e){if(isCurrentAccount(c))toast('应用失败：'+e.message,1)}
+  finally{state.applying=false;state.applyingIndex=-1;if(isCurrentAccount(c))renderDiagnosisUI(id)}
 }
 
 // ---------- 燃烧转场（纸面自下而上烧穿 + 焦边辉光 + 烟与灰烬） ----------

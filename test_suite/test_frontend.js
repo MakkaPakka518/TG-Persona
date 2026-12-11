@@ -2544,6 +2544,30 @@ async function test(name,fn){
       app.window.confirm=()=>true;await ex('applyAISuggestion(601,0)');assert.deepStrictEqual(puts,[{...before,[field]:value}]);
     }
   });
+  await test('AI排障建议可逐条应用且已应用项保留',async()=>{
+    ex("resetAIAssistant();autos=[{...generated,id:92,name:'逐条应用',enabled:1}];openedAutoIds.add(92)");
+    const store=copy(ex('autos[0]')),puts=[];
+    app.api=async(p,o)=>{
+      if(p==='/api/ai/diagnose')return {ok:true,analysis:'逐条应用',suggestions:[{field:'button_delay',value:4,reason:'等待按钮'},{field:'result_timeout',value:60,reason:'等待回复'}],elapsed_ms:1};
+      if(p==='/api/autos'&&!(o&&o.method))return {autos:[copy(store)]};
+      if(p==='/api/autos/92'&&o&&o.method==='PUT'){const patch=JSON.parse(o.body);puts.push(patch);Object.assign(store,patch);return {ok:true}};
+      throw new Error('unexpected '+p);
+    };
+    app.window.confirm=()=>true;
+    await ex('diagnoseAuto(92)');
+    assert.strictEqual(ex('aiDiagnoses.get(92).suggestions.length'),2);
+    await ex('applyAISuggestion(92,0)');
+    assert.strictEqual(ex('aiDiagnoses.get(92).applied.size'),1);
+    let rows=q('#aiDiagActions92').children;
+    assert.strictEqual(rows[0].children[1].textContent,'已应用');assert.strictEqual(rows[0].children[1].disabled,true);
+    assert.strictEqual(rows[1].children[1].textContent,'应用此建议');assert.strictEqual(rows[1].children[1].disabled,false);
+    await ex('applyAISuggestion(92,1)');
+    assert.strictEqual(ex('aiDiagnoses.get(92).applied.size'),2);
+    rows=q('#aiDiagActions92').children;
+    assert.strictEqual(rows[1].children[1].textContent,'已应用');assert.strictEqual(rows[1].children[1].disabled,true);
+    assert(q('#aiDiagActions92').children.slice(0,3).some(x=>String(x.textContent).includes('以上建议已全部应用')));
+    assert.strictEqual(puts.length,2);assert.strictEqual(puts[1].button_delay,4);assert.strictEqual(puts[1].result_timeout,60);
+  });
   await test('AI 直接保存草稿白名单保留结果等待且不携带运行状态',async()=>{
     ex('resetAIAssistant();aiDraft={account:accountContext(),draft:resultTask}');let sent=[];app.window.confirm=()=>true;app.api=async(p,o)=>{sent.push([p,JSON.parse(o.body)]);return {}};
     await ex('saveAIDraft()');assert.strictEqual(sent.length,1);assert.strictEqual(sent[0][0],'/api/autos');assert.strictEqual(sent[0][1].result_delay,0);assert.strictEqual(sent[0][1].result_timeout,300);assert.strictEqual(sent[0][1].enabled,0);assert(!('last_result' in sent[0][1])&&!('status' in sent[0][1]));
