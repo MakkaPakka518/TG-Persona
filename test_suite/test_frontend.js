@@ -53,6 +53,7 @@ const context=vm.createContext({console,Buffer,Date,JSON,String,Error,Promise,UR
   __setPc:v=>{pcAnswer=v},
   fetch(){throw new Error('测试禁止真实网络请求')},
   window:{confirm(message){calls.push(['confirm',message]);return false}},
+  sessionStorage:(()=>{const m=new Map();return {getItem:k=>m.has(String(k))?m.get(String(k)):null,setItem:(k,v)=>m.set(String(k),String(v)),removeItem:k=>m.delete(String(k)),clear:()=>m.clear()}})(),
   document:{querySelector:element,getElementById:id=>element('#'+id),body:{style:{}},createElement(){
     const node=element('#mock-node-'+(++nodeId));
     Object.defineProperty(node,'innerHTML',{get(){return ''},set(){throw new Error('备份名称和 metadata 必须用 textContent')}});
@@ -2567,6 +2568,33 @@ async function test(name,fn){
     assert.strictEqual(rows[1].children[1].textContent,'已应用');assert.strictEqual(rows[1].children[1].disabled,true);
     assert(q('#aiDiagActions92').children.slice(0,3).some(x=>String(x.textContent).includes('以上建议已全部应用')));
     assert.strictEqual(puts.length,2);assert.strictEqual(puts[1].button_delay,4);assert.strictEqual(puts[1].result_timeout,60);
+  });
+  await test('AI排障结果在关闭任务卡或刷新后可恢复并继续应用',async()=>{
+    ex("resetAIAssistant();autos=[{...generated,id:93,name:'恢复排障',enabled:1}];openedAutoIds.add(93)");
+    const store=copy(ex('autos[0]')),puts=[];
+    app.api=async(p,o)=>{
+      if(p==='/api/ai/diagnose')return {ok:true,analysis:'恢复分析',suggestions:[{field:'button_delay',value:4,reason:'等待按钮'},{field:'result_timeout',value:60,reason:'等待回复'}],elapsed_ms:1,chat_id:'chat-93'};
+      if(p==='/api/autos'&&!(o&&o.method))return {autos:[copy(store)]};
+      if(p==='/api/autos/93'&&o&&o.method==='PUT'){const patch=JSON.parse(o.body);puts.push(patch);Object.assign(store,patch);return {ok:true}};
+      throw new Error('unexpected '+p);
+    };
+    app.window.confirm=()=>true;
+    await ex('diagnoseAuto(93)');
+    await ex('applyAISuggestion(93,0)');
+    ex('aiDiagnoses.clear();renderDiagnosisUI(93)');
+    assert.strictEqual(ex('aiDiagnoses.get(93).applied.has(0)'),true);
+    let rows=q('#aiDiagActions93').children;
+    assert.strictEqual(rows[0].children[1].textContent,'已应用');
+    assert.strictEqual(rows[1].children[1].textContent,'应用此建议');
+    await ex('applyAISuggestion(93,1)');
+    assert.strictEqual(ex('aiDiagnoses.get(93).applied.size'),2);
+    assert.strictEqual(puts.length,2);
+  });
+  await test('AI排障结果恢复后发现任务已改会提示并禁用应用',async()=>{
+    ex("autos[0].command='/changed';aiDiagnoses.clear();renderDiagnosisUI(93)");
+    const rows=q('#aiDiagActions93').children;
+    assert(String(rows[0].textContent).includes('任务配置已变化'));
+    assert.strictEqual(rows[2].children[1].disabled,true);
   });
   await test('AI 直接保存草稿白名单保留结果等待且不携带运行状态',async()=>{
     ex('resetAIAssistant();aiDraft={account:accountContext(),draft:resultTask}');let sent=[];app.window.confirm=()=>true;app.api=async(p,o)=>{sent.push([p,JSON.parse(o.body)]);return {}};

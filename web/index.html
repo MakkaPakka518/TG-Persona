@@ -13411,6 +13411,31 @@ const AI_DIAG_FIELDS={
   cc_register:[]
 };
 let aiDraft=null,aiDraftBusy=false,aiDraftSeq=0,assistantFormDraft=null,aiDiagnoses=new Map();
+const AI_DIAG_STORE_TTL=3600*1000,AI_DIAG_STORE_PREFIX='tgp_ai_diag_v1:';
+function aiDiagStoreKey(id){return AI_DIAG_STORE_PREFIX+selectedAccount+':'+id}
+function persistAIDiagnosis(id,entry){
+  if(!entry)return;
+  try{sessionStorage.setItem(aiDiagStoreKey(id),JSON.stringify({v:1,at:Date.now(),account:selectedAccount,
+    fingerprint:entry.fingerprint||'',result:entry.result||'',suggestions:entry.suggestions||[],
+    applied:Array.from(entry.applied||[]),chatId:entry.chatId||''}))}catch(e){}
+}
+function restoreAIDiagnosis(id){
+  try{
+    const raw=sessionStorage.getItem(aiDiagStoreKey(id));if(!raw)return null;
+    const d=JSON.parse(raw);
+    if(!d||d.v!==1||d.account!==selectedAccount||Date.now()-Number(d.at||0)>AI_DIAG_STORE_TTL){
+      sessionStorage.removeItem(aiDiagStoreKey(id));return null;
+    }
+    if(!Array.isArray(d.suggestions))return null;
+    return {account:accountContext(),suggestions:d.suggestions,result:String(d.result||''),
+      applied:new Set(Array.isArray(d.applied)?d.applied.filter(Number.isSafeInteger):[]),
+      fingerprint:String(d.fingerprint||''),chatId:String(d.chatId||'')};
+  }catch(e){return null}
+}
+function clearAIDiagnosis(id){
+  aiDiagnoses.delete(id);
+  try{sessionStorage.removeItem(aiDiagStoreKey(id))}catch(e){}
+}
 function taskConfig(a){const out={};for(const k of AI_TASK_FIELDS)if(Object.prototype.hasOwnProperty.call(a,k))out[k]=a[k];return out}
 function taskFingerprint(a){return JSON.stringify(taskConfig(a))}
 function aiSuggestionValid(s,type){
@@ -13698,10 +13723,15 @@ function renderDiagnosisText(d){
  return rows.join('\n');
 }
 function renderDiagnosisUI(id){
-  const entry=aiDiagnoses.get(id),text=$('#aiDiagResult'+id),actions=$('#aiDiagActions'+id);
-  if(!text||!actions)return;actions.replaceChildren();
+  const text=$('#aiDiagResult'+id),actions=$('#aiDiagActions'+id);
+  if(!text||!actions)return;
+  let entry=aiDiagnoses.get(id);
+  if(!entry){entry=restoreAIDiagnosis(id);if(entry)aiDiagnoses.set(id,entry)}
+  actions.replaceChildren();
   if(!entry||!isCurrentAccount(entry.account)){text.textContent='';return}
+  const task=autos.find(x=>x.id===id),stale=!!(entry.fingerprint&&task&&taskFingerprint(task)!==entry.fingerprint);
   text.textContent=entry.result;
+  if(stale){const warn=document.createElement('div');warn.className='hint';warn.textContent='任务配置已变化，以上是上次分析结果，仅供查看；请重新排障后再应用。';actions.appendChild(warn)}
   entry.suggestions.forEach((s,i)=>{
     const done=!!(entry.applied&&entry.applied.has(i)),busy=!!entry.applying;
     const row=document.createElement('div');row.className='hint';row.style.marginBottom='10px';
@@ -13709,8 +13739,9 @@ function renderDiagnosisUI(id){
     const desc=document.createElement('div');desc.textContent=(AI_DIAG_LABELS[s.field]||s.field)+' → '+String(s.value)+(s.reason?' · '+s.reason:'');
     const button=document.createElement('button');button.type='button';button.className='ghost';
     button.textContent=done?'已应用':(busy&&entry.applyingIndex===i?'应用中…':'应用此建议');
-    button.disabled=done||busy;
-    if(!done)button.addEventListener('click',()=>{if(isCurrentAccount(entry.account)&&aiDiagnoses.get(id)===entry)applyAISuggestion(id,i)});
+    button.disabled=done||busy||stale;
+    if(stale)button.title='任务配置已变化，请重新排障';
+    if(!done&&!stale)button.addEventListener('click',()=>{if(isCurrentAccount(entry.account)&&aiDiagnoses.get(id)===entry)applyAISuggestion(id,i)});
     row.appendChild(desc);row.appendChild(button);actions.appendChild(row);
   });
   if(entry.suggestions.length&&entry.applied&&entry.applied.size>=entry.suggestions.length){
@@ -13731,10 +13762,12 @@ async function diagnoseAuto(id){
     if(d&&d.ok===true){
       const suggestions=(Array.isArray(d.suggestions)?d.suggestions:[]).filter(s=>aiSuggestionValid(s,a.type));
       const result=renderDiagnosisText({...d,suggestions})+(suggestions.length!==(d.suggestions?.length||0)?'\n已忽略不适用或无效的参数建议':'');
-      aiChatMap().delete('auto:'+id);aiDiagnoses.set(id,{account:c,suggestions,applied:new Set(),result,fingerprint:taskFingerprint(a),chatId:d.chat_id||''});
+      aiChatMap().delete('auto:'+id);
+      const entry={account:c,suggestions,applied:new Set(),result,fingerprint:taskFingerprint(a),chatId:d.chat_id||''};
+      aiDiagnoses.set(id,entry);persistAIDiagnosis(id,entry);
       renderDiagnosisUI(id);
-    }else{aiDiagnoses.delete(id);const msg=(d&&d.error?d.error:'未获得结果');if(holder){holder.style.display='block';holder.textContent='分析失败：'+msg;holder.scrollIntoView({block:'nearest'})}toast('AI 排障失败：'+msg,1)}
-  }catch(e){if(seq===aiDraftSeq&&isCurrentAccount(c)){aiDiagnoses.delete(id);if(holder){holder.style.display='block';holder.textContent='分析失败：'+e.message;holder.scrollIntoView({block:'nearest'})}toast('AI 排障失败：'+e.message,1)}}
+    }else{clearAIDiagnosis(id);const msg=(d&&d.error?d.error:'未获得结果');if(holder){holder.style.display='block';holder.textContent='分析失败：'+msg;holder.scrollIntoView({block:'nearest'})}toast('AI 排障失败：'+msg,1)}
+  }catch(e){if(seq===aiDraftSeq&&isCurrentAccount(c)){clearAIDiagnosis(id);if(holder){holder.style.display='block';holder.textContent='分析失败：'+e.message;holder.scrollIntoView({block:'nearest'})}toast('AI 排障失败：'+e.message,1)}}
   finally{if(isCurrentAccount(c)){aiDraftBusy=false;syncAIDraftButtons()}
     const b=btn;if(b){b.disabled=false;b.textContent='AI 排障'}}
 }
@@ -13761,7 +13794,7 @@ async function applyAISuggestion(id,index){
     if(local){const at=autos.indexOf(local);autos[at]={...local,...patch}}
     state.applied.add(index);
     // 用刚提交的配置推进指纹，让同一次分析里的其余建议可以继续应用。
-    state.fingerprint=taskFingerprint(patch);
+    state.fingerprint=taskFingerprint(patch);persistAIDiagnosis(id,state);
     const left=state.suggestions.length-state.applied.size;
     toast('已应用：'+label+' = '+String(s.value)+(left?'，还剩 '+left+' 条可继续':'，全部建议已应用'));
     if(local)renderAutoList(taskType);
