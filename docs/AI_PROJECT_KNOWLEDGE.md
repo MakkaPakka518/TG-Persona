@@ -201,6 +201,7 @@
 - `click_times` 1–20，`click_interval` 50–3000 毫秒，`refresh_buttons` 0/1。
 - `success_kw` / `fail_kw`：成功、失败关键词；`points_pat` 积分提取正则。
 - `signin_recognition_mode`：`none` / `captcha` / `image` / `poem` / `text` / `emoji` / `math`；AI 生成只允许 `none/captcha/text/emoji/math`，不要生成 `image` 或 `poem`。
+- AI API 引用清理只移除失效的 API ID；`text` 和 `emoji` 可本地完成，必须保留用户选定的模式，不能重置为 `none`。`image` / `captcha` / `poem` / `math` 依赖 AI，无可用 API 时才回退 `none`。
 - `math`（图片数学题）：等待带答案按钮的新图片，AI 读图只输出「算式=结果」，本地 `_text_math_answer` 重算核对（冲突以本地为准），再用容错匹配（原文→归一→数值相等→唯一包含，如「13」可匹配「13 分」）点击对应答案按钮；固定点按钮、不回复文字，不需要 `signin_captcha_source` 和 `signin_image_prompt`，识别使用所选 AI API。找不到图片或答案按钮无匹配时按失败处理、不提交猜测答案。
 - `signin_captcha_source`：仅 `captcha`/`text` 模式使用，值可为 `image`、`text` 或 `image,text`。
 - `signin_independent`：1 表示不跟随全局统一签到窗口；`signin_windows` 可配置任意多个时间段，`signin_window_mode` 决定单任务 `all`（每段各签一次）或 `random`（每日随机选一段只签一次，新建默认）。旧任务的 `signin_second_enabled` + 第二时间段仍兼容。

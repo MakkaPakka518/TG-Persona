@@ -345,6 +345,25 @@ class AIProviderTests(unittest.IsolatedAsyncioTestCase):
         await self.b['list_ai_providers']()
         self.assertEqual(tuple(db.execute('SELECT provider_ids,enabled FROM ai_flock_jobs WHERE id=?',(job,)).fetchone()),('',0));self.assertEqual(tuple(db.execute('SELECT ai_flock_provider_ids,ai_flock_enabled FROM automations WHERE id=?',(auto,)).fetchone()),('',0));self.assertIsNone(db.execute("SELECT 1 FROM ai_flock_sessions WHERE chat_id='-1'").fetchone());self.assertEqual(self.b['get_setting']('flock_learning_provider_ids'),'');self.assertEqual(tuple(self.b['get_setting'](key) for key in ('flock_learning_enabled','flock_learning_unlimited','flock_deep_learning_enabled','flock_skill_distill_enabled')),('0','0','0','0'))
 
+    async def test_delete_last_provider_keeps_local_signin_modes(self):
+        provider=(await self.b['create_ai_provider'](self.body()))['provider']['id']
+        db=self.b['conn']
+        async def signin(name,mode,providers,prompt=''):
+            return (await self.b['create_auto'](self.b['AutoIn'](
+                type='signin',name=name,target='@dummy_bot',command='/sign',
+                ai_provider_ids=providers,signin_recognition_mode=mode,
+                signin_image_prompt=prompt,
+                signin_captcha_source='text' if mode == 'text' else '')))['id']
+        text_empty=await signin('文本验证无API','text','')
+        text_ai=await signin('文本验证有API','text',provider)
+        emoji_ai=await signin('表情顺序有API','emoji',provider)
+        image_ai=await signin('图片识别有API','image',provider,'识别图片')
+        await self.b['delete_ai_provider'](provider)
+        self.assertEqual(tuple(db.execute('SELECT ai_provider_ids,signin_recognition_mode,signin_captcha FROM automations WHERE id=?',(text_empty,)).fetchone()),('','text',0))
+        self.assertEqual(tuple(db.execute('SELECT ai_provider_ids,signin_recognition_mode,signin_captcha FROM automations WHERE id=?',(text_ai,)).fetchone()),('','text',0))
+        self.assertEqual(tuple(db.execute('SELECT ai_provider_ids,signin_recognition_mode,signin_captcha FROM automations WHERE id=?',(emoji_ai,)).fetchone()),('','emoji',0))
+        self.assertEqual(tuple(db.execute('SELECT ai_provider_ids,signin_recognition_mode,signin_captcha FROM automations WHERE id=?',(image_ai,)).fetchone()),('','none',0))
+
     async def test_model_discovery_saved_blank_key_normalizes_bounds_and_redacts(self):
         provider=(await self.b['create_ai_provider'](self.body(base='https://example.invalid/v1/chat/completions')))['provider']['id']
         self.b['_validate_model_discovery_host']=lambda _endpoint:'93.184.216.34'

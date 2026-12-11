@@ -9221,6 +9221,15 @@ def _signin_recognition_mode(task):
         return "none"
 
 
+# text 有本地算式/文字求解，emoji 直接读按钮顺序；这两种模式没有 AI API 也能跑。
+# AI API 清理只能移除失效引用，不能把用户选定的本地模式改成「不识别」。
+_SIGNIN_LOCAL_RECOGNITION_MODES = frozenset(("none", "text", "emoji"))
+
+
+def _signin_mode_needs_ai(task):
+    return _signin_recognition_mode(task) not in _SIGNIN_LOCAL_RECOGNITION_MODES
+
+
 def _signin_captcha_source(task):
     """验证来源：image / text 可同时勾选，验证码识别与文本验证都支持。
 
@@ -20288,15 +20297,19 @@ def _reconcile_provider_ids(valid_ids=None):
             filtered = [item for item in original if item in valid_ids]
             if original and not filtered:
                 _save_ai_snapshot(row["_rid"], dict(row), "AI API 清理", commit=False, db=db)
-                db.execute("UPDATE automations SET ai_provider_ids='',signin_recognition_mode='none',signin_captcha=0 "
-                           "WHERE rowid=?", (row["_rid"],))
+                if _signin_mode_needs_ai(row):
+                    db.execute("UPDATE automations SET ai_provider_ids='',signin_recognition_mode='none',signin_captcha=0 "
+                               "WHERE rowid=?", (row["_rid"],))
+                else:
+                    # 文本验证 / 表情顺序验证可以本地完成，只清空失效 API 引用。
+                    db.execute("UPDATE automations SET ai_provider_ids='' WHERE rowid=?", (row["_rid"],))
                 runtime_changed += 1
             elif filtered != original:
                 _save_ai_snapshot(row["_rid"], dict(row), "AI API 清理", commit=False, db=db)
                 db.execute("UPDATE automations SET ai_provider_ids=? WHERE rowid=?",
                            (",".join(filtered), row["_rid"]))
                 runtime_changed += 1
-            elif not original and not valid_ids and _signin_recognition_mode(row) != "none":
+            elif not original and not valid_ids and _signin_mode_needs_ai(row):
                 _save_ai_snapshot(row["_rid"], dict(row), "AI API 清理", commit=False, db=db)
                 db.execute("UPDATE automations SET signin_recognition_mode='none',signin_captcha=0 WHERE rowid=?",
                            (row["_rid"],))
