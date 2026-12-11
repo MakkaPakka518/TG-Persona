@@ -594,13 +594,14 @@ def promote_first_run_accounts(db, now: Optional[int] = None) -> int:
     now = int(now if now is not None else _now())
     rows = db.execute(
         "SELECT id FROM emby_accounts WHERE enabled=1 AND last_run_at=0 "
-        "AND retry_at=0 AND circuit_until=0 AND next_run_at>?",
+        "AND retry_at=0 AND circuit_until=0 AND last_result!='quota' AND next_run_at>?",
         (now + FIRST_RUN_SPREAD_SEC,)).fetchall()
     changed = 0
     for row in rows:
         target = first_run_at(now)
         db.execute("UPDATE emby_accounts SET next_run_at=? WHERE id=? AND enabled=1 "
-                   "AND last_run_at=0 AND retry_at=0 AND circuit_until=0",
+                   "AND last_run_at=0 AND retry_at=0 AND circuit_until=0 "
+                   "AND last_result!='quota'",
                    (target, row["id"]))
         changed += 1
     return changed
@@ -2321,7 +2322,11 @@ def _finish(db, key: str, account: dict, job_id: int, result: dict, cfg: dict,
         # 额度已满不是一次观看成功：不写 0 秒运行记录、不刷新 last_run_at，
         # 也不按随机间隔排期；直接把下次检查放到最早记录滚出窗口之后。
         next_at = _as_int(result.get("quota_next_at")) or (now + 3600)
-        db.execute("UPDATE emby_accounts SET last_detail=?, next_run_at=?, retry_at=0, "
+        # 从未观看过的账号标记 quota，避免首次观看逻辑按 3 分钟反复拉回；
+        # 已有观看记录的账号保留原 last_result，UI 仍显示上一次观看结果。
+        db.execute("UPDATE emby_accounts SET "
+                   "last_result=CASE WHEN last_run_at=0 THEN 'quota' ELSE last_result END, "
+                   "last_detail=?, next_run_at=?, retry_at=0, "
                    "fail_count=0, circuit_until=0 WHERE id=?",
                    ("本周期已达标，等待配额释放（下次 %s）" %
                     time.strftime("%m-%d %H:%M", time.localtime(next_at)), next_at, account["id"]))
