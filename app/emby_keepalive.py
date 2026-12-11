@@ -185,6 +185,7 @@ CAP_PING_DEFAULT_WINDOWS = (
 )
 CAP_PING_PRE_SEC = 600          # 正式观看开始前 10 分钟额外发一次 Capabilities
 CAP_PING_KEEP_SEC = 7 * 86400   # 只保留最近 7 天的 Capabilities 记录
+FIRST_RUN_SPREAD_SEC = 150       # 新任务首次观看在 2.5 分钟内随机，留出调度 tick 余量
 
 DEFAULT_CONFIG = {
     "concurrency": 1,
@@ -576,6 +577,33 @@ def _migrate_per_task_config(db) -> None:
 
 def _now() -> int:
     return int(time.time())
+
+
+def first_run_at(now: Optional[int] = None) -> int:
+    """新加入任务首次观看的时刻：3 分钟内随机，避免所有新任务同时启动。"""
+    base = int(now if now is not None else _now())
+    return base + random.randint(0, FIRST_RUN_SPREAD_SEC)
+
+
+def promote_first_run_accounts(db, now: Optional[int] = None) -> int:
+    """把从未观看过、却被窗口纠偏推到未来的任务拉回 3 分钟内。
+
+    新加的 Emby 服如果不立刻看一次，可能被服务端回收；首次观看是硬性
+    例外，不受总时间范围和后续随机间隔限制。已有 last_run_at 的任务不动。
+    """
+    now = int(now if now is not None else _now())
+    rows = db.execute(
+        "SELECT id FROM emby_accounts WHERE enabled=1 AND last_run_at=0 "
+        "AND retry_at=0 AND circuit_until=0 AND next_run_at>?",
+        (now + FIRST_RUN_SPREAD_SEC,)).fetchall()
+    changed = 0
+    for row in rows:
+        target = first_run_at(now)
+        db.execute("UPDATE emby_accounts SET next_run_at=? WHERE id=? AND enabled=1 "
+                   "AND last_run_at=0 AND retry_at=0 AND circuit_until=0",
+                   (target, row["id"]))
+        changed += 1
+    return changed
 
 
 def new_device_id() -> str:
@@ -1288,7 +1316,7 @@ def _spread_start_aligned(db, cfg: dict, now: int) -> int:
     changed = 0
     rows = db.execute(
         "SELECT id,next_run_at,retry_at FROM emby_accounts "
-        "WHERE enabled=1 AND next_run_at>? AND retry_at=0", (now,)
+        "WHERE enabled=1 AND next_run_at>? AND retry_at=0 AND last_run_at>0", (now,)
     ).fetchall()
     for row in rows:
         next_at = int(row["next_run_at"] or 0)
@@ -1313,17 +1341,20 @@ def reschedule_outside_window(db, cfg: dict, ts: Optional[int] = None) -> int:
     完全绕过这里，即使重试时刻落在窗口外也保持原样。
     返回实际更新的账号数。
     """
-    if not _as_int((cfg or {}).get("window_enabled"), 0):
-        return 0
     now = int(ts if ts is not None else _now())
-    changed = 0
+    changed = promote_first_run_accounts(db, now)
+    if not _as_int((cfg or {}).get("window_enabled"), 0):
+        return changed
     rows = db.execute(
-        "SELECT id,next_run_at,retry_at FROM emby_accounts "
+        "SELECT id,next_run_at,retry_at,last_run_at FROM emby_accounts "
         "WHERE enabled=1 AND next_run_at>0"
     ).fetchall()
     for row in rows:
         # 待重试任务按 retry_hours 精确排期，不受观看窗口影响。
         if int(row["retry_at"] or 0):
+            continue
+        # 新任务首次观看必须在 3 分钟内执行，不能被窗口纠偏推到下一个时段。
+        if not int(row["last_run_at"] or 0):
             continue
         next_at = int(row["next_run_at"] or 0)
         if next_at <= now:
@@ -1610,6 +1641,7 @@ def create_account(db, payload: dict) -> dict:
             payload.get("cap_windows"), fallback=cap_default_windows(), strict=True),
             ensure_ascii=False)
     now = _now()
+    enabled = payload.get("enabled") not in (0, False, "0")
     cur = db.execute(
         "INSERT INTO emby_accounts(name,icon_url,base_url,username,password,api_key,user_id,access_token,"
         "client,device,version,ua,device_id,template_key,mode,enabled,interval_days,stream_cap_mb,"
@@ -1621,13 +1653,13 @@ def create_account(db, payload: dict) -> dict:
          str(payload.get("password") or ""), str(payload.get("api_key") or "").strip()[:400],
          str(payload.get("user_id") or "").strip()[:120], "",
          profile["client"], profile["device"], profile["version"], profile["ua"], profile["device_id"],
-         template_key, mode, 0 if payload.get("enabled") in (0, False, "0") else 1,
+         template_key, mode, 1 if enabled else 0,
          interval, cap_mb, 0 if ending in ("mark", "keep") else 1,
          payload.get("notify_mode") if payload.get("notify_mode") in ("all", "fail", "off") else "all",
          dur["duration_mode"], dur["dur_min_sec"], dur["dur_max_sec"],
          dur["quota_days"], dur["quota_minutes"], cap_windows_json,
          weak_mode, seek_mode, ending, watch_mode, watch_series_id, watch_series_name,
-         now if payload.get("enabled") not in (0, False, "0") else 0, now),
+         first_run_at(now) if enabled else 0, now),
     )
     db.commit()
     if watch_mode == "series":
@@ -1713,7 +1745,7 @@ def update_account(db, account_id: int, payload: dict) -> dict:
         enabled = 0 if payload.get("enabled") in (0, False, "0") else 1
         changes["enabled"] = enabled
         if enabled and not row["next_run_at"]:
-            changes["next_run_at"] = _now()
+            changes["next_run_at"] = first_run_at()
     if "interval_days" in payload:
         changes["interval_days"] = max(0.1, min(60, _as_float(payload.get("interval_days"), 3)))
     if "stream_cap_mb" in payload:
@@ -1965,6 +1997,13 @@ async def tick(db, key: str, notify=None) -> None:
                 continue
             if account.get("circuit_until"):
                 continue
+            # 首次观看是硬性例外：新服必须尽快看一次，即使当前在时间范围外。
+            if not _as_int(account.get("last_run_at")):
+                try:
+                    enqueue(db, account["id"], "auto")
+                except ValueError:
+                    pass
+                continue
             target = random_next_window_time(cfg, now, now)
             db.execute("UPDATE emby_accounts SET next_run_at=? WHERE id=? AND enabled=1 "
                        "AND retry_at=0 AND (next_run_at=0 OR next_run_at<=?)",
@@ -2140,7 +2179,8 @@ async def advance(db, key: str, notify=None) -> None:
                 selected = db.execute(
                     "SELECT j.* FROM emby_jobs j WHERE j.status='waiting' AND ("
                     "j.kind!='auto' OR EXISTS(SELECT 1 FROM emby_accounts a "
-                    "WHERE a.id=j.account_id AND a.retry_at>0 AND a.retry_at<=?)) "
+                    "WHERE a.id=j.account_id AND ((a.retry_at>0 AND a.retry_at<=?) "
+                    "OR a.last_run_at=0))) "
                     "ORDER BY j.priority DESC, j.id", (now,)).fetchall()
             else:
                 selected = db.execute("SELECT * FROM emby_jobs WHERE status='waiting' "
