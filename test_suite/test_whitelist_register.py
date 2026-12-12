@@ -23,7 +23,7 @@ class WhitelistRegisterTests(unittest.IsolatedAsyncioTestCase):
 
     async def create(self, **changes):
         values = dict(type='whitelist_register', name='白名单', target='@fixed_bot', groups='-100123',
-                      btn_text='注册', keywords='白名单激活码', success_kw='签出的白名单',
+                      btn_text='白名单码', keywords='白名单激活码', success_kw='签出的白名单',
                       existing_kw='需要您先拥有 Emby 账户', result_timeout=1, link_mode=1, link_limit=4,
                       link_wait=2)
         values.update(changes)
@@ -73,7 +73,7 @@ class WhitelistRegisterTests(unittest.IsolatedAsyncioTestCase):
             actions.append(('click',))
             phase['value'] = 'ready'
 
-        button = SimpleNamespace(text='注册', click=AsyncMock(side_effect=click))
+        button = SimpleNamespace(text='白名单码', click=AsyncMock(side_effect=click))
 
         async def history(peer, **kwargs):
             return {
@@ -114,7 +114,7 @@ class WhitelistRegisterTests(unittest.IsolatedAsyncioTestCase):
             actions.append(('click',))
             phase['value'] = 'ready'
 
-        button = SimpleNamespace(text='注册', click=AsyncMock(side_effect=click))
+        button = SimpleNamespace(text='白名单码', click=AsyncMock(side_effect=click))
 
         async def history(peer, **kwargs):
             return {
@@ -160,7 +160,7 @@ class WhitelistRegisterTests(unittest.IsolatedAsyncioTestCase):
             actions.append(('click',))
             phase['value'] = 'ready'
 
-        button = SimpleNamespace(text='注册', click=AsyncMock(side_effect=click))
+        button = SimpleNamespace(text='白名单码', click=AsyncMock(side_effect=click))
 
         async def history(peer, **kwargs):
             return {
