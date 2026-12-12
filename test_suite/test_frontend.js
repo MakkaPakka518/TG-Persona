@@ -2241,11 +2241,15 @@ async function test(name,fn){
     assert(html.includes("dur_min_sec:Math.max(1,Number($('#eDurMin').value)||3)*60"));
     assert(html.includes("quota_days:Math.max(1,Number($('#eQuotaDays').value)||14)"));
     assert(html.includes('拉流上限是这个任务自己的'),'账号表单要说明上限按任务设置');
+    assert(html.includes('max="3072"'),'拉流上限最高值要放宽到 3072');
+    assert(html.includes("cap.disabled=m!=='bytes'"),'按时长观看时应禁用流量上限输入');
+    assert(html.includes('只看时间不看流量'),'按时长观看要提示不看流量');
     // 全局设置只留并发、重试和总时间范围，不再有拉流上限 / 观看时长
     assert(!html.includes('id="kaCapCfg"'),'全局不应再有默认拉流上限');
     assert(!html.includes('id="kaDurMode"'),'全局不应再有观看时长设置');
     assert(html.includes("const body={concurrency:Number($('#kaConc').value)||1,retry_hours:Number($('#kaRetry').value)||4,"));
     assert(html.includes("return cap+'MB';"),'卡片直接显示任务自己的上限');
+    assert(html.includes("return '不限制（按时长）';"),'按时长任务卡片不应显示流量上限');
   });
   await test('观看保号支持搜索指定影片并手动观看',async()=>{
     const html=fs.readFileSync('web/index.html','utf8');

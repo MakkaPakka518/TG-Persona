@@ -199,7 +199,7 @@ DEFAULT_CONFIG = {
     "default_profile": dict(BUILTIN_PROFILE),
 }
 ACCOUNT_DEFAULTS = {
-    "stream_cap_mb": 400,           # 每个任务自己的拉流上限（20~1024MB）
+    "stream_cap_mb": 400,           # 每个任务自己的拉流上限（20~3072MB）
     "duration_mode": "bytes",       # bytes 按流量 | range 按时长范围 | quota 累计时长任务
     "dur_min_sec": 180,
     "dur_max_sec": 300,
@@ -564,7 +564,7 @@ def _migrate_per_task_config(db) -> None:
         days = max(1, min(90, _as_int(old.get("quota_days"), ACCOUNT_DEFAULTS["quota_days"])))
         minutes = max(1, min(600, _as_int(old.get("quota_minutes"),
                                            ACCOUNT_DEFAULTS["quota_minutes"])))
-        cap = max(20, min(1024, _as_int(old.get("cap_mb"), ACCOUNT_DEFAULTS["stream_cap_mb"])))
+        cap = max(20, min(3072, _as_int(old.get("cap_mb"), ACCOUNT_DEFAULTS["stream_cap_mb"])))
         # 时长字段全部由全局值接管；只有 0（旧的“跟随全局”）才改写拉流上限
         db.execute("UPDATE emby_accounts SET duration_mode=?, dur_min_sec=?, dur_max_sec=?, "
                    "quota_days=?, quota_minutes=?", (mode, lo, hi, days, minutes))
@@ -961,7 +961,7 @@ def build_plan(start_ticks: int, end_ticks: int, play_sec: int,
 
 
 def cap_bytes(size_bytes: int, bit_rate: int, play_sec: int, cap_mb: int = 400) -> int:
-    """拉流上限 = max(文件 35%, 播放时长所需流量)，再受面板上限约束"""
+    """按流量换算模式的拉流上限：max(文件 35%, 播放所需)，再受面板上限约束。"""
     hard = max(1, _as_int(cap_mb, 400)) * 1024 * 1024
     need = int(play_sec * bit_rate / 8.0) if play_sec > 0 and bit_rate > 0 else 0
     by_pct = int(size_bytes * 0.35) if size_bytes > 0 else 0
@@ -999,20 +999,26 @@ def next_stream_bytes(pos_ticks: int, bytes_read: int, rate: float, cap: int,
 
 
 def effective_cap_mb(account: dict) -> int:
-    """每个任务自己的拉流上限，20~1024MB，不再跟随全局。"""
+    """每个任务自己的拉流上限，20~3072MB，不再跟随全局。"""
     raw = _as_int(account.get("stream_cap_mb"), 0)
     if raw <= 0:
         raw = ACCOUNT_DEFAULTS["stream_cap_mb"]
-    return max(20, min(1024, raw))
+    return max(20, min(3072, raw))
 
 
 def duration_mode_label(mode: str) -> str:
     return {"range": "按时长范围", "quota": "观看时长任务"}.get(mode, "按流量上限")
 
 
+def time_budget_bytes(play_sec: int, rate: float) -> int:
+    """按时长观看时本次取流所需字节：计划时长 + 读前缓冲 + 10 秒余量。"""
+    return max(1, int((max(1, play_sec) + STREAM_READAHEAD_SEC + 10)
+                      * max(0.0, rate)) + 4 * 1024 * 1024)
+
+
 def target_play_sec(mode: str, dur: dict, runtime_sec: int, bit_rate: int,
                     cap_total: int, remaining_sec=None) -> int:
-    """本次观看目标秒数：先按模式取期望值，再被片长和拉流上限压住，绝不超过片长。"""
+    """本次观看目标秒数：按模式取期望值，被片长/剩余时长压住；bytes 模式再受流量上限。"""
     runtime = max(0, _as_int(runtime_sec))
     mode = mode if mode in DURATION_MODES else "bytes"
     if mode == "range":
@@ -1030,9 +1036,11 @@ def target_play_sec(mode: str, dur: dict, runtime_sec: int, bit_rate: int,
             want = min(want, remaining)
     if runtime > 0:
         want = min(want, max(30, int(runtime * 0.97)))
-    bps = (bit_rate or 0) / 8.0
-    if bps > 0 and cap_total > 0:
-        want = min(want, max(20, int(cap_total / bps)))
+    # 只有「按拉流上限换算」模式才被流量上限截断；按时长范围 / 周期累计只看时间。
+    if mode == "bytes":
+        bps = (bit_rate or 0) / 8.0
+        if bps > 0 and cap_total > 0:
+            want = min(want, max(20, int(cap_total / bps)))
     return max(10, int(want))
 
 
@@ -1523,7 +1531,7 @@ def ai_suggestion_ok(field, value):
                          else {"bytes", "range", "quota"})
     if type(value) not in (int, float):
         return False
-    limits = {"interval_days": (0.1, 60), "stream_cap_mb": (20, 1024),
+    limits = {"interval_days": (0.1, 60), "stream_cap_mb": (20, 3072),
               "dur_min_sec": (1, 7200), "dur_max_sec": (1, 7200),
               "quota_days": (1, 90), "quota_minutes": (1, 600)}
     low, high = limits[field]
@@ -1577,7 +1585,7 @@ def get_account(db, account_id: int) -> Optional[dict]:
 
 
 def _cap_payload(value) -> int:
-    """每个任务自己的拉流上限：留空或 0 时用默认 400MB，取值收紧到 20~1024。"""
+    """每个任务自己的拉流上限：留空或 0 时用默认 400MB，取值收紧到 20~3072。"""
     if value in (None, ""):
         return ACCOUNT_DEFAULTS["stream_cap_mb"]
     try:
@@ -1586,7 +1594,7 @@ def _cap_payload(value) -> int:
         return ACCOUNT_DEFAULTS["stream_cap_mb"]
     if raw <= 0:
         return ACCOUNT_DEFAULTS["stream_cap_mb"]
-    return max(20, min(1024, raw))
+    return max(20, min(3072, raw))
 
 
 ICON_URL_MAX = 2048
@@ -2909,10 +2917,16 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                 candidate_name = candidate.get("name") or ("媒体源 %d" % index)
                 candidate_rate = stream_rate_bytes(
                     _as_int(candidate.get("size")), _as_int(candidate.get("bitrate")), runtime_sec)
+                open_limit = cap_total
+                if duration_mode != "bytes" and candidate_rate > 0:
+                    # 时间模式不受面板流量上限约束，首段连接就按整片码率留足空间，
+                    # 避免连接刚开就被 20MB 之类的上限关掉。
+                    open_limit = max(open_limit, int(max(runtime_sec, 7200) * candidate_rate)
+                                     + 16 * 1024 * 1024)
                 live, status, path = await _open_live_stream(
                     client, base, token, user_id, profile, state["item_id"],
                     candidate_id or state["item_id"], candidate_container,
-                    play_session_id=play_session, limit=cap_total, rate=candidate_rate)
+                    play_session_id=play_session, limit=open_limit, rate=candidate_rate)
                 if live is not None:
                     selected = candidate
                     ms_id, container = candidate_id, candidate_container
@@ -2981,18 +2995,28 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                         device_id=profile["device_id"])
                 except Exception:
                     pass
+            stream_rate = gate_rate or stream_rate_bytes(size_bytes, bit_rate, runtime_sec)
+            if duration_mode == "bytes":
+                state_cap = cap_bytes(size_bytes, bit_rate, play_sec, cap_mb)
+            else:
+                # 按时长范围 / 周期累计：只看时间，不按面板流量上限截断；
+                # 有码率时按计划时长 + 读前缓冲估算，避免提前停流；码率未知时退到文件大小。
+                state_cap = (time_budget_bytes(play_sec, stream_rate) if stream_rate > 0
+                             else max(cap_total, size_bytes, 64 * 1024 * 1024))
             state.update(play_sec=play_sec, start_ticks=start_ticks, end_ticks=end_ticks,
                          media_source_id=ms_id, play_session_id=play_session,
                          play_method="DirectPlay" if "/original." in gate_path else "DirectStream",
-                         cap=cap_bytes(size_bytes, bit_rate, play_sec, cap_mb),
+                         cap=state_cap,
                          bytes=gate_bytes, stream_path=gate_path,
-                         stream_rate=gate_rate or stream_rate_bytes(size_bytes, bit_rate, runtime_sec),
+                         stream_rate=stream_rate,
                          audio_stream_index=_as_int(selected.get("audio_stream_index"), -1),
                          subtitle_stream_index=_as_int(selected.get("subtitle_stream_index"), -1))
             if live_stream is not None:
-                # 首段校验时连接已经打开并可能读过一点；从这一刻起按本次流量上限收口，
-                # 仍然保持同一条连接，不再断开重开 Range。
-                live_stream.limit = min(live_stream.limit, state["cap"])
+                # 首段校验时连接已经打开并可能读过一点；保持同一条连接，不再断开重开 Range。
+                # 按时长模式把上限抬高到本次时间所需，避免 20 分钟没看完就因流量截断。
+                live_stream.limit = (min(live_stream.limit, state["cap"])
+                                     if duration_mode == "bytes"
+                                     else max(live_stream.limit, state["cap"]))
             step("正在获取播放地址", True, "%s · 从 %s 开始播放（本次看 %ss）" % (
                 selected.get("name") or "默认媒体源", fmt_pos(start_ticks), play_sec))
 
@@ -3070,7 +3094,7 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                         and index > 2 and random.random() < 0.15:
                     stall = True
                     steps.append({"name": "网络卡顿", "ok": True, "detail": "网络抖动，缓冲一下"})
-                if state["bytes"] >= state["cap"] and not stream_limited:
+                if duration_mode == "bytes" and state["bytes"] >= state["cap"] and not stream_limited:
                     stream_limited = True
                     steps.append({"name": "拉流达上限", "ok": True,
                                   "detail": "已拉 %.1fMB，停止拉流，心跳继续"

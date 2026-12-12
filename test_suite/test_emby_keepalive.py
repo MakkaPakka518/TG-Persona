@@ -537,6 +537,22 @@ class DurationTests(unittest.TestCase):
         sec = ka.target_play_sec("bytes", {}, 120, 0, 400 * 1024 * 1024)
         self.assertEqual(sec, 116)
 
+    def test_time_mode_budget_accounts_for_readahead(self):
+        # 1MB/s 看 1200 秒，另加 25 秒读前缓冲、10 秒余量和 4MB 兜底
+        need = ka.time_budget_bytes(1200, 1000000)
+        self.assertGreater(need, 1200 * 1000000)
+        self.assertGreaterEqual(need, int((1200 + 25 + 10) * 1000000))
+
+    def test_time_modes_ignore_traffic_cap(self):
+        # 固定时间随机：20MB 只够约 20 秒，但时间模式不能被它截断
+        sec = ka.target_play_sec("range", {"dur_min_sec": 600, "dur_max_sec": 900},
+                                 3600, 8 * 1000 * 1000, 20 * 1024 * 1024)
+        self.assertTrue(600 <= sec <= 900, sec)
+        # 周期累计：剩余 20 分钟，同样不受流量上限影响
+        sec = ka.target_play_sec("quota", {"quota_minutes": 20}, 3600,
+                                 8 * 1000 * 1000, 20 * 1024 * 1024, remaining_sec=1200)
+        self.assertEqual(sec, 1200)
+
     def test_quota_progress_window(self):
         db = make_db()
         account = account_row(db)
@@ -566,17 +582,20 @@ class DurationTests(unittest.TestCase):
 
     def test_cap_is_per_account(self):
         db = make_db()
-        big = account_row(db, name="大流量", stream_cap_mb=1024)
+        big = account_row(db, name="大流量", stream_cap_mb=3072)
         small = account_row(db, name="小流量", stream_cap_mb=300)
-        self.assertEqual(ka.effective_cap_mb(big), 1024)
+        self.assertEqual(ka.effective_cap_mb(big), 3072)
         self.assertEqual(ka.effective_cap_mb(small), 300)
         listed = {a["name"]: a for a in ka.list_accounts(db)}
-        self.assertEqual(listed["大流量"]["cap_mb_effective"], 1024)
+        self.assertEqual(listed["大流量"]["cap_mb_effective"], 3072)
         self.assertEqual(listed["小流量"]["cap_mb_effective"], 300)
         self.assertIn("quota", listed["大流量"])
         # 空值 / 0 落到默认 400，不再有“跟随全局”
         ka.update_account(db, small["id"], {"stream_cap_mb": 0})
         self.assertEqual(ka.effective_cap_mb(ka.get_account(db, small["id"])), 400)
+        # 上限已放宽到 3072，再大仍收紧到 3072
+        ka.update_account(db, big["id"], {"stream_cap_mb": 9999})
+        self.assertEqual(ka.effective_cap_mb(ka.get_account(db, big["id"])), 3072)
 
     def test_old_global_config_migrates_into_each_account_once(self):
         db = make_db()
