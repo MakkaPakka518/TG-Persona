@@ -4005,6 +4005,28 @@ async function test(name,fn){
     assert(!backend.includes('cap_ok = await _report_capabilities(client, base, headers, token)'),'正式播放链路不再夹带 Capabilities');
     assert(backend.includes('def in_watch_window(')&&backend.includes('def next_window_start('),'后端要按总时间范围判断并推迟排期');
   });
+  await test('保活中心设置编辑中不被轮询回滚',async()=>{
+    run(slice('function syncKaSettingsForm(cfg){','async function refreshKaCenter(){'));
+    element('#kaConc').value='3';element('#kaRetry').value='7';
+    element('#kaWindowOn').value='1';element('#kaWindowStart').value='02:30';
+    element('#kaWindowEnd').value='05:30';element('#kaCapGlobalOn').checked=true;
+    run('kaSettingsDirty=true');
+    assert.strictEqual(run("syncKaSettingsForm({concurrency:1,retry_hours:4,window_enabled:0,window_start:'01:00',window_end:'06:00',cap_global_enabled:0})"),false,'编辑中必须拒绝轮询回填');
+    assert.strictEqual(element('#kaConc').value,'3');
+    assert.strictEqual(element('#kaRetry').value,'7');
+    assert.strictEqual(element('#kaWindowOn').value,'1');
+    assert.strictEqual(element('#kaWindowStart').value,'02:30');
+    assert.strictEqual(element('#kaWindowEnd').value,'05:30');
+    assert.strictEqual(element('#kaCapGlobalOn').checked,true);
+    run('kaSettingsDirty=false');
+    assert.strictEqual(run("syncKaSettingsForm({concurrency:2,retry_hours:6,window_enabled:0,window_start:'01:00',window_end:'06:00',cap_global_enabled:0})"),true,'未编辑时允许同步服务端配置');
+    assert.strictEqual(element('#kaConc').value,'2');
+    assert.strictEqual(element('#kaWindowOn').value,'0');
+    for(const id of ['kaConc','kaRetry','kaWindowOn','kaWindowStart','kaWindowEnd','kaCapGlobalOn'])assert(new RegExp('id="'+id+'"[^>]*markKaSettingsDirty').test(html),'设置控件要在用户操作时标记脏状态：'+id);
+    assert(js.includes("kaSettingsDirty=false;kaCapWindowsDirty=false;kaCapWindowsSig='';toast('设置已保存')"),'保存成功要清除脏状态再回读配置');
+    assert(js.includes('const seq=++kaRefreshSeq')&&js.includes('if(seq!==kaRefreshSeq'),'过期轮询响应不能覆盖保存后的新配置');
+    assert(js.includes('if(kaSettingsSaving)return')&&html.includes('id="kaSaveBtn"'),'保存按钮要防并发重复提交');
+  });
   await test('面板时间与日期控件统一复用自绘组件',async()=>{
     assert(html.includes("customElements.define('dt-picker'")&&html.includes('function openTimePicker(id, seconds)'),'要同时提供日期时间组件和带秒的时间滚轮');
     for(const id of ['waterAiSkillUnlimitedStart','waterAiSkillUnlimitedEnd','waterAiSkillDeepStart','waterAiSkillDeepEnd','peopleHistoryStart','peopleHistoryEnd'])assert(html.includes('id="'+id+'"')&&html.includes(`<dt-picker id="${id}"`),'日期时间字段要使用 dt-picker：'+id);

@@ -4619,24 +4619,24 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       </div>
       <div class="ka-page" data-ka-pane="settings" hidden>
         <div class="flex">
-          <div style="flex:1"><label for="kaConc">并发</label><input type="number" id="kaConc" min="1" max="3" value="1"></div>
-          <div style="flex:1"><label for="kaRetry">失败重试（小时）</label><input type="number" id="kaRetry" min="0.5" max="48" step="0.5" value="4"></div>
+          <div style="flex:1"><label for="kaConc">并发</label><input type="number" id="kaConc" min="1" max="3" value="1" onfocus="markKaSettingsDirty()" oninput="markKaSettingsDirty()"></div>
+          <div style="flex:1"><label for="kaRetry">失败重试（小时）</label><input type="number" id="kaRetry" min="0.5" max="48" step="0.5" value="4" onfocus="markKaSettingsDirty()" oninput="markKaSettingsDirty()"></div>
         </div>
         <div class="ka-window-row" style="margin-top:8px">
-          <div><label for="kaWindowOn">总时间范围</label><select id="kaWindowOn"><option value="0">不限制时间段</option><option value="1">只在时间段内</option></select></div>
-          <div><label for="kaWindowStart">开始</label><input type="text" id="kaWindowStart" value="01:00" readonly onclick="openTimePicker('kaWindowStart')"></div>
-          <div><label for="kaWindowEnd">结束</label><input type="text" id="kaWindowEnd" value="06:00" readonly onclick="openTimePicker('kaWindowEnd')"></div>
+          <div><label for="kaWindowOn">总时间范围</label><select id="kaWindowOn" onfocus="markKaSettingsDirty()" onchange="markKaSettingsDirty()"><option value="0">不限制时间段</option><option value="1">只在时间段内</option></select></div>
+          <div><label for="kaWindowStart">开始</label><input type="text" id="kaWindowStart" value="01:00" readonly onclick="markKaSettingsDirty();openTimePicker('kaWindowStart')" onchange="markKaSettingsDirty()"></div>
+          <div><label for="kaWindowEnd">结束</label><input type="text" id="kaWindowEnd" value="06:00" readonly onclick="markKaSettingsDirty();openTimePicker('kaWindowEnd')" onchange="markKaSettingsDirty()"></div>
         </div>
         <div class="hint">开启后只在这个时间段内自动保号，适合和人工观看错开，避免同一账号同时播放被服务端判定多端。支持跨午夜，例如 01:00–06:00；手动「立即观看 / 只测连通」不受限制。</div>
         <div class="ka-window-row" style="margin-top:8px">
-          <div><label class="check"><input type="checkbox" id="kaCapGlobalOn"> 全局覆盖所有任务</label></div>
+          <div><label class="check"><input type="checkbox" id="kaCapGlobalOn" onchange="markKaSettingsDirty()"> 全局覆盖所有任务</label></div>
         </div>
         <div id="kaCapWindows"></div>
         <div><button class="ghost" type="button" onclick="addKaCapWindow()">＋ 添加全局时间段</button></div>
         <div class="hint">开启全局后，所有任务都按这里的时间段发 Capabilities，任务自己的时间段失效但保留。全局关闭后恢复各任务自己的设置；时间段重叠时每个时间段各发一次。</div>
         <div class="hint">拉流上限和观看时长都在每个任务自己身上设置，这里只管同时跑几个、失败多久重试。</div>
         <div class="flex" style="gap:8px;margin-top:10px;flex-wrap:wrap">
-          <button class="btn" type="button" onclick="saveKaSettings()">保存设置</button>
+          <button class="btn" type="button" id="kaSaveBtn" onclick="saveKaSettings()">保存设置</button>
         </div>
       </div>
       <div class="ka-page" data-ka-pane="history" hidden>
@@ -10835,12 +10835,12 @@ async function installCfEnv(target){
 var embyAccounts=[],embyTemplates=[],embyTemplatesPromise=null,embyEditingId=null,embyFormSeq=0,kaCenterTimer=null,embyAiCache={},embyAiSuggestions={},embySeriesDoneShown=false;
 var embyKaQuery='',embyKaExpanded=new Set(),embyKaAccount='';
 var EMBY_CAP_DEFAULT_WINDOWS=[{start:'12:00',end:'14:00'},{start:'18:00',end:'22:00'}];
-var capWindowSeq=0,kaCapWindowsDirty=false,kaCapWindowsSig='';
+var capWindowSeq=0,kaCapWindowsDirty=false,kaCapWindowsSig='',kaSettingsDirty=false,kaRefreshSeq=0,kaSettingsSaving=false;
 function capWindowHtml(prefix,start,end){
   const id=prefix+(++capWindowSeq);
   return `<div class="flex" data-cap-window style="gap:8px;align-items:flex-end;margin-top:8px">
-    <div style="flex:1"><label>开始</label><input type="text" id="${id}s" value="${esc(start||'12:00')}" readonly onclick="openTimePicker('${id}s')" onchange="markKaCapDirty()"></div>
-    <div style="flex:1"><label>结束</label><input type="text" id="${id}e" value="${esc(end||'14:00')}" readonly onclick="openTimePicker('${id}e')" onchange="markKaCapDirty()"></div>
+    <div style="flex:1"><label>开始</label><input type="text" id="${id}s" value="${esc(start||'12:00')}" readonly onclick="markKaCapDirty();openTimePicker('${id}s')" onchange="markKaCapDirty()"></div>
+    <div style="flex:1"><label>结束</label><input type="text" id="${id}e" value="${esc(end||'14:00')}" readonly onclick="markKaCapDirty();openTimePicker('${id}e')" onchange="markKaCapDirty()"></div>
     <div style="flex:none"><button class="ghost" type="button" onclick="removeCapWindow(this)">删除</button></div>
   </div>`;
 }
@@ -10865,7 +10865,8 @@ function collectCapWindowList(boxId){
     return {start:(inputs[0]&&inputs[0].value||'').trim(),end:(inputs[1]&&inputs[1].value||'').trim()};
   }).filter(item=>item.start&&item.end);
 }
-function markKaCapDirty(){kaCapWindowsDirty=true}
+function markKaCapDirty(){kaCapWindowsDirty=true;kaSettingsDirty=true}
+function markKaSettingsDirty(){kaSettingsDirty=true}
 function addEmbyCapWindow(){addCapWindow('eCapWindows','12:00','14:00')}
 function addKaCapWindow(){addCapWindow('kaCapWindows','12:00','14:00')}
 
@@ -11640,6 +11641,7 @@ function setKaTab(tab){
 function openKaCenter(){
   if(kaOutro)kaCancelOutro();
   kaSeenRun=null;
+  kaSettingsDirty=false;kaCapWindowsDirty=false;kaCapWindowsSig='';
   kaQuery='';kaSchedExpanded.clear();kaQueueExpanded.clear();kaSchedLimit=20;
   const search=$('#kaSearch');if(search)search.value='';
   $('#kaCenter').classList.add('show');
@@ -11652,6 +11654,7 @@ function closeKaCenter(){
   kaCancelIntro();
   kaCancelOutro();
   kaSeenRun=null;kaPendingAccount='';kaPendingAt=0;kaPreviewStep=-1;
+  kaSettingsDirty=false;kaCapWindowsDirty=false;kaCapWindowsSig='';kaRefreshSeq++;
   $('#kaCenter').classList.remove('show');
   if(kaCenterTimer){clearInterval(kaCenterTimer);kaCenterTimer=null}
 }
@@ -11922,10 +11925,22 @@ function kaPlaySync(live){
   if(flow)flow.innerHTML=kaFlowRender(kaFlowStates(live,preview));
 }
 
+function syncKaSettingsForm(cfg){
+  if(kaSettingsDirty)return false;
+  $('#kaConc').value=cfg.concurrency||1;
+  $('#kaRetry').value=cfg.retry_hours||4;
+  $('#kaWindowOn').value=cfg.window_enabled?'1':'0';
+  $('#kaWindowStart').value=cfg.window_start||'01:00';
+  $('#kaWindowEnd').value=cfg.window_end||'06:00';
+  $('#kaCapGlobalOn').checked=!!cfg.cap_global_enabled;
+  return true;
+}
 async function refreshKaCenter(){
   if(!$('#kaCenter').classList.contains('show'))return;
+  const seq=++kaRefreshSeq;
   let d;
   try{d=await api('/api/emby/keepalive/status')}catch(e){return}
+  if(seq!==kaRefreshSeq||!$('#kaCenter').classList.contains('show'))return;
   const live=d.live||{},q=d.queue||[],cfg=d.config||{},accounts=d.accounts||[];
   syncEmbyAccounts(accounts);
   const sched=accounts.filter(a=>a.enabled&&a.next_run_at).sort(kaScheduleOrder);
@@ -11934,14 +11949,9 @@ async function refreshKaCenter(){
   if(!live.running&&!kaIntro&&!kaOutro&&!kaPendingAccount&&sched.length)kaScheduleSync(sched[0]);
   kaData=d;
   renderKaLists();
-  if(document.activeElement!==$('#kaConc'))$('#kaConc').value=cfg.concurrency||1;
-  if(document.activeElement!==$('#kaRetry'))$('#kaRetry').value=cfg.retry_hours||4;
-  if(document.activeElement!==$('#kaWindowOn'))$('#kaWindowOn').value=cfg.window_enabled?'1':'0';
-  if(document.activeElement!==$('#kaWindowStart'))$('#kaWindowStart').value=cfg.window_start||'01:00';
-  if(document.activeElement!==$('#kaWindowEnd'))$('#kaWindowEnd').value=cfg.window_end||'06:00';
-  if(document.activeElement!==$('#kaCapGlobalOn'))$('#kaCapGlobalOn').checked=!!cfg.cap_global_enabled;
+  syncKaSettingsForm(cfg);
   const capSig=JSON.stringify(cfg.cap_global_windows||EMBY_CAP_DEFAULT_WINDOWS);
-  if(!kaCapWindowsDirty&&capSig!==kaCapWindowsSig){
+  if(!kaSettingsDirty&&!kaCapWindowsDirty&&capSig!==kaCapWindowsSig){
     kaCapWindowsSig=capSig;
     renderCapWindowList('kaCapWindows',cfg.cap_global_windows||EMBY_CAP_DEFAULT_WINDOWS);
   }
@@ -12039,13 +12049,17 @@ async function cancelKaJob(id){
   catch(e){toast(e.message||'取消失败',1)}
 }
 async function saveKaSettings(){
+  if(kaSettingsSaving)return;
+  const btn=$('#kaSaveBtn');
+  kaSettingsSaving=true;if(btn)btn.disabled=true;
   const body={concurrency:Number($('#kaConc').value)||1,retry_hours:Number($('#kaRetry').value)||4,
     window_enabled:Number($('#kaWindowOn').value)||0,window_start:$('#kaWindowStart').value||'01:00',
     window_end:$('#kaWindowEnd').value||'06:00',
     cap_global_enabled:$('#kaCapGlobalOn').checked?1:0,
     cap_global_windows:collectCapWindowList('kaCapWindows')};
-  try{await api('/api/emby/keepalive/settings',{method:'PUT',body:JSON.stringify(body)});kaCapWindowsDirty=false;kaCapWindowsSig='';toast('设置已保存');await refreshKaCenter()}
+  try{await api('/api/emby/keepalive/settings',{method:'PUT',body:JSON.stringify(body)});kaSettingsDirty=false;kaCapWindowsDirty=false;kaCapWindowsSig='';toast('设置已保存');await refreshKaCenter()}
   catch(e){toast(e.message||'保存失败',1)}
+  finally{kaSettingsSaving=false;if(btn)btn.disabled=false}
 }
 async function loadKaHistory(){
   try{const d=await api('/api/emby/runs?limit=60');const runs=d.runs||[];
