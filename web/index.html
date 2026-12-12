@@ -3540,6 +3540,54 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           </form></div></div>
         </div>
       </div>
+      <div class="fold sub-fold" id="whiteRegisterCard">
+        <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="m8 5-6 7 6 7m8-14 6 7-6 7m-3-16-2 18"/></svg>白名单抢注</span><span class="cnt" id="aCntWhiteReg">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+        <div class="fold-b">
+          <button class="btn addtask" type="button" onclick="openAutoForm('whitelist_register')">＋ 添加白名单抢注</button>
+          <div id="aListWhiteReg"></div><div class="empty" id="aEmptyWhiteReg">暂无白名单抢注任务</div>
+          <div class="autof" id="af-whitelist_register"><div class="autof-card"><div class="autof-head"><b>新增 / 编辑白名单抢注</b><button class="ghost" type="button" onclick="closeAutoForm('whitelist_register')">关闭</button></div><form onsubmit="saveAuto('whitelist_register');return false">
+            <label for="wlName">任务名称</label><input type="text" id="wlName" required placeholder="如：某服 群白名单">
+            <label for="wlGroup">监听群（只能选择一个）</label><input type="text" class="grp-search" id="wlGroupSearch" placeholder="搜索群名或群 ID" autocomplete="off" onfocus="renderWhiteGroupOptions($('#wlGroup').value,this.value)" oninput="renderWhiteGroupOptions($('#wlGroup').value,this.value)"><input type="hidden" id="wlGroup" required><div class="grp-picker hidden" id="wlGroupPicker" onclick="pickWhiteGroup(event)"></div>
+            <label for="wlBot">该群的 Bot 用户名</label><input type="text" id="wlBot" required placeholder="如：@testkky_makka_bot" autocomplete="off">
+            <div class="hint">接收群成员和 Bot 发出的白名单码，格式为 <b>服务器名-Whitelist_代码</b>。服务器名可含空格，按 <b>-Whitelist_</b> 分割，不会截断；已使用和他人的激活播报会自动隔离。首次使用机器人先发送一次 /start。</div>
+            <label for="wlButton">兑换按钮关键词</label><input type="text" id="wlButton" value="注册" required>
+            <label for="wlButtonMode">按钮处理模式</label><select id="wlButtonMode"><option value="script">脚本模式</option><option value="ai">AI 模式</option><option value="fallback">AI 兜底</option></select>
+            <label for="wlReady">进入兑换状态关键词</label><input type="text" id="wlReady" value="白名单激活码" required>
+            <label for="wlExisting">无账号关键词（选填，整句匹配）</label><textarea id="wlExisting" rows="2" maxlength="1000">需要您先拥有 Emby 账户</textarea>
+            <div class="hint">命中后直接停止，不再尝试下一个白名单码；白名单要求账号已有 Emby 账户，因此不填写用户名和安全码。</div>
+            <label for="wlMode">白名单尝试方式</label><select id="wlMode"><option value="0">随机一条</option><option value="1" selected>串行接力：上一条明确失效再发下一条</option></select>
+            <label for="wlLimit">最多尝试条数</label><input type="number" id="wlLimit" value="4" min="2" max="4" step="1" inputmode="numeric">
+            <label for="wlWait">失效判定等待（秒）</label><input type="number" id="wlWait" value="3" min="2" max="15" step="1" inputmode="numeric">
+            <label for="wlSuccess">成功关键词</label><input type="text" id="wlSuccess" value="签出的白名单" required>
+            <label for="wlFail">失败关键词（选填，逗号分隔）</label><input type="text" id="wlFail" placeholder="如：白名单活动未开放,今日名额已满">
+            <label for="wlTimeout">每步最长等待（秒）</label><input type="number" id="wlTimeout" value="30" min="1" max="300" step="1" inputmode="numeric">
+            <label class="button-reply-toggle"><input type="checkbox" id="wlGroupReply" onchange="document.getElementById('wlReplyFields').classList.toggle('hidden',!this.checked)"> 兑换成功后回原群发送消息</label>
+            <div id="wlReplyFields" class="hidden">
+              <label for="wlReplyText">群内发送内容</label><input type="text" id="wlReplyText" maxlength="1000" placeholder="如：拿下！">
+              <label for="wlReplyDelay">延迟发送（秒）</label><input type="number" id="wlReplyDelay" value="5" min="0" max="300" step="1" inputmode="numeric">
+            </div>
+            <label class="button-reply-toggle"><input type="checkbox" id="wlAiFlock"> 兑换成功后开启 AI 水群</label>
+            <div id="wlAiFlockFields" class="hidden">
+              <label for="wlAiFlockMinutes">持续分钟</label><input type="number" id="wlAiFlockMinutes" value="5" min="1" max="60" step="1" inputmode="numeric">
+              <div class="water-ai-limits">
+                <div><label for="wlAiFlockContextMessages">上下文消息数</label><input id="wlAiFlockContextMessages" type="number" value="15" min="1" max="50" step="1" inputmode="numeric"></div>
+                <div><label for="wlAiFlockMessageChars">单条消息字数</label><input id="wlAiFlockMessageChars" type="number" value="400" min="40" max="2000" step="1" inputmode="numeric"></div>
+                <div><label for="wlAiFlockSkillChars">skill 引用预算</label><input id="wlAiFlockSkillChars" type="number" value="8000" min="0" max="200000" step="1" inputmode="numeric"></div>
+                <div><label for="wlAiFlockMaxTokens">最大输出 Token</label><input id="wlAiFlockMaxTokens" type="number" value="600" min="50" max="8192" step="1" inputmode="numeric"></div>
+                <div><label for="wlAiFlockKnowledgeChars">study.md + knowledge.md + friends.md 引用预算（0 不引用）</label><input id="wlAiFlockKnowledgeChars" type="number" value="2000" min="0" max="5242880" step="1" inputmode="numeric"><label class="button-reply-toggle"><input type="checkbox" id="wlAiFlockKnowledgeUnlimited" onchange="syncKnowledgeLimit('wlAiFlock')"> 三份文件引用无上限</label><label class="button-reply-toggle"><input type="checkbox" id="wlAiFlockKnowledgeOnDemand"> 按需引用三份文件</label></div>
+              </div>
+              <div class="hint">可按模型能力和费用手动调小或调大，不同任务可分别设置。</div>
+              <label>使用的 AI API（可多选）</label><div id="wlAiFlockProviders" class="grp-pick"></div>
+              <div class="hint">不选择表示使用全部已启用 API；多选后按所选列表轮询。</div>
+              <label for="wlAiFlockPrompt">人格提示词</label><textarea id="wlAiFlockPrompt" maxlength="1000" rows="4">你是刚抢到白名单的普通群友。说话像手机临时打字，随意、简短，每次6至18个字，不写完整说明文，不用客服腔，不复述对方的话。禁止回复速度过快，要模拟一个打字的过程。只处理三类消息，其余一律输出NO_REPLY：一、有人明确质疑你是脚本或手速不正常（如“是不是脚本”“怎么每次都是你”“机器吧”），轻松否认一句，如“哈哈真手点的”“正好一直盯着呢”；二、有人@你、回复你或点名你，但内容是打招呼、玩笑、调侃（如“大佬也在啊”“大佬手真快”“又来抢”），可以自然接一句，别自证别解释怎么抢的；三、别人之间的对话、别人被质疑、普通闲聊、感叹、问别人、“人呢”“还得优化”等内容不要接话。第一次被质疑脚本时轻松否认一句；再次被质疑不要重复理由，可说“真不是，不信也没办法”；第三次仍追问就结束话题，不再争论。越解释越像脚本，不要长篇自证，不要连续重复“纯手速”。禁止使用“已收到”“正在优化”“感谢理解”“确实如此”“作为”“纯靠单身手速”等客服或AI措辞。“老板”“xxlb”“圆梦”各最多出现一次。允许偶尔省略标点、使用“哈哈”“啊”“吧”，但不要每句都有语气词。结束语只出现一次：北京时间工作日9点至18点说“先忙去了”；饭点说“吃饭去了”；凌晨0点至6点说“圆梦了睡觉”；其他休息时间说“追剧去了”。不要链接、命令、@、Markdown或引号，只输出聊天内容。</textarea>
+              <button class="ghost" type="button" onclick="resetRegistrationPrompt('wlAiFlockPrompt')">恢复默认人格</button>
+              <label for="wlAiFlockReaction">可选表情回应</label><input type="text" id="wlAiFlockReaction" list="aiFlockReactionOptions" maxlength="16" placeholder="留空不点表情"><div class="ai-flock-emojis" id="wlAiFlockReactionPicker" data-reaction-field="wlAiFlockReaction"></div>
+            </div>
+            <div class="hint">仅成功推送通知。新任务保存后请手动启用，即可持续监听所选群。</div>
+            <div class="flex" style="margin-top:14px"><button class="btn" type="submit">保存</button><button class="ghost" type="button" id="wlCancel" style="display:none" onclick="cancelAutoEdit('whitelist_register')">取消编辑</button></div>
+          </form></div></div>
+        </div>
+      </div>
       <div class="fold sub-fold" id="buttonRegisterCard">
         <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M4 4h16v12H9l-5 4zM8 8h8M8 12h5"/></svg>群按钮抢注</span><span class="cnt" id="aCntButtonReg">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
         <div class="fold-b">
@@ -9209,7 +9257,7 @@ function autoWindow(a){
   return (shared?'跟随统一 ':a.signin_independent?'独立任务窗口 ':'单任务窗口 ')+windows.map(item=>String(item[0]??'--')+'–'+String(item[1]??'--')).join(' + ')+modeLabel;
 }
 function autoUnconfirmed(a){return a.status==='unconfirmed'||a.last_result?.status==='unconfirmed'||a.last_result?.detail?.status==='unconfirmed'}
-const AUTO_KIND_CN={signin:'签到',signin_poem:'诗词签到',signin_guard:'防群验证',keepalive:'群发言保号',scheduled_register:'定时注册',link_register:'链接注册',code_register:'验证码注册',custom:'自定义任务'};
+const AUTO_KIND_CN={signin:'签到',signin_poem:'诗词签到',signin_guard:'防群验证',keepalive:'群发言保号',scheduled_register:'定时注册',link_register:'链接注册',code_register:'验证码注册',whitelist_register:'白名单抢注',custom:'自定义任务'};
 const AUTO_DETAIL_FIELDS=[['group','群',''],['bot','机器人',''],['command','命令',''],['button','按钮',''],['button_source','按钮来源',''],['clicks','点击次数',' 次'],['captcha','验证题答案',''],['captcha_prompt','验证题面',''],['recognition_mode','识别方式',''],['image_action','答案提交',''],['image_button','选项按钮',''],['command_delay','命令后间隔',' 秒'],['button_delay','按钮后间隔',' 秒'],['result_delay','判结果前延迟',' 秒'],['result_timeout','等回复上限',' 秒'],['refresh_buttons','刷新按钮',''],['points','积分',''],['box','盲盒',''],['box_button','盲盒按钮',''],['box_reply','盲盒回复',''],['first','上句',''],['second','下句',''],['final','触发词',''],['poem_source','诗库来源',''],['poem_box_wait','盲盒等待',' 秒'],['sent_messages','已发消息',''],['deleted_messages','已删消息',''],['delete_errors','删除失败',''],['stream_path','命中路径',''],['error','错误',''],['reason','原因','']];
 function autoDetailHuman(d){
   if(d===undefined||d===null||d==='')return '';
@@ -9346,9 +9394,9 @@ async function applyBatch(){
   finally{if(isCurrentAccount(p.c)){batchBusy=false;$('#batchPreviewBtn').disabled=false;$('#batchApplyBtn').disabled=true}}
 }
 
-const AUTO_TYPE={signin:'签到',signin_poem:'诗词签到',signin_guard:'防群验证',scheduled_register:'定时抢注',grabcodes:'抢注',redpacket:'抢红包',custom:'自定义',keepalive:'群聊',link_register:'群链接抢注',button_register:'群按钮开注',code_register:'群兑换码抢注',cc_register:'CC抢注'};
+const AUTO_TYPE={signin:'签到',signin_poem:'诗词签到',signin_guard:'防群验证',scheduled_register:'定时抢注',grabcodes:'抢注',redpacket:'抢红包',custom:'自定义',keepalive:'群聊',link_register:'群链接抢注',button_register:'群按钮开注',code_register:'群兑换码抢注',whitelist_register:'白名单抢注',cc_register:'CC抢注'};
 const ACTIONS={signin:'reply',grabcodes:'reply',redpacket:'reply'};
-const AUTO_MAP={signin:['Sign','签到'],signin_poem:['Poem','诗词'],signin_guard:['Guard','防群验证'],scheduled_register:['Timed','定时抢注'],grabcodes:['Grab','抢注'],redpacket:['Pack','抢红包'],custom:['Custom','自定义'],keepalive:['Keep','保号'],link_register:['Link','链接'],button_register:['ButtonReg','按钮开注'],code_register:['CodeReg','兑换码'],cc_register:['CC','CC抢注']};
+const AUTO_MAP={signin:['Sign','签到'],signin_poem:['Poem','诗词'],signin_guard:['Guard','防群验证'],scheduled_register:['Timed','定时抢注'],grabcodes:['Grab','抢注'],redpacket:['Pack','抢红包'],custom:['Custom','自定义'],keepalive:['Keep','保号'],link_register:['Link','链接'],button_register:['ButtonReg','按钮开注'],code_register:['CodeReg','兑换码'],whitelist_register:['WhiteReg','白名单'],cc_register:['CC','CC抢注']};
 function readUiPref(key,fallback){try{const v=localStorage.getItem(key);return v||fallback}catch(e){return fallback}}
 function writeUiPref(key,value){try{localStorage.setItem(key,value)}catch(e){}}
 function applyAutoView(view=readUiPref('tgp_auto_view','all')){
@@ -9396,6 +9444,7 @@ const MAUTO_SUBS={
     {target:'timedRegisterCard',title:'群定时抢注',countId:'aCntTimed',icon:'monitor',status:'监听中'},
     {target:'linkRegisterCard',title:'群链接抢注',countId:'aCntLink',icon:'link',status:'监听中'},
     {target:'codeRegisterCard',title:'兑换码抢注',countId:'aCntCodeReg',icon:'code',status:'监听中'},
+    {target:'whiteRegisterCard',title:'白名单抢注',countId:'aCntWhiteReg',icon:'code',status:'监听中'},
     {target:'buttonRegisterCard',title:'群按钮抢注',countId:'aCntButtonReg',icon:'button',status:'监听中'},
     {target:'ccRegisterCard',title:'CC 抢注',countId:'aCntCC',icon:'cc',status:'监听中'},
     {target:'grabMonitorCard',title:'群抢注监控',countId:'aCntGrab',icon:'monitor',status:'监听中'}
@@ -9423,7 +9472,7 @@ function mAutoNextWatch(){
   }catch(e){return ''}
 }
 function mAutoTopInfo(item){
-  if(item.key==='register'){const n=mAutoSum(['aCntTimed','aCntLink','aCntCodeReg','aCntButtonReg','aCntCC','aCntGrab']);return {desc:'6 类 · '+n+' 个任务',count:n,status:n?'监控中':'未配置',tone:n?'ok':''}}
+  if(item.key==='register'){const n=mAutoSum(['aCntTimed','aCntLink','aCntCodeReg','aCntWhiteReg','aCntButtonReg','aCntCC','aCntGrab']);return {desc:'7 类 · '+n+' 个任务',count:n,status:n?'监控中':'未配置',tone:n?'ok':''}}
   if(item.key==='signin'){const n=mAutoSum(['aCntSign','aCntPoem','aCntGuard','aCntCf','aCntWeb']);return {desc:'5 类 · '+n+' 个任务',count:n,status:n?'监控中':'未配置',tone:n?'ok':''}}
   if(item.key==='redpacket'){const n=mAutoNum('aCntPack');return {desc:item.desc,count:n,status:mAutoEnabled('redpacket')?'已开启':(n?'已关闭':'未配置'),tone:mAutoEnabled('redpacket')?'ok':''}}
   if(item.key==='water'){const n=mAutoNum('waterAiCount');const on=typeof waterAIJobs!=='undefined'&&waterAIJobs.some(j=>j.enabled);return {desc:item.desc,count:n,status:on?'运行中':(n?'已暂停':'未配置'),tone:on?'ok':''}}
@@ -12013,7 +12062,7 @@ function renderAutoList(type){
     const selBox=a.type==='signin'?`<input type="checkbox" style="width:auto;flex:none" aria-label="选择任务 ${esc(a.name)}" data-auto-action="select" data-auto-id="${a.id}" ${selectedAutoIds.has(a.id)?'checked':''}>`:'';
     const open=openedAutoIds.has(a.id),active=a.running===true||a.queued===true,stopBusy=autoStopBusy.has(a.id),action=(name,text,extra='')=>`<button type="button" class="${name==='delete'||(name==='stop'&&a.running===true)?'danger':name==='expand'?'ghost auto-chevron':'ghost'}" data-auto-action="${name}" data-auto-id="${a.id}" ${extra}>${text}</button>`;
     const moreActions=[
-      ['scheduled_register','link_register','code_register'].includes(a.type)?action('test',autoTestBusy.has(a.id)?'测试中…':'测试流程',autoTestBusy.has(a.id)?'disabled':''):'',
+      ['scheduled_register','link_register','code_register','whitelist_register'].includes(a.type)?action('test',autoTestBusy.has(a.id)?'测试中…':'测试流程',autoTestBusy.has(a.id)?'disabled':''):'',
       a.ai_snapshot?action('rollback','回退上次修改'):'',
       action('duplicate','复制'),
       action('export','导出'),
@@ -12065,6 +12114,7 @@ function autoDesc(a){
   if(a.type==='signin_guard')return `监听群 ${esc(a.groups||'未选择')} · 验证机器人 ${esc(a.target||'@luckyhammer_bot')} · 按钮「${esc(a.btn_text||'验证')}」 · 只点回复你的回调按钮${a.last_at?' · 上次 '+esc(a.last_at):''}`;
   if(a.type==='cc_register')return `来源：${esc(a.groups||'全部监听群')} · 站点 ccemby.eu.org · 账号 ${esc(a.cc_username||'未填')} · ${a.link_credential_set?'密码已保存':'密码未保存'}${a.cc_last_code?' · 最近码 '+esc(a.cc_last_code):''}${a.last_at?' · 上次 '+esc(a.last_at):''}`;
   if(a.type==='code_register')return `群：${esc(a.groups)}；Bot：${esc(a.target)}；${buttonModeLabel(a.button_mode)}；${Number(a.link_mode)===0?'随机一条':'串行最多 '+esc(String(a.link_limit??4))+' 条'}；${a.link_credential_set?'账号信息已保存':'请填写账号信息'}${a.success_reply_enabled?'；成功后 '+esc(String(a.success_reply_delay??5))+' 秒回群发送 '+esc(a.success_reply_text):''}${a.ai_flock_enabled?'；AI 水群 '+esc(String(a.ai_flock_minutes??5))+' 分钟':''}`;
+  if(a.type==='whitelist_register')return `群：${esc(a.groups)}；Bot：${esc(a.target)}；${buttonModeLabel(a.button_mode)}；${Number(a.link_mode)===0?'随机一条':'串行最多 '+esc(String(a.link_limit??4))+' 条'}；无需账号信息；无账号即停止${a.success_reply_enabled?'；成功后 '+esc(String(a.success_reply_delay??5))+' 秒回群发送 '+esc(a.success_reply_text):''}${a.ai_flock_enabled?'；AI 水群 '+esc(String(a.ai_flock_minutes??5))+' 分钟':''}`;
   if(a.type==='button_register')return `群：${esc(a.groups||'全部监听群')}；开注：${esc(a.announcement_kw)}；群按钮：${esc(a.announcement_button)}；${buttonModeLabel(a.button_mode)}；指令：${esc(a.command||'/start')}；${a.link_credential_set?'账号信息已保存':'请填写账号信息'}${a.success_reply_enabled?'；成功后 '+esc(String(a.success_reply_delay??5))+' 秒向原群发送 '+esc(a.success_reply_text):''}${a.ai_flock_enabled?'；AI 水群 '+esc(String(a.ai_flock_minutes??5))+' 分钟':''}`;
   if(['signin','signin_poem'].includes(a.type)){
     const capSrc=signinCaptchaSource(a),capSrcTxt=capSrc.includes('image')&&capSrc.includes('text')?'图片+文本':capSrc.includes('text')?'文本':'图片';
@@ -12188,6 +12238,14 @@ function editAutoItem(id){
     $('#crGroupReply').checked=!!a.success_reply_enabled;$('#crReplyText').value=a.success_reply_text||'';$('#crReplyDelay').value=a.success_reply_delay??5;
     $('#crReplyFields').classList.toggle('hidden',!$('#crGroupReply').checked);$('#crCancel').style.display='inline-block';
     $('#crAiFlock').checked=!!a.ai_flock_enabled;$('#crAiFlockMinutes').value=a.ai_flock_minutes??5;$('#crAiFlockPrompt').value=a.ai_flock_prompt||DEFAULT_REGISTRATION_AI_FLOCK_PROMPT;setRegistrationAIFlock('cr',a.ai_flock_provider_ids,a.ai_flock_reaction);setIntegerFields('crAiFlock',a,AI_FLOCK_LIMIT_SPECS,'ai_flock_');$('#crAiFlockKnowledgeOnDemand').checked=settingEnabled(a.ai_flock_knowledge_on_demand);$('#crAiFlockFields').classList.toggle('hidden',!$('#crAiFlock').checked);
+  }else if(t==='whitelist_register'){
+    $('#wlName').value=a.name;$('#wlGroupSearch').value='';renderWhiteGroupOptions(a.groups);$('#wlBot').value=a.target||'';
+    $('#wlButton').value=a.btn_text||'注册';$('#wlButtonMode').value=a.button_mode||'script';$('#wlReady').value=a.keywords||'白名单激活码';$('#wlExisting').value=a.existing_kw||'需要您先拥有 Emby 账户';
+    $('#wlMode').value=String(a.link_mode??1);$('#wlLimit').value=a.link_limit??4;$('#wlWait').value=a.link_wait??3;
+    $('#wlSuccess').value=a.success_kw||'签出的白名单';$('#wlFail').value=a.fail_kw||'';$('#wlTimeout').value=a.result_timeout??30;
+    $('#wlGroupReply').checked=!!a.success_reply_enabled;$('#wlReplyText').value=a.success_reply_text||'';$('#wlReplyDelay').value=a.success_reply_delay??5;
+    $('#wlReplyFields').classList.toggle('hidden',!$('#wlGroupReply').checked);$('#wlCancel').style.display='inline-block';
+    $('#wlAiFlock').checked=!!a.ai_flock_enabled;$('#wlAiFlockMinutes').value=a.ai_flock_minutes??5;$('#wlAiFlockPrompt').value=a.ai_flock_prompt||DEFAULT_REGISTRATION_AI_FLOCK_PROMPT;setRegistrationAIFlock('wl',a.ai_flock_provider_ids,a.ai_flock_reaction);setIntegerFields('wlAiFlock',a,AI_FLOCK_LIMIT_SPECS,'ai_flock_');$('#wlAiFlockKnowledgeOnDemand').checked=settingEnabled(a.ai_flock_knowledge_on_demand);$('#wlAiFlockFields').classList.toggle('hidden',!$('#wlAiFlock').checked);
   }else if(t==='grabcodes'){
     $('#gName').value=a.name;setAutoGroups('grabcodes',a.groups);$('#gKeywords').value=a.keywords;
     $('#gText').value=a.reply_text;$('#gCd').value=a.cooldown;
@@ -12212,7 +12270,7 @@ function editAutoItem(id){
     $('#rpCd').value=a.cooldown;$('#rpCancel').style.display='inline-block';
   }
   openAutoForm(editAuto.type);
-  const first={signin:'#sName',scheduled_register:'#trName',grabcodes:'#gName',custom:'#cName',redpacket:'#rpName',keepalive:'#kName',link_register:'#lkName'}[editAuto.type];
+  const first={signin:'#sName',scheduled_register:'#trName',grabcodes:'#gName',custom:'#cName',redpacket:'#rpName',keepalive:'#kName',link_register:'#lkName',whitelist_register:'#wlName'}[editAuto.type];
   const box=document.querySelector('#af-'+editAuto.type+' .autof-card');if(box)box.scrollIntoView({block:'start'});
   toast('编辑中,改完点保存');
 }
@@ -12226,6 +12284,7 @@ function cancelAutoEdit(t){
     custom:()=>{$('#cName').value='';$('#cTarget').value='';setCustomTrigger('{"mode":"manual"}');setVisualSteps('[]');$('#cUser').value='';$('#cSecret').value='';$('#stepAdvanced').open=false;$('#cRetry').value=1;$('#cRetries').value=2;$('#cCancel').style.display='none'},
     cc_register:()=>{$('#ccName').value='';$('#ccUsername').value='';$('#ccEmail').value='';$('#ccPassword').value='';setAutoGroups('cc_register','');$('#ccExtraGroups').value='@CcEmby,@CC1036';$('#ccCancel').style.display='none'},
     code_register:()=>{$('#crName').value='';setCodeGroup('');$('#crBot').value='';$('#crButton').value='注册';$('#crButtonMode').value='script';$('#crReady').value='已进入注册状态';$('#crExisting').value='无法启用续期功能';$('#crUser').value='';$('#crSecret').value='';$('#crMode').value='1';$('#crLimit').value=4;$('#crWait').value=3;$('#crSuccess').value='成功';$('#crFail').value='';$('#crTimeout').value=30;$('#crGroupReply').checked=false;$('#crReplyText').value='';$('#crReplyDelay').value=5;$('#crReplyFields').classList.add('hidden');$('#crAiFlock').checked=false;$('#crAiFlockMinutes').value=5;$('#crAiFlockPrompt').value=DEFAULT_REGISTRATION_AI_FLOCK_PROMPT;setRegistrationAIFlock('cr','','');setIntegerFields('crAiFlock',{},AI_FLOCK_LIMIT_SPECS,'ai_flock_');$('#crAiFlockKnowledgeOnDemand').checked=false;$('#crAiFlockFields').classList.add('hidden');$('#crCancel').style.display='none'},
+    whitelist_register:()=>{$('#wlName').value='';setWhiteGroup('');$('#wlBot').value='';$('#wlButton').value='注册';$('#wlButtonMode').value='script';$('#wlReady').value='白名单激活码';$('#wlExisting').value='需要您先拥有 Emby 账户';$('#wlMode').value='1';$('#wlLimit').value=4;$('#wlWait').value=3;$('#wlSuccess').value='签出的白名单';$('#wlFail').value='';$('#wlTimeout').value=30;$('#wlGroupReply').checked=false;$('#wlReplyText').value='';$('#wlReplyDelay').value=5;$('#wlReplyFields').classList.add('hidden');$('#wlAiFlock').checked=false;$('#wlAiFlockMinutes').value=5;$('#wlAiFlockPrompt').value=DEFAULT_REGISTRATION_AI_FLOCK_PROMPT;setRegistrationAIFlock('wl','','');setIntegerFields('wlAiFlock',{},AI_FLOCK_LIMIT_SPECS,'ai_flock_');$('#wlAiFlockKnowledgeOnDemand').checked=false;$('#wlAiFlockFields').classList.add('hidden');$('#wlCancel').style.display='none'},
     button_register:()=>{$('#brName').value='';setAutoGroups('button_register','');$('#brAnnouncement').value='定时注册';$('#brAnnouncementButton').value='点击注册';$('#brCommand').value='/start';$('#brButton').value='创建';$('#brButtonMode').value='script';$('#brReady').value='注册状态';$('#brExisting').value='';$('#brUser').value='';$('#brSecret').value='';$('#brSuccess').value='成功';$('#brFail').value='';$('#brTimeout').value=30;$('#brGroupReply').checked=true;$('#brReplyText').value='拿下！';$('#brReplyDelay').value=5;$('#brGroupReplyFields').classList.remove('hidden');$('#brAiFlock').checked=false;$('#brAiFlockMinutes').value=5;$('#brAiFlockPrompt').value=DEFAULT_REGISTRATION_AI_FLOCK_PROMPT;setRegistrationAIFlock('br','','');setIntegerFields('brAiFlock',{},AI_FLOCK_LIMIT_SPECS,'ai_flock_');$('#brAiFlockKnowledgeOnDemand').checked=false;$('#brAiFlockFields').classList.add('hidden');$('#brCancel').style.display='none'},
     redpacket:()=>{$('#rpName').value='';setAutoGroups('redpacket','');$('#pSuccessReply').checked=false;$('#pSuccessDelay').value='40';$('#pSuccessText').value='';$('#pAiFlock').checked=false;$('#pAiWindow').value='40';$('#pAiPrompt').value='';$('#pCdUnlimited').checked=false;$('#rpCd').value='5';toggleRedpacketReply();toggleRedpacketFlock();$('#rpCancel').style.display='none'},
     keepalive:()=>{$('#kName').value='';$('#kTarget').value='';$('#kText').value='';$('#kEvery').value=7;$('#kUnit').value='86400';$('#kDel').value=10;$('#kWinOn').checked=false;$('#kWinStart').value='09:00';$('#kWinEnd').value='11:00';$('#kWinWrap').classList.add('hidden');$('#kCancel').style.display='none'}}[t]||(()=>{}))();
@@ -12771,6 +12830,33 @@ function renderCodeGroupOptions(value=$('#crGroup').value, filter=($('#crGroupSe
   }
 }
 const REGISTRATION_DEFAULT_PROMPT=`你是刚抢到注册码的普通群友。说话像手机临时打字，随意、简短，每次6至18个字，不写完整说明文，不用客服腔，不复述对方的话。禁止回复速度过快，要模拟一个打字的过程。只处理三类消息，其余一律输出NO_REPLY：一、有人明确质疑你是脚本或手速不正常（如“是不是脚本”“怎么每次都是你”“机器吧”），轻松否认一句，如“哈哈真手点的”“正好一直盯着呢”；二、有人@你、回复你或点名你，但内容是打招呼、玩笑、调侃（如“大佬也在啊”“大佬手真快”“又来抢”），可以自然接一句，别自证别解释怎么抢的；三、别人之间的对话、别人被质疑、普通闲聊、感叹、问别人、“人呢”“还得优化”等内容不要接话。第一次被质疑脚本时轻松否认一句；再次被质疑不要重复理由，可说“真不是，不信也没办法”；第三次仍追问就结束话题，不再争论。越解释越像脚本，不要长篇自证，不要连续重复“纯手速”。禁止使用“已收到”“正在优化”“感谢理解”“确实如此”“作为”“纯靠单身手速”等客服或AI措辞。“老板”“xxlb”“圆梦”各最多出现一次。允许偶尔省略标点、使用“哈哈”“啊”“吧”，但不要每句都有语气词。结束语只出现一次：北京时间工作日9点至18点说“先忙去了”；饭点说“吃饭去了”；凌晨0点至6点说“圆梦了睡觉”；其他休息时间说“追剧去了”。不要链接、命令、@、Markdown或引号，只输出聊天内容。`;
+function setRecipeGroup(prefix,id){
+  const val=String(id||''),search=$('#'+prefix+'GroupSearch'),box=$('#'+prefix+'GroupPicker');
+  $('#'+prefix+'Group').value=val;
+  if(search)search.value=val?codeGroupLabel(val):'';
+  if(box){box.classList.add('hidden');renderRecipeGroupOptions(prefix,val,'')}
+}
+function pickRecipeGroup(e,prefix){
+  const btn=e.target.closest('[data-pick]');
+  if(!btn)return;
+  setRecipeGroup(prefix,btn.dataset.pick);
+}
+function renderRecipeGroupOptions(prefix,value=$('#'+prefix+'Group').value, filter=($('#'+prefix+'GroupSearch')?$('#'+prefix+'GroupSearch').value:'')){
+  const groups=watchedGroups.slice(),selected=String(value||''),kw=String(filter||'').trim().toLowerCase();
+  const valid=!selected||groups.some(g=>String(g.chat_id)===selected);if(!valid&&watchedGroupsLoaded)notifyStaleReferences(1);
+  const rows=kw?groups.filter(g=>String(g.chat_id).toLowerCase().includes(kw)||String(g.name||'').toLowerCase().includes(kw)||String(g.chat_id)===selected):groups;
+  const box=$('#'+prefix+'GroupPicker'),search=$('#'+prefix+'GroupSearch');
+  $('#'+prefix+'Group').value=valid?selected:'';
+  if(search&&document.activeElement!==search)search.value=(valid&&selected)?codeGroupLabel(selected):'';
+  if(box){
+    box.innerHTML=rows.length?rows.map(g=>`<button type="button" class="${String(g.chat_id)===selected?'on':''}" data-pick="${esc(String(g.chat_id))}">${esc(g.name||String(g.chat_id))}</button>`).join(''):'<div class="hint">没有匹配的群</div>';
+    if(search&&document.activeElement===search)box.classList.remove('hidden');
+    else if(!selected)box.classList.add('hidden');
+  }
+}
+function setWhiteGroup(id){setRecipeGroup('wl',id)}
+function pickWhiteGroup(e){pickRecipeGroup(e,'wl')}
+function renderWhiteGroupOptions(value=$('#wlGroup').value, filter=($('#wlGroupSearch')?$('#wlGroupSearch').value:'')){renderRecipeGroupOptions('wl',value,filter)}
 function resetRegistrationPrompt(id){const el=document.getElementById(id);if(!el)return;el.value=REGISTRATION_DEFAULT_PROMPT;toast('已恢复内置抢注人格');}
 const REDPACKET_DEFAULT_PROMPT=`你是刚在群里随手领到红包的普通群友。抢红包是顺手的事，不值得激动。
 只处理三类消息，其余一律输出NO_REPLY，不要为了显得像活人而插话：
@@ -12795,6 +12881,7 @@ function openAutoForm(type){
   }
   if(type==='custom'){readStepJSON();renderAutoGroups('custom')}
   if(type==='code_register')renderCodeGroupOptions();
+  if(type==='whitelist_register')renderWhiteGroupOptions();
   if(type==='cc_register')renderAutoGroups('cc_register');
   enhanceNumberFields(el);
   syncEditTaskIconButtons();
@@ -12986,7 +13073,7 @@ async function saveAuto(type){
   const c=editAutoAccount||accountContext(),wasEditing=!!editAuto;
   if(!isCurrentAccount(c))return toast('账号已切换，请重新打开任务再保存',1);
   let body,url='/api/autos',linkCredential=null;
-  const registrationPrefix={button_register:'br',link_register:'lk',code_register:'cr'}[type];if(registrationPrefix&&rejectBrokenProviderSelection(registrationAIProviderExplicit[registrationPrefix],registrationAIProviderSel[registrationPrefix]))return;
+  const registrationPrefix={button_register:'br',link_register:'lk',code_register:'cr',whitelist_register:'wl'}[type];if(registrationPrefix&&rejectBrokenProviderSelection(registrationAIProviderExplicit[registrationPrefix],registrationAIProviderSel[registrationPrefix]))return;
   if(type==='signin'){
     body={type,name:$('#sName').value.trim(),target:$('#sTarget').value.trim(),command:$('#sCmd').value.trim(),icon_url:$('#sIconUrl').value.trim(),
       is_chat:$('#sIsChat').checked?1:0,
@@ -13134,6 +13221,20 @@ async function saveAuto(type){
     const user=$('#crUser').value.trim(),secret=$('#crSecret').value;
     if((user&&!secret)||(!user&&secret)||((!wasEditing||!editAuto.link_credential_set)&&(!user||!secret)))return toast('请同时填写注册用户名和安全码',1);
     if(user&&secret)linkCredential={user,secret};
+  }else if(type==='whitelist_register'){
+    const flockLimits=validIntegerFields('wlAiFlock',AI_FLOCK_LIMIT_SPECS,'ai_flock_');if(!flockLimits)return;
+    body={type,name:$('#wlName').value.trim(),groups:$('#wlGroup').value,target:$('#wlBot').value.trim(),
+      btn_text:$('#wlButton').value.trim(),button_mode:$('#wlButtonMode').value,keywords:$('#wlReady').value.trim(),existing_kw:$('#wlExisting').value.trim(),success_kw:$('#wlSuccess').value.trim(),fail_kw:$('#wlFail').value.trim(),
+      link_mode:Number($('#wlMode').value),link_limit:Number($('#wlLimit').value),link_wait:Number($('#wlWait').value),result_timeout:Number($('#wlTimeout').value),
+      success_reply_enabled:$('#wlGroupReply').checked?1:0,success_reply_text:$('#wlReplyText').value.trim(),success_reply_delay:Number($('#wlReplyDelay').value),retries:0,enabled:0};
+    Object.assign(body,{ai_flock_enabled:$('#wlAiFlock').checked?1:0,ai_flock_minutes:Number($('#wlAiFlockMinutes').value),ai_flock_prompt:$('#wlAiFlockPrompt').value.trim(),ai_flock_provider_ids:enabledProviderCsv(registrationAIProviderSel.wl),ai_flock_reaction:$('#wlAiFlockReaction').value.trim(),ai_flock_knowledge_on_demand:$('#wlAiFlockKnowledgeOnDemand').checked?1:0},flockLimits);
+    if(!body.name||!body.btn_text||!body.keywords||!body.success_kw)return toast('请完整填写任务名称和兑换流程',1);
+    if(!/^-[1-9][0-9]*$/.test(body.groups))return toast('请选择一个监听群',1);
+    if(!/^@?[A-Za-z0-9_]{4,32}$/.test(body.target))return toast('请填写该群的 Bot 用户名',1);
+    if(![0,1].includes(body.link_mode)||!Number.isInteger(body.link_limit)||body.link_limit<2||body.link_limit>4||!Number.isInteger(body.link_wait)||body.link_wait<2||body.link_wait>15)return toast('请检查尝试方式、条数和失效等待',1);
+    if(!Number.isInteger(body.result_timeout)||body.result_timeout<1||body.result_timeout>300)return toast('每步等待须为 1–300 秒',1);
+    if(body.success_reply_enabled&&!body.success_reply_text)return toast('请填写群内发送内容',1);
+    if(!Number.isInteger(body.success_reply_delay)||body.success_reply_delay<0||body.success_reply_delay>300)return toast('群回复延迟须为 0–300 秒',1);
   }else if(type==='custom'){
     let steps,trigger;
     try{steps=parseSteps($('#cSteps').value);trigger=buildCustomTrigger()}catch(e){return toast(e.message,1)}
@@ -13180,8 +13281,8 @@ async function saveAuto(type){
   const aiButtonMode=(body.button_mode&&body.button_mode!=='script')||(type==='custom'&&parseSteps(body.custom_steps).some(step=>step.t==='click'&&step.mode!=='script'));
   if(aiButtonMode&&!aiProviders.some(provider=>provider.enabled))return toast('AI 按钮模式需要先在设置中添加并启用 AI API',1);
   if(type==='redpacket'&&body.ai_flock_enabled&&!aiProviders.some(provider=>provider.enabled))return toast('请先到设置添加并启用 AI API',1);
-  if(['link_register','button_register','code_register'].includes(type)&&!selectedAIProvidersEnabled(body.ai_flock_provider_ids))return toast('水群任务只能选择已启用的 AI API',1);
-  if(['link_register','button_register','code_register'].includes(type)&&body.ai_flock_enabled){
+  if(['link_register','button_register','code_register','whitelist_register'].includes(type)&&!selectedAIProvidersEnabled(body.ai_flock_provider_ids))return toast('水群任务只能选择已启用的 AI API',1);
+  if(['link_register','button_register','code_register','whitelist_register'].includes(type)&&body.ai_flock_enabled){
     if(!aiProviders.some(provider=>provider.enabled))return toast('请先到设置添加并启用 AI API',1);
     if(!Number.isInteger(body.ai_flock_minutes)||body.ai_flock_minutes<1||body.ai_flock_minutes>60||!body.ai_flock_prompt)return toast('注册水群持续时间须为 1–60 分钟，并填写人格提示词',1);
   }
@@ -13223,7 +13324,7 @@ $('#af-custom').addEventListener('focusin',event=>{if(window.innerWidth<=560&&ev
 function toggleLinkReplyFields(){$('#lkGroupReplyFields').classList.toggle('hidden',!$('#lkGroupReply').checked)}
 $('#lkGroupReply').addEventListener('change',toggleLinkReplyFields);
 function syncRegistrationAIFlock(prefix){const box=$('#'+prefix+'AiFlock'),on=box.checked;if(on&&!aiProviders.some(provider=>provider.enabled)){box.checked=false;toast('请先到设置添加并启用 AI API',1)}$('#'+prefix+'AiFlockFields').classList.toggle('hidden',!box.checked)}
-for(const prefix of ['br','lk','cr'])$('#'+prefix+'AiFlock').addEventListener('change',()=>syncRegistrationAIFlock(prefix));
+for(const prefix of ['br','lk','cr','wl'])$('#'+prefix+'AiFlock').addEventListener('change',()=>syncRegistrationAIFlock(prefix));
 async function delAuto(id){
   const a=autos.find(x=>x.id===id);
   if(!a)return;
@@ -13408,6 +13509,7 @@ const AI_DIAG_FIELDS={
   link_register:['link_mode','link_limit','link_wait','existing_kw','success_reply_enabled','success_reply_text','success_reply_delay','btn_text','btn_emoji','button_mode'],
   button_register:['announcement_kw','announcement_button','existing_kw','success_reply_enabled','success_reply_text','success_reply_delay','btn_text','btn_emoji','button_mode'],
   code_register:['link_mode','link_limit','link_wait','existing_kw','success_reply_enabled','success_reply_text','success_reply_delay','btn_text','btn_emoji','button_mode','result_timeout'],
+  whitelist_register:['link_mode','link_limit','link_wait','existing_kw','success_reply_enabled','success_reply_text','success_reply_delay','btn_text','btn_emoji','button_mode','result_timeout'],
   cc_register:[]
 };
 let aiDraft=null,aiDraftBusy=false,aiDraftSeq=0,assistantFormDraft=null,aiDiagnoses=new Map();
@@ -15497,7 +15599,7 @@ async function toggleTheme(){
 
 // ---------- AI API 池 ----------
 let aiProviders=[],aiProvidersLoaded=false,staleReferenceNoticeShown=false,editingAIProviderId=null,aiProvidersSeq=0,signinAIProviderSel=new Set(),aiTestProviderSel=new Set(),aiProviderModelsSeq=0,aiProviderModelsBusy=false;
-const registrationAIProviderSel={br:new Set(),lk:new Set(),cr:new Set()},registrationAIProviderExplicit={br:false,lk:false,cr:false};
+const registrationAIProviderSel={br:new Set(),lk:new Set(),cr:new Set(),wl:new Set()},registrationAIProviderExplicit={br:false,lk:false,cr:false,wl:false};
 function formatTokenCount(value){return Number(value||0).toLocaleString('zh-CN')}
 function csvValues(value){return (Array.isArray(value)?value:value instanceof Set?[...value]:String(value||'').split(/[,，]/)).map(x=>String(x).trim()).filter(Boolean)}
 const AI_FLOCK_LIMIT_SPECS=[['ContextMessages','context_messages',15,1,50,'上下文消息数'],['MessageChars','message_chars',400,40,2000,'单条消息字数'],['SkillChars','skill_chars',8000,0,200000,'skill 引用预算'],['MaxTokens','max_tokens',600,50,8192,'最大输出 Token'],['KnowledgeChars','knowledge_chars',2000,0,5242880,'study.md + knowledge.md 引用预算']];
@@ -15536,7 +15638,7 @@ function renderAIProviders(){
     <div class="ai-provider-actions"><button class="ghost" data-ai-action="test">测试</button><button class="ghost" data-ai-action="edit">编辑</button><button class="ghost" data-ai-action="toggle">${p.enabled?'停用':'启用'}</button><button class="danger" data-ai-action="delete">删除</button></div>
     ${aiTestResults[p.id]?`<div class="hint ai-provider-result" role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(aiTestResults[p.id])}</div>`:''}
   </div>`).join(''):'<div class="empty">尚未添加 AI API</div>';
-  renderSigninAIProviders();renderAITestProviders();for(const prefix of ['br','lk','cr'])renderRegistrationAIProviders(prefix);renderWaterAIProviderPicks();
+  renderSigninAIProviders();renderAITestProviders();for(const prefix of ['br','lk','cr','wl'])renderRegistrationAIProviders(prefix);renderWaterAIProviderPicks();
   if(typeof updateSettingsHub==='function')updateSettingsHub();
 }
 function renderAIProviderHealth(health={}){
@@ -15636,7 +15738,7 @@ async function mutateAIProvider(id,action){
 $('#aiProvidersList').addEventListener('click',e=>{const b=e.target.closest('[data-ai-action]'),row=e.target.closest('[data-ai-id]');if(b&&row)mutateAIProvider(row.dataset.aiId,b.dataset.aiAction)});
 $('#sCaptchaProviders').addEventListener('click',e=>{const b=e.target.closest('[data-signin-ai]');if(!b)return;const id=b.dataset.signinAi;signinAIProviderSel.has(id)?signinAIProviderSel.delete(id):signinAIProviderSel.add(id);renderSigninAIProviders()});
 $('#aiTestProviders').addEventListener('click',e=>{const b=e.target.closest('[data-test-ai]');if(!b)return;const id=b.dataset.testAi;aiTestProviderSel.has(id)?aiTestProviderSel.delete(id):aiTestProviderSel.add(id);renderAITestProviders()});
-for(const prefix of ['br','lk','cr'])$('#'+prefix+'AiFlockProviders').addEventListener('click',e=>{const b=e.target.closest('[data-registration-ai]');if(b)toggleProviderSelection(registrationAIProviderSel[prefix],b.dataset.registrationAi,()=>renderRegistrationAIProviders(prefix))});
+for(const prefix of ['br','lk','cr','wl'])$('#'+prefix+'AiFlockProviders').addEventListener('click',e=>{const b=e.target.closest('[data-registration-ai]');if(b)toggleProviderSelection(registrationAIProviderSel[prefix],b.dataset.registrationAi,()=>renderRegistrationAIProviders(prefix))});
 
 // ---------- AI 水群任务与学习 ----------
 let waterAIJobs=[],waterAIJobsSeq=0,editingWaterAIJobId=null,waterAIJobAccount=null,waterAIJobBusy=false;
@@ -15684,7 +15786,7 @@ let waterAIJobGroupSel=new Set(),waterAIJobProviderSel=new Set(),waterAIJobProvi
 let waterAISkillSeq=0,waterAISkillBusy=false,waterAISkillLoading=false,waterAISkillFileVersion=0,waterAISkillReader=null,waterAISkillDraft=null,waterAIStudyFileVersion=0,waterAIStudyReader=null,waterAIStudyDraft=null,flockWhaleActive=false;
 function renderWaterAIBudgetStatus(){const context=$('#waterAiJobContextMessages').value||'15',message=$('#waterAiJobMessageChars').value||'400',skill=$('#waterAiJobSkillChars').value||'8000',tokens=$('#waterAiJobMaxTokens').value||'600';$('#waterAiJobBudgetText').textContent=`当前水群预算：任务预设 ${context}条/${message}字/skill ${skill}字/${tokens} Token；鲸鱼模式仅影响学习，不影响水群回复预算`;$('#waterAiJobWhaleBadge').classList.toggle('hidden',!flockWhaleActive)}
 function renderFlockReactions(){const list=$('#aiFlockReactionOptions');if(!list||list.children.length)return;for(const value of EMOJIS){const option=document.createElement('option');option.value=value;list.appendChild(option)}}
-const AI_FLOCK_REACTION_FIELDS=['waterAiJobReaction','brAiFlockReaction','lkAiFlockReaction','crAiFlockReaction'];
+const AI_FLOCK_REACTION_FIELDS=['waterAiJobReaction','brAiFlockReaction','lkAiFlockReaction','crAiFlockReaction','wlAiFlockReaction'];
 function syncAIFlockReactionPicker(field){const value=$('#'+field).value.trim(),box=$('#'+field+'Picker');if(!box)return;for(const button of box.children)button.setAttribute('aria-pressed',String(button.dataset.reactionEmoji===value))}
 function toggleAIFlockReaction(field,emoji){const input=$('#'+field);input.value=input.value.trim()===emoji?'':emoji;syncAIFlockReactionPicker(field)}
 function renderAIFlockReactionPickers(){for(const field of AI_FLOCK_REACTION_FIELDS){const box=$('#'+field+'Picker');box.replaceChildren();for(const emoji of EMOJIS){const button=document.createElement('button');button.type='button';button.textContent=emoji;button.dataset.reactionEmoji=emoji;button.setAttribute('aria-label','选择表情 '+emoji);button.setAttribute('aria-pressed','false');box.appendChild(button)}box.onclick=event=>{const button=event.target.closest('[data-reaction-emoji]');if(button&&box.contains(button))toggleAIFlockReaction(field,button.dataset.reactionEmoji)};$('#'+field).addEventListener('input',()=>syncAIFlockReactionPicker(field));syncAIFlockReactionPicker(field)}}
@@ -17884,7 +17986,8 @@ async function delRule(id){if(!confirm('删除规则 #'+id+'?'))return;try{await
 
 // ---------- 日志 ----------
 let logKind='reply';
-const LOG_KINDS={reply:'回复',anomaly:'异常',game:'群游戏',emby:'观看保活',signin:'签到',grab:'抢注',grabcodes:'抢注',scheduled_register:'抢注',link_register:'抢注',button_register:'抢注',code_register:'抢注',cc_register:'抢注',redpacket:'红包',custom:'自定义',keepalive:'群聊',ai_flock:'AI 水群'};
+const LOG_KINDS={reply:'回复',anomaly:'异常',game:'群游戏',emby:'观看保活',signin:'签到',grab:'抢注',grabcodes:'抢注',scheduled_register:'抢注',link_register:'抢注',button_register:'抢注',code_register:'抢注',whitelist_register:'抢注',cc_register:'抢注',redpacket:'红包',custom:'自定义',keepalive:'群聊',ai_flock:'AI 水群'};
+function maskWhitelistLog(value){const text=String(value||'');if(/^\*\*\*-Whitelist_#[0-9a-f]{4}$/.test(text))return text;return /-Whitelist_/.test(text)?'***-Whitelist_****':text}
 function syncLogKindUI(){
   const buttons=[...document.querySelectorAll('#logSeg button')];
   buttons.forEach(b=>b.classList.toggle('on',b.dataset.k===logKind));
@@ -18036,7 +18139,7 @@ function logRow(h){
   let title='';
   if(h.action==='signin') title=(d.task||'签到')+(d.bot?(' · '+d.bot):'');
   else if(h.action==='scheduled_register') title=(d.task||'定时抢注')+(d.bot?('（'+d.bot+'）'):'');
-  else if(['link_register','button_register','code_register'].includes(h.action)) title=(d.task||LOG_KINDS[h.action])+(d.bot?('（'+d.bot+'）'):'');
+  else if(['link_register','button_register','code_register','whitelist_register'].includes(h.action)) title=(d.task||LOG_KINDS[h.action])+(d.bot?('（'+d.bot+'）'):'');
   else if(h.action==='custom') title=(d.task||'自定义任务');
   else if(h.action==='emby') title=(d.account||h.grp_name||'观看保活')+(d.item?(' · '+d.item):'');
   else if(h.action==='keepalive') title=(d.task||'群聊发言')+(d.group?(' · '+d.group):'');
@@ -18081,13 +18184,14 @@ function logRow(h){
       if(d.note)add('说明',d.note);
     }
     if(!pending)add('失败原因',d.error);
-  }else if(['link_register','button_register','code_register'].includes(h.action)){
+  }else if(['link_register','button_register','code_register','whitelist_register'].includes(h.action)){
     add('来源群',d.source_chat);add('首条指令',d.command);
     add('时间',new Date(h.ts*1000).toLocaleString('zh-CN'));
     add('目标',d.bot||h.chat_id);
     add('状态',pending?'待确认':h.ok===false?'失败':'成功');
-    add('已尝试',Array.isArray(d.attempted)?d.attempted.join(' → '):d.payload);
-    add('使用注册码',d.payload);
+    const safeAttempted=Array.isArray(d.attempted)?d.attempted.map(maskWhitelistLog).join(' → '):maskWhitelistLog(d.payload);
+    add('已尝试',safeAttempted);
+    add(h.action==='whitelist_register'?'白名单码':'使用注册码',h.action==='whitelist_register'?maskWhitelistLog(d.payload):d.payload);
     add('注册按钮',d.button);
     if(d.button_mode)add('按钮模式',buttonModeLabel(d.button_mode));
     add('AI 按钮结果',d.button_ai_result);

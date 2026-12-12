@@ -804,11 +804,11 @@ class BackendBase(unittest.IsolatedAsyncioTestCase):
         self.b['_running']['paused'] = False
         await self.create(type='grabcodes', target='@RegBot', groups='-100666', keywords='注册码',
                           reply_text='/start {code}', name='抢注')
-        text = '· 🎟️ 注册码使用 - Amazon [1388314968] 使用了 臻影Ultra hd movie server-30-Register-PRO_Y8s░░░░'
+        text = '· 🎟️ 注册码使用 - Amazon [1388314968] 使用了 Example Server-30-Register-PRO_Y8s░░░░'
         msg = message(88, text)
         event = SimpleNamespace(message=msg, raw_text=text, id=88, chat_id=-100666, is_group=True,
                                 out=False,
-                                sender=SimpleNamespace(id=2, username='bot1', first_name='臻影', last_name=''))
+                                sender=SimpleNamespace(id=2, username='bot1', first_name='示例', last_name=''))
         self.b['client'].send_message.reset_mock()
         await self.b['on_auto_event'](event)
         self.b['client'].send_message.assert_not_called()

@@ -7625,7 +7625,8 @@ def extract_code(text):
 _CODE_USED_NOTICE_RE = re.compile(
     r"(注册码|兑换码|邀请码|激活码|卡密|license|register)[^\n]{0,10}"
     r"(使用|已用|已兑换|已激活|已被|领取)|"
-    r"使用了|已被使用|已被兑换|已被领取|已激活|兑换成功",
+    r"使用了|已被使用|已被兑换|已被领取|已激活|兑换成功|"
+    r"白名单码?激活|获得[^\n]{0,30}签出的白名单",
     re.I)
 
 
@@ -7775,6 +7776,45 @@ def _message_register_codes(message, target):
     return [{"bot": _link_bot(target), "payload": code}
             for code in codes
             if _is_register_payload(code) and not _code_is_masked(code, text)]
+
+
+def _is_whitelist_payload(payload):
+    """白名单码格式：<服务器名>-Whitelist_<token>，服务器名可含空格。"""
+    return bool(re.fullmatch(r".+?-Whitelist_[A-Za-z0-9_-]{4,128}", str(payload or "").strip()))
+
+
+def _message_whitelist_codes(message, target):
+    """提取群里的白名单码；按 -Whitelist_ 分割，完整保留服务器名。
+
+    只认整行（允许被反引号/列表符号包住）的码，避免把“形如 …-Whitelist_xxxx”
+    这类 Bot 提示模板当成真码；已使用/成功播报在入口统一隔离。
+    """
+    text = str(getattr(message, "raw_text", "") or "")
+    if _is_code_used_notice(text):
+        log.info("白名单抢注 跳过使用/成功播报 目标=%s 内容=%s", target, text[:60])
+        return []
+    text = re.sub(r"(?:https?://|tg://|(?:t|telegram)\.me/)\S+", " ", text, flags=re.I)
+    codes = []
+    for raw_line in text.splitlines():
+        line = raw_line.strip().strip("`* ").strip()
+        line = line.lstrip("·•*- \t").rstrip("。，,.;；").strip()
+        match = re.fullmatch(r"(.+?)-Whitelist_([A-Za-z0-9_-]{4,128})", line)
+        if not match:
+            continue
+        server = match.group(1).strip().strip("`* ").strip()
+        token = match.group(2).strip()
+        # 去掉“白名单码：/激活码：”这类前缀，但不动服务器名本身的空格和大小写。
+        server = re.sub(r"^(?:白名单码|白名单|激活码|兑换码|码)\s*[：:]\s*", "", server).strip()
+        if not server or "形如" in server or "格式" in server:
+            continue
+        if token and set(token.lower()) == {"x"}:
+            continue
+        code = server + "-Whitelist_" + token
+        if _code_is_masked(code, text):
+            continue
+        if code not in codes:
+            codes.append(code)
+    return [{"bot": _link_bot(target), "payload": code} for code in codes]
 
 
 def _button_bot_url(url):
@@ -8308,7 +8348,7 @@ async def on_link_event(event):
     if get_runtime().running["paused"] or not event.is_group or event.out:
         return
     autos = get_account_db().execute(
-        "SELECT * FROM automations WHERE enabled=1 AND type IN ('link_register','button_register','code_register')"
+        "SELECT * FROM automations WHERE enabled=1 AND type IN ('link_register','button_register','code_register','whitelist_register')"
     ).fetchall()
     if not autos:
         return
@@ -8317,7 +8357,7 @@ async def on_link_event(event):
     chat = str(event.chat_id)
     watched = {r["chat_id"] for r in get_account_db().execute("SELECT chat_id FROM watched_groups").fetchall()}
     for a in autos:
-        if a["type"] == "code_register" and str(a["groups"] or "").strip() != chat:
+        if a["type"] in ("code_register", "whitelist_register") and str(a["groups"] or "").strip() != chat:
             continue
         groups = [g.strip() for g in str(a["groups"] or "").split(",") if g.strip()]
         if groups:
@@ -8340,6 +8380,8 @@ async def on_link_event(event):
             matched = [{"bot": bot}] if bot else []
         elif a["type"] == "code_register":
             matched = _message_register_codes(message, a["target"])
+        elif a["type"] == "whitelist_register":
+            matched = _message_whitelist_codes(message, a["target"])
         else:
             matched = links
         if not matched:
@@ -8385,6 +8427,8 @@ async def _run_link_event_body(aid, links, source_chat=None):
         try:
             if a["type"] == "button_register":
                 ok = bool(await run_button_register(a, links[0]["bot"], source_chat))
+            elif a["type"] == "whitelist_register":
+                ok = bool(await run_whitelist_register(a, links, source_chat=source_chat))
             else:
                 ok = bool(await run_link_register(a, links, source_chat=source_chat))
         except _RetryLater as error:
@@ -8555,8 +8599,8 @@ def _notify_signin_success(a, detail):
 
 
 def _notify_task_failure(a, message):
-    if a["type"] in ("link_register", "button_register", "code_register"):
-        return  # 群链接抢注只在成功时推送，失败与待确认仅保留日志。
+    if a["type"] in ("link_register", "button_register", "code_register", "whitelist_register"):
+        return  # 群链接/白名单抢注只在成功时推送，失败与待确认仅保留日志。
     context = _failure_context.get()
     if context is not None and context["id"] == a["id"]:
         context["message"] = str(message)[:200]
@@ -9697,12 +9741,19 @@ def _link_invalid_keywords():
     return "注册码已被使用,已被使用,已被领取,注册码不存在,注册码已过期,注册码已失效"
 
 
+def _whitelist_invalid_keywords():
+    return (_link_invalid_keywords() +
+            ",白名单码已被使用,白名单码无效,白名单码不存在,白名单码已过期,白名单码已失效,白名单已领完")
+
+
 def _link_runtime_state():
     runtime = get_runtime()
     if not isinstance(getattr(runtime, "link_running", None), set):
         runtime.link_running = set()
     if not isinstance(getattr(runtime, "link_seen", None), dict):
         runtime.link_seen = {}
+    if not isinstance(getattr(runtime, "whitelist_seen", None), dict):
+        runtime.whitelist_seen = {}
     return runtime
 
 
@@ -9748,7 +9799,7 @@ async def _await_link_stage(ent, min_id, baseline, invalid_kw, existing_kw, butt
 
 async def run_link_register(a, links, test_only=False, source_chat=None):
     """群链接抢注：逐条 /start，明确失效才发下一条，只完成一次注册。"""
-    expected_bot = (_link_bot(a["target"]) if a["type"] == "code_register"
+    expected_bot = (_link_bot(a["target"]) if a["type"] in ("code_register", "whitelist_register")
                     else str((links or [{}])[0].get("bot") or "").strip().lower())
     target = "@" + expected_bot if expected_bot else ""
     button_kw = str(a["btn_text"] or "").strip()
@@ -9849,6 +9900,219 @@ def _registration_text_status(a, text, expected):
     if match_keywords(expected, text):
         return "matched"
     return "unknown"
+
+
+class _WhitelistStop(Exception):
+    """白名单需要先有 Emby 账户：硬停止，不再换下一个码。"""
+
+
+def _mask_whitelist_payload(payload):
+    """白名单日志脱敏：不落服务器名和完整 token，只留稳定短指纹。"""
+    text = str(payload or "")
+    match = re.fullmatch(r".+?-Whitelist_([A-Za-z0-9_-]{4,128})", text)
+    if not match:
+        return "***-Whitelist_****"
+    return "***-Whitelist_#" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:4]
+
+
+def _redact_whitelist_text(text, payload):
+    """把机器人回执里可能回显的白名单码、服务器名和 token 一并脱敏。"""
+    text = str(text or "")
+    match = re.fullmatch(r"(.+?)-Whitelist_([A-Za-z0-9_-]{4,128})", str(payload or ""))
+    if not match:
+        return text
+    server, token = match.group(1), match.group(2)
+    text = text.replace(str(payload), "***-Whitelist_****")
+    text = text.replace(server, "***")
+    return text.replace(token, "****")
+
+
+async def run_whitelist_register(a, codes, test_only=False, source_chat=None):
+    """群白名单抢注：先 /start 点同一个兑换按钮，再发送完整白名单码。
+
+    白名单要求账号已有 Emby 账户，因此不提交用户名/安全码；无账号回执直接停止。
+    """
+    expected_bot = _link_bot(a["target"])
+    target = "@" + expected_bot if expected_bot else ""
+    button_kw = str(a["btn_text"] or "").strip()
+    ready_kw = str(a["keywords"] or "").strip()
+    success_kw = str(a["success_kw"] or "").strip()
+    no_account_kw = str(a["existing_kw"] or "").strip()
+    timeout = int(a["result_timeout"] or 30)
+    wait = max(2, min(15, int(a["link_wait"] or 5)))
+    limit = max(2, min(4, int(a["link_limit"] or 4)))
+    mode = int(a["link_mode"] if a["link_mode"] is not None else 1)
+    if not button_kw or not ready_kw or not success_kw:
+        return _task_failure(a, "白名单抢注配置不完整")
+    candidates = [item for item in (codes or []) if _is_whitelist_payload(item.get("payload"))]
+    if not candidates:
+        return _task_failure(a, "消息中没有可用的白名单码")
+    runtime = _link_runtime_state()
+    seen = runtime.whitelist_seen.setdefault(expected_bot, set())
+    if not test_only:
+        candidates = [item for item in candidates if item["payload"] not in seen]
+    if not candidates:
+        return _task_failure(a, "消息中的白名单码均已尝试过")
+    if mode == 0:
+        candidates = [random.choice(candidates)]
+    else:
+        candidates = candidates[:limit]
+    if expected_bot in runtime.link_running:
+        return _task_unconfirmed(a, "同一机器人的上一个兑换流程仍在进行，本条消息已跳过")
+    runtime.link_running.add(expected_bot)
+    ent = await resolve_entity("@" + expected_bot)
+    if ent is None or not getattr(ent, "bot", False):
+        runtime.link_running.discard(expected_bot)
+        return _task_failure(a, "白名单机器人解析失败")
+    attempted, last_text = [], ""
+    try:
+        try:
+            history = await get_runtime().client.get_messages(ent, limit=1)
+        except Exception:
+            history = [object()]
+        if not history:
+            init = await _send_generated_message(ent, "/start")
+            await _await_link_stage(ent, init.id, None, "___never___", "", "___never___", 0, min(2, wait),
+                                    a["button_mode"])
+        for item in candidates:
+            payload = item["payload"]
+            safe_payload = _mask_whitelist_payload(payload)
+            attempted.append(safe_payload)
+            if not test_only:
+                seen.add(payload)
+                if len(seen) > 500:
+                    seen.clear()
+                    seen.add(payload)
+            baseline = await _message_snapshot(ent)
+            sent = await _send_generated_message(ent, "/start")
+            # 这里只等兑换按钮；白名单码本身稍后才发送，失效判断留给提交之后。
+            state, text, found = await _await_link_stage(
+                ent, sent.id, baseline, "", no_account_kw, button_kw, wait, timeout, a["button_mode"])
+            last_text = text or last_text
+            if state == "existing":
+                add_hit(a["type"], False, chat_id=target, rule_id=-a["id"], grp_name=a["name"],
+                        content=safe_payload, reply=text,
+                        detail={"kind": a["type"], "task": a["name"], "bot": target,
+                                "status": "no_account", "attempted": attempted,
+                                "payload": safe_payload, "reply": text,
+                                "error": "白名单码需要先拥有 Emby 账户，已停止"})
+                return False
+            if state == "unknown" or found is None:
+                return _task_unconfirmed(a, "等待白名单兑换按钮超时，已停止且不会重试", "",
+                                         _redact_whitelist_text(last_text, payload),
+                                         {"attempted": attempted, "payload": safe_payload})
+            outcome = await _finish_whitelist_registration(
+                dict(a, target=target), ent, found, payload, source_chat, test_only,
+                {"attempted": attempted, "payload": safe_payload})
+            if outcome == "invalid":
+                log.info("白名单码失效，尝试下一条 任务=%s", a["name"])
+                continue
+            return bool(outcome)
+        return _task_failure(a, "本次尝试的白名单码均不可用", "")
+    except _WhitelistStop:
+        return False
+    except errors.FloodWaitError as error:
+        raise _RetryLater(error.seconds) from error
+    except _RetryLater:
+        raise
+    except Exception as error:
+        return _task_failure(a, "白名单抢注执行失败: %s" % error)
+    finally:
+        runtime.link_running.discard(expected_bot)
+
+
+async def _await_whitelist_result(a, ent, min_id, baseline, expected):
+    """等白名单提交结果：成功优先于“已使用”等失效词，无账号单独返回硬停止。"""
+    deadline = time.monotonic() + int(a["result_timeout"] or 30)
+    last_text = ""
+    while time.monotonic() < deadline:
+        messages = await get_runtime().client.get_messages(ent, limit=12)
+        for msg in sorted(messages, key=lambda m: m.id, reverse=True):
+            if not _fresh_reply(msg, min_id, baseline):
+                continue
+            text = str(msg.raw_text or "")
+            last_text = text or last_text
+            if a["existing_kw"] and a["existing_kw"].lower() in text.lower():
+                return "existing_account", text
+            if match_keywords(expected, text):
+                return "matched", text
+            if match_keywords(_whitelist_invalid_keywords(), text):
+                return "invalid", text
+            if match_keywords(a["fail_kw"], text):
+                return "failed", text
+        await asyncio.sleep(min(0.3, max(0, deadline - time.monotonic())))
+    return "unknown", last_text
+
+
+async def _finish_whitelist_registration(a, ent, found, payload, source_chat, test_only=False, extra=None):
+    """点兑换按钮、等 120s 白名单输入提示，再直接发送白名单码。"""
+    def failed(status, text, reason):
+        detail.update(status="unconfirmed" if status == "unknown" else status, error=reason)
+        add_hit(a["type"], False, chat_id=a["target"], rule_id=-a["id"], grp_name=a["name"],
+                reply=_redact_whitelist_text(text, payload), detail=detail)
+        return False
+
+    button_message, button = found
+    safe_payload = _mask_whitelist_payload(payload)
+    detail = {"kind": a["type"], "task": a["name"], "bot": a["target"],
+              "button_mode": a["button_mode"], "source_chat": source_chat,
+              "button": button.text, "test_only": test_only, "payload": safe_payload, **(extra or {})}
+    baseline = await _message_snapshot(ent)
+    min_id = max([button_message.id] + list(baseline))
+    callback = await gated("点击按钮", lambda: button.click())
+    popup = str(getattr(callback, "message", "") or "")
+    status = _registration_text_status(a, popup, a["keywords"])
+    text = popup
+    if status == "unknown":
+        status, text = await _await_registration_text(a, ent, min_id, baseline, a["keywords"])
+    detail["popup"] = _redact_whitelist_text(popup, payload)
+    if status == "existing_account":
+        safe_reply = _redact_whitelist_text(text, payload)
+        detail.update(status="no_account", error="白名单码需要先拥有 Emby 账户，已停止", reply=safe_reply)
+        add_hit(a["type"], False, chat_id=a["target"], rule_id=-a["id"], grp_name=a["name"],
+                content=safe_payload, reply=safe_reply, detail=detail)
+        raise _WhitelistStop
+    if status != "matched":
+        return failed(status, text, "未进入白名单输入状态，已停止")
+    detail["ready"] = _redact_whitelist_text(text, payload)
+    baseline = await _message_snapshot(ent)
+    sent = await _send_generated_message(ent, payload, parse_mode=None)
+    status, text = await _await_whitelist_result(a, ent, sent.id, baseline, a["success_kw"])
+    safe_reply = _redact_whitelist_text(text, payload)
+    if status == "existing_account":
+        detail.update(status="no_account", error="白名单码需要先拥有 Emby 账户，已停止", reply=safe_reply)
+        add_hit(a["type"], False, chat_id=a["target"], rule_id=-a["id"], grp_name=a["name"],
+                content=safe_payload, reply=safe_reply, detail=detail)
+        raise _WhitelistStop
+    if status == "invalid":
+        detail.update(status="invalid", error="白名单码已失效", reply=safe_reply)
+        add_hit(a["type"], False, chat_id=a["target"], rule_id=-a["id"], grp_name=a["name"],
+                content=safe_payload, reply=safe_reply, detail=detail)
+        return "invalid"
+    if status != "matched":
+        return failed(status, text, "提交白名单码后未获得成功确认")
+    detail["success"] = safe_reply
+    if not test_only:
+        send_notify("✅ %s（%s）" % (a["name"], get_current_account_label()), "白名单兑换成功：" + a["target"])
+    if not test_only and source_chat is not None and a["success_reply_enabled"]:
+        detail["group_reply_delay"] = a["success_reply_delay"]
+        try:
+            if a["success_reply_delay"]:
+                await asyncio.sleep(a["success_reply_delay"])
+            await _send_bubbled_reply(source_chat, str(source_chat), a["success_reply_text"], "registration",
+                                      BUBBLE_SPLIT_RATIO_AFTER_GRAB)
+            detail["group_reply"] = a["success_reply_text"]
+        except Exception as error:
+            detail["group_reply_error"] = str(error)[:160]
+    if not test_only and source_chat is not None and a["ai_flock_enabled"]:
+        try:
+            detail["ai_flock_started"] = _start_registration_ai_flock(a, source_chat)
+            detail["ai_flock_minutes"] = a["ai_flock_minutes"]
+        except Exception as error:
+            detail["ai_flock_error"] = _safe_ai_error(error)[:160]
+    add_hit(a["type"], True, chat_id=a["target"], rule_id=-a["id"], grp_name=a["name"],
+            content=safe_payload, reply=safe_reply, detail=detail)
+    return "success"
 
 
 async def _await_registration_text(a, ent, min_id, baseline, expected):
@@ -15687,7 +15951,7 @@ def _valid_icon_url(value: str):
 
 
 def _valid_auto(body: AutoIn):
-    if body.type not in ("signin", "signin_poem", "signin_guard", "scheduled_register", "grabcodes", "redpacket", "custom", "keepalive", "link_register", "button_register", "code_register", "cc_register"):
+    if body.type not in ("signin", "signin_poem", "signin_guard", "scheduled_register", "grabcodes", "redpacket", "custom", "keepalive", "link_register", "button_register", "code_register", "whitelist_register", "cc_register"):
         raise HTTPException(400, "未知任务类型")
     if not body.name.strip():
         raise HTTPException(400, "请填写任务名称")
@@ -15814,9 +16078,9 @@ def _valid_auto(body: AutoIn):
             raise HTTPException(400, "历史卡片优先模式只能为 0 或 1")
         if body.poll_interval and (body.poll_interval < 1 or body.poll_interval > 300 or not body.fail_kw.strip()):
             raise HTTPException(400, "关闭弹窗重试需填写关键词，间隔应为 1-300 秒")
-    if body.type in ("link_register", "button_register", "code_register"):
+    if body.type in ("link_register", "button_register", "code_register", "whitelist_register"):
         if not all(value.strip() for value in (body.btn_text, body.keywords, body.success_kw)):
-            raise HTTPException(400, "群链接抢注需填写注册按钮、进入注册状态关键词和成功关键词")
+            raise HTTPException(400, "群注册任务需填写注册按钮、进入注册状态关键词和成功关键词")
         if body.link_mode not in (0, 1):
             raise HTTPException(400, "链接模式只能为 0 或 1")
         if body.link_limit < 2 or body.link_limit > 4:
@@ -15859,9 +16123,9 @@ def _valid_auto(body: AutoIn):
             raise HTTPException(400, "CC 抢注的邮箱格式不正确")
         if not body.groups.strip():
             raise HTTPException(400, "CC 抢注至少选择一个监听群或填写 @频道/@管理员")
-    if body.type == "code_register":
+    if body.type in ("code_register", "whitelist_register"):
         if not re.fullmatch(r"-[1-9][0-9]*", body.groups.strip()):
-            raise HTTPException(400, "兑换码抢注必须选择且只能选择一个监听群")
+            raise HTTPException(400, "兑换码/白名单抢注必须选择且只能选择一个监听群")
         if not re.fullmatch(r"@?[A-Za-z0-9_]{4,32}", body.target.strip()):
             raise HTTPException(400, "请填写该群的 Bot 用户名，如 @example_bot")
     if body.type == "grabcodes" and not body.reply_text.strip():
@@ -15930,10 +16194,13 @@ def _signin_windows_payload(body):
 def _auto_vals(body: AutoIn, extra=None):
     poem = body.type == "signin_poem"
     guard = body.type == "signin_guard"
+    whitelist = body.type == "whitelist_register"
     target = body.target.strip() or (GUARD_DEFAULT_BOT if guard else "")
-    success_kw = body.success_kw.strip() or ("签到成功" if poem else "")
+    success_kw = body.success_kw.strip() or ("签出的白名单" if whitelist else "签到成功" if poem else "")
     points_pat = body.points_pat.strip() or (r"获得积分\s*(\d+)" if poem else "")
-    btn_text = body.btn_text.strip() or ("验证" if guard else "盲盒" if poem and body.click_btn else "")
+    btn_text = body.btn_text.strip() or ("验证" if guard else "盲盒" if poem and body.click_btn else "注册" if whitelist else "")
+    keywords = body.keywords.strip() or ("白名单激活码" if whitelist else "")
+    existing_kw = body.existing_kw.strip() or ("需要您先拥有 Emby 账户" if whitelist else "")
     poem_guard_bot = (body.poem_guard_bot.strip() or GUARD_DEFAULT_BOT) if poem else ""
     poem_guard_btn = (body.poem_guard_btn_text.strip() or GUARD_DEFAULT_BTN) if poem else ""
     return [
@@ -15943,7 +16210,7 @@ def _auto_vals(body: AutoIn, extra=None):
         btn_text, body.btn_emoji.strip(), body.click_times, body.click_interval,
         success_kw, body.fail_kw.strip(),
         points_pat, body.is_chat, body.retries, body.signin_captcha,
-        body.groups.strip(), body.keywords.strip(), body.action, body.reply_text.strip(),
+        body.groups.strip(), keywords, body.action, body.reply_text.strip(),
         body.poll_interval, canonical_steps(body.custom_steps) if body.type == "custom" else body.custom_steps.strip(),
         canonical_trigger(body.custom_trigger) if body.type == "custom" else body.custom_trigger.strip(), body.chain_retry,
         body.cooldown, body.cooldown_unlimited, body.success_window_seconds,
@@ -15952,7 +16219,7 @@ def _auto_vals(body: AutoIn, extra=None):
         body.signin_second_enabled, body.signin_second_start.strip(), body.signin_second_end.strip(),
         _signin_windows_payload(body), body.signin_window_mode, body.icon_url.strip(),
         body.result_delay, body.result_timeout, body.result_mode, body.scheduled_at.strip(), body.history_first,
-        body.link_mode, body.link_limit, body.link_wait, body.existing_kw.strip(),
+        body.link_mode, body.link_limit, body.link_wait, existing_kw,
         body.success_reply_enabled, body.success_reply_text.strip(), body.success_reply_delay,
         body.announcement_kw.strip(), body.announcement_button.strip(), body.ai_provider_ids.strip(),
         body.signin_recognition_mode.strip(), body.signin_image_prompt.strip(), body.signin_image_action,
@@ -15980,7 +16247,7 @@ _TEMPLATE_JSON_KEYS = {"custom_steps", "custom_trigger"}
 _CREDENTIAL_TASK_TYPES = {"link_register", "button_register", "code_register", "cc_register"}
 _TEMPLATE_TASK_TYPES = {"signin", "signin_poem", "signin_guard", "scheduled_register", "grabcodes",
                         "redpacket", "custom", "keepalive", "link_register", "button_register",
-                        "code_register", "cc_register"}
+                        "code_register", "whitelist_register", "cc_register"}
 
 
 def _telegram_id_like(value):
@@ -16487,7 +16754,7 @@ async def run_auto_now(aid: int):
 
 
 def _testable_auto(aid):
-    a = get_account_db().execute("SELECT * FROM automations WHERE id=? AND type IN ('scheduled_register','link_register','code_register')", (aid,)).fetchone()
+    a = get_account_db().execute("SELECT * FROM automations WHERE id=? AND type IN ('scheduled_register','link_register','code_register','whitelist_register')", (aid,)).fetchone()
     if not a:
         raise HTTPException(404, "可测试任务不存在")
     return a
@@ -16508,13 +16775,17 @@ async def _test_scheduled_auto_core(aid: int):
     runtime = _auto_runtime_state()
     if aid in runtime.auto_tasks or aid in runtime.auto_workers:
         raise HTTPException(409, "任务正在执行,请勿重复测试")
-    if a["type"] in ("link_register", "code_register"):
-        links = await _latest_link_probe(a)
-        if not links:
-            raise HTTPException(400, "所选群最近一条消息里没有可用的注册链接")
+    if a["type"] in ("link_register", "code_register", "whitelist_register"):
+        codes = await _latest_link_probe(a)
+        if not codes:
+            raise HTTPException(400, "所选群最近一条消息里没有可用的白名单码" if a["type"] == "whitelist_register"
+                                else "所选群最近一条消息里没有可用的注册链接")
         runtime.auto_tasks[aid] = asyncio.get_running_loop().create_future()
         try:
-            ok = bool(await run_link_register(a, links, test_only=True))
+            if a["type"] == "whitelist_register":
+                ok = bool(await run_whitelist_register(a, codes, test_only=True))
+            else:
+                ok = bool(await run_link_register(a, codes, test_only=True))
             return {"ok": ok, "tested": True}
         finally:
             _finish_auto_reservation(aid)
@@ -16688,9 +16959,13 @@ async def _latest_link_probe(a):
                 continue
             recent = await get_runtime().client.get_messages(ent, limit=1)
             for message in recent or []:
-                links = (_message_register_codes(message, a["target"]) if a["type"] == "code_register"
-                         else _message_links(message))
-                collected.extend(links)
+                if a["type"] == "code_register":
+                    found = _message_register_codes(message, a["target"])
+                elif a["type"] == "whitelist_register":
+                    found = _message_whitelist_codes(message, a["target"])
+                else:
+                    found = _message_links(message)
+                collected.extend(found)
         except Exception:
             continue
     deduped, seen = [], set()

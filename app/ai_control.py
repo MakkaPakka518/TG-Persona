@@ -13,7 +13,7 @@ from typing import Any, Callable, Iterable, Optional
 
 TASK_TYPES = ("signin", "signin_poem", "signin_guard", "scheduled_register", "grabcodes",
               "redpacket", "custom", "keepalive", "link_register", "button_register",
-              "code_register", "cc_register")
+              "code_register", "whitelist_register", "cc_register")
 SEVERITY_ORDER = {"error": 0, "warn": 1, "info": 2}
 
 
@@ -119,7 +119,7 @@ def audit_tasks(tasks: Iterable[dict], validate_task: Optional[Callable[[dict], 
         if kind == "signin_poem" and not _text(row.get("keywords")):
             add(row, "error", "empty_keywords", "触发词为空", "诗词群签到需要触发词，例如“就位”",
                 {"field": "keywords"})
-        if kind in ("link_register", "button_register", "code_register") and int(row.get("ai_flock_enabled") or 0):
+        if kind in ("link_register", "button_register", "code_register", "whitelist_register") and int(row.get("ai_flock_enabled") or 0):
             if not _text(row.get("ai_flock_prompt")):
                 add(row, "error", "empty_persona", "注册水群缺少人格提示词",
                     "开启注册水群后必须填写人格提示词", {"field": "ai_flock_prompt"})

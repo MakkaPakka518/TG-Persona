@@ -41,14 +41,14 @@
 | 共享图标库 | `app/icon_library.py` | 任务图标、图标库 |
 | CF 验证环境 | `app/cf_signin.py` | 网页/小程序签到的 Chrome/Playwright、Turnstile |
 | 观看保号、保活中心 | `app/emby_keepalive.py` | Emby 观看任务与保活状态 |
-| 抢注册 | `scheduled_register` / `link_register` / `button_register` / `code_register` / `cc_register` | 定时抢注、群链接抢注、群按钮抢注、兑换码抢注、CC 网页抢注 |
+| 抢注册 | `scheduled_register` / `link_register` / `button_register` / `code_register` / `whitelist_register` / `cc_register` | 定时抢注、群链接抢注、群按钮抢注、兑换码抢注、白名单抢注、CC 网页抢注 |
 | 抢红包 | `redpacket` | 关键词抢红包 |
 | 群保号 | `keepalive` | 群聊保号 |
 | 签到、诗词群签到、防群验证 | `signin` / `signin_poem` / `signin_guard` | 三类签到相关任务 |
 | 自定义步骤、自定义任务 | `custom`、`custom_workflow.py` | 可视化步骤、触发条件、分支循环 |
 | AI 水群 | `ai_flock_*` 字段、水群任务卡 | 以主人身份在群里接话；不要和「不懂就问我」混为一谈 |
 
-任务类型的中文名与内部 `type`：签到 `signin`、诗词群签到 `signin_poem`、防群验证 `signin_guard`、定时抢注 `scheduled_register`、抢注/抢码 `grabcodes`、抢红包 `redpacket`、群保号 `keepalive`、自定义步骤 `custom`、群链接抢注 `link_register`、群按钮开注 `button_register`、兑换码抢注 `code_register`、CC 网页抢注 `cc_register`。
+任务类型的中文名与内部 `type`：签到 `signin`、诗词群签到 `signin_poem`、防群验证 `signin_guard`、定时抢注 `scheduled_register`、抢注/抢码 `grabcodes`、抢红包 `redpacket`、群保号 `keepalive`、自定义步骤 `custom`、群链接抢注 `link_register`、群按钮开注 `button_register`、兑换码抢注 `code_register`、白名单抢注 `whitelist_register`、CC 网页抢注 `cc_register`。
 
 总览「接下来」的排期同时读 `automations.next_run_at` 和 `emby_accounts` 的 `next_run_at` / `retry_at` / `circuit_until`，合并后按时间取最近 6 条；观看保号不在 `automations` 表里，不能只查任务表。观看保号的排队/执行状态来自 `emby_jobs`。
 
@@ -184,6 +184,7 @@
 | `link_register` | 链接注册 | 监听群内链接 | 把注册链接交给机器人，支持随机/串行接力 |
 | `button_register` | 按钮开注 | 监听群内公告按钮 | 点公告按钮，再走机器人注册 |
 | `code_register` | 兑换码 | 监听群内兑换码/链接 | 把码交给机器人，支持串行接力 |
+| `whitelist_register` | 白名单 | 监听群内 `<服务器名>-Whitelist_<token>` | 直接发码兑换，无账号即停止 |
 | `cc_register` | CC 抢注 | CC 站点流程 | 使用已保存账号信息完成 CC 站点注册/抢注 |
 
 ## 5. 各任务类型详解
@@ -351,7 +352,17 @@
 - `result_timeout` 控制等待结果；`existing_kw` 命中已有号提示时停止。
 - 排错重点：兑换码是否被识别、是否是“已使用”、机器人是否要求验证、串行接力是否过早停止。
 
-### 5.12 `cc_register` CC 抢注
+### 5.12 `whitelist_register` 白名单抢注
+
+- 监听群里的白名单码 `<服务器名>-Whitelist_<token>`，服务器名可含中文和空格，必须整段保留，不能按空格或第一个 `-` 截断。
+- 与兑换码抢注共用同一套 Bot 入口和按钮处理：先发 `/start`，点 `btn_text` 按钮，等 `keywords`（默认「白名单激活码」）后直接发送完整白名单码；不提交注册用户名和安全码。
+- `existing_kw`（默认「需要您先拥有 Emby 账户」）命中时是硬停止：记录 `no_account`，不换下一个码，也不当普通失效继续轮询。
+- 成功关键词默认「签出的白名单」；`link_mode`/`link_limit`/`link_wait` 控制随机一条或串行接力；明确失效才试下一条。
+- 已使用播报（如「白名单码激活 - 某人 使用了 …」）和 Bot 的占位模板（`Whitelist_xxxx`、含「形如/格式」）在提取阶段隔离，不能当新码。
+- 日志和任务卡只显示脱敏后的 `***-Whitelist_#xxxx`，不落服务器名和完整 token；群消息原文和发送给 Bot 的码不写入日志。
+- 排错重点：码是否被遮挡/已使用、服务器名是否完整、Bot 是否先要求有账号、是否把无账号提示误判成失效。
+
+### 5.13 `cc_register` CC 抢注
 
 - 使用已保存的 CC 站点账号信息（`cc_username`、`cc_email` 等）执行站点注册/抢注；密码等凭据不放在任务行里。
 - 排错优先看站点是否可达、账号信息是否完整、验证码/邮件码是否拿到、站点是否风控。
@@ -436,7 +447,7 @@
 ## 7. AI 生成任务草稿规则
 
 - 只返回一个 JSON 对象，不执行任何操作；字段必须来自当前 `AutoIn` 和步骤白名单。
-- 可以生成全部 12 类任务草稿：`signin/signin_poem/signin_guard/scheduled_register/grabcodes/redpacket/keepalive/custom/link_register/button_register/code_register/cc_register`。
+- 可以生成全部 13 类任务草稿：`signin/signin_poem/signin_guard/scheduled_register/grabcodes/redpacket/keepalive/custom/link_register/button_register/code_register/whitelist_register/cc_register`。
 - `cc_register` 只生成非敏感骨架，用户名、邮箱、密码必须由用户手动补；任何类型都不代填凭据、API Key、session 或验证码答案。
 - 草稿一律 `enabled=0`；不生成 `id`、执行状态、日志、凭据、API 地址或密钥。
 - 用户只说“签到”时：优先 `signin`；说“打开小程序/网页签到/CF 验证”时用 `custom` + `miniapp_open` 组；说“每天在群里发一句话”时用 `keepalive`。
@@ -474,7 +485,7 @@ AI 风格学习的记忆蒸馏默认 1600 Token，截断时用 3 倍预算重试
 - 保号：`poll_interval`、`keep_window`、`win_start`、`win_end`、`cooldown`、`cooldown_unlimited`。
 - 定时抢注：`scheduled_at`、`history_first`、`poll_interval`。
 - 抢码/红包：`keywords`、`poll_interval`、`cooldown`、`cooldown_unlimited`、`success_window_seconds`、`success_reply_enabled`、`success_reply_text`、`success_reply_delay`。
-- 链接/按钮/兑换码注册：`link_mode`、`link_limit`、`link_wait`、`existing_kw`、`success_reply_enabled`、`success_reply_text`、`success_reply_delay`、`announcement_kw`、`announcement_button`。
+- 链接/按钮/兑换码/白名单注册：`link_mode`、`link_limit`、`link_wait`、`existing_kw`、`success_reply_enabled`、`success_reply_text`、`success_reply_delay`、`announcement_kw`、`announcement_button`；白名单不需要 `link_credential`。
 - 自定义：`chain_retry`。
 
 不要建议：`target`、`name`、`groups`、`enabled`、`type`、`custom_steps`、`signin_image_prompt`、`ai_flock_prompt`、任何凭据、账号 ID、API Key、验证码答案。
