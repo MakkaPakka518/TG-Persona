@@ -239,6 +239,7 @@ CREATE TABLE IF NOT EXISTS emby_accounts (
     cap_windows TEXT DEFAULT NULL,
     weak_net_mode TEXT NOT NULL DEFAULT 'on', seek_mode TEXT NOT NULL DEFAULT 'on',
     ending_action TEXT NOT NULL DEFAULT 'keep',
+    proxy_node TEXT NOT NULL DEFAULT '',
     watch_mode TEXT NOT NULL DEFAULT 'latest',
     watch_series_id TEXT NOT NULL DEFAULT '',
     watch_series_name TEXT NOT NULL DEFAULT '',
@@ -341,6 +342,16 @@ _ACCOUNT_WATCH_COLS = (
     ("series_done_at", "INTEGER NOT NULL DEFAULT 0"),
     ("series_done_name", "TEXT NOT NULL DEFAULT ''"),
 )
+
+
+def normalize_proxy_node(value) -> str:
+    """任务出口：空串=跟随默认；direct=本机直连；其余是出口节点 id。"""
+    raw = str(value or "").strip()
+    if raw in ("", "follow", "default"):
+        return ""
+    if raw == "direct":
+        return "direct"
+    return raw[:60]
 
 
 def normalize_watch_mode(value, default: str = "latest") -> str:
@@ -459,6 +470,23 @@ def _ensure_account_task_option_cols(db) -> None:
 _ACCOUNT_ICON_COLS = (
     ("icon_url", "TEXT NOT NULL DEFAULT ''"),
 )
+
+_ACCOUNT_PROXY_COLS = (
+    ("proxy_node", "TEXT NOT NULL DEFAULT ''"),
+)
+
+
+
+def _ensure_account_proxy_cols(db) -> None:
+    """老库补列：空串=跟随「出口IP设置」的默认出口，行为与升级前一致。"""
+    try:
+        have = {row[1] for row in db.execute("PRAGMA table_info(emby_accounts)").fetchall()}
+        for name, decl in _ACCOUNT_PROXY_COLS:
+            if name not in have:
+                db.execute("ALTER TABLE emby_accounts ADD COLUMN %s %s" % (name, decl))
+        db.commit()
+    except Exception:
+        log.warning("观看任务出口 IP 字段迁移失败", exc_info=True)
 
 
 def _ensure_account_icon_cols(db) -> None:
@@ -619,6 +647,7 @@ def init_schema(db) -> None:
     _ensure_account_task_option_cols(db)
     _ensure_account_watch_cols(db)
     _ensure_account_icon_cols(db)
+    _ensure_account_proxy_cols(db)
     _ensure_job_target_cols(db)
     _ensure_job_queue_cols(db)
     _migrate_per_task_config(db)
@@ -1644,6 +1673,7 @@ def create_account(db, payload: dict) -> dict:
         "clean" if payload.get("clean_userdata") in (1, True, "1") else "keep")
     if watch_mode == "series" and ending == "clean":
         ending = "keep"
+    proxy_node = normalize_proxy_node(payload.get("proxy_node"))
     cap_windows_json = None
     if "cap_windows" in payload and payload.get("cap_windows") is not None:
         cap_windows_json = json.dumps(normalize_cap_windows(
@@ -1655,9 +1685,9 @@ def create_account(db, payload: dict) -> dict:
         "INSERT INTO emby_accounts(name,icon_url,base_url,username,password,api_key,user_id,access_token,"
         "client,device,version,ua,device_id,template_key,mode,enabled,interval_days,stream_cap_mb,"
         "clean_userdata,notify_mode,duration_mode,dur_min_sec,dur_max_sec,quota_days,quota_minutes,"
-        "cap_windows,weak_net_mode,seek_mode,ending_action,watch_mode,watch_series_id,watch_series_name,"
+        "cap_windows,weak_net_mode,seek_mode,ending_action,proxy_node,watch_mode,watch_series_id,watch_series_name,"
         "next_run_at,created_at) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (name, icon_url, base, str(payload.get("username") or "").strip()[:120],
          str(payload.get("password") or ""), str(payload.get("api_key") or "").strip()[:400],
          str(payload.get("user_id") or "").strip()[:120], "",
@@ -1667,7 +1697,7 @@ def create_account(db, payload: dict) -> dict:
          payload.get("notify_mode") if payload.get("notify_mode") in ("all", "fail", "off") else "all",
          dur["duration_mode"], dur["dur_min_sec"], dur["dur_max_sec"],
          dur["quota_days"], dur["quota_minutes"], cap_windows_json,
-         weak_mode, seek_mode, ending, watch_mode, watch_series_id, watch_series_name,
+         weak_mode, seek_mode, ending, proxy_node, watch_mode, watch_series_id, watch_series_name,
          first_run_at(now) if enabled else 0, now),
     )
     db.commit()
@@ -1773,6 +1803,8 @@ def update_account(db, account_id: int, payload: dict) -> dict:
         changes["cap_windows"] = None if raw_caps is None else json.dumps(
             normalize_cap_windows(raw_caps, fallback=cap_default_windows(), strict=True),
             ensure_ascii=False)
+    if "proxy_node" in payload:
+        changes["proxy_node"] = normalize_proxy_node(payload.get("proxy_node"))
     if "weak_net_mode" in payload:
         changes["weak_net_mode"] = normalize_feature_mode(payload.get("weak_net_mode"))
     if "seek_mode" in payload:

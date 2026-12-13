@@ -4487,6 +4487,9 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
               <button class="ghost" type="button" onclick="applyEmbyTemplate('senplayer')">套用 SenPlayer</button>
             </div>
             <div class="hint">保存时校验身份自洽：UA 必须以 Client 开头且包含 Version，Client 不能是 Web 身份；Device 还要匹配当前模板的平台和代号形式。</div>
+            <label for="eProxyNode">出口 IP</label>
+            <select id="eProxyNode"><option value="">跟随默认出口</option><option value="direct">本机 IP 直连</option></select>
+            <div class="hint">只影响这个保活任务的登录、取流和心跳上报；留空跟随「出口IP设置 → 观看保号使用的IP」。</div>
             <label for="eWatchMode">下一次观看</label>
             <select id="eWatchMode" onchange="eWatchModeSync()">
               <option value="latest">最新入库（原逻辑）</option>
@@ -11243,8 +11246,21 @@ async function openEmbyForm(id){
   $('#eEnding').value=a?(a.ending_action||(a.clean_userdata?'clean':'keep')):'keep';
   $('#eNotify').value=a?(a.notify_mode||'all'):'all';
   $('#eEnabled').checked=a?!!a.enabled:true;
+  renderEmbyProxyNodeOptions(a?(a.proxy_node||''):'');
   $('#embyForm').classList.add('show');
 }
+function renderEmbyProxyNodeOptions(selected){
+  const sel=$('#eProxyNode'); if(!sel)return;
+  const cur=selected!==undefined?selected:sel.value;
+  let html='<option value="">跟随默认出口</option><option value="direct">本机 IP 直连</option>';
+  for(const n of proxyNodes){
+    html+='<option value="'+esc(n.id)+'">'+esc(n.name)+' · '+esc((n.type||'').toUpperCase())+' '+esc(n.host)+':'+esc(n.port)+'</option>';
+  }
+  sel.innerHTML=html;
+  sel.value=cur||'';
+  if(sel.value!==(cur||'')) sel.value='';
+}
+
 function closeEmbyForm(){embyFormSeq++;$('#embyForm').classList.remove('show');embyEditingId=null}
 function eWatchModeSync(){
   const mode=$('#eWatchMode')?$('#eWatchMode').value:'latest';
@@ -11310,6 +11326,7 @@ async function saveEmbyAccount(){
     template_key:$('#eTpl').value,
     interval_days:Number($('#eInterval').value)||3,
     stream_cap_mb:Number($('#eCap').value)||400,
+    proxy_node:$('#eProxyNode')?($('#eProxyNode').value||''):'',
     cap_windows:collectCapWindowList('eCapWindows'),
     duration_mode:$('#eDurMode').value,
     dur_min_sec:Math.max(1,Number($('#eDurMin').value)||3)*60,
@@ -17156,7 +17173,7 @@ async function saveEmbyProxy(value){
 async function savePerAccount(enabled,list){
   try{
     const d=await api('/api/proxy/per_account',{method:'POST',body:JSON.stringify({enabled:!!enabled,accounts:list||[]})});
-    renderPerAccount(d); renderEmbyProxy(d); renderAIProxy(d); proxyNodes=d.nodes||[]; proxyActiveId=d.active||'';settingsProxyData=d;if(typeof updateSettingsHub==='function')updateSettingsHub();
+    renderPerAccount(d); renderEmbyProxy(d); renderAIProxy(d); proxyNodes=d.nodes||[]; proxyActiveId=d.active||'';if($('#embyForm')&&$('#embyForm').classList.contains('show'))renderEmbyProxyNodeOptions();settingsProxyData=d;if(typeof updateSettingsHub==='function')updateSettingsHub();
     toast(enabled?'已开启：账号按分配走各自出口':'已关闭：全部账号跟随全局出口');
   }catch(e){toast(e&&e.message?e.message:'保存失败',1)}
 }

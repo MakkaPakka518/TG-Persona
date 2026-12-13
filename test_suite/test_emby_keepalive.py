@@ -402,6 +402,20 @@ class AccountDefaultsTests(unittest.TestCase):
         self.assertEqual(account["clean_userdata"], 1)
 
 
+class TaskProxyTests(unittest.TestCase):
+    def test_old_account_follows_default_proxy(self):
+        db = make_db()
+        row = account_row(db)
+        self.assertEqual(row["proxy_node"], "")
+
+    def test_task_proxy_node_round_trip_and_normalize(self):
+        db = make_db()
+        row = account_row(db, proxy_node="node-a")
+        self.assertEqual(row["proxy_node"], "node-a")
+        self.assertEqual(ka.update_account(db, row["id"], {"proxy_node": "direct"})["proxy_node"], "direct")
+        self.assertEqual(ka.update_account(db, row["id"], {"proxy_node": "follow"})["proxy_node"], "")
+
+
 class IconTests(unittest.TestCase):
     def test_icon_url_round_trip_and_clear(self):
         db = make_db()

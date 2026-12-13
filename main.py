@@ -30,6 +30,7 @@ import random
 import re
 import secrets
 import sqlite3
+import ssl
 import sys
 import time
 import os
@@ -1513,12 +1514,24 @@ def proxy_choice_label(choice):
 
 
 def emby_watch_proxy(account=None):
-    """观看保号独立出口：空/direct 本机；follow 跟全局；否则指定节点。"""
-    choice = (get_setting("proxy_emby_node", "") or "").strip()
+    """观看保号的出口：任务自己指定优先，未指定时跟随「出口IP设置」的观看保号出口。
+
+    任务级配置为空串 = 跟随默认；direct = 本机直连；其它值是出口节点 id。
+    指定节点失效时报错让任务失败，不能悄悄回落本机 IP。
+    """
+    choice = ""
+    task_level = False
+    if isinstance(account, dict):
+        choice = str(account.get("proxy_node") or "").strip()
+        task_level = bool(choice)
+    if not choice:
+        choice = (get_setting("proxy_emby_node", "") or "").strip()
     if not choice or choice == "direct":
         return ""
     node = proxy_choice_node(choice)
     if not node:
+        if task_level:
+            raise ValueError("任务指定的出口节点已失效，请到任务编辑里重新选择出口 IP")
         raise ValueError("观看保号出口节点已失效，请到「出口IP设置 → 观看保号使用的IP」重新选择")
     return proxy_url(node)
 
@@ -1601,7 +1614,8 @@ def notify_egress_label():
 emby_keepalive.set_proxy_resolver(emby_watch_proxy)
 
 
-PROXY_IP_ENDPOINTS = ("https://api.ipify.org", "https://ifconfig.me/ip", "https://ip.sb", "http://ip-api.com/line/?fields=query")
+PROXY_IP_ENDPOINTS = ("https://api.ipify.org", "https://ifconfig.me/ip", "https://ip.sb")
+PROXY_IP_ENDPOINTS_DIRECT = PROXY_IP_ENDPOINTS + ("http://ip-api.com/line/?fields=query",)
 
 
 def _pick_ip(text):
@@ -1609,29 +1623,45 @@ def _pick_ip(text):
     return match.group(0) if match else ""
 
 
-async def proxy_exit_ip(node=None):
-    """探测出口 IP：node 为空时测 VPS 本机出口，否则经该节点读取。"""
-    started = time.time()
-    if not node:
-        errors = []
-        async with httpx.AsyncClient(timeout=12, follow_redirects=True) as client:
-            for url in PROXY_IP_ENDPOINTS:
-                try:
-                    resp = await client.get(url)
-                    ip = _pick_ip(resp.text)
-                    if resp.status_code == 200 and ip:
-                        return ip, int((time.time() - started) * 1000)
-                    errors.append("%s → HTTP %s" % (url, resp.status_code))
-                except Exception as error:
-                    errors.append("%s → %s" % (url, str(error)[:60]))
-        raise RuntimeError("读不到本机出口 IP：" + "；".join(errors[:3]))
+def _proxy_error_hint(errors) -> str:
+    text = "；".join(errors[:3])
+    if "407" in text:
+        return "代理认证失败（HTTP 407），请检查用户名/密码"
+    if "403" in text:
+        return "代理策略拒绝（HTTP 403），通常是代理 ACL 只允许 CONNECT 443"
+    if "timed out" in text.lower() or "timeout" in text.lower():
+        return "代理连接超时，请检查地址/端口/网络"
+    return text
+
+
+async def _proxy_exit_ip_https(node, started):
+    """HTTP / SOCKS5 节点统一走 HTTPS 探测，避免 Squid 拒绝 CONNECT 80。"""
+    proxy = proxy_url(node)
+    errors = []
+    async with httpx.AsyncClient(proxy=proxy, timeout=15, follow_redirects=True,
+                                 trust_env=False) as client:
+        for url in PROXY_IP_ENDPOINTS:
+            try:
+                resp = await client.get(url)
+                ip = _pick_ip(resp.text)
+                if resp.status_code == 200 and ip:
+                    return ip, int((time.time() - started) * 1000)
+                errors.append("%s → HTTP %s" % (url, resp.status_code))
+            except Exception as error:
+                errors.append("%s → %s" % (url, str(error)[:80] or error.__class__.__name__))
+    raise RuntimeError("代理测速失败：" + _proxy_error_hint(errors))
+
+
+async def _proxy_exit_ip_tls(node, started):
+    """兜底：python-socks 建隧道到 443，再自己完成 TLS + HTTPS 请求（支持 socks4）。"""
     try:
         from python_socks.async_.asyncio import Proxy as SocksProxy
     except Exception:
         raise RuntimeError("服务器缺少 python-socks，请先 pip install 'python-socks[asyncio]'") from None
     proxy = SocksProxy.from_url(proxy_url(node))
-    sock = await proxy.connect(dest_host="api.ipify.org", dest_port=80, timeout=15)
-    reader, writer = await asyncio.open_connection(sock=sock)
+    sock = await proxy.connect(dest_host="api.ipify.org", dest_port=443, timeout=15)
+    context = ssl.create_default_context()
+    reader, writer = await asyncio.open_connection(sock=sock, ssl=context, server_hostname="api.ipify.org")
     try:
         writer.write(b"GET / HTTP/1.1\r\nHost: api.ipify.org\r\nUser-Agent: tg-persona\r\nConnection: close\r\n\r\n")
         await writer.drain()
@@ -1647,6 +1677,36 @@ async def proxy_exit_ip(node=None):
     if not ip:
         raise RuntimeError("代理已连通，但没读回出口 IP：%s" % body[:60])
     return ip, int((time.time() - started) * 1000)
+
+
+async def proxy_exit_ip(node=None):
+    """探测出口 IP：node 为空时测 VPS 本机出口，否则经该节点读取。"""
+    started = time.time()
+    if not node:
+        errors = []
+        async with httpx.AsyncClient(timeout=12, follow_redirects=True) as client:
+            for url in PROXY_IP_ENDPOINTS_DIRECT:
+                try:
+                    resp = await client.get(url)
+                    ip = _pick_ip(resp.text)
+                    if resp.status_code == 200 and ip:
+                        return ip, int((time.time() - started) * 1000)
+                    errors.append("%s → HTTP %s" % (url, resp.status_code))
+                except Exception as error:
+                    errors.append("%s → %s" % (url, str(error)[:60]))
+        raise RuntimeError("读不到本机出口 IP：" + "；".join(errors[:3]))
+    ptype = str((node or {}).get("type") or "").lower()
+    errors = []
+    if ptype in ("http", "socks5"):
+        try:
+            return await _proxy_exit_ip_https(node, started)
+        except Exception as error:
+            errors.append(str(error))
+    try:
+        return await _proxy_exit_ip_tls(node, started)
+    except Exception as error:
+        errors.append(str(error))
+    raise RuntimeError(_proxy_error_hint(errors))
 
 
 def load_ai_cfg():
@@ -17075,14 +17135,30 @@ async def emby_template_delete(key: str):
     return {"ok": True}
 
 
+def _validate_emby_proxy_node(body: dict) -> None:
+    """任务级出口节点必须存在；空串/direct 表示跟随默认/本机直连。"""
+    if not isinstance(body, dict) or "proxy_node" not in body:
+        return
+    raw = str(body.get("proxy_node") or "").strip()
+    if raw in ("", "follow", "default", "direct"):
+        return
+    if not proxy_node_by_id(raw):
+        raise HTTPException(400, "出口节点不存在或内核未运行，请重新选择")
+
+
 @app.get("/api/emby/accounts")
 async def emby_accounts():
     db = _emby_db()
-    return {"accounts": emby_keepalive.list_accounts(db), "config": emby_keepalive.get_config(db)}
+    accounts = emby_keepalive.list_accounts(db)
+    for acc in accounts:
+        node_id = str(acc.get("proxy_node") or "").strip()
+        acc["proxy_node_label"] = proxy_choice_label(node_id) if node_id else ("跟随默认 · " + proxy_label())
+    return {"accounts": accounts, "config": emby_keepalive.get_config(db)}
 
 
 @app.post("/api/emby/accounts")
 async def emby_account_create(body: dict):
+    _validate_emby_proxy_node(body)
     try:
         row = emby_keepalive.create_account(_emby_db(), body)
     except ValueError as error:
@@ -17092,6 +17168,7 @@ async def emby_account_create(body: dict):
 
 @app.put("/api/emby/accounts/{account_id}")
 async def emby_account_update(account_id: int, body: dict):
+    _validate_emby_proxy_node(body)
     try:
         row = emby_keepalive.update_account(_emby_db(), account_id, body)
     except ValueError as error:
