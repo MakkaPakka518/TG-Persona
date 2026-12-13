@@ -11248,6 +11248,13 @@ async function openEmbyForm(id){
   $('#eEnabled').checked=a?!!a.enabled:true;
   renderEmbyProxyNodeOptions(a?(a.proxy_node||''):'');
   $('#embyForm').classList.add('show');
+  ensureEmbyProxyNodes();
+}
+function ensureEmbyProxyNodes(){
+  if(proxyNodes.length)return;
+  api('/api/proxy').then(d=>{proxyNodes=d.nodes||[];proxyActiveId=d.active||'';
+    if($('#embyForm')&&$('#embyForm').classList.contains('show'))renderEmbyProxyNodeOptions();
+  }).catch(()=>{});
 }
 function renderEmbyProxyNodeOptions(selected){
   const sel=$('#eProxyNode'); if(!sel)return;
