@@ -1039,6 +1039,58 @@ def minimum_stream_bytes(play_sec: int, rate: float,
     return max(1, need)
 
 
+UNUSUAL_SOURCE_CONTAINERS = ("strm", "m3u", "m3u8", "hls", "mpd", "dash")
+UNUSUAL_SOURCE_SUFFIXES = (".strm", ".m3u", ".m3u8", ".mpd")
+UNUSUAL_SOURCE_PROTOCOLS = ("hls", "httplivestreaming", "m3u8")
+
+
+def unusual_source_kind(source: dict) -> str:
+    """识别「拉流量天然偏小」的来源：strm / hls（含 m3u、m3u8、mpd）。
+
+    只在能从 Emby 元数据里明确判断时返回类型，判断不出来一律返回 ""，
+    让这类来源继续按普通视频的最低拉流量门槛检查，避免凭 Size=0 放宽。
+    """
+    src = source or {}
+    container = str(src.get("container") or src.get("Container") or "").strip().lower()
+    path = str(src.get("path") or src.get("Path") or "").strip().lower()
+    name = str(src.get("name") or src.get("Name") or "").strip().lower()
+    protocol = str(src.get("protocol") or src.get("Protocol") or "").strip().lower()
+    for value in (container, path, name):
+        if not value:
+            continue
+        if value == "strm" or value.endswith(".strm"):
+            return "strm"
+    for value in (container, path, name):
+        if not value:
+            continue
+        if value in UNUSUAL_SOURCE_CONTAINERS:
+            return "hls"
+        for suffix in UNUSUAL_SOURCE_SUFFIXES:
+            if value.endswith(suffix) and suffix != ".strm":
+                return "hls"
+    if protocol in UNUSUAL_SOURCE_PROTOCOLS:
+        return "hls"
+    if bool(src.get("is_infinite_stream") or src.get("IsInfiniteStream")):
+        return "hls"
+    return ""
+
+
+def stream_threshold_ok(stream_bytes: int, min_bytes: int, kind: str = "") -> bool:
+    """本次实际拉流够不够观看成功的门槛。
+
+    普通视频照旧按 minimum_stream_bytes() 比较；
+    STRM / HLS 这类来源本身只有一个壳或几 KB 的播放列表，服务端已经在按心跳
+    记录观看时长，只要真读到数据就不再按 1MB 门槛判失败。
+    零字节（完全没数据）任何来源都不算成功。
+    """
+    got = max(0, _as_int(stream_bytes))
+    if got <= 0:
+        return False
+    if kind:
+        return True
+    return got >= max(1, _as_int(min_bytes))
+
+
 def next_stream_bytes(pos_ticks: int, bytes_read: int, rate: float, cap: int,
                       readahead_sec: int = STREAM_READAHEAD_SEC,
                       segment_bytes: int = SEGMENT_MB * 1024 * 1024) -> int:
@@ -3136,6 +3188,9 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                         "reason": "not_playable", "play_sec": 0, "bytes": 0, "item": state["item"]}
 
             size_bytes = _as_int(selected.get("size"))
+            # STRM / HLS / M3U 这类来源只有壳或播放列表，拉流量天然偏小，
+            # 后面按类型放宽最低拉流量门槛（判断不出来时保持普通规则）。
+            stream_kind = unusual_source_kind(selected)
             bit_rate = _as_int(selected.get("bitrate"))
             play_sec = target_play_sec(duration_mode, dur, runtime_sec, bit_rate,
                                        cap_total, remaining_sec=budget_sec)
@@ -3339,13 +3394,18 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
             stream_bytes = _as_int(state["bytes"])
             min_stream = minimum_stream_bytes(play_sec, stream_rate,
                                               size_bytes, _as_int(state.get("cap")))
-            stream_ok = stream_bytes >= min_stream
+            stream_ok = stream_threshold_ok(stream_bytes, min_stream, stream_kind)
+            if stream_kind:
+                stream_note = "，%s 来源不按 %.2fMB 门槛判断" % (
+                    stream_kind.upper(), min_stream / 1048576.0)
+            else:
+                stream_note = "，最低要求 %.2fMB" % (min_stream / 1048576.0)
             heartbeat_detail = "心跳 %d 成功 / %d 失败，丢拍 %d" % (
                 hb_ok, hb_fail, hb_skipped)
             step("本次观看结束", hb_ok > 0 and stream_ok,
-                 "已看 %ss（%s；拉流 %.2fMB，最低要求 %.2fMB）%s" % (
+                 "已看 %ss（%s；拉流 %.2fMB%s）%s" % (
                      play_sec, heartbeat_detail, stream_bytes / 1048576.0,
-                     min_stream / 1048576.0,
+                     stream_note,
                      "，中途被取消" if cancelled else ""))
 
             # 8) 停止 + 结尾操作（取消/异常也走这里；清理/标记/保留由任务配置决定）
@@ -4476,7 +4536,10 @@ async def _playback_info(client, base: str, headers: dict, token: str, user_id: 
                         "audio_stream_index": _as_int(audio_index, -1),
                         "subtitle_stream_index": _as_int(subtitle_index, -1),
                         "supports_direct_play": bool(raw.get("SupportsDirectPlay")),
-                        "supports_direct_stream": bool(raw.get("SupportsDirectStream"))})
+                        "supports_direct_stream": bool(raw.get("SupportsDirectStream")),
+                        "path": str(raw.get("Path") or ""),
+                        "protocol": str(raw.get("Protocol") or ""),
+                        "is_infinite_stream": bool(raw.get("IsInfiniteStream"))})
     source = sources[0] if sources else {}
     result = {"play_session_id": str(data.get("PlaySessionId") or ""),
               "sources": sources}

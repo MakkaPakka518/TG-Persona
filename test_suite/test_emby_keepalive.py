@@ -1973,6 +1973,73 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["play_sec"], 0)
         self.assertEqual(result["bytes"], 0)
 
+    async def test_strm_and_hls_sources_skip_minimum_stream_gate(self):
+        """STRM / HLS 来源只有壳或播放列表，拉流量小也不该判失败（#27）。"""
+        cases = [
+            ({"Id": "ms1", "Name": "STRM 源", "Container": "strm", "Size": 0,
+              "Path": "/media/movie.strm",
+              "MediaStreams": [{"Type": "Video", "BitRate": 0}]}, "STRM"),
+            ({"Id": "ms1", "Name": "HLS 源", "Container": "hls", "Size": 0,
+              "Path": "https://cdn.example.com/live/index.m3u8",
+              "IsInfiniteStream": True,
+              "MediaStreams": [{"Type": "Video", "BitRate": 0}]}, "HLS"),
+            ({"Id": "ms1", "Name": "1080p", "Container": "m3u8", "Size": 0,
+              "Path": "/x/list.m3u8",
+              "MediaStreams": [{"Type": "Video", "BitRate": 0}]}, "HLS"),
+        ]
+        for source, label in cases:
+            self.fake = FakeEmby(media_sources=[source], content_bytes=64 * 1024,
+                                 bitrate=0, size=0)
+            account = account_row(self.db, duration_mode="range",
+                                  dur_min_sec=60, dur_max_sec=60)
+            result = await self._run(account)
+            self.assertTrue(result["ok"], (label, result["msg"]))
+            self.assertEqual(result["play_sec"], 60)
+            self.assertGreater(result["bytes"], 0)
+            end = [s for s in result["steps"] if s["name"] == "本次观看结束"][0]
+            self.assertTrue(end["ok"])
+            self.assertIn(label, end["detail"])
+            self.assertIn("不按", end["detail"])
+
+    async def test_unknown_source_still_checks_minimum_stream(self):
+        """识别不出来的来源维持原规则；零字节任何来源都不算成功。"""
+        self.fake = FakeEmby(content_bytes=64 * 1024)
+        account = account_row(self.db, duration_mode="range", dur_min_sec=60, dur_max_sec=60)
+        result = await self._run(account)
+        self.assertFalse(result["ok"], result)
+        self.assertEqual(result["reason"], "stream_short")
+        # 心跳成功但一个字节都没读到：即使来源标成 HLS 也不能算成功
+        self.fake = FakeEmby(content_bytes=0, media_sources=[{
+            "Id": "ms1", "Name": "HLS 源", "Container": "hls", "Size": 0,
+            "MediaStreams": [{"Type": "Video", "BitRate": 0}]}])
+        result = await self._run(account)
+        self.assertFalse(result["ok"], result)
+        self.assertIn(result["reason"], ("not_playable", "no_data"))
+
+    async def test_unusual_source_kind_detection(self):
+        kind = ka.unusual_source_kind
+        self.assertEqual(kind({"container": "strm"}), "strm")
+        self.assertEqual(kind({"path": "/media/a.STRM"}), "strm")
+        self.assertEqual(kind({"name": "剧集 strm"}), "")
+        self.assertEqual(kind({"container": "hls"}), "hls")
+        self.assertEqual(kind({"path": "/x/index.m3u8"}), "hls")
+        self.assertEqual(kind({"name": "live.m3u"}), "hls")
+        self.assertEqual(kind({"protocol": "HttpLiveStreaming"}), "hls")
+        self.assertEqual(kind({"is_infinite_stream": True}), "hls")
+        # 普通视频、只有大小缺失（Size=0）都不能当非常规来源
+        self.assertEqual(kind({"container": "mkv", "path": "/media/a.mkv"}), "")
+        self.assertEqual(kind({"name": "1080p", "size": 0}), "")
+        self.assertEqual(kind({}), "")
+
+    async def test_stream_threshold_respects_source_kind(self):
+        ok = ka.stream_threshold_ok
+        self.assertFalse(ok(64 * 1024, 1024 * 1024, ""))
+        self.assertTrue(ok(2 * 1024 * 1024, 1024 * 1024, ""))
+        self.assertTrue(ok(64 * 1024, 1024 * 1024, "hls"))
+        self.assertTrue(ok(64 * 1024, 1024 * 1024, "strm"))
+        self.assertFalse(ok(0, 1024 * 1024, "hls"))
+        self.assertFalse(ok(0, 0, ""))
+
     async def test_minimum_stream_bytes_scales_with_plan(self):
         self.assertEqual(ka.minimum_stream_bytes(120, 8 * 1000 * 1000,
                                                  900 * 1024 * 1024), 10 * 1024 * 1024)
