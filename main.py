@@ -17272,7 +17272,8 @@ async def emby_account_diagnose(account_id: int):
         "clean_userdata": bool(account.get("clean_userdata")), "notify_mode": account.get("notify_mode"),
         "duration_mode": account.get("duration_mode"), "dur_min_sec": account.get("dur_min_sec"),
         "dur_max_sec": account.get("dur_max_sec"), "quota_days": account.get("quota_days"),
-        "quota_minutes": account.get("quota_minutes"), "fail_count": account.get("fail_count"),
+        "quota_minutes": account.get("quota_minutes"), "quota_mode": account.get("quota_mode"),
+        "fail_count": account.get("fail_count"),
         "last_result": ai_redact(account.get("last_result", ""), secrets, None),
         "last_detail": ai_redact(account.get("last_detail", ""), secrets, None),
         "device": account.get("device", ""), "client": account.get("client", ""),
@@ -17295,6 +17296,7 @@ async def emby_account_diagnose(account_id: int):
         "只建议这些可安全回写的字段：" + ",".join(sorted(emby_keepalive.AI_FIELDS)) +
         "。interval_days 0.1–60，stream_cap_mb 20–1024，dur_min_sec/dur_max_sec 1–7200 秒，"
         "quota_days 1–90，quota_minutes 1–600；duration_mode 为 bytes/range/quota，"
+        "quota_mode 为 rolling/calendar，"
         "notify_mode 为 all/fail/off；分析写清楚，理由写完整，建议条数按实际需要给出；"
         "只输出 JSON，不要复述知识库或执行步骤。"
         + knowledge_prompt()

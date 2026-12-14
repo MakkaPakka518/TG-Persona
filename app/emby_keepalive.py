@@ -205,9 +205,11 @@ ACCOUNT_DEFAULTS = {
     "dur_max_sec": 300,
     "quota_days": 14,
     "quota_minutes": 20,
+    "quota_mode": "rolling",        # rolling 滚动N天 | calendar 自然日（每天 00:00 重置）
 }
 
 DURATION_MODES = ("bytes", "range", "quota")
+QUOTA_MODES = ("rolling", "calendar")
 WATCH_MODES = ("latest", "continue", "series")
 CONTINUE_PERCENT = 70          # 进度低于 70% 视为没看完，下一次继续这一集
 CONTINUE_HISTORY_LIMIT = 30    # 最多回溯多少条播放历史，避免一部烂片卡住整个任务
@@ -235,7 +237,7 @@ CREATE TABLE IF NOT EXISTS emby_accounts (
     clean_userdata INTEGER NOT NULL DEFAULT 0, notify_mode TEXT NOT NULL DEFAULT 'all',
     duration_mode TEXT NOT NULL DEFAULT 'bytes', dur_min_sec INTEGER NOT NULL DEFAULT 180,
     dur_max_sec INTEGER NOT NULL DEFAULT 300, quota_days INTEGER NOT NULL DEFAULT 14,
-    quota_minutes INTEGER NOT NULL DEFAULT 20,
+    quota_minutes INTEGER NOT NULL DEFAULT 20, quota_mode TEXT NOT NULL DEFAULT 'rolling',
     cap_windows TEXT DEFAULT NULL,
     weak_net_mode TEXT NOT NULL DEFAULT 'on', seek_mode TEXT NOT NULL DEFAULT 'on',
     ending_action TEXT NOT NULL DEFAULT 'keep',
@@ -319,6 +321,7 @@ _ACCOUNT_DURATION_COLS = (
     ("dur_max_sec", "INTEGER NOT NULL DEFAULT 300"),
     ("quota_days", "INTEGER NOT NULL DEFAULT 14"),
     ("quota_minutes", "INTEGER NOT NULL DEFAULT 20"),
+    ("quota_mode", "TEXT NOT NULL DEFAULT 'rolling'"),
 )
 _ACCOUNT_CAP_COLS = (
     ("cap_windows", "TEXT DEFAULT NULL"),
@@ -1100,21 +1103,59 @@ def target_play_sec(mode: str, dur: dict, runtime_sec: int, bit_rate: int,
     return max(10, int(want))
 
 
+def normalize_quota_mode(value) -> str:
+    """累计方式：rolling 滚动窗口 | calendar 自然日（本地时区 00:00 重置）。"""
+    text = str(value or "").strip().lower()
+    if text in ("calendar", "day", "daily", "natural"):
+        return "calendar"
+    return "rolling"
+
+
+def local_midnight(ts: Optional[int] = None) -> int:
+    """本地时区当天 00:00 的时间戳。"""
+    stamp = datetime.fromtimestamp(int(ts if ts is not None else _now()))
+    return int(stamp.replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
+
+
 def quota_since(days: int) -> int:
     return _now() - max(1, min(90, _as_int(days, 14))) * 86400
 
 
-def quota_progress(db, account_id: int, days: int, target_minutes: int) -> dict:
-    """窗口内累计观看（只算成功记录），返回剩余秒数与完成度。"""
+def quota_progress(db, account_id: int, days: int, target_minutes: int,
+                   mode: str = "rolling") -> dict:
+    """统计窗口内累计观看（只算成功记录），返回剩余秒数与完成度。
+
+    rolling：最近 N 天滚动窗口；calendar：本地自然日，00:00 重置，
+    跨午夜的记录按实际落在当天的秒数拆分计入。
+    """
     days = max(1, min(90, _as_int(days, 14)))
     target_sec = max(1, min(600, _as_int(target_minutes, 20))) * 60
+    mode = normalize_quota_mode(mode)
+    now = _now()
+    if mode == "calendar":
+        day_start = local_midnight(now)
+        rows = db.execute(
+            "SELECT play_sec, finished_at FROM emby_runs "
+            "WHERE account_id=? AND ok=1 AND finished_at>=? "
+            "ORDER BY finished_at ASC, id ASC", (account_id, day_start)).fetchall()
+        watched = 0
+        for row in rows:
+            played = max(0, _as_int(row["play_sec"]))
+            finished = _as_int(row["finished_at"])
+            began = finished - played
+            watched += max(0, min(finished, now) - max(began, day_start))
+        runs = len(rows)
+        return {"mode": mode, "period": mode, "days": 1, "day_start": day_start,
+                "target_sec": target_sec, "watched_sec": watched,
+                "remaining_sec": max(0, target_sec - watched), "runs": runs,
+                "pct": min(100, int(watched * 100 / target_sec))}
     row = db.execute(
         "SELECT COALESCE(SUM(play_sec),0) AS s, COUNT(*) AS n FROM emby_runs "
         "WHERE account_id=? AND ok=1 AND finished_at>=?",
         (account_id, quota_since(days))).fetchone()
     watched = _as_int(row["s"]) if row else 0
     runs = _as_int(row["n"]) if row else 0
-    return {"days": days, "target_sec": target_sec, "watched_sec": watched,
+    return {"mode": mode, "period": mode, "days": days, "target_sec": target_sec, "watched_sec": watched,
             "remaining_sec": max(0, target_sec - watched), "runs": runs,
             "pct": min(100, int(watched * 100 / target_sec))}
 
@@ -1128,14 +1169,20 @@ def quota_watch_plan(base_sec: int) -> int:
 
 
 def quota_next_free_at(db, account_id: int, days: int, target_minutes: int,
-                       grace_sec: int = 60) -> int:
-    """累计观看已达标时，返回最早一条成功记录滚出窗口、重新需要观看的时间。
+                       mode: str = "rolling", grace_sec: int = 60) -> int:
+    """累计观看已达标时，返回重新需要观看的时间。
 
+    rolling：最早一条成功记录滚出窗口的时刻。
+    calendar：本地自然日 00:00 之后（每天重新计算）。
     随机排期如果落在 quota 窗口内，会反复空跑并把下一次执行继续往后推，
-    最终可能跨过整个周期。这里按窗口内成功记录逐条释放，算出真正
-    重新缺时长的时刻，作为下一次检查时间。
+    最终可能跨过整个周期。这里算出真正重新缺时长的时刻，作为下一次检查时间。
     """
     days = max(1, min(90, _as_int(days, 14)))
+    if normalize_quota_mode(mode) == "calendar":
+        progress = quota_progress(db, account_id, days, target_minutes, "calendar")
+        if progress["remaining_sec"] > 0:
+            return 0
+        return local_midnight(_now()) + 86400 + grace_sec
     target_sec = max(1, min(600, _as_int(target_minutes, 20))) * 60
     rows = db.execute(
         "SELECT finished_at, play_sec FROM emby_runs "
@@ -1456,18 +1503,20 @@ def account_duration(account: dict) -> dict:
         lo, hi = hi, lo
     return {"mode": mode, "dur_min_sec": lo, "dur_max_sec": hi,
             "quota_days": pick("quota_days", ACCOUNT_DEFAULTS["quota_days"], 1, 90),
-            "quota_minutes": pick("quota_minutes", ACCOUNT_DEFAULTS["quota_minutes"], 1, 600)}
+            "quota_minutes": pick("quota_minutes", ACCOUNT_DEFAULTS["quota_minutes"], 1, 600),
+            "quota_mode": normalize_quota_mode(account.get("quota_mode"))}
 
 
 def duration_columns(data: dict, base: dict = None) -> dict:
     """把请求体里的观看时长字段规范化成待写库的列。"""
     src = dict(base or {})
     src.update({k: v for k, v in (data or {}).items() if k in
-                ("duration_mode", "dur_min_sec", "dur_max_sec", "quota_days", "quota_minutes")})
+                ("duration_mode", "dur_min_sec", "dur_max_sec", "quota_days", "quota_minutes",
+                 "quota_mode")})
     d = account_duration(src)
     return {"duration_mode": d["mode"], "dur_min_sec": d["dur_min_sec"],
             "dur_max_sec": d["dur_max_sec"], "quota_days": d["quota_days"],
-            "quota_minutes": d["quota_minutes"]}
+            "quota_minutes": d["quota_minutes"], "quota_mode": d["quota_mode"]}
 
 
 def save_config(db, patch: dict) -> dict:
@@ -1573,7 +1622,8 @@ def public_account(row) -> dict:
 
 
 AI_FIELDS = {"interval_days", "stream_cap_mb", "clean_userdata", "notify_mode",
-             "duration_mode", "dur_min_sec", "dur_max_sec", "quota_days", "quota_minutes"}
+             "duration_mode", "dur_min_sec", "dur_max_sec", "quota_days", "quota_minutes",
+             "quota_mode"}
 
 
 def ai_suggestion_ok(field, value):
@@ -1582,9 +1632,10 @@ def ai_suggestion_ok(field, value):
         return False
     if field == "clean_userdata":
         return isinstance(value, bool)
-    if field in ("notify_mode", "duration_mode"):
+    if field in ("notify_mode", "duration_mode", "quota_mode"):
         return value in ({"all", "fail", "off"} if field == "notify_mode"
-                         else {"bytes", "range", "quota"})
+                         else (QUOTA_MODES if field == "quota_mode"
+                               else {"bytes", "range", "quota"}))
     if type(value) not in (int, float):
         return False
     limits = {"interval_days": (0.1, 60), "stream_cap_mb": (20, 3072),
@@ -1604,7 +1655,8 @@ def list_accounts(db) -> List[dict]:
         data["duration_mode"] = dur["mode"]
         data["duration"] = {"mode": dur["mode"], "min_sec": dur["dur_min_sec"],
                             "max_sec": dur["dur_max_sec"], "quota_days": dur["quota_days"],
-                            "quota_minutes": dur["quota_minutes"]}
+                            "quota_minutes": dur["quota_minutes"],
+                            "quota_mode": dur["quota_mode"]}
         data["cap_mb_effective"] = effective_cap_mb(data)
         data["weak_net_mode"] = normalize_feature_mode(data.get("weak_net_mode"))
         data["seek_mode"] = normalize_feature_mode(data.get("seek_mode"))
@@ -1624,7 +1676,8 @@ def list_accounts(db) -> List[dict]:
             "clean" if data["ending_action"] == "clean" else data["ending_action"])
         if data["watch_mode"] == "series" and data["next_ending_action"] == "clean":
             data["next_ending_action"] = "keep"
-        data["quota"] = quota_progress(db, row["id"], dur["quota_days"], dur["quota_minutes"])
+        data["quota"] = quota_progress(db, row["id"], dur["quota_days"], dur["quota_minutes"],
+                                       dur["quota_mode"])
         data["quota"]["mode"] = dur["mode"]
         raw_caps = data.get("cap_windows")
         data["cap_windows"] = account_cap_windows(raw_caps)
@@ -1712,9 +1765,10 @@ def create_account(db, payload: dict) -> dict:
         "INSERT INTO emby_accounts(name,icon_url,base_url,username,password,api_key,user_id,access_token,"
         "client,device,version,ua,device_id,template_key,mode,enabled,interval_days,stream_cap_mb,"
         "clean_userdata,notify_mode,duration_mode,dur_min_sec,dur_max_sec,quota_days,quota_minutes,"
+        "quota_mode,"
         "cap_windows,weak_net_mode,seek_mode,ending_action,proxy_node,watch_mode,watch_series_id,watch_series_name,"
         "next_run_at,created_at) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (name, icon_url, base, str(payload.get("username") or "").strip()[:120],
          str(payload.get("password") or ""), str(payload.get("api_key") or "").strip()[:400],
          str(payload.get("user_id") or "").strip()[:120], "",
@@ -1723,7 +1777,7 @@ def create_account(db, payload: dict) -> dict:
          interval, cap_mb, 0 if ending in ("mark", "keep") else 1,
          payload.get("notify_mode") if payload.get("notify_mode") in ("all", "fail", "off") else "all",
          dur["duration_mode"], dur["dur_min_sec"], dur["dur_max_sec"],
-         dur["quota_days"], dur["quota_minutes"], cap_windows_json,
+         dur["quota_days"], dur["quota_minutes"], dur["quota_mode"], cap_windows_json,
          weak_mode, seek_mode, ending, proxy_node, watch_mode, watch_series_id, watch_series_name,
          first_run_at(now) if enabled else 0, now),
     )
@@ -1823,7 +1877,7 @@ def update_account(db, account_id: int, payload: dict) -> dict:
     if "icon_url" in payload:
         changes["icon_url"] = normalize_icon_url(payload.get("icon_url"))
     if any(k in payload for k in ("duration_mode", "dur_min_sec", "dur_max_sec",
-                                  "quota_days", "quota_minutes")):
+                                  "quota_days", "quota_minutes", "quota_mode")):
         changes.update(duration_columns(payload, dict(row)))
     if "cap_windows" in payload:
         raw_caps = payload.get("cap_windows")
@@ -2408,6 +2462,15 @@ def _finish(db, key: str, account: dict, job_id: int, result: dict, cfg: dict,
     if not probe:
         if ok:
             next_at = now + int(next_run_offset_ms(account["interval_days"]) / 1000)
+            dur = account_duration(account)
+            if dur["mode"] == "quota" and dur["quota_mode"] == "calendar":
+                # 自然日模式：今天还差就 10~30 分钟后再补，达标则排到明天 00:00 之后。
+                progress = quota_progress(db, account["id"], dur["quota_days"],
+                                          dur["quota_minutes"], "calendar")
+                if progress["remaining_sec"] > 0:
+                    next_at = now + random.randint(600, 1800)
+                else:
+                    next_at = local_midnight(now) + 86400 + random.randint(60, 1800)
             db.execute("UPDATE emby_accounts SET last_run_at=?, last_result='success', last_detail=?, "
                        "next_run_at=?, retry_at=0, fail_count=0, circuit_until=0 WHERE id=?",
                        (now, msg, next_at, account["id"]))
@@ -2661,24 +2724,38 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
         quota = None
         quota_full = False
         if duration_mode == "quota":
-            quota = quota_progress(db, account["id"], dur["quota_days"], dur["quota_minutes"])
-            step("查看观看时长任务", True, "%d 天内已看 %.1f / %d 分钟" % (
-                quota["days"], quota["watched_sec"] / 60.0, quota["target_sec"] // 60))
+            quota = quota_progress(db, account["id"], dur["quota_days"], dur["quota_minutes"],
+                                   dur["quota_mode"])
+            if dur["quota_mode"] == "calendar":
+                step("查看观看时长任务", True, "今日已看 %.1f / %d 分钟（自然日，00:00 重置）" % (
+                    quota["watched_sec"] / 60.0, quota["target_sec"] // 60))
+            else:
+                step("查看观看时长任务", True, "%d 天内已看 %.1f / %d 分钟" % (
+                    quota["days"], quota["watched_sec"] / 60.0, quota["target_sec"] // 60))
             quota_full = quota["remaining_sec"] <= 0
             if quota_full and not target_id and not manual:
-                msg = "本周期已达标（%d 天累计 %.1f/%d 分钟），本次不重复观看" % (
-                    quota["days"], quota["watched_sec"] / 60.0, quota["target_sec"] // 60)
+                if dur["quota_mode"] == "calendar":
+                    msg = "今日已达标（今日累计 %.1f/%d 分钟），本次不重复观看" % (
+                        quota["watched_sec"] / 60.0, quota["target_sec"] // 60)
+                else:
+                    msg = "本周期已达标（%d 天累计 %.1f/%d 分钟），本次不重复观看" % (
+                        quota["days"], quota["watched_sec"] / 60.0, quota["target_sec"] // 60)
                 step("已达标", True, msg)
                 return {"ok": True, "msg": msg, "steps": steps, "reason": "",
                         "item": "", "play_sec": 0, "bytes": 0,
                         "quota_full": True,
                         "quota_next_at": quota_next_free_at(
-                            db, account["id"], dur["quota_days"], dur["quota_minutes"])}
+                            db, account["id"], dur["quota_days"], dur["quota_minutes"],
+                            dur["quota_mode"])}
             # 手动执行按任务设置的完整时长观看，不按周期剩余时长折算；
             # 自动任务按剩余时长观看。两者都在目标上随机多出 10 秒~3 分钟，
             # 避免刚好卡在整分钟，例如 10 分钟目标实际看 10:10~13:00。
             base_sec = quota["remaining_sec"] if quota["remaining_sec"] > 0 else (
                 quota["target_sec"] if (manual or target_id) else 0)
+            if dur["quota_mode"] == "calendar":
+                # 跨午夜时剩余时长只算到今天结束，避免把明天的量提前看完。
+                left_today = local_midnight(_now()) + 86400 - _now()
+                base_sec = min(base_sec, max(0, left_today))
             plan_sec = quota_watch_plan(base_sec)
             if manual:
                 minute, second = divmod(plan_sec, 60)

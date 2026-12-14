@@ -416,6 +416,27 @@ class TaskProxyTests(unittest.TestCase):
         self.assertEqual(ka.update_account(db, row["id"], {"proxy_node": "follow"})["proxy_node"], "")
 
 
+class QuotaModeTests(unittest.TestCase):
+    def test_quota_mode_defaults_to_rolling_and_normalizes(self):
+        db = make_db()
+        row = account_row(db)
+        self.assertEqual(row["quota_mode"], "rolling")
+        self.assertEqual(ka.update_account(db, row["id"], {"quota_mode": "calendar"})["quota_mode"],
+                         "calendar")
+        self.assertEqual(ka.update_account(db, row["id"], {"quota_mode": "daily"})["quota_mode"],
+                         "calendar")
+        self.assertEqual(ka.update_account(db, row["id"], {"quota_mode": "rolling"})["quota_mode"],
+                         "rolling")
+        self.assertEqual(ka.normalize_quota_mode("weird"), "rolling")
+
+    def test_quota_mode_returned_in_account_payload(self):
+        db = make_db()
+        row = account_row(db, duration_mode="quota", quota_mode="calendar")
+        listed = {a["id"]: a for a in ka.list_accounts(db)}[row["id"]]
+        self.assertEqual(listed["duration"]["quota_mode"], "calendar")
+        self.assertEqual(listed["quota"]["period"], "calendar")
+
+
 class IconTests(unittest.TestCase):
     def test_icon_url_round_trip_and_clear(self):
         db = make_db()
@@ -720,6 +741,50 @@ class QuotaRunTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(ka.random, "randint", return_value=180):
             self.assertEqual(ka.quota_watch_plan(600), 780)
         self.assertEqual(ka.quota_watch_plan(0), 0)
+
+    def test_calendar_quota_resets_at_local_midnight(self):
+        db = make_db()
+        account = account_row(db, duration_mode="quota", quota_minutes=70,
+                              quota_mode="calendar")
+        midnight = ka.local_midnight()
+        # 昨天看过 70 分钟：滚动窗口会算进来，自然日必须清零。
+        for finished in (midnight - 3600, midnight - 7200):
+            db.execute("INSERT INTO emby_runs(account_id,ok,msg,item,play_sec,bytes,steps_json,finished_at) "
+                       "VALUES(?,?,?,?,?,?,?,?)",
+                       (account["id"], 1, "ok", "片", 2100, 0, "[]", finished))
+        db.commit()
+        rolling = ka.quota_progress(db, account["id"], 1, 70, "rolling")
+        calendar = ka.quota_progress(db, account["id"], 1, 70, "calendar")
+        self.assertGreater(rolling["watched_sec"], 0)
+        self.assertEqual(calendar["watched_sec"], 0)
+        self.assertEqual(calendar["remaining_sec"], 70 * 60)
+        self.assertEqual(calendar["period"], "calendar")
+
+    def test_calendar_quota_splits_cross_midnight_run(self):
+        db = make_db()
+        account = account_row(db, duration_mode="quota", quota_minutes=70,
+                              quota_mode="calendar")
+        midnight = ka.local_midnight()
+        # 23:50 开始看 20 分钟，跨过午夜：只有 10 分钟落在今天。
+        db.execute("INSERT INTO emby_runs(account_id,ok,msg,item,play_sec,bytes,steps_json,finished_at) "
+                   "VALUES(?,?,?,?,?,?,?,?)",
+                   (account["id"], 1, "ok", "片", 1200, 0, "[]", midnight + 600))
+        db.commit()
+        progress = ka.quota_progress(db, account["id"], 1, 70, "calendar")
+        self.assertEqual(progress["watched_sec"], 600)
+
+    def test_calendar_quota_next_free_at_is_next_midnight(self):
+        db = make_db()
+        account = account_row(db, duration_mode="quota", quota_minutes=10,
+                              quota_mode="calendar")
+        now = int(time.time())
+        db.execute("INSERT INTO emby_runs(account_id,ok,msg,item,play_sec,bytes,steps_json,finished_at) "
+                   "VALUES(?,?,?,?,?,?,?,?)",
+                   (account["id"], 1, "ok", "片", 600, 0, "[]", now))
+        db.commit()
+        release = ka.quota_next_free_at(db, account["id"], 1, 10, "calendar")
+        self.assertEqual(release, ka.local_midnight(now) + 86400 + 60)
+        self.assertEqual(ka.quota_next_free_at(db, account["id"], 1, 600, "calendar"), 0)
 
     def test_quota_next_free_at_waits_for_oldest_record_to_expire(self):
         db = make_db()

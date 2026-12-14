@@ -4141,7 +4141,7 @@ async function test(name,fn){
   });
   await test('原生选择框全部接入自绘智能选择器',async()=>{
     const selects=(html.match(/<select\b/g)||[]).length;
-    assert.strictEqual(selects,65,'页面原生 select 应包含消息草稿、统一执行规则、MiniApp、网页签到环境预设与任务出口 IP，共 65 个');
+    assert.strictEqual(selects,66,'页面原生 select 应包含消息草稿、统一执行规则、MiniApp、网页签到环境预设、任务出口 IP 与时长累计方式，共 66 个');
     assert(html.includes('<style id="cs-select-styles">'),'缺少自绘选择器样式');
     assert(html.includes('.cs-native{position:absolute!important'),'原生 select 必须视觉隐藏但保留表单值');
     assert(html.includes('var FORCE_SHEET=new Set(['),'动态数据类 select 必须强制走底部面板');
