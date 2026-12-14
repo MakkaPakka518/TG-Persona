@@ -7751,6 +7751,7 @@ function stopThinking(el){
 function goTab(t){
   if(t!=='settings')closeSettingsDetail();
   activeTab=t;
+  try{localStorage.setItem('tgp_active_tab',t)}catch(e){}
   ['overview','autos','groups','rules','logs','settings'].forEach(x=>{
     $('#tab-'+x).classList.toggle('act',x===t);
     $('#t-'+x).classList.toggle('act',x===t);
@@ -7761,6 +7762,14 @@ function goTab(t){
   if(t==='overview')maybeLoadDashboard(true);
   if(t==='settings'){renderTgCard();loadUpd(false);loadUpdateHistory();loadDockerRepair();loadGithubToken();loadPeople();enhanceNumberFields();loadSettingsHub()}
 }
+function restoreActiveTab(){
+  try{
+    const savedTab=localStorage.getItem('tgp_active_tab');
+    if(['overview','autos','groups','rules','logs','settings'].includes(savedTab)&&savedTab!==activeTab)goTab(savedTab);
+  }catch(e){}
+}
+// 先同步切换界面，避免慢网络下短暂显示总览；bootstrap 完成后会再次校准。
+restoreActiveTab();
 function foldToggle(el){
   const fold=el.closest('.fold'),open=fold.classList.toggle('open');
   el.setAttribute('aria-expanded',open?'true':'false');
@@ -18686,6 +18695,8 @@ async function bootstrap(){
   aiBotTimer=setInterval(refreshAiBotState,15000);
   autoCheckVersion();
   resumeUpdateWatch();
+  // 初始化和数据加载结束后再次校准，防止登录流程覆盖所选主导航。
+  restoreActiveTab();
   if(bootstrapTimer)clearInterval(bootstrapTimer);
   bootstrapTimer=setInterval(pollVisibleState,5000);
 }
