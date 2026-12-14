@@ -17296,7 +17296,7 @@ async def emby_account_diagnose(account_id: int):
         "只建议这些可安全回写的字段：" + ",".join(sorted(emby_keepalive.AI_FIELDS)) +
         "。interval_days 0.1–60，stream_cap_mb 20–1024，dur_min_sec/dur_max_sec 1–7200 秒，"
         "quota_days 1–90，quota_minutes 1–600；duration_mode 为 bytes/range/quota，"
-        "quota_mode 为 rolling/calendar，"
+        "quota_mode 为 rolling（此刻往前推 quota_days 天）/calendar（按自然日划分 quota_days 天窗口，周期填 1 就是每天 00:00 重置），"
         "notify_mode 为 all/fail/off；分析写清楚，理由写完整，建议条数按实际需要给出；"
         "只输出 JSON，不要复述知识库或执行步骤。"
         + knowledge_prompt()

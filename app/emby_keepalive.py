@@ -205,7 +205,7 @@ ACCOUNT_DEFAULTS = {
     "dur_max_sec": 300,
     "quota_days": 14,
     "quota_minutes": 20,
-    "quota_mode": "rolling",        # rolling 滚动N天 | calendar 自然日（每天 00:00 重置）
+    "quota_mode": "rolling",        # rolling 滚动N天 | calendar 按自然日划分N天窗口
 }
 
 DURATION_MODES = ("bytes", "range", "quota")
@@ -1121,33 +1121,53 @@ def quota_since(days: int) -> int:
     return _now() - max(1, min(90, _as_int(days, 14))) * 86400
 
 
+def _clip_sec(began: int, finished: int, start: int, end: int) -> int:
+    """一段观看记录落在 [start, end) 内的秒数，用于跨午夜 / 跨窗口边界拆分。"""
+    return max(0, min(finished, end) - max(began, start))
+
+
+def calendar_window_start(days: int, ts: Optional[int] = None) -> int:
+    """自然日模式的窗口起点：含当天在内往前数 N 天的 00:00。
+
+    21 天窗口在 14 日就是 上月25日 00:00（14 日 + 往前 20 天），
+    和滚动窗口的“此刻减 21*86400”不同，边界永远落在整天上。
+    """
+    days = max(1, min(90, _as_int(days, 14)))
+    return local_midnight(ts) - (days - 1) * 86400
+
+
 def quota_progress(db, account_id: int, days: int, target_minutes: int,
                    mode: str = "rolling") -> dict:
     """统计窗口内累计观看（只算成功记录），返回剩余秒数与完成度。
 
-    rolling：最近 N 天滚动窗口；calendar：本地自然日，00:00 重置，
-    跨午夜的记录按实际落在当天的秒数拆分计入。
+    rolling：最近 N 天滚动窗口（此刻往前推 N*86400 秒）。
+    calendar：按自然日划分的 N 天窗口（含今天的整天），每天 00:00 平移一天，
+    周期填 1 天时就等于「每天 00:00 重置」；跨午夜的记录按日期拆分计入。
     """
     days = max(1, min(90, _as_int(days, 14)))
     target_sec = max(1, min(600, _as_int(target_minutes, 20))) * 60
     mode = normalize_quota_mode(mode)
     now = _now()
     if mode == "calendar":
-        day_start = local_midnight(now)
+        today_start = local_midnight(now)
+        window_start = calendar_window_start(days, now)
         rows = db.execute(
             "SELECT play_sec, finished_at FROM emby_runs "
             "WHERE account_id=? AND ok=1 AND finished_at>=? "
-            "ORDER BY finished_at ASC, id ASC", (account_id, day_start)).fetchall()
+            "ORDER BY finished_at ASC, id ASC", (account_id, window_start)).fetchall()
         watched = 0
+        watched_today = 0
         for row in rows:
             played = max(0, _as_int(row["play_sec"]))
             finished = _as_int(row["finished_at"])
             began = finished - played
-            watched += max(0, min(finished, now) - max(began, day_start))
-        runs = len(rows)
-        return {"mode": mode, "period": mode, "days": 1, "day_start": day_start,
+            watched += _clip_sec(began, finished, window_start, now)
+            watched_today += _clip_sec(began, finished, today_start, now)
+        return {"mode": mode, "period": mode, "days": days,
+                "day_start": window_start, "today_start": today_start,
+                "watched_today_sec": watched_today,
                 "target_sec": target_sec, "watched_sec": watched,
-                "remaining_sec": max(0, target_sec - watched), "runs": runs,
+                "remaining_sec": max(0, target_sec - watched), "runs": len(rows),
                 "pct": min(100, int(watched * 100 / target_sec))}
     row = db.execute(
         "SELECT COALESCE(SUM(play_sec),0) AS s, COUNT(*) AS n FROM emby_runs "
@@ -1173,7 +1193,7 @@ def quota_next_free_at(db, account_id: int, days: int, target_minutes: int,
     """累计观看已达标时，返回重新需要观看的时间。
 
     rolling：最早一条成功记录滚出窗口的时刻。
-    calendar：本地自然日 00:00 之后（每天重新计算）。
+    calendar：窗口每天 00:00 整体前移一天，最早那天掉出窗口后累计重新不足的时刻。
     随机排期如果落在 quota 窗口内，会反复空跑并把下一次执行继续往后推，
     最终可能跨过整个周期。这里算出真正重新缺时长的时刻，作为下一次检查时间。
     """
@@ -1182,7 +1202,29 @@ def quota_next_free_at(db, account_id: int, days: int, target_minutes: int,
         progress = quota_progress(db, account_id, days, target_minutes, "calendar")
         if progress["remaining_sec"] > 0:
             return 0
-        return local_midnight(_now()) + 86400 + grace_sec
+        # 自然日窗口每天 00:00 整体前移一天：最早那天的记录掉出窗口，
+        # 累计才会重新不足。找到第一个掉出后仍够量的午夜就是下次该看的时刻。
+        target_sec = progress["target_sec"]
+        now = _now()
+        window_start = progress["day_start"]
+        rows = db.execute(
+            "SELECT play_sec, finished_at FROM emby_runs "
+            "WHERE account_id=? AND ok=1 AND finished_at>=? "
+            "ORDER BY finished_at ASC, id ASC", (account_id, window_start)).fetchall()
+        runs = []
+        for row in rows:
+            played = max(0, _as_int(row["play_sec"]))
+            finished = _as_int(row["finished_at"])
+            runs.append((finished - played, finished))
+        base = local_midnight(now)
+        for step in range(1, days + 1):
+            # 第 step 个午夜之后，窗口起点整体前移 step 天，最早那天的记录掉出去。
+            start = window_start + step * 86400
+            total = sum(max(0, finished - max(began, start))
+                        for began, finished in runs)
+            if total < target_sec:
+                return base + step * 86400 + grace_sec
+        return base + days * 86400 + grace_sec
     target_sec = max(1, min(600, _as_int(target_minutes, 20))) * 60
     rows = db.execute(
         "SELECT finished_at, play_sec FROM emby_runs "
@@ -2464,13 +2506,18 @@ def _finish(db, key: str, account: dict, job_id: int, result: dict, cfg: dict,
             next_at = now + int(next_run_offset_ms(account["interval_days"]) / 1000)
             dur = account_duration(account)
             if dur["mode"] == "quota" and dur["quota_mode"] == "calendar":
-                # 自然日模式：今天还差就 10~30 分钟后再补，达标则排到明天 00:00 之后。
                 progress = quota_progress(db, account["id"], dur["quota_days"],
                                           dur["quota_minutes"], "calendar")
                 if progress["remaining_sec"] > 0:
-                    next_at = now + random.randint(600, 1800)
+                    # 1 天周期就是「今天必须看够」：10~30 分钟后再补一次。
+                    # 多天周期没有每日硬要求，保持原来的随机排期慢慢凑。
+                    if progress["days"] <= 1:
+                        next_at = now + random.randint(600, 1800)
                 else:
-                    next_at = local_midnight(now) + 86400 + random.randint(60, 1800)
+                    next_at = (quota_next_free_at(db, account["id"], dur["quota_days"],
+                                                  dur["quota_minutes"], "calendar")
+                               or local_midnight(now) + dur["quota_days"] * 86400) \
+                        + random.randint(60, 1800)
             db.execute("UPDATE emby_accounts SET last_run_at=?, last_result='success', last_detail=?, "
                        "next_run_at=?, retry_at=0, fail_count=0, circuit_until=0 WHERE id=?",
                        (now, msg, next_at, account["id"]))
@@ -2726,17 +2773,24 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
         if duration_mode == "quota":
             quota = quota_progress(db, account["id"], dur["quota_days"], dur["quota_minutes"],
                                    dur["quota_mode"])
-            if dur["quota_mode"] == "calendar":
+            if dur["quota_mode"] == "calendar" and quota["days"] <= 1:
                 step("查看观看时长任务", True, "今日已看 %.1f / %d 分钟（自然日，00:00 重置）" % (
                     quota["watched_sec"] / 60.0, quota["target_sec"] // 60))
+            elif dur["quota_mode"] == "calendar":
+                step("查看观看时长任务", True, "最近 %d 个自然日已看 %.1f / %d 分钟（今日 %.1f 分钟）" % (
+                    quota["days"], quota["watched_sec"] / 60.0,
+                    quota["target_sec"] // 60, quota.get("watched_today_sec", 0) / 60.0))
             else:
                 step("查看观看时长任务", True, "%d 天内已看 %.1f / %d 分钟" % (
                     quota["days"], quota["watched_sec"] / 60.0, quota["target_sec"] // 60))
             quota_full = quota["remaining_sec"] <= 0
             if quota_full and not target_id and not manual:
-                if dur["quota_mode"] == "calendar":
+                if dur["quota_mode"] == "calendar" and quota["days"] <= 1:
                     msg = "今日已达标（今日累计 %.1f/%d 分钟），本次不重复观看" % (
                         quota["watched_sec"] / 60.0, quota["target_sec"] // 60)
+                elif dur["quota_mode"] == "calendar":
+                    msg = "本周期已达标（最近 %d 个自然日累计 %.1f/%d 分钟），本次不重复观看" % (
+                        quota["days"], quota["watched_sec"] / 60.0, quota["target_sec"] // 60)
                 else:
                     msg = "本周期已达标（%d 天累计 %.1f/%d 分钟），本次不重复观看" % (
                         quota["days"], quota["watched_sec"] / 60.0, quota["target_sec"] // 60)
@@ -2752,8 +2806,9 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
             # 避免刚好卡在整分钟，例如 10 分钟目标实际看 10:10~13:00。
             base_sec = quota["remaining_sec"] if quota["remaining_sec"] > 0 else (
                 quota["target_sec"] if (manual or target_id) else 0)
-            if dur["quota_mode"] == "calendar":
-                # 跨午夜时剩余时长只算到今天结束，避免把明天的量提前看完。
+            if dur["quota_mode"] == "calendar" and quota["days"] <= 1:
+                # 只设了 1 天（每天重置）时，剩余时长算到今天结束，
+                # 避免今晚把明天的量提前看完；多天窗口不做这个夹取。
                 left_today = local_midnight(_now()) + 86400 - _now()
                 base_sec = min(base_sec, max(0, left_today))
             plan_sec = quota_watch_plan(base_sec)

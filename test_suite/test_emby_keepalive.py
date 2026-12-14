@@ -742,12 +742,12 @@ class QuotaRunTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(ka.quota_watch_plan(600), 780)
         self.assertEqual(ka.quota_watch_plan(0), 0)
 
-    def test_calendar_quota_resets_at_local_midnight(self):
+    def test_calendar_quota_single_day_resets_at_local_midnight(self):
         db = make_db()
         account = account_row(db, duration_mode="quota", quota_minutes=70,
                               quota_mode="calendar")
         midnight = ka.local_midnight()
-        # 昨天看过 70 分钟：滚动窗口会算进来，自然日必须清零。
+        # 昨天看过 70 分钟：滚动窗口会算进来，1 天自然日必须清零。
         for finished in (midnight - 3600, midnight - 7200):
             db.execute("INSERT INTO emby_runs(account_id,ok,msg,item,play_sec,bytes,steps_json,finished_at) "
                        "VALUES(?,?,?,?,?,?,?,?)",
@@ -759,21 +759,51 @@ class QuotaRunTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calendar["watched_sec"], 0)
         self.assertEqual(calendar["remaining_sec"], 70 * 60)
         self.assertEqual(calendar["period"], "calendar")
+        self.assertEqual(calendar["day_start"], midnight)
+        self.assertEqual(calendar["days"], 1)
 
     def test_calendar_quota_splits_cross_midnight_run(self):
         db = make_db()
         account = account_row(db, duration_mode="quota", quota_minutes=70,
                               quota_mode="calendar")
         midnight = ka.local_midnight()
-        # 23:50 开始看 20 分钟，跨过午夜：只有 10 分钟落在今天。
+        # 23:50 开始看 20 分钟，跨过午夜：1 天模式下只有 10 分钟落在今天。
         db.execute("INSERT INTO emby_runs(account_id,ok,msg,item,play_sec,bytes,steps_json,finished_at) "
                    "VALUES(?,?,?,?,?,?,?,?)",
                    (account["id"], 1, "ok", "片", 1200, 0, "[]", midnight + 600))
         db.commit()
         progress = ka.quota_progress(db, account["id"], 1, 70, "calendar")
         self.assertEqual(progress["watched_sec"], 600)
+        self.assertEqual(progress["watched_today_sec"], 600)
 
-    def test_calendar_quota_next_free_at_is_next_midnight(self):
+    def test_calendar_quota_21_days_keeps_accumulating(self):
+        """21 天 20 分钟：21 是自然日天数，不是每天 20 分钟。"""
+        db = make_db()
+        account = account_row(db, duration_mode="quota", quota_days=21,
+                              quota_minutes=20, quota_mode="calendar")
+        midnight = ka.local_midnight()
+        # 窗口起点 = 今天 00:00 往前 20 天；昨天看 3 分钟、前天看 5 分钟都要累计。
+        rows = [(180, midnight + 600), (300, midnight - 86400 - 3600)]
+        # 窗口外（第 21 天整条掉出去）与卡在窗口边界跨午夜的记录各一条。
+        rows.append((600, midnight - 21 * 86400 + 60))
+        rows.append((600, midnight - 20 * 86400 + 120))
+        for sec, finished in rows:
+            db.execute("INSERT INTO emby_runs(account_id,ok,msg,item,play_sec,bytes,steps_json,finished_at) "
+                       "VALUES(?,?,?,?,?,?,?,?)",
+                       (account["id"], 1, "ok", "片", sec, 0, "[]", finished))
+        db.commit()
+        progress = ka.quota_progress(db, account["id"], 21, 20, "calendar")
+        self.assertEqual(progress["days"], 21)
+        self.assertEqual(progress["day_start"], midnight - 20 * 86400)
+        # 今天 3 分钟 + 前天 5 分钟 + 边界那条只算落在窗口内的 120 秒
+        self.assertEqual(progress["watched_sec"], 180 + 300 + 120)
+        self.assertEqual(progress["watched_today_sec"], 180)
+        self.assertEqual(progress["remaining_sec"], 1200 - 600)
+        # 滚动模式同期会额外算进「21 天前」那条，说明两种窗口确实不同
+        rolling = ka.quota_progress(db, account["id"], 21, 20, "rolling")
+        self.assertGreater(rolling["watched_sec"], progress["watched_sec"])
+
+    def test_calendar_quota_next_free_at_single_day(self):
         db = make_db()
         account = account_row(db, duration_mode="quota", quota_minutes=10,
                               quota_mode="calendar")
@@ -785,6 +815,28 @@ class QuotaRunTests(unittest.IsolatedAsyncioTestCase):
         release = ka.quota_next_free_at(db, account["id"], 1, 10, "calendar")
         self.assertEqual(release, ka.local_midnight(now) + 86400 + 60)
         self.assertEqual(ka.quota_next_free_at(db, account["id"], 1, 600, "calendar"), 0)
+
+    def test_calendar_quota_next_free_at_drops_oldest_day(self):
+        """多天自然日窗口：达标后要等最早那天掉出窗口才重新需要观看。"""
+        db = make_db()
+        account = account_row(db, duration_mode="quota", quota_days=21,
+                              quota_minutes=20, quota_mode="calendar")
+        midnight = ka.local_midnight()
+        # 20 分钟都是 20 天前（窗口第一天）看的 → 明天 00:00 这条掉出窗口。
+        db.execute("INSERT INTO emby_runs(account_id,ok,msg,item,play_sec,bytes,steps_json,finished_at) "
+                   "VALUES(?,?,?,?,?,?,?,?)",
+                   (account["id"], 1, "ok", "片", 1200, 0, "[]", midnight - 20 * 86400 + 3600))
+        db.commit()
+        self.assertEqual(ka.quota_next_free_at(db, account["id"], 21, 20, "calendar"),
+                         midnight + 86400 + 60)
+        # 换成今天看满：要等 21 天后这条掉出去。
+        db.execute("DELETE FROM emby_runs")
+        db.execute("INSERT INTO emby_runs(account_id,ok,msg,item,play_sec,bytes,steps_json,finished_at) "
+                   "VALUES(?,?,?,?,?,?,?,?)",
+                   (account["id"], 1, "ok", "片", 1200, 0, "[]", midnight + 3600))
+        db.commit()
+        self.assertEqual(ka.quota_next_free_at(db, account["id"], 21, 20, "calendar"),
+                         midnight + 21 * 86400 + 60)
 
     def test_quota_next_free_at_waits_for_oldest_record_to_expire(self):
         db = make_db()

@@ -4524,13 +4524,13 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
               <div style="flex:1"><label for="eDurMax">最长（分钟）</label><input type="number" id="eDurMax" min="1" max="120" value="5"></div>
             </div>
             <div class="flex field-stack" id="eDurQuota" style="display:none;margin-top:10px">
-              <label for="eQuotaMode">累计方式</label>
+              <label for="eQuotaMode">周期怎么算</label>
               <select id="eQuotaMode" onchange="eQuotaModeSync()">
-                <option value="rolling">滚动累计（最近 N 天）</option>
-                <option value="calendar">自然日（每天 00:00 重新计算）</option>
+                <option value="rolling">滚动累计（此刻往前推 N 天）</option>
+                <option value="calendar">自然日（按日期整天算，每天 00:00 平移）</option>
               </select>
               <div class="flex" style="margin-top:10px">
-                <div style="flex:1" id="eQuotaDaysWrap"><label for="eQuotaDays">周期（天）</label><input type="number" id="eQuotaDays" min="1" max="90" value="14"></div>
+                <div style="flex:1" id="eQuotaDaysWrap"><label for="eQuotaDays" id="eQuotaDaysLabel">周期（天）</label><input type="number" id="eQuotaDays" min="1" max="90" value="14" oninput="eQuotaModeSync()"></div>
                 <div style="flex:1"><label for="eQuotaMin" id="eQuotaMinLabel">周期内目标（分钟）</label><input type="number" id="eQuotaMin" min="1" max="600" value="20"></div>
               </div>
             </div>
@@ -11041,8 +11041,13 @@ function embyDurationText(a){
   if(mode==='quota'){
     const target=Math.round((q.target_sec||0)/60)||d.quota_minutes||20;
     if((q.period||d.quota_mode)==='calendar'){
-      const today=((q.watched_sec||0)/60);
-      return `观看任务：每天 ${target} 分钟 · 今日已看 ${today.toFixed(1)} 分钟${today>=target?'（今日已达标）':'（还差 '+(target-today).toFixed(1)+' 分钟）'}`;
+      const nm=q.days||d.quota_days||1;
+      const all=((q.watched_sec||0)/60);
+      if(nm<=1){
+        return `观看任务：每天 ${target} 分钟 · 今日已看 ${all.toFixed(1)} 分钟${all>=target?'（今日已达标）':'（还差 '+(target-all).toFixed(1)+' 分钟）'}`;
+      }
+      const today=((q.watched_today_sec||0)/60);
+      return `观看任务：${nm} 个自然日 ${target} 分钟 · 已看 ${all.toFixed(1)} 分钟${all>=target?'（已达标）':'（还差 '+(target-all).toFixed(1)+' 分钟，今日 '+today.toFixed(1)+' 分钟）'}`;
     }
     return `观看任务：${win} 天 ${target} 分钟 · 已看 ${watched.toFixed(1)} 分钟${watched>=target?'（已达标）':'（还差 '+(target-watched).toFixed(1)+' 分钟）'}`;
   }
@@ -11305,11 +11310,11 @@ function openEmbySeriesPicker(){
   openEmbySearch(embyEditingId,'series');
 }
 function eQuotaModeSync(){
+  // 周期天数两种模式都要填：自然日只是把 N 天按整天算，填 1 就等于每天 00:00 重置。
   const cal=$('#eQuotaMode')&&$('#eQuotaMode').value==='calendar';
-  const daysWrap=$('#eQuotaDaysWrap');
-  if(daysWrap)daysWrap.style.display=cal?'none':'';
+  const days=$('#eQuotaDays')?Math.max(1,parseInt($('#eQuotaDays').value||'14',10)||14):14;
   const lab=$('#eQuotaMinLabel');
-  if(lab)lab.textContent=cal?'每天目标（分钟）':'周期内目标（分钟）';
+  if(lab)lab.textContent=(cal&&days<=1)?'每天目标（分钟）':'周期内目标（分钟）';
   updateDurHint();
 }
 function updateDurHint(){
@@ -11317,8 +11322,10 @@ function updateDurHint(){
   const m=$('#eDurMode')?$('#eDurMode').value:'bytes';
   hint.textContent=m==='quota'
     ?('只影响这个任务：每次看够剩余时长，当前片不够长就换下一部接着看，累计到目标为止；单次不超过片长，只看时间不看流量。'
-      +($('#eQuotaMode')&&$('#eQuotaMode').value==='calendar'
-        ?'自然日模式按面板时区每天 00:00 重新计算，跨午夜的观看按实际日期拆分，达标后安排次日观看。'
+      +(($('#eQuotaMode')&&$('#eQuotaMode').value==='calendar')
+        ?((parseInt(($('#eQuotaDays')||{}).value||'14',10)||14)<=1
+          ?'自然日：周期填 1 天就是每天按面板时区 00:00 重置，当天没看够会自动补跑；跨午夜的观看按日期拆分。'
+          :'自然日：周期按整天算（含今天往前数 N 天），每天 00:00 窗口整体前移一天，跨午夜的观看按日期拆分；只有掉出窗口才需要重看。')
         :'任务卡显示周期内已看多少分钟。'))
     :(m==='range'
       ?'只影响这个任务：每次在最短~最长之间随机结束，不超过当前片片长；只看时间不看流量。'
