@@ -37,7 +37,7 @@ class FakeEmby:
                  play_session="ps-1", size=900 * 1024 * 1024, bitrate=8 * 1000 * 1000,
                  items=None, search_items=None, series_items=None,
                  media_sources=None, fail_sources=None, fail_items=None,
-                 history_items=None):
+                 history_items=None, content_bytes=12 * 1024 * 1024):
         self.requests = []
         self.request_headers = []
         self.bodies = []
@@ -47,7 +47,7 @@ class FakeEmby:
         self.play_session = play_session
         self.size = size
         self.bitrate = bitrate
-        self.content = b"x" * (2 * 1024 * 1024)
+        self.content = b"x" * content_bytes
         self.items = items if items is not None else [
             {"Id": "i1", "Name": "示例剧集", "RunTimeTicks": 30 * 60 * 10000000}]
         self.search_items = search_items if search_items is not None else [
@@ -1834,6 +1834,34 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(paths.count("/emby/Sessions/Playing"), 1)
         self.assertGreaterEqual(paths.count("/emby/Sessions/Playing/Progress"), 1)
         self.assertIn("/emby/Users/u1/Items/i1/UserData", paths)
+
+    async def test_stream_short_of_minimum_is_not_a_success(self):
+        self.fake = FakeEmby(content_bytes=64 * 1024)
+        account = account_row(self.db, duration_mode="range", dur_min_sec=60, dur_max_sec=60)
+        result = await self._run(account)
+        self.assertFalse(result["ok"], result)
+        self.assertEqual(result["reason"], "stream_short")
+        self.assertEqual(result["play_sec"], 0)
+        end = [s for s in result["steps"] if s["name"] == "本次观看结束"][0]
+        self.assertFalse(end["ok"])
+        self.assertIn("最低要求", end["detail"])
+        self.assertIn("心跳", end["detail"])
+
+    async def test_zero_byte_stream_never_reports_success(self):
+        self.fake = FakeEmby(content_bytes=0)
+        account = account_row(self.db)
+        result = await self._run(account)
+        self.assertFalse(result["ok"], result)
+        self.assertIn(result["reason"], ("not_playable", "no_data"))
+        self.assertEqual(result["play_sec"], 0)
+        self.assertEqual(result["bytes"], 0)
+
+    async def test_minimum_stream_bytes_scales_with_plan(self):
+        self.assertEqual(ka.minimum_stream_bytes(120, 8 * 1000 * 1000,
+                                                 900 * 1024 * 1024), 10 * 1024 * 1024)
+        self.assertEqual(ka.minimum_stream_bytes(10, 500 * 1000,
+                                                 2 * 1024 * 1024), 1024 * 1024)
+        self.assertEqual(ka.minimum_stream_bytes(60, 0, 0), 1024 * 1024)
 
     async def test_expired_token_relogin(self):
         account = account_row(self.db)

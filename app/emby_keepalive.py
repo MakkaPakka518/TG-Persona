@@ -1009,6 +1009,33 @@ def stream_rate_bytes(size_bytes: int, bit_rate: int, runtime_sec: int) -> float
     return 0.0
 
 
+MIN_STREAM_FLOOR = 1024 * 1024        # 至少真正读到 1MB，纯心跳不算观看成功
+MIN_STREAM_CEIL = 10 * 1024 * 1024    # 最低值再高也不超过 10MB，避免低码率小站被误杀
+MIN_STREAM_RATIO = 0.1                # 或本次计划所需流量的 10%，取较大者
+
+
+def minimum_stream_bytes(play_sec: int, rate: float,
+                         size_bytes: int = 0, cap_bytes: int = 0) -> int:
+    """判定观看成功的最低实际拉流量：零字节/只有响应头一律不算成功。
+
+    有码率时按「计划时长所需字节的 10%」估一个下限，夹在 1~10MB；
+    再被文件大小（最多一半）和本次流量上限压住，避免小文件测试片被误判。
+    码率未知时只要求 1MB（同样不能超过文件大小）。
+    """
+    planned = max(1, _as_int(play_sec, 1)) * max(0.0, float(rate or 0))
+    need = max(MIN_STREAM_FLOOR, min(int(planned * MIN_STREAM_RATIO), MIN_STREAM_CEIL))
+    size_bytes = _as_int(size_bytes, 0)
+    if size_bytes > 0:
+        need = min(need, max(256 * 1024, int(size_bytes * 0.5)))
+    else:
+        # 站点没报文件大小时无法按比例估，只要求 1MB，避免把正常小站误杀。
+        need = MIN_STREAM_FLOOR
+    cap_bytes = _as_int(cap_bytes, 0)
+    if cap_bytes > 0:
+        need = min(need, cap_bytes)
+    return max(1, need)
+
+
 def next_stream_bytes(pos_ticks: int, bytes_read: int, rate: float, cap: int,
                       readahead_sec: int = STREAM_READAHEAD_SEC,
                       segment_bytes: int = SEGMENT_MB * 1024 * 1024) -> int:
@@ -3177,12 +3204,17 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                     state["bytes"] = live_stream.bytes
 
                 disconnect = _disconnect_stream
-            step("本次观看结束", hb_ok > 0,
-                 "已看 %ss（心跳 %d/%d，丢拍 %d）%s" % (
-                     play_sec, hb_ok, max(0, watched_steps - hb_skipped), hb_skipped,
+            stream_bytes = _as_int(state["bytes"])
+            min_stream = minimum_stream_bytes(play_sec, stream_rate,
+                                              size_bytes, _as_int(state.get("cap")))
+            stream_ok = stream_bytes >= min_stream
+            heartbeat_detail = "心跳 %d 成功 / %d 失败，丢拍 %d" % (
+                hb_ok, hb_fail, hb_skipped)
+            step("本次观看结束", hb_ok > 0 and stream_ok,
+                 "已看 %ss（%s；拉流 %.2fMB，最低要求 %.2fMB）%s" % (
+                     play_sec, heartbeat_detail, stream_bytes / 1048576.0,
+                     min_stream / 1048576.0,
                      "，中途被取消" if cancelled else ""))
-            state["task_watched_before"] = _as_int(state.get("task_watched_before")) \
-                + min(play_sec, watched_steps * HEARTBEAT_SEC)
 
             # 8) 停止 + 结尾操作（取消/异常也走这里；清理/标记/保留由任务配置决定）
             await _stop(client, base, headers, token, state, user_id, profile,
@@ -3192,10 +3224,26 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                 return {"ok": False, "msg": "任务已被取消（会话已收尾）", "reason": "cancelled",
                         "play_sec": 0, "bytes": state["bytes"], "item": state["item"]}
             if hb_ok == 0:
-                return {"ok": False, "msg": "播放心跳全部失败，观看记录未建立", "reason": "session_failed",
-                        "play_sec": 0, "bytes": state["bytes"], "item": state["item"]}
+                return {"ok": False,
+                        "msg": "播放心跳全部失败，观看记录未建立（%s；拉流 %.2fMB）" % (
+                            heartbeat_detail, stream_bytes / 1048576.0),
+                        "reason": "session_failed",
+                        "play_sec": 0, "bytes": stream_bytes, "item": state["item"]}
+            if not stream_ok:
+                if stream_bytes <= 0:
+                    reason, msg = "no_data", "心跳成功但未收到任何媒体数据"
+                else:
+                    reason, msg = "stream_short", "拉流不足，低于本次观看的最低要求"
+                return {"ok": False,
+                        "msg": "%s（已读 %.2fMB / 最低 %.2fMB；%s）" % (
+                            msg, stream_bytes / 1048576.0, min_stream / 1048576.0,
+                            heartbeat_detail),
+                        "reason": reason, "play_sec": 0, "bytes": stream_bytes,
+                        "item": state["item"]}
+            state["task_watched_before"] = _as_int(state.get("task_watched_before")) \
+                + min(play_sec, watched_steps * HEARTBEAT_SEC)
             return {"ok": True, "msg": "已看 %ss" % play_sec, "reason": "",
-                    "play_sec": play_sec, "bytes": state["bytes"], "item": state["item"],
+                    "play_sec": play_sec, "bytes": stream_bytes, "item": state["item"],
                     "ended": bool(ended), "selection": chosen}
 
         # 9) 按模式串起来：quota / 继续观看 / 指定剧集不够时长就继续下一集，
