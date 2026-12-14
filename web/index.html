@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="TG Persona">
 <link rel="manifest" href="/manifest.webmanifest">
 <script>
-(function(){try{var L=localStorage;if(L.getItem('tgp_theme_v2')!=='1'){var old=L.getItem('tgp_theme_color');if(!old||old==='forest'){L.setItem('tgp_theme_color','daynight');L.setItem('tgp_theme','dark')}L.setItem('tgp_theme_v2','1')}var t=L.getItem('tgp_theme');if(t!=='light'&&t!=='dark')t='dark';var c=L.getItem('tgp_theme_color');var B={forest:['#f3f2e9','#0b211e'],paper:['#f6f4f0','#121210'],capsule:['#f2ecdc','#0a0d1c'],daynight:['#f1efea','#08080c']};if(!B[c])c='daynight';var bg=B[c][t==='light'?0:1];document.documentElement.dataset.theme=t;document.documentElement.dataset.palette=c;document.documentElement.style.colorScheme=t;document.documentElement.style.backgroundColor=bg;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',bg)}catch(e){}})();
+(function(){try{var L=localStorage;if(L.getItem('tgp_theme_v2')!=='1'){var old=L.getItem('tgp_theme_color');if(!old||old==='forest'){L.setItem('tgp_theme_color','daynight');L.setItem('tgp_theme','dark')}L.setItem('tgp_theme_v2','1')}var t=L.getItem('tgp_theme');if(L.getItem('tgp_theme_mode')==='system'){try{t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'}catch(e){}}if(t!=='light'&&t!=='dark')t='dark';var c=L.getItem('tgp_theme_color');var B={forest:['#f3f2e9','#0b211e'],paper:['#f6f4f0','#121210'],capsule:['#f2ecdc','#0a0d1c'],daynight:['#f1efea','#08080c']};if(!B[c])c='daynight';var bg=B[c][t==='light'?0:1];document.documentElement.dataset.theme=t;document.documentElement.dataset.palette=c;document.documentElement.style.colorScheme=t;document.documentElement.style.backgroundColor=bg;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',bg)}catch(e){}})();
 </script>
 <script>try{var _c=localStorage.getItem('tgp_component');document.documentElement.dataset.component=(_c==='focus'||_c==='sketch')?_c:'pixel'}catch(e){}</script>
 <script>(function(){try{var L=localStorage,d=L.getItem('tgp_dock'),v=L.getItem('tgp_dock_v');if(v!=='1'){d='float';L.setItem('tgp_dock',d);L.setItem('tgp_dock_v','1')}document.documentElement.dataset.dock=(d==='compact'||d==='float'||d==='hover')?d:'float'}catch(e){document.documentElement.dataset.dock='float'}})();</script>
@@ -1475,6 +1475,7 @@ html[data-palette="capsule"][data-theme="dark"]{--brand-tile:#ffbd66;--brand-ink
 .pv-mark{display:flex;justify-content:center;margin:0 0 10px}
 
 
+.ap-system-check{display:flex;align-items:center;gap:9px;min-height:44px;margin:10px 0 12px;padding:0 2px;color:var(--sub);cursor:pointer}.ap-system-check input+.tick{border-radius:50%}.ap-system-check input:checked+.tick{box-shadow:0 0 0 3px var(--acc-soft2)}
 .theme-color-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:10px 0 8px}
 .theme-color-choice:last-child:nth-child(odd){grid-column:1/-1}
 .theme-color-choice{position:relative;display:flex;align-items:center;gap:10px;min-width:0;padding:10px;border:1px solid var(--hair2);border-radius:11px;background:var(--panel2);text-align:left;cursor:pointer;transition:border-color .15s,background .15s,box-shadow .15s}
@@ -5058,6 +5059,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <button type="button" class="on" role="tab" aria-selected="true" data-ap-tab="theme" onclick="setAppearanceTab('theme')">主题</button>
             <button type="button" role="tab" aria-selected="false" data-ap-tab="component" onclick="setAppearanceTab('component')">组件</button>
           </div>
+          <label class="check ap-system-check" id="systemAppearanceLabel"><input type="checkbox" id="systemAppearanceToggle" onchange="toggleSystemAppearance(this.checked)"><span class="tick" aria-hidden="true"></span><span>跟随当前设备外观</span></label>
           <div class="ap-pane" data-ap-pane="theme">
           <div class="hint">只切换面板高亮色，深色 / 浅色模式由右上角的日夜切换控制；主题色会同步到所有设备。</div>
           <div class="theme-color-grid" role="radiogroup" aria-label="面板主题色">
@@ -14987,6 +14989,20 @@ function setThemeColor(value){
   applyThemeColor(color,true);
   toast('主题色已切换为'+THEME_COLORS[color].name);
 }
+const systemAppearanceQuery=(()=>{try{return matchMedia('(prefers-color-scheme: light)')}catch(e){return null}})();
+function renderSystemAppearance(){
+  const input=document.getElementById('systemAppearanceToggle');
+  const enabled=(()=>{try{return localStorage.getItem('tgp_theme_mode')==='system'}catch(e){return false}})();
+  if(input)input.checked=enabled;
+}
+function toggleSystemAppearance(checked){
+  const enabled=checked===true;
+  try{localStorage.setItem('tgp_theme_mode',enabled?'system':'manual')}catch(e){}
+  if(enabled&&systemAppearanceQuery)applyTheme(systemAppearanceQuery.matches?'light':'dark');
+  renderSystemAppearance();
+}
+if(systemAppearanceQuery){const onSystemAppearanceChange=e=>{try{if(localStorage.getItem('tgp_theme_mode')==='system')applyTheme(e.matches?'light':'dark')}catch(err){}};try{systemAppearanceQuery.addEventListener('change',onSystemAppearanceChange)}catch(e){try{systemAppearanceQuery.addListener(onSystemAppearanceChange)}catch(err){}}}
+
 // ---------- 日夜像素开关（按面板主题取色）----------
 const PixelSwitch=(function(){
   const MOON=['...##....','..##.....','.##......','.##......','.##......','.##......','..##.....','...##....','.........'];
@@ -15228,9 +15244,11 @@ const FocusSwitchSet=(function(){
   }
   function wants(t){return t==='light'?0:1}
   function adoptTheme(t){
-    if((document.documentElement.dataset.theme||'dark')===t)return;
+    try{localStorage.setItem('tgp_theme_mode','manual')}catch(e){}
+    if((document.documentElement.dataset.theme||'dark')===t){renderSystemAppearance();return}
     try{applyTheme(t)}catch(e){}
-    try{api('/api/settings',{method:'POST',body:JSON.stringify({theme:t})}).catch(()=>{})}catch(e){}
+    renderSystemAppearance();
+    syncThemeToServer(t);
   }
   function watchNight(){
     if(S.watchBound)return;S.watchBound=true;
@@ -15319,6 +15337,7 @@ function hdrThemeKey(e){
       const next=(document.documentElement.dataset.theme==='light')?'dark':'light';
       const chk=document.getElementById('skChk');
       if(chk)chk.checked=next==='dark';
+      try{localStorage.setItem('tgp_theme_mode','manual')}catch(err){}
       FocusSwitchSet.adoptTheme(next);
       return;
     }
@@ -15652,6 +15671,9 @@ const FS=[
   return{init:liqInit,hide:liqHide,state:S,refresh:liqRefresh};
 })();
 
+function syncThemeToServer(t){
+  try{fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({theme:t}),credentials:'same-origin'}).catch(()=>{})}catch(e){}
+}
 function applyTheme(t){
   t=t==='light'?'light':'dark';
   const prevTheme=document.documentElement.dataset.theme;
@@ -15668,9 +15690,12 @@ function applyTheme(t){
   try{if(typeof LiquidNav!=='undefined')LiquidNav.refresh()}catch(e){}
 }
 async function toggleTheme(){
+  try{localStorage.setItem('tgp_theme_mode','manual')}catch(e){}
   const cur=document.documentElement.dataset.theme==='light'?'dark':'light';
   applyTheme(cur);
-  try{await api('/api/settings',{method:'POST',body:JSON.stringify({theme:cur})})}catch(e){}
+  renderSystemAppearance();
+  // 外观切换首先是本机 UI 操作；服务端同步失败时不打断当前界面。
+  syncThemeToServer(cur);
 }
 
 // ---------- AI API 池 ----------
@@ -18653,6 +18678,7 @@ async function bootstrap(){
   renderAccounts();loadAccounts();loadState();loadSettings();loadRules();loadAutos();loadWebSignins();loadCf();loadGameTasks();loadRuleGroups();
   applyTheme((localStorage.getItem('tgp_theme'))||'dark');
   applyThemeColor((localStorage.getItem('tgp_theme_color'))||'daynight',false);
+  renderSystemAppearance();
   applyComponent(localStorage.getItem('tgp_component')||'pixel',false);
   applyDock(localStorage.getItem('tgp_dock')||'float',false);
   mountAiBotAvatars();refreshAiBotState();
