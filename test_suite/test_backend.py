@@ -133,8 +133,8 @@ def load_backend():
                         'EMOJI_SEQ_WORDS', '_EMOJI_CHAR_RE', '_EMOJI_SPLIT_RE', 'SESSION_PROBE_GRACE',
                         'FLOOD_GATE_MAX_WAIT', '_flood_gate', '_flood_gate_lock',
                         'NOTIFY_DIGEST_ITEMS', '_notify_digest_lock', 'AUTO_RESULT_ACTIONS',
-                        'PROXY_TYPES', 'PROXY_MAX_NODES', 'DEPS_TABLE', '_SESSION_DEAD_ERRORS', '_SESSION_DUP_ERRORS',
-                        'GUARD_DEFAULT_BOT', 'GUARD_DEFAULT_BTN', 'GUARD_BUTTON_HINTS', 'GUARD_BUTTON_SKIP', '_SIGNIN_LOCAL_RECOGNITION_MODES'}
+                        'PROXY_TYPES', 'PROXY_MAX_NODES', 'DEPS_TABLE', '_SESSION_DEAD_ERRORS', '_SESSION_DUP_ERRORS', '_SESSION_ROTATE_ERRORS',
+                        'GUARD_DEFAULT_BOT', 'GUARD_DEFAULT_BTN', 'GUARD_BUTTON_HINTS', 'GUARD_BUTTON_SKIP', '_SIGNIN_LOCAL_RECOGNITION_MODES', 'SESSION_BACKUP_DIR'}
     selected = []
     for node in tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -144,7 +144,9 @@ def load_backend():
             selected.append(node)
     names = {name: globals()[name] for name in ('quote', 'ast', 'asyncio', 'base64', 'OrderedDict', 'datetime',
              'timezone', 'timedelta', 'hashlib', 'hmac', 'ipaddress', 'json', 'math', 'random', 're',
-               'secrets', 'socket', 'sqlite3', 'struct', 'time', 'zlib', 'difflib', 'threading', 'gzip', 'itertools', 'ContextVar', 'importlib', 'tl_functions', 'tl_types', 'uuid', 'shutil', 'telethon_markdown', 'persona_store', 'proxy_kernel', 'persona_features', 'emby_keepalive', 'cf_signin', 'cf_diag')}
+               'secrets', 'socket', 'sqlite3', 'struct', 'time', 'zlib', 'difflib', 'threading', 'gzip', 'itertools', 'ContextVar', 'importlib', 'tl_functions', 'tl_types', 'uuid', 'shutil', 'telethon_markdown', 'persona_store', 'proxy_kernel', 'persona_features', 'emby_keepalive', 'cf_signin', 'cf_diag', 'Path', 'diagnostics')}
+    DATA = Path('/tmp/never-read-backend-fixture/data')
+    names['DATA'] = DATA
     names.update(__file__=str(SOURCE), BaseModel=Model, Optional=Optional, List=List, Field=lambda default=None, **kw: default, Request=SimpleNamespace,
                   HTTPException=HTTPException, JSONResponse=Response, Response=Response, os=os, io=io,
                   log=Mock(), errors=SimpleNamespace(FloodWaitError=FloodWait, RPCError=RPCError,
@@ -1225,6 +1227,48 @@ class FakeProbeClient:
         if self.error is not None:
             raise self.error
         return SimpleNamespace(users=self.users or [])
+
+
+class SessionRotateTests(unittest.IsolatedAsyncioTestCase):
+    """整机迁移后旧 session 被 Telegram 作废：要能自动备份重置，而不是一直报会话被接管。"""
+
+    def setUp(self):
+        self.b = load_backend()
+
+    def _runtime(self, directory, status='duplicated', error='AuthKeyDuplicatedError'):
+        return SimpleNamespace(id='acc1', label='测试号', directory=str(directory), client=None,
+                               tg_state={'phase': 'error', 'phone': '', 'me': None, 'err': 'x'},
+                               session_probe={'status': status, 'error': error})
+
+    async def test_reset_backs_up_and_removes_session(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = self._runtime(tmp)
+            (Path(tmp) / 'tg.session').write_bytes(b'OLD')
+            (Path(tmp) / 'tg.session-journal').write_bytes(b'J')
+            backup = await self.b['_reset_dead_session'](runtime, 'AuthKeyDuplicatedError')
+            self.assertFalse((Path(tmp) / 'tg.session').exists())
+            self.assertFalse((Path(tmp) / 'tg.session-journal').exists())
+            self.assertTrue((Path(backup) / 'tg.session').is_file())
+            self.assertEqual(runtime.tg_state['phase'], 'idle')
+            self.assertEqual(runtime.session_probe['status'], 'rotated')
+
+    async def test_reset_without_session_is_harmless(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = self._runtime(tmp, status='ok', error='')
+            backup = await self.b['_reset_dead_session'](runtime, '手动重置')
+            self.assertEqual(backup, '')
+            self.assertEqual(runtime.tg_state['phase'], 'idle')
+
+    def test_needs_rotate_only_when_probe_dead_and_file_exists(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = self._runtime(tmp)
+            (Path(tmp) / 'tg.session').write_bytes(b'OLD')
+            self.assertTrue(self.b['session_needs_rotate'](runtime))
+            runtime.session_probe = {'status': 'ok', 'error': ''}
+            self.assertFalse(self.b['session_needs_rotate'](runtime))
+            runtime.session_probe = {'status': 'duplicated', 'error': 'AuthKeyDuplicatedError'}
+            (Path(tmp) / 'tg.session').unlink()
+            self.assertFalse(self.b['session_needs_rotate'](runtime))
 
 
 class SessionProbeTests(unittest.IsolatedAsyncioTestCase):

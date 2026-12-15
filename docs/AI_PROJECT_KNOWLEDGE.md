@@ -435,6 +435,13 @@
 - 开启：启动参数追加 `--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader`（原生和 Playwright 两条路径都加），Playwright 上下文额外注入 `webgl_spoof_js()`，把 `37445/37446`（UNMASKED_VENDOR/RENDERER）和 `7936/7937`（VENDOR/RENDERER）替换成按 UA 选的常见显卡标识；原生阶段无法在加载前注入脚本，只加参数。
 - 诊断：`expected["webgl_spoof"]` 会告诉 `cf_diag._judge_fingerprint()` 当前是否开了伪装；没建出 WebGL 上下文时结论会提示「可以在任务里打开 WebGL 伪装」，已开且仍在软件渲染时只说「显卡名已替换」，不再报 bad。
 
+### 6.3.3 会话自愈（AuthKeyDuplicated 等）
+
+- 判死错误：`AuthKeyDuplicatedError`、`AuthKeyUnregisteredError`、`SessionRevokedError`、`UserDeactivatedError`、`UserDeactivatedBanError`（常量 `_SESSION_ROTATE_ERRORS`）。同一份 session 被两个 IP 同时连过，Telegram 会永久作废 auth key，之后任何登录都报「会话被别处接管」。
+- 自愈：`_reset_dead_session()` 断开客户端 → `_rotate_session_files()` 把 `tg.session*` 备份到 `data/session_backup/<账号>-<时间>/` → 回到未登录。调用点：`ensure_client` 连接异常、`tg_send_code` 发码前预判与发码异常重试、扫码落地前；手动入口 `POST /api/tg/session/reset`。
+- 不要在会话作废时反复点登录或反复发码：保留旧文件只会一直撞同一堵墙；也不要直接 `rm tg.session`，要留备份便于事后确认。
+- 迁移相关：整机迁移请直接搬 `data/`（或走加密迁移包）；「导出当前账号全部配置」只包含自动化任务，不含 Emby 观看保活账号（那些在账号级 `config.db` 的 `emby_accounts` 表里）。
+
 ### 6.4 签到排错顺序
 
 1. 看有没有“小程序页面已加载”；没有则是取地址/浏览器启动问题。

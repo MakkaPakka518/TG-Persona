@@ -13326,6 +13326,12 @@ async def emby_keepalive_loop():
 _SESSION_DEAD_ERRORS = ("AuthKeyUnregisteredError", "SessionRevokedError",
                         "UserDeactivatedError", "UserDeactivatedBanError")
 _SESSION_DUP_ERRORS = ("AuthKeyDuplicatedError",)
+# 服务器已经判死、留着只会反复报错的错误：这些出现时 session 文件必须换新的。
+_SESSION_ROTATE_ERRORS = ("AuthKeyDuplicatedError", "AuthKeyUnregisteredError",
+                          "SessionRevokedError", "UserDeactivatedError", "UserDeactivatedBanError")
+# 旧 session 的备份位置：整机迁移后两边同时连过同一份 session 时，Telegram 会永久作废它，
+# 留个副本方便事后确认，不直接删。
+SESSION_BACKUP_DIR = DATA / "session_backup"
 # 刚启动/刚登录时连接和 session 文件都在初始化，给严格探测留 90 秒宽限。
 # 这个常量此前漏定义，导致心跳探测每 60 秒抛 NameError 后被静默吞掉。
 SESSION_PROBE_GRACE = 90
@@ -13371,6 +13377,81 @@ async def _session_probe(client):
         return "dead", "账号已注销", info
     info["user_id"] = getattr(user, "id", None)
     return "ok", user, info
+
+
+def _rotate_session_files(runtime, reason=""):
+    """把服务器判死的 session 挪去备份，返回备份目录（没文件时返回空串）。
+
+    同一份 session 在旧机和新机同时连接过后，Telegram 会作废这把 auth key；
+    此后任何登录都会报「会话被别处接管」，只有换一份干净的 session 才能继续。
+    """
+    directory = Path(getattr(runtime, "directory", "") or DATA)
+    label = str(getattr(runtime, "label", "") or getattr(runtime, "id", "account"))[:40]
+    target = SESSION_BACKUP_DIR / ("%s-%s" % (re.sub(r"[^\w.-]+", "_", label),
+                                              time.strftime("%Y%m%d-%H%M%S")))
+    moved = []
+    for name in ("tg.session", "tg.session-journal", "tg.session-wal", "tg.session-shm"):
+        src = directory / name
+        if not src.exists():
+            continue
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+            src.replace(target / name)
+            moved.append(name)
+        except OSError:
+            log.warning("会话文件备份失败：%s", src, exc_info=True)
+    if not moved:
+        return ""
+    log.warning("账号 %s 的会话已被服务器作废（%s），已备份到 %s，需要重新登录",
+                label, reason or "未知原因", target)
+    try:
+        diagnostics.event("session_rotate", account=getattr(runtime, "id", ""),
+                          reason=str(reason or "")[:120], moved=",".join(moved),
+                          to=str(target))
+    except Exception:
+        log.debug("会话备份事件写入失败", exc_info=True)
+    return str(target)
+
+
+async def _drop_runtime_client(runtime):
+    client = getattr(runtime, "client", None)
+    try:
+        runtime.client = None
+    except Exception:
+        pass
+    if client is None:
+        return
+    try:
+        await client.disconnect()
+    except Exception:
+        pass
+
+
+async def _reset_dead_session(runtime, reason=""):
+    """自愈：断开连接、备份并移走作废的 session、回到未登录状态。"""
+    await _drop_runtime_client(runtime)
+    backup = _rotate_session_files(runtime, reason)
+    try:
+        runtime.tg_state.update(phase="idle", phone="", me=None, err=None, health_error=None)
+    except Exception:
+        pass
+    try:
+        runtime.session_probe = {"ts": int(time.time()), "status": "rotated",
+                                 "detail": "旧会话已备份并重置", "error": str(reason or ""),
+                                 "backup": backup}
+    except Exception:
+        pass
+    return backup
+
+
+def session_needs_rotate(runtime):
+    """会话自检已经判定被接管/失效，且磁盘上还留着那份 session。"""
+    probe = getattr(runtime, "session_probe", None) or {}
+    status = str(probe.get("status") or "")
+    error = str(probe.get("error") or "")
+    if status not in ("duplicated", "dead") and error not in _SESSION_ROTATE_ERRORS:
+        return False
+    return (Path(getattr(runtime, "directory", "") or DATA) / "tg.session").exists()
 
 
 def _session_probe_note(runtime, status, detail, info):
@@ -14485,7 +14566,16 @@ async def ensure_client():
                           bytes=session_file.stat().st_size if session_file.is_file() else 0,
                           mtime=int(session_file.stat().st_mtime) if session_file.is_file() else 0)
         runtime.client = TelegramClient(runtime.session_path, api_id, api_hash, proxy=tg_proxy(runtime.id))
-        await runtime.client.connect()
+        try:
+            await runtime.client.connect()
+        except Exception as error:  # noqa: BLE001
+            if type(error).__name__ not in _SESSION_ROTATE_ERRORS:
+                raise
+            # 服务器已经作废这份 session：换一份干净的再连，别让每次操作都撞同一堵墙。
+            await _reset_dead_session(runtime, type(error).__name__)
+            runtime.client = TelegramClient(runtime.session_path, api_id, api_hash,
+                                            proxy=tg_proxy(runtime.id))
+            await runtime.client.connect()
         secure_files(runtime.directory)
         if await runtime.client.is_user_authorized():
             await finish_login()
@@ -14760,6 +14850,8 @@ async def _finalize_qr_login(item):
         src = Path(str(item["session_file"]) + ".session")
     if not src.exists():
         src = Path(str(item["session_file"]) + ".session.session")
+    if session_needs_rotate(runtime):
+        await _reset_dead_session(runtime, "扫码登录前重置旧会话")
     dst = Path(runtime.session_path + ".session")
     secure_directory(runtime.directory)
     if not src.exists():
@@ -15013,16 +15105,30 @@ async def tg_send_code(body: SendCode):
     phone = body.phone.replace(" ", "").replace("-", "").replace("+", "")
     if not re.fullmatch(r"\d{8,15}", phone):
         raise HTTPException(400, "手机号格式不对,请带国家码,如 8613800138000")
-    await ensure_client()
     runtime = get_runtime()
+    rotated = ""
+    if session_needs_rotate(runtime):
+        # 整机迁移/两边同时登录过后，旧 session 会被服务器永久作废；
+        # 留着它只会让「发送验证码」每次都报会话被接管，先备份再换新的。
+        rotated = await _reset_dead_session(runtime, "登录前自检：%s"
+                                            % ((runtime.session_probe or {}).get("error") or "duplicated"))
+    await ensure_client()
     if getattr(runtime, "_tg_send_inflight", False):
         raise HTTPException(429, "验证码正在发送，请稍候，不要重复点击")
     runtime._tg_send_inflight = True
     try:
-        await runtime.client.send_code_request(phone)
+        try:
+            await runtime.client.send_code_request(phone)
+        except Exception as error:  # noqa: BLE001
+            if type(error).__name__ not in _SESSION_ROTATE_ERRORS:
+                raise
+            # 连接阶段没暴露、发码时才发现会话作废：换一份干净的 session 再发一次。
+            rotated = await _reset_dead_session(runtime, type(error).__name__)
+            await ensure_client()
+            await runtime.client.send_code_request(phone)
         runtime.tg_phone = phone
         runtime.tg_state.update({"phase": "code_sent", "phone": phone, "err": None})
-        return {"ok": True}
+        return {"ok": True, "session_reset": bool(rotated), "backup": rotated}
     except errors.PhoneNumberInvalidError:
         raise HTTPException(400, "手机号无效,请带国家码")
     except errors.ApiIdInvalidError:
@@ -15035,6 +15141,19 @@ async def tg_send_code(body: SendCode):
         raise HTTPException(500, f"发送验证码失败: {e}")
     finally:
         runtime._tg_send_inflight = False
+
+
+@app.post("/api/tg/session/reset")
+@account_locked
+async def tg_session_reset():
+    """手动重置会话：备份并移走当前 tg.session，之后正常走登录即可。
+
+    整机迁移后旧机会话被 Telegram 作废时，用它比删文件安全（会留副本）。
+    """
+    runtime = get_runtime()
+    had = (Path(runtime.directory) / "tg.session").exists()
+    backup = await _reset_dead_session(runtime, "手动重置")
+    return {"ok": True, "had_session": had, "backup": backup}
 
 
 @app.post("/api/tg/verify_code")

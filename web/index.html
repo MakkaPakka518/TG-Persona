@@ -14971,9 +14971,11 @@ async function sendTgCode(){
       tgLoginAccountId=c.id;
       tgBeginBusy('正在发送验证码…');
     }
-    await api('/api/tg/send_code',{method:'POST',body:JSON.stringify({phone}),_account:c});
+    const sd=await api('/api/tg/send_code',{method:'POST',body:JSON.stringify({phone}),_account:c});
     if(!isCurrentAccount(c))return;
-    tgPhase='code_sent'; tgCodeDraft=''; toast('验证码已发送，请优先查看 Telegram 客户端（不一定是短信）');
+    tgPhase='code_sent'; tgCodeDraft='';
+    if(sd&&sd.session_reset)toast('旧会话已被 Telegram 作废，已备份并重置，正在用新会话登录');
+    toast('验证码已发送，请优先查看 Telegram 客户端（不一定是短信）');
     setTimeout(()=>{if(!isCurrentAccount(c))return;const f=$('#tgCode');if(f)f.focus()},80);
   }catch(e){if(isCurrentAccount(c))toast(e.message,1)}
   finally{tgEndBusy(c)}
