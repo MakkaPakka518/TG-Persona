@@ -543,7 +543,7 @@ AI 风格学习的记忆蒸馏默认 1600 Token，截断时用 3 倍预算重试
 
 同一 `chat_id` 内保留最近 40 条消息，问答、巡检、代维都会把此前的 user/assistant 消息注入提示词，追问不会丢失上文。输入框可发送最多 4 张 PNG/JPG/WebP 截图，单张不超过 6MB；图片存入 `data/ops-images/`，只保留 24 小时，后台每小时清理过期文件，读取对话时也会过滤过期图片。空窗口的快捷示例保持不变，输入框占位文案是「发送消息，寻求AI帮助」。聊天请求在服务端以 `ai_ops_jobs` 后台任务执行：`POST /api/ai/ops/chat/jobs` 立即返回 `job_id`，前端轮询 `GET /api/ai/ops/jobs/{job_id}`；离开浏览器、切后台或锁屏不会中断服务端任务，重新打开面板会从最后一次对话的 `job` 字段恢复轮询；如果任务已经失败，会直接显示失败原因。面板进程重启时，遗留的 `running` 任务会标记为 `error`（「面板重启，后台任务已中断，请重新发送」），不会无限等待。
 
-面板内已写明大致资源占用，回答容量问题时以这里为准：问答复用面板进程，额外内存约 0；巡检 psutil 额外内存 <10MB、磁盘约 2–5MB；代维的面板侧约 0，但 opencode 是独立进程，实测常驻约 500MB 内存、安装包约 205MB，数据目录起步几十 MB，长期使用可达 GB 级（实测 2.3GB），建议至少预留 2GB 内存和 2GB 磁盘。日志轮转上限约 60MB（runtime 30MB + diagnostic 32MB），会话快照按账号数 × session 大小 × 最多 8 份另计。
+面板内已写明大致资源占用，回答容量问题时以这里为准：问答复用面板进程，额外内存约 0；巡检 psutil 额外内存 <10MB、磁盘约 2–5MB；代维的面板侧约 0，但 opencode 是独立进程，实测常驻约 500MB 内存、安装包约 205MB，数据目录起步几十 MB，长期使用可达 GB 级（实测 2.3GB），建议至少预留 2GB 内存和 2GB 磁盘。日志轮转上限约 60MB（runtime 30MB + diagnostic 32MB），会话快照按账号数 × session 大小 × 最多 4 份另计（单账号每份约 8MB，重启频繁时注意 `data/session-backups` 增长）。
 
 「规则」页普通关键词（`rules.regex=0`）现在按 ASCII 词边界匹配，并跳过链接、域名、`@用户名` 片段：`epx` 不会再命中 `xxx.com/hd...epx...`、`https://x.com/epx`、`epx_bot` 或 `snowman`；中文关键词仍按短语匹配。正则规则（`regex=1`）保持用户表达式原样，要屏蔽链接需在正则里自行加边界。现有 `snow,epx,eplayerx,雪佬` 可用：
 `(?i)(?<![A-Za-z0-9_@./?&=#%+\-])(?:snow|epx|eplayerx|雪佬)(?![A-Za-z0-9_@./?&=#%+\-])`。
@@ -578,7 +578,7 @@ AI 风格学习的记忆蒸馏默认 1600 Token，截断时用 3 倍预算重试
 
 - `data/logs/runtime.log`：5MB × 5 轮转，包含 uvicorn/persona 日志。
 - `data/logs/diagnostic.jsonl`：结构化事件，关键事件名：`app_boot`、`app_shutdown_begin/end`、`session_connect_begin/ok/error`、`session_probe`、`session_snapshot`、`session_restore`、`shutdown_disconnect`、`update`、`ops_ai_chat`。
-- `data/session-backups/<时间>-<原因>/<账号>/tg.session`：启动和更新前用 SQLite backup API 做一致性快照，最多保留 8 份。
+- `data/session-backups/<时间>-<原因>/<账号>/tg.session`：启动和更新前用 SQLite backup API 做一致性快照，最多保留 4 份（`SNAPSHOT_KEEP`，由 `_prune_snapshots` 在每次快照后裁剪）。
 
 **AI 被问“Docker 更新后 TG 掉登录”时必须按这个顺序解释，不要直接让用户重新扫码：**
 

@@ -1,6 +1,7 @@
 """问问AI 与诊断模块的无网络回归。"""
 import asyncio
 import io
+import os
 import json
 import sqlite3
 import tempfile
@@ -54,6 +55,26 @@ class DiagnosticsTests(unittest.TestCase):
         session.write_bytes(b"NEW")
         diagnostics.restore_missing_sessions(self.data)
         self.assertEqual(session.read_bytes(), b"NEW")
+
+    def test_snapshot_keeps_latest_four(self):
+        session = self.data / "tg.session"
+        conn = sqlite3.connect(session)
+        conn.execute("CREATE TABLE sessions (id INTEGER PRIMARY KEY, value TEXT)")
+        conn.execute("INSERT INTO sessions(value) VALUES ('live')")
+        conn.commit()
+        conn.close()
+        root = self.data / "session-backups"
+        for i in range(7):
+            diagnostics.snapshot_sessions(self.data, "boot%d" % i)
+            stamp = 1700000000 + i * 60
+            newest = sorted(root.iterdir(), key=lambda p: p.name)[-1]
+            os.utime(newest, (stamp, stamp))
+        kept = sorted(p.name for p in root.iterdir())
+        self.assertEqual(len(kept), diagnostics.SNAPSHOT_KEEP)
+        self.assertEqual(diagnostics.SNAPSHOT_KEEP, 4)
+        # 留的是时间最新的 4 份（boot3 ~ boot6）。
+        self.assertTrue(all(name.split("-", 2)[2] in {"boot3", "boot4", "boot5", "boot6"}
+                            for name in kept), kept)
 
     def test_export_redacts_and_has_core_files(self):
         (self.data / "runtime.log").write_text("password=secret123\n", encoding="utf-8")

@@ -191,7 +191,26 @@ def _sqlite_copy(src: Path, dst: Path) -> bool:
                 pass
 
 
-def snapshot_sessions(data_dir, reason="manual", keep=8) -> dict:
+# 会话快照保留份数：每次重启都会写一份完整 session（单账号约 8MB），
+# 只留最近 SNAPSHOT_KEEP 份，够回滚又不至于把磁盘吃满。
+SNAPSHOT_KEEP = 4
+
+
+def _prune_snapshots(root, keep=SNAPSHOT_KEEP):
+    """只保留最近 keep 份快照，返回被删掉的目录名。"""
+    removed = []
+    try:
+        backups = sorted([p for p in Path(root).iterdir() if p.is_dir()],
+                         key=lambda p: p.stat().st_mtime, reverse=True)
+    except OSError:
+        return removed
+    for old in backups[keep:]:
+        shutil.rmtree(old, ignore_errors=True)
+        removed.append(old.name)
+    return removed
+
+
+def snapshot_sessions(data_dir, reason="manual", keep=SNAPSHOT_KEEP) -> dict:
     """在更新/重启前给每个账号的 tg.session 做一致性快照。"""
     data_dir = Path(data_dir)
     stamp = time.strftime("%Y%m%d-%H%M%S")
@@ -221,13 +240,7 @@ def snapshot_sessions(data_dir, reason="manual", keep=8) -> dict:
     except OSError:
         pass
     # 只保留最近 keep 份，避免快照本身吃满磁盘。
-    try:
-        backups = sorted([p for p in root.iterdir() if p.is_dir()],
-                         key=lambda p: p.stat().st_mtime, reverse=True)
-        for old in backups[keep:]:
-            shutil.rmtree(old, ignore_errors=True)
-    except OSError:
-        pass
+    result["pruned"] = _prune_snapshots(root, keep)
     event("session_snapshot", reason=reason, ok=result["ok"],
           accounts=[{"account": a["account"], "ok": a.get("ok"), "bytes": a.get("bytes")}
                     for a in result["accounts"]])
