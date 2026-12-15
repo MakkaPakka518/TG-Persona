@@ -28,6 +28,7 @@ def new(target=None):
     target = target or {}
     return {
         "started": int(time.time()),
+        "mode": "script",
         "target": str(target.get("name") or target.get("bot") or "")[:60],
         "facts": {},
         "events": [],
@@ -37,6 +38,17 @@ def new(target=None):
         "notes": [],
         "line": "",
     }
+
+
+def set_mode(diag, mode):
+    """记下这次是脚本点还是 AI 看截图点，两种模式的结论口径不一样。"""
+    if not isinstance(diag, dict):
+        return
+    mode = "ai" if str(mode or "").strip().lower() == "ai" else "script"
+    diag["mode"] = mode
+    if mode == "ai":
+        event(diag, "control_mode", mode="ai")
+    return mode
 
 
 def event(diag, name, **fields):
@@ -314,8 +326,12 @@ def analyze(diag):
     if not isinstance(diag, dict):
         return diag
     box = diag.get("turnstile") or {}
+    mode = "ai" if str(diag.get("mode") or "") == "ai" else "script"
     clicks = int(box.get("clicks") or 0)
     tok = int(box.get("token") or 0)
+    if mode == "ai":
+        note(diag, "info", "这次用的是 AI 操控模式：点哪里由 AI 看截图决定，"
+                           "机器只负责把这一下点得像人。")
     if tok:
         note(diag, "ok", "已经拿到 Turnstile 通行证（token %d 位）。" % tok)
     if box.get("clearance"):
@@ -324,12 +340,20 @@ def analyze(diag):
         note(diag, "warn", "有 token 但没等到 cf_clearance，站点可能还不放行，"
                            "这种情况多半是出口 IP 被盯得比较紧。")
     if clicks and not tok:
-        note(diag, "bad", "点了 %d 次勾选框都没拿到通行证，说明不是“没点到”，"
-                          "而是 Cloudflare 压根没给过。" % clicks)
+        if mode == "ai":
+            note(diag, "bad", "AI 自己点了 %d 次，通行证还是没下来：这多半不是点歪了，"
+                              "而是 Cloudflare 不认这台浏览器的指纹或这条出口 IP。" % clicks)
+        else:
+            note(diag, "bad", "点了 %d 次勾选框都没拿到通行证，说明不是“没点到”，"
+                              "而是 Cloudflare 压根没给过。" % clicks)
     if int(box.get("denied") or 0):
         note(diag, "warn", "Cloudflare 直接回过 403/429，通常是出口 IP 信誉问题，先换出口再谈轨迹。")
     if not clicks and not tok and (box.get("last_state") in ("wait", "")):
-        note(diag, "warn", "整段时间都没点成勾选框（控件在封闭 shadow root 里，或者位置没算准）。")
+        if mode == "ai":
+            note(diag, "warn", "AI 这一轮一次都没点成验证框（它看截图没找着，或者给的坐标偏了），"
+                               "等于没验过。")
+        else:
+            note(diag, "warn", "整段时间都没点成勾选框（控件在封闭 shadow root 里，或者位置没算准）。")
     diag["line"] = summary_line(diag)
     return diag
 
@@ -339,17 +363,19 @@ def summary_line(diag):
     if not isinstance(diag, dict):
         return ""
     box = diag.get("turnstile") or {}
+    ai = str(diag.get("mode") or "") == "ai"
     parts = []
     if box.get("interactive"):
         parts.append("卡在交互式挑战")
     elif int(box.get("token") or 0):
         parts.append("验证已通过")
     elif int(box.get("clicks") or 0):
-        parts.append("点了 %d 次没通过验证" % int(box.get("clicks") or 0))
+        parts.append("%s点了 %d 次没通过验证" % ("AI " if ai else "",
+                                                 int(box.get("clicks") or 0)))
     elif (diag.get("facts") or {}).get("widgetIframes"):
-        parts.append("验证控件出现了但没点到")
+        parts.append("验证控件出现了但 AI 没点到" if ai else "验证控件出现了但没点到")
     else:
-        parts.append("这次没出现验证控件")
+        parts.append("AI 没看到验证控件" if ai else "这次没出现验证控件")
     reasons = [item["text"] for item in (diag.get("notes") or []) if item.get("level") in ("bad", "warn")]
     if reasons:
         head = reasons[0].split("（")[0].split("，")[0].strip("。")
@@ -386,7 +412,8 @@ def evidence(diag, redact=None, limit=160):
     for item in (diag.get("notes") or [])[:12]:
         if isinstance(item, dict):
             notes.append({"level": item.get("level"), "text": clean(item.get("text") or "")})
-    return {"line": clean(diag.get("line") or ""),
+    return {"mode": "ai" if str(diag.get("mode") or "") == "ai" else "script",
+            "line": clean(diag.get("line") or ""),
             "notes": notes,
             "turnstile": diag.get("turnstile") if isinstance(diag.get("turnstile"), dict) else {},
             "clicks": (diag.get("clicks") or [])[-3:],
@@ -399,6 +426,7 @@ def compact(diag, keep_facts=True):
         return {}
     data = {
         "started": diag.get("started") or 0,
+        "mode": "ai" if str(diag.get("mode") or "") == "ai" else "script",
         "target": str(diag.get("target") or "")[:60],
         "line": str(diag.get("line") or "")[:160],
         "notes": sorted_notes(diag)[:_MAX_NOTES],
@@ -428,6 +456,8 @@ def markdown(diag, target=None, steps=None, extra=None):
     started = int(diag.get("started") or 0)
     if started:
         lines.append("- 时间：%s" % time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(started)))
+    lines.append("- 操控模式：%s" % ("AI 看截图点（轨迹仍拟人）"
+                                 if str(diag.get("mode") or "") == "ai" else "脚本点击"))
     if diag.get("line"):
         lines.append("- 一句话结论：%s" % diag["line"])
     if extra:
@@ -453,10 +483,12 @@ def markdown(diag, target=None, steps=None, extra=None):
     if clicks:
         lines += ["", "## 点击记录", ""]
         for item in clicks:
-            lines.append("- 第 %s 次：(%s, %s)，走位 %s 点 / %s 秒，按下 %s ms，落点来源 %s"
+            label = str(item.get("label") or "").strip()
+            lines.append("- 第 %s 次：(%s, %s)，走位 %s 点 / %s 秒，按下 %s ms，落点来源 %s%s"
                          % (item.get("attempt", "?"), item.get("x", "?"), item.get("y", "?"),
                             item.get("points", "?"), item.get("seconds", "?"),
-                            item.get("press_ms", "?"), item.get("source", "-")))
+                            item.get("press_ms", "?"), item.get("source", "-"),
+                            "，目标「%s」" % label[:20] if label else ""))
     events = diag.get("events") or []
     if events:
         lines += ["", "## 技术事件", ""]

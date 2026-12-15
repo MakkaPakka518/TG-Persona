@@ -1994,8 +1994,11 @@ async def _turnstile_box_via_cdp(page):
                 pass
 
 
-async def _mouse_click_selector(page, selector):
-    """按元素真实位置点一下；先同步滚进视口，避开 locator.click 的可操作性等待。"""
+async def _mouse_click_selector(page, selector, log=None, source="portal"):
+    """按元素真实位置点一下；先同步滚进视口，避开 locator.click 的可操作性等待。
+
+    落点和路径都交给拟人鼠标，别让“开始验证”这一下瞬移过去。
+    """
     box = await page.evaluate(
         """(sel) => {
             const el = document.querySelector(sel);
@@ -2007,6 +2010,12 @@ async def _mouse_click_selector(page, selector):
         }""", selector)
     if not box:
         return False
+    try:
+        await _human_click_at(page, box["x"], box["y"], log or (lambda message: None),
+                              source=source)
+        return True
+    except Exception:  # noqa: BLE001
+        pass
     try:
         await page.mouse.move(box["x"] - 8, box["y"] + 6)
         await page.mouse.click(box["x"], box["y"])
@@ -2060,7 +2069,8 @@ async def _click_verify_portal(page, log, skip_text=""):
             }""", {"index": index, "marker": marker})
     except Exception:  # noqa: BLE001
         return False
-    if not await _mouse_click_selector(page, "[data-cf-verify-portal]"):
+    if not await _mouse_click_selector(page, "[data-cf-verify-portal]", log=log,
+                                       source="portal"):
         return False
     log("验证页：先点「%s」" % labels[index][:30])
     return True
@@ -2082,14 +2092,16 @@ async def _page_viewport(page):
     return None
 
 
-async def _human_click_at(page, x, y, log, attempt=0, source="cdp"):
+async def _human_click_at(page, x, y, log, attempt=0, source="cdp", label=""):
     """按拟人轨迹走到落点再按下；坐标、走位点数、按压时长都记进诊断。"""
     viewport = await _page_viewport(page)
     started = time.monotonic()
     record = await current_cursor().click(page, x, y, viewport=viewport)
     record["total"] = round(time.monotonic() - started, 3)
+    if label:
+        record["label"] = str(label)[:20]
     cf_diag.click(current_diag(), record, attempt=attempt, source=source)
-    log("点勾选框（%s 落点）：(%d, %d)，走位 %s 点 / %s 秒，按下 %s ms"
+    log("点击（%s 落点）：(%d, %d)，走位 %s 点 / %s 秒，按下 %s ms"
         % (source, record.get("x") or 0, record.get("y") or 0,
            (record.get("approach") or {}).get("points", "?"),
            (record.get("approach") or {}).get("seconds", "?"),
@@ -2986,12 +2998,30 @@ def _ai_text_match(candidate, wanted):
     return right in left or left in right
 
 
+async def _diag_sample_cf(page):
+    """补采一次 Turnstile 现状：AI 点完也要把 token / cf_clearance 落进诊断。"""
+    diag = current_diag()
+    if not diag:
+        return
+    try:
+        state, detail = await _turnstile_state(page)
+        cf_diag.turnstile_state(diag, state, detail)
+        token = await _turnstile_token(page)
+        if token:
+            cf_diag.token(diag, len(token))
+        if await _clearance_value(page):
+            cf_diag.clearance(diag, True)
+    except Exception as error:  # noqa: BLE001
+        cf_diag.event(diag, "diag_sample_error", error=type(error).__name__)
+
+
 async def _step_ai_control(page, target, goal_kind, arg, ai_click, log, deadline=None,
                            max_steps=8):
     """AI 操控模式：看截图 + 可见元素，自己决定点 CF 验证或签到按钮。
 
     它只负责 wait_cf / click 两类动作；等结果、回机器人仍按原脚本步骤走，
-    失败时直接报错，不会偷偷回退到脚本点击。
+    失败时直接报错，不会偷偷回退到脚本点击。AI 只决定点哪里，这一下仍按
+    拟人轨迹执行（`_human_click_at(source="ai")`），并写进诊断。
     """
     if not callable(ai_click):
         raise RuntimeError("AI 操控模式需要先在设置里启用支持图片输入的 AI API")
@@ -3056,8 +3086,20 @@ async def _step_ai_control(page, target, goal_kind, arg, ai_click, log, deadline
             height = float((snapshot or {}).get("height") or 0)
             if width < 10 or height < 10:
                 raise RuntimeError("AI 读取页面尺寸失败")
-            await page.mouse.click(round(float(picked["x"]) * width),
-                                   round(float(picked["y"]) * height))
+            target_x = round(float(picked["x"]) * width)
+            target_y = round(float(picked["y"]) * height)
+            try:
+                await _human_click_at(page, target_x, target_y, log,
+                                      attempt=clicks + 1, source="ai",
+                                      label=str(picked.get("text") or ""))
+                cf_diag.event(current_diag(), "ai_click", x=target_x, y=target_y,
+                              kind=str(picked.get("kind") or "")[:12],
+                              label=str(picked.get("text") or "")[:40])
+            except Exception as error:  # noqa: BLE001
+                log("AI 点击落点执行失败，退回直接点：%s" % type(error).__name__)
+                cf_diag.event(current_diag(), "ai_click_error",
+                              error=type(error).__name__)
+                await page.mouse.click(target_x, target_y)
             clicks += 1
             label = str(picked.get("text") or "")
             if picked.get("kind") != "cf" and _ai_text_match(label, arg):
@@ -3496,6 +3538,7 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
                 if name == "wait_cf" and ai_mode:
                     text = await _step_ai_control(page, target, "wait_cf", "", ai_click,
                                                   log, deadline=deadline)
+                    await _diag_sample_cf(page)
                 elif name == "click" and ai_mode:
                     text = await _step_ai_control(page, target, "click", arg, ai_click,
                                                   log, deadline=deadline)
@@ -3786,6 +3829,7 @@ async def run_browser(url, target, proxy, log, shot_dir=None, state=None, refres
     xs = max(200, int(round(profile["screen_width"] * profile["device_scale_factor"])))
     ys = max(200, int(round(profile["screen_height"] * profile["device_scale_factor"])))
     set_diag(diag)
+    cf_diag.set_mode(diag, "ai" if control_mode(target) == "ai" else "script")
     if isinstance(diag, dict):
         expected = diag.setdefault("expected", {})
         expected["timezone"] = timezone_name

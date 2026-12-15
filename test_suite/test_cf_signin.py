@@ -2380,3 +2380,129 @@ class CfDiagTests(unittest.TestCase):
         self.assertLessEqual(len(evidence['facts']['ua']), 120)
         self.assertIn('notes', evidence)
         self.assertIn('turnstile', evidence)
+
+class AiControlMouseTests(unittest.TestCase):
+    """AI 操控模式：点哪里由 AI 定，但这一下必须还是人手的轨迹，并且记进诊断。"""
+
+    def _page(self, viewport=True):
+        page = SimpleNamespace(
+            mouse=SimpleNamespace(move=AsyncMock(), down=AsyncMock(), up=AsyncMock(),
+                                  click=AsyncMock()),
+            wait_for_timeout=AsyncMock(),
+            evaluate=AsyncMock(return_value=[]),
+        )
+        if viewport:
+            page.viewport_size = {'width': 1280, 'height': 800}
+        return page
+
+    def test_ai_click_goes_through_human_trajectory(self):
+        page = self._page()
+        diag = cf_diag.new({'name': '测试站', 'bot': '@bot'})
+        cf_signin.set_diag(diag)
+        snapshot = {'width': 1000, 'height': 800,
+                    'items': [{'index': 0, 'kind': 'cf', 'text': '验证', 'x': 0.5, 'y': 0.5}]}
+        decisions = [json.dumps({'action': 'click', 'index': 0, 'reason': '先点验证框'})]
+
+        async def fake_ai(_content):
+            return decisions.pop(0) if decisions else json.dumps({'action': 'done'})
+
+        try:
+            with patch.object(cf_signin, '_ai_scroll_to_cf', AsyncMock(return_value=None)), \
+                    patch.object(cf_signin, '_ai_snapshot', AsyncMock(return_value=snapshot)), \
+                    patch.object(cf_signin, '_ai_screenshot_b64', AsyncMock(return_value='')), \
+                    patch.object(cf_signin, '_page_text', AsyncMock(return_value='签到成功')), \
+                    patch.object(cf_signin, '_hit_success', Mock(return_value=True)):
+                text = asyncio.run(cf_signin._step_ai_control(
+                    page, {'name': '测试站'}, 'wait_cf', '', fake_ai,
+                    lambda message: None))
+        finally:
+            cf_signin.set_diag(None)
+        self.assertEqual(text, '签到成功')
+        page.mouse.down.assert_awaited()
+        page.mouse.up.assert_awaited()
+        page.mouse.click.assert_not_awaited()
+        clicked = diag['clicks'][0]
+        self.assertEqual(clicked['source'], 'ai')
+        self.assertGreater(int(clicked.get('press_ms') or 0), 0)
+        self.assertEqual(clicked['label'], '验证')
+
+    def test_ai_failure_falls_back_to_plain_click(self):
+        page = self._page(viewport=False)
+        page.mouse.down.side_effect = RuntimeError('boom')
+        page.evaluate = AsyncMock(return_value=[])
+        diag = cf_diag.new({})
+        cf_signin.set_diag(diag)
+        decisions = [json.dumps({'action': 'click', 'x': 0.4, 'y': 0.6})]
+
+        async def fake_ai(_content):
+            return decisions.pop(0) if decisions else json.dumps({'action': 'done'})
+
+        try:
+            with patch.object(cf_signin, '_ai_scroll_to_cf', AsyncMock(return_value=None)), \
+                    patch.object(cf_signin, '_ai_snapshot', AsyncMock(
+                        return_value={'width': 1000, 'height': 800, 'items': []})), \
+                    patch.object(cf_signin, '_ai_screenshot_b64', AsyncMock(return_value='')), \
+                    patch.object(cf_signin, '_page_text', AsyncMock(return_value='签到成功')), \
+                    patch.object(cf_signin, '_hit_success', Mock(return_value=True)):
+                asyncio.run(cf_signin._step_ai_control(
+                    page, {'name': '测试站'}, 'wait_cf', '', fake_ai, lambda message: None))
+        finally:
+            cf_signin.set_diag(None)
+        page.mouse.click.assert_awaited_once_with(400, 480)
+        self.assertTrue(any(item.get('name') == 'ai_click_error'
+                            for item in diag['events']))
+
+    def test_portal_button_uses_human_trajectory(self):
+        logs = []
+        page = SimpleNamespace(
+            evaluate=AsyncMock(side_effect=[
+                {'labels': ['开始验证'], 'hint': True},
+                None,
+                {'x': 300, 'y': 400},
+            ]),
+            mouse=SimpleNamespace(move=AsyncMock(), down=AsyncMock(), up=AsyncMock(),
+                                  click=AsyncMock()),
+            viewport_size={'width': 1280, 'height': 800},
+        )
+        diag = cf_diag.new({})
+        cf_signin.set_diag(diag)
+        try:
+            clicked = asyncio.run(cf_signin._click_verify_portal(page, logs.append))
+        finally:
+            cf_signin.set_diag(None)
+        self.assertTrue(clicked)
+        page.mouse.down.assert_awaited()
+        page.mouse.click.assert_not_awaited()
+        self.assertEqual(diag['clicks'][0]['source'], 'portal')
+
+
+class AiModeDiagTests(unittest.TestCase):
+    """AI 模式的说法要和脚本模式区分开，不能把“AI 没点到”说成“没出现控件”。"""
+
+    def test_ai_mode_clicks_without_token_read_like_ai(self):
+        diag = cf_diag.new({})
+        cf_diag.set_mode(diag, 'ai')
+        cf_diag.click(diag, {'x': 300, 'y': 200, 'press_ms': 90}, attempt=1, source='ai')
+        cf_diag.analyze(diag)
+        texts = ' '.join(item['text'] for item in diag['notes'])
+        self.assertIn('AI 自己点了 1 次', texts)
+        self.assertTrue(diag['line'].startswith('AI 点了 1 次'))
+        self.assertEqual(cf_diag.compact(diag)['mode'], 'ai')
+        self.assertEqual(cf_diag.evidence(diag)['mode'], 'ai')
+
+    def test_ai_mode_without_clicks_says_ai_missed_widget(self):
+        diag = cf_diag.new({})
+        cf_diag.set_mode(diag, 'ai')
+        diag['facts'] = {'widgetIframes': 1}
+        cf_diag.analyze(diag)
+        self.assertIn('AI 没点到', diag['line'])
+        self.assertTrue(any('AI 这一轮一次都没点成验证框' in item['text']
+                            for item in diag['notes']))
+
+    def test_script_mode_keeps_original_wording(self):
+        diag = cf_diag.new({})
+        cf_diag.set_mode(diag, 'script')
+        cf_diag.click(diag, {'x': 1, 'y': 2}, attempt=1)
+        cf_diag.analyze(diag)
+        self.assertIn('点了 1 次', diag['line'])
+        self.assertNotIn('AI', diag['line'])
