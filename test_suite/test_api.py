@@ -473,6 +473,16 @@ def probe():
             check(cf_diag.status_code==200 and cf_diag.json()['ok'], 'CF 签到有独立 AI 排障')
             check([x['field'] for x in cf_diag.json()['suggestions']]==['btn_kw'], 'CF 排障只回写安全字段')
             chat_id=cf_diag.json()['chat_id']
+        with patch.object(main,'assistant_call_ai',new=AsyncMock(return_value='先说结论：卡在点 Turnstile 勾选框（Cloudflare 的人机验证）。出口 IP 是机房段，Cloudflare 不太认。')):
+            prose=https_client.post('/api/cf/%s/diagnose' % cf_id).json()
+            check(prose['ok'] and 'Turnstile' in prose['analysis'], 'AI 只回人话没给 JSON 时排障照样出结论')
+            check(prose['suggestions']==[], '人话兜底不伪造参数建议')
+        with patch.object(main,'assistant_call_ai',new=AsyncMock(return_value='```json\n{"analysis":"控件没渲染出来","suggestions":[]}\n```')):
+            fenced=https_client.post('/api/cf/%s/diagnose' % cf_id).json()
+            check(fenced['ok'] and fenced['analysis']=='控件没渲染出来', '带代码块的 JSON 也能读')
+        with patch.object(main,'assistant_call_ai',new=AsyncMock(return_value='{"analysis":"控件没渲染","suggestions":[],')):
+            broken=https_client.post('/api/cf/%s/diagnose' % cf_id).json()
+            check(broken['ok'] and broken['analysis']=='控件没渲染', 'JSON 写坏时退回正文而不是报错')
         with patch.object(main,'assistant_call_ai',new=AsyncMock(return_value='先确认按钮文字是否完全一致。')) as follow:
             chat= https_client.post('/api/ai/diagnose/chat',json={'chat_id':chat_id,'question':'按钮到底卡在哪？','history':[{'role':'user','content':'再看一下'}]})
             check(chat.status_code==200 and chat.json()['ok'], '排障结果可以继续追问')

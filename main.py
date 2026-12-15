@@ -17306,7 +17306,7 @@ async def emby_account_diagnose(account_id: int):
     try:
         prompt = instruction + "\n脱敏证据：" + json.dumps({"account": config, "runs": runs}, ensure_ascii=False)
         raw = await assistant_call_ai(shared_cfg, prompt, max_tokens=None)
-        obj = parse_object(raw)
+        obj = _cf_diag_parse(raw)
         analysis = obj.get("analysis")
         if not isinstance(analysis, str) or not analysis.strip():
             raise ValueError("AI 没有返回排障分析，请重试")
@@ -17859,6 +17859,40 @@ def _cf_diag_evidence(diag, secrets):
     return cf_diag.evidence(diag, lambda text: ai_redact(text, secrets, 160))
 
 
+def _cf_diag_parse(raw):
+    """把 AI 的排障输出读成 {analysis, suggestions}。
+
+    排障回答本来就要求说人话，模型偶尔会直接给一段正文、或者把 JSON 写坏；
+    这里先按严格 JSON 读，读不动就把正文捞出来当结论，不让用户只看到一句报错。
+    """
+    text = str(raw or "").strip()
+    if not text:
+        raise ValueError("AI 返回了空内容，请重试")
+    try:
+        obj = parse_object(text)
+    except ValueError:
+        obj = None
+    if isinstance(obj, dict) and isinstance(obj.get("analysis"), str) and obj["analysis"].strip():
+        return obj
+    body = text
+    if body.startswith("```"):
+        body = re.sub(r"^```[A-Za-z]*\s*", "", body)
+        body = re.sub(r"\s*```$", "", body).strip()
+    match = re.search(r'"analysis"\s*:\s*"((?:\\.|[^"\\])*)"', body, re.S)
+    if match:
+        try:
+            analysis = json.loads('"' + match.group(1) + '"')
+        except ValueError:
+            analysis = match.group(1)
+        suggestions = []
+        if isinstance(obj, dict) and isinstance(obj.get("suggestions"), list):
+            suggestions = obj["suggestions"]
+        return {"analysis": analysis, "suggestions": suggestions}
+    if len(body) >= 20:
+        return {"analysis": body, "suggestions": []}
+    raise ValueError("AI 没有返回排障内容，请重试")
+
+
 @app.post("/api/cf/{target_id}/diagnose")
 async def cf_diagnose(target_id: str):
     """CF/MiniApp 签到专用 AI 排障；只读取本目标的配置与最近一次执行证据。"""
@@ -17918,6 +17952,8 @@ async def cf_diagnose(target_id: str):
         "如果卡在 Turnstile/人机验证，优先依据 diag 里的证据区分：是被识别成自动化、"
         "出口 IP 不讨喜、控件没渲染，还是点了但没被受理；分不清就直接说不确定。"
         "禁止建议绕过验证码、破解验证、无限重试或伪造请求；只能建议更换住宅出口、暂停自动或延长等待。"
+        "整段回答必须是一个 JSON 对象，不要在 JSON 之外再写别的，也不要用 Markdown 代码块；"
+        "字符串里不要直接换行，换行写成 \\n。"
         "只建议这些可安全回写的字段：" + ",".join(sorted(cf_signin.AI_FIELDS)) +
         "。run_at/run_end 用 HH:MM，auto_sign 用布尔值，其余为字符串；建议条数按实际需要给出，理由写完整。"
         + knowledge_prompt()
@@ -17927,7 +17963,7 @@ async def cf_diagnose(target_id: str):
         prompt = instruction + "\n脱敏证据：" + json.dumps(evidence, ensure_ascii=False)
         async with _cf_guard():
             raw = await assistant_call_ai(shared_cfg, prompt, max_tokens=None)
-        obj = parse_object(raw)
+        obj = _cf_diag_parse(raw)
         analysis = obj.get("analysis")
         if not isinstance(analysis, str) or not analysis.strip():
             raise ValueError("AI 没有返回排障分析，请重试")
