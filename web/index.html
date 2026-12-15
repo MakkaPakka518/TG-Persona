@@ -2502,6 +2502,21 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 .cf-dshots{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
 .cf-dlog summary{font-size:11px;color:var(--dim);cursor:pointer}
 .cf-dstep{font-size:11px;line-height:1.6;color:var(--dim);white-space:pre-wrap;word-break:break-word}
+.cf-diag{margin:2px 0 10px;padding:10px 11px;border:1px solid var(--hair);border-radius:10px;background:var(--soft)}
+.cf-diag-top{display:flex;gap:6px;align-items:baseline;flex-wrap:wrap;font-size:11px;color:var(--dim);margin-bottom:7px}
+.cf-diag-top b{font-size:12px;color:var(--fg);font-weight:600}
+.cf-notes{display:flex;flex-direction:column;gap:5px;margin:0 0 8px;padding:0;list-style:none}
+.cf-note{display:flex;gap:7px;align-items:flex-start;font-size:12px;line-height:1.55;color:var(--fg)}
+.cf-note i{flex:none;width:6px;height:6px;margin-top:7px;border-radius:50%;background:var(--dim)}
+.cf-note.bad i{background:#e5484d}
+.cf-note.warn i{background:#e8a33d}
+.cf-note.ok i{background:#3fb950}
+.cf-note .s{font-size:10px;color:var(--dim);margin-left:4px}
+.cf-diag-actions{display:flex;gap:8px;flex-wrap:wrap}
+.cf-diag-actions button{font-size:11px;padding:5px 11px}
+.cf-diag-raw{margin-top:8px}
+.cf-diag-raw summary{font-size:11px;color:var(--dim);cursor:pointer}
+.cf-diag-raw div{font-size:11px;line-height:1.65;color:var(--dim);word-break:break-all;margin-top:5px}
 .cf-lightbox{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center;padding:16px}
 .cf-lightbox img{max-width:94vw;max-height:88vh;border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.5)}
 .cf-lightbox-x{position:fixed;top:14px;right:16px;width:38px;height:38px;border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;font-size:22px;line-height:1;cursor:pointer}
@@ -10150,6 +10165,7 @@ function renderCf(){
           <div class="s" style="font-size:10px">${esc(t.bot)} · ${driver} · ${t.auto?('自动 '+esc(t.run_at||'08:30')+'–'+esc(t.run_end||'09:00')):'手动'} · 按钮「${esc(t.btn_chain||t.btn_kw)}」${t.confirm?('→「'+esc(t.confirm)+'」'):''}</div>
           <div class="s" style="font-size:10px">浏览器：${esc(cfEnvCompact(t))}</div>
           <div class="s" style="font-size:10px">${when} ${state}${detail?(' · '+esc(detail)):''}</div>
+          ${l.diag&&l.diag.line?('<div class="s" style="font-size:10px">诊断：'+esc(l.diag.line)+'</div>'):''}
         </div>
         <button type="button" class="cf-exp" data-cf-action="detail" data-cf-id="${esc(t.id)}" aria-expanded="false" aria-label="展开最近一次详情"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
       </div>
@@ -10158,11 +10174,12 @@ function renderCf(){
         <button type="button" class="ghost" data-cf-action="probe" data-cf-id="${esc(t.id)}" ${cfBusy?'disabled':''}>只取地址</button>
         <button type="button" class="ghost" data-cf-action="edit" data-cf-id="${esc(t.id)}">编辑</button>
         <details class="auto-more"><summary aria-label="更多操作">更多</summary><div class="auto-more-pop">
-          <button type="button" data-cf-action="aidiag" data-cf-id="${esc(t.id)}">AI 排障</button>
+          <button type="button" data-cf-action="aidiag" data-cf-id="${esc(t.id)}">AI 排错</button>
+          <button type="button" data-cf-action="diag" data-cf-id="${esc(t.id)}">导出诊断</button>
           <button type="button" class="danger" data-cf-action="delete" data-cf-id="${esc(t.id)}">删除</button>
         </div></details>
       </div>
-      <div class="cf-detail hidden" data-cf-detail="${esc(t.id)}">${cfDetailHtml(l)}</div>
+      <div class="cf-detail hidden" data-cf-detail="${esc(t.id)}">${cfDetailHtml(l,t.id)}</div>
       <div class="cf-ai" id="cfAi${esc(t.id)}" ${cfAiCache[String(t.id)]?'':'hidden'}>${cfAiCache[String(t.id)]||''}</div>
     </div>`;
   }).join('');
@@ -10183,6 +10200,7 @@ function renderCf(){
     if(action==='run')runCf(id,false,btn);
     else if(action==='probe')runCf(id,true,btn);
     else if(action==='aidiag')diagnoseCf(id,btn);
+    else if(action==='diag')exportCfDiag(id);
     else if(action==='apply')applyCfSuggestion(id,btn.dataset.cfField);
     else if(action==='detail')cfToggleDetail(id);
     else if(action==='edit')openCfForm(id);
@@ -10190,7 +10208,7 @@ function renderCf(){
   };
   box.querySelectorAll('[data-ai-chat]').forEach(aiChatRefresh);
 }
-function cfDetailHtml(l){
+function cfDetailHtml(l,id){
   l=l||{};
   if(!l.ts)return '<div class="hint">这个目标还没有执行记录。</div>';
   const head=(l.ok?'<span class="tag ok">成功</span>':'<span class="tag off">失败</span>')+
@@ -10201,7 +10219,60 @@ function cfDetailHtml(l){
     `<figure class="cf-shot"><img src="${esc(u)}" alt="${cfShotLabel(u)}" loading="lazy" onclick="cfShotOpen('${esc(u)}')" onerror="cfShotFail(this)"><figcaption>${cfShotLabel(u)}</figcaption></figure>`
   ).join('')+'</div>'):'<div class="hint">这次没有截图。</div>';
   const steps=(l.steps||[]).map(x=>`<div class="cf-dstep">[${esc(String(x.t||''))}] ${esc(String(x.msg||''))}</div>`).join('');
-  return '<div class="cf-dhead">'+head+'</div>'+text+shots+(steps?('<details class="cf-dlog"><summary>执行步骤（'+l.steps.length+' 条）</summary>'+steps+'</details>'):'');
+  return '<div class="cf-dhead">'+head+'</div>'+text+cfDiagHtml(l.diag,id)+shots+(steps?('<details class="cf-dlog"><summary>执行步骤（'+l.steps.length+' 条）</summary>'+steps+'</details>'):'');
+}
+// 诊断只负责“说人话”：技术细节折叠在最后，原始日志仍然在日志文件里。
+function cfDiagHtml(d,id){
+  d=d||{};
+  const notes=Array.isArray(d.notes)?d.notes:[];
+  if(!notes.length&&!d.line)return '';
+  const labels={bad:'问题',warn:'注意',ok:'正常',info:'说明'};
+  const rows=notes.map(n=>`<li class="cf-note ${esc(n.level||'info')}"><i></i><div>${esc(n.text||'')}</div></li>`).join('');
+  const f=d.facts||{},ts=d.turnstile||{};
+  const raw=[
+    f.ua?('UA：'+f.ua):'',
+    f.platform?('系统：'+f.platform):'',
+    f.webglRenderer?('显卡：'+f.webglRenderer):'',
+    f.tz?('时区：'+f.tz):'',
+    (typeof f.webdriver==='boolean')?('webdriver：'+(f.webdriver?'true':'false')):'',
+    f.plugins!==undefined?('插件数：'+f.plugins):'',
+    ts.clicks?('点击次数：'+ts.clicks):'',
+    ts.token?('token 长度：'+ts.token):'',
+    ts.clearance?'已拿到 cf_clearance':''
+  ].filter(Boolean).join('\n');
+  return '<div class="cf-diag">'+
+    '<div class="cf-diag-top"><b>这次卡在哪</b>'+(d.line?('<span>'+esc(d.line)+'</span>'):'')+'</div>'+
+    (rows?('<ul class="cf-notes">'+rows+'</ul>'):'')+
+    '<div class="cf-diag-actions">'+
+      '<button type="button" class="ghost" data-cf-action="diag" data-cf-id="'+esc(String(id||''))+'">导出诊断</button>'+
+      '<button type="button" class="ghost" data-cf-action="aidiag" data-cf-id="'+esc(String(id||''))+'">AI 排错</button>'+
+    '</div>'+
+    (raw?('<details class="cf-diag-raw"><summary>技术信息（给开发者看）</summary><div>'+esc(raw)+'</div></details>'):'')+
+  '</div>';
+}
+async function exportCfDiag(id){
+  const key=String(id);
+  if(!key){toast('缺少目标',1);return}
+  const path='/api/cf/'+encodeURIComponent(key)+'/diag.zip';
+  try{
+    const headers={};
+    if(accountScoped(path))headers['X-Account-ID']=accountContext().id||'default';
+    const r=await fetch(path,{headers});
+    if(!r.ok){
+      let msg='导出失败';
+      try{const d=await r.json();msg=d.detail||d.error||msg}catch(e){}
+      toast(msg,1);return;
+    }
+    const blob=await r.blob();
+    const cd=r.headers.get('content-disposition')||'';
+    const hit=/filename="([^"]+)"/.exec(cd);
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a');
+    a.href=url;a.download=hit?hit[1]:('cf-diag-'+key+'.zip');
+    document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),5000);
+    toast('诊断包已导出');
+  }catch(e){toast('导出失败：'+(e&&e.message?e.message:e),1)}
 }
 function cfAiHtml(id){
   const data=cfAiSuggestions[String(id)]||{analysis:'',suggestions:[],chat_id:''};

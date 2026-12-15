@@ -31,6 +31,8 @@ import uuid
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
+from . import cf_diag, human_mouse
+
 # 只用官方 Chrome：Playwright 自带的 Chromium 在 CF 挑战里基本拿不到 token，
 # 同一个出口 IP 换成官方 Chrome 就能过（实测）。所以不认 chromium/chromium-browser，
 # 也不读 Playwright 的浏览器缓存，找不到就明确报错让用户装。
@@ -60,6 +62,47 @@ LANG_ARGS = ["--lang=zh-CN", "--accept-lang=zh-CN,zh;q=0.9"]
 # 两个阶段共用 main.py 的 CF_RUN_TIMEOUT（360 秒），给启动和收尾留余量。
 CF_NATIVE_TIMEOUT = 150
 CF_FALLBACK_TIMEOUT = 180
+
+# 一次签到里共用的现场：诊断对象和光标位置。签到浏览器由 main.py 串行调度，
+# 同一时刻只会跑一个，所以放模块级就够了，不用逐层透传。
+_DIAG = {"current": None}
+_MOUSE = {"cursor": human_mouse.Cursor()}
+
+
+def set_diag(diag):
+    """main.py 在每次签到开始时注入诊断对象；传 None 表示这轮不采集。"""
+    _DIAG["current"] = diag if isinstance(diag, dict) else None
+    return _DIAG["current"]
+
+
+def current_diag():
+    return _DIAG.get("current")
+
+
+def reset_cursor(viewport=None):
+    """新一次签到重新起手：光标不会从固定偏移“瞬移”回勾选框旁边。"""
+    return _MOUSE["cursor"].reset(viewport)
+
+
+def current_cursor():
+    return _MOUSE["cursor"]
+
+
+async def _collect_diag(page, target, timezone_name="", proxy_label=""):
+    """抓一次浏览器现场（指纹 + Turnstile 控件 + 挑战状态）。"""
+    diag = current_diag()
+    if not diag:
+        return
+    expected = diag.get("expected") if isinstance(diag.get("expected"), dict) else {}
+    try:
+        profile = browser_profile(target)
+    except Exception:  # noqa: BLE001
+        profile = {}
+    await cf_diag.collect(page, diag, {
+        "timezone": timezone_name or str(expected.get("timezone") or ""),
+        "is_mobile": profile.get("is_mobile"),
+        "proxy_label": proxy_label or str(expected.get("proxy_label") or ""),
+    })
 
 # 预设必须是一整套互相一致的参数：UA、窗口、viewport、移动端/触摸、DPR 不能拆开混搭。
 # current 是用户可见的「默认」模板：刻意不带 UA，保持官方 Chrome 在 Linux 上的真实默认 UA；
@@ -2023,58 +2066,81 @@ async def _click_verify_portal(page, log, skip_text=""):
     return True
 
 
-async def _click_turnstile(page, log):
-    """点 Turnstile 的勾选框：按 iframe 的真实位置点左侧方块，最接近真人。"""
+async def _page_viewport(page):
+    try:
+        size = getattr(page, "viewport_size", None)
+    except Exception:  # noqa: BLE001
+        size = None
+    if isinstance(size, dict) and size.get("width") and size.get("height"):
+        return (int(size["width"]), int(size["height"]))
+    try:
+        pair = await page.evaluate("() => [window.innerWidth, window.innerHeight]")
+        if isinstance(pair, list) and len(pair) == 2 and pair[0] and pair[1]:
+            return (int(pair[0]), int(pair[1]))
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
+async def _human_click_at(page, x, y, log, attempt=0, source="cdp"):
+    """按拟人轨迹走到落点再按下；坐标、走位点数、按压时长都记进诊断。"""
+    viewport = await _page_viewport(page)
+    started = time.monotonic()
+    record = await current_cursor().click(page, x, y, viewport=viewport)
+    record["total"] = round(time.monotonic() - started, 3)
+    cf_diag.click(current_diag(), record, attempt=attempt, source=source)
+    log("点勾选框（%s 落点）：(%d, %d)，走位 %s 点 / %s 秒，按下 %s ms"
+        % (source, record.get("x") or 0, record.get("y") or 0,
+           (record.get("approach") or {}).get("points", "?"),
+           (record.get("approach") or {}).get("seconds", "?"),
+           record.get("press_ms", "?")))
+    return record
+
+
+async def _click_turnstile(page, log, attempt=0):
+    """点 Turnstile 的勾选框：落点按 iframe 真实位置算，路径交给拟人鼠标。
+
+    每次尝试都会在勾选框内换一个落点，并从当前光标位置出发，不再三段直线
+    加固定 90ms 按压。
+    """
+    diag = current_diag()
+    candidates = []
     box = await _turnstile_box_via_cdp(page)
     if box and box.get("width", 0) >= 20:
-        x = box["x"] + 30
-        y = box["y"] + box["height"] / 2
-        try:
-            await page.mouse.move(x - 80, y - 40, steps=10)
-            await page.mouse.move(x - 25, y - 8, steps=8)
-            await page.mouse.move(x, y, steps=6)
-            await page.mouse.down()
-            await page.wait_for_timeout(90)
-            await page.mouse.up()
-            log("CDP 找到 Turnstile，按真实位置点了勾选框（x=%.0f y=%.0f）" % (x, y))
-            return True
-        except Exception as error:  # noqa: BLE001
-            log("CDP 点勾选框失败：%s" % type(error).__name__)
-    frames = await _turnstile_frames(page)
-    if not frames:
-        log("没找到 Turnstile iframe（页面 frames=%d），没法点勾选框" % len(page.frames))
+        candidates.append(("cdp", box, 30))
+    if not candidates:
+        for frame in await _turnstile_frames(page):
+            try:
+                handle = await frame.frame_element()
+            except Exception:  # noqa: BLE001
+                continue
+            try:
+                await handle.scroll_into_view_if_needed(timeout=2000)
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                box = await handle.bounding_box()
+            except Exception:  # noqa: BLE001
+                box = None
+            if box:
+                candidates.append(("iframe", box, 21))
+    if not candidates:
+        log("没找到 Turnstile iframe（页面 frames=%d，CDP 也没看到）" % len(page.frames))
+        cf_diag.event(diag, "widget_missing", frames=len(page.frames))
         return False
-    for frame in frames:
+    rng = current_cursor().rng
+    for source, box, offset in candidates:
+        # 勾选框在控件左侧；每次尝试都在框内换个点，别三次都戳同一个像素
+        x = box["x"] + offset + rng.uniform(-3.5, 3.5)
+        y = box["y"] + box["height"] / 2 + rng.uniform(-3.0, 3.0)
         try:
-            handle = await frame.frame_element()
-        except Exception:  # noqa: BLE001
-            continue
-        try:
-            await handle.scroll_into_view_if_needed(timeout=2000)
-        except Exception:  # noqa: BLE001
-            pass
-        try:
-            box = await handle.bounding_box()
-        except Exception:  # noqa: BLE001
-            box = None
-        if not box:
-            log("Turnstile iframe 存在，但没拿到可见位置")
-            continue
-        # 勾选框固定在控件左侧约 20px 处、垂直居中
-        x = box["x"] + 21
-        y = box["y"] + box["height"] / 2
-        try:
-            await page.mouse.move(x - 90, y - 40, steps=12)
-            await page.mouse.move(x - 30, y - 8, steps=10)
-            await page.mouse.move(x, y, steps=8)
-            await page.mouse.down()
-            await page.wait_for_timeout(90)
-            await page.mouse.up()
-            log("按真实位置点了勾选框（x=%.0f y=%.0f）" % (x, y))
+            await _human_click_at(page, x, y, log, attempt=attempt, source=source)
+            log("%s 找到 Turnstile，按真实位置点了勾选框（x=%.0f y=%.0f）" % (source.upper(), x, y))
             return True
         except Exception as error:  # noqa: BLE001
-            log("点勾选框失败：%s" % type(error).__name__)
-    for frame in frames:
+            log("%s 点勾选框失败：%s" % (source.upper(), type(error).__name__))
+            cf_diag.event(diag, "click_error", error=type(error).__name__)
+    for frame in await _turnstile_frames(page):
         for selector in ('input[type=checkbox]', '[role=checkbox]', '#cf-stage'):
             try:
                 locator = frame.locator(selector).first
@@ -2358,16 +2424,18 @@ async def _wait_clearance(page, log, timeout=75):
         value = await _clearance_value(page)
         if value:
             log("拿到 cf_clearance（%d 位）" % len(value))
+            cf_diag.clearance(current_diag(), True)
             return True
         token = await _turnstile_token(page)
         if token:
             log("拿到 Turnstile token（%d 位），继续等 cf_clearance" % len(token))
+            cf_diag.token(current_diag(), len(token))
         await asyncio.sleep(3)
     log("等了 %d 秒仍没有 cf_clearance" % timeout)
     return False
 
 
-async def _wait_confirm_ready(page, target, log, timeout=45, click_after=40, min_none=30,
+async def _wait_confirm_ready(page, target, log, timeout=60, click_after=40, min_none=30,
                               need_button=True, job_state=None):
     """三种情况都伺候：自己就验证好了 / 要手动点勾 / 干脆没有验证。
 
@@ -2378,14 +2446,18 @@ async def _wait_confirm_ready(page, target, log, timeout=45, click_after=40, min
     attempts = 0
     portal_clicked = False
     last_note = ""
+    diag = current_diag()
     confirm_text = str(target.get("confirm") or "立即签到")
     started = time.monotonic()
     deadline = started + timeout
+    # 点击节奏：真人不会 2 秒一次连着戳同一个点，会点一下、等反应、再挪一点重试。
+    next_click = started + click_after
     while time.monotonic() < deadline:
         if job_state and str(job_state.get("return_url") or "").strip():
             log("验证接口已返回 return_url，提前进入回机器人")
             return True
         state, detail = await _turnstile_state(page)
+        cf_diag.turnstile_state(diag, state, detail)
         if not portal_clicked and state == "none" and (time.monotonic() - started) >= 1:
             portal_clicked = True
             if await _click_verify_portal(page, log, skip_text=confirm_text):
@@ -2411,15 +2483,18 @@ async def _wait_confirm_ready(page, target, log, timeout=45, click_after=40, min
         token = await _turnstile_token(page)
         if token:
             log("拿到 Turnstile token（%d 位）" % len(token))
+            cf_diag.token(diag, len(token), bool(await _clearance_value(page)))
             return True
-        if attempts < 3 and (time.monotonic() - started) >= click_after:
+        if attempts < 3 and time.monotonic() >= next_click:
             attempts += 1
             log("准备点人机验证勾选框（第 %d 次）" % attempts)
-            if await _click_turnstile(page, log):
+            if await _click_turnstile(page, log, attempt=attempts):
                 clicks += 1
                 log("人机验证点击次数：%d" % clicks)
+                next_click = time.monotonic() + random.uniform(3.4, 6.2)
             else:
                 log("第 %d 次没点到勾选框，继续等" % attempts)
+                next_click = time.monotonic() + 2.0
         await asyncio.sleep(2)
     return False
 
@@ -2671,7 +2746,7 @@ async def _wait_turnstile_done(page, log, timeout=30):
     return False
 
 
-async def _step_wait_cf(page, target, log, timeout=45, deadline=None):
+async def _step_wait_cf(page, target, log, timeout=60, deadline=None):
     """步骤一：等人机验证过。Turnstile 通过 / 拿到 token / 压根没控件都算；
     有的站还要 cf_clearance 才认，缺了先等一会。"""
     timeout = _budget_timeout(deadline, timeout)
@@ -2682,6 +2757,8 @@ async def _step_wait_cf(page, target, log, timeout=45, deadline=None):
     detail = await _clearance_domain(page)
     log("验证这一步过了，Cookie：%s（cf_clearance 域：%s）"
         % (", ".join(names) if names else "无", detail or "无"))
+    cf_diag.clearance(current_diag(), "cf_clearance" in set(names or []))
+    await _collect_diag(page, target)
     needs_clearance = _needs_clearance_before_click(target)
     if needs_clearance and not await _clearance_value(page):
         wait = 90 if target.get("_need_clearance") else 60
@@ -3307,6 +3384,16 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
             pass
     page.on("response", _watch)
 
+    def _watch_cf(resp):
+        """只记挑战相关请求的状态码，用来区分「被拒」和「点了没反应」。"""
+        try:
+            url = str(resp.url or "")
+        except Exception:  # noqa: BLE001
+            return
+        if "challenges.cloudflare.com" in url or "/cdn-cgi/challenge-platform/" in url:
+            cf_diag.http_seen(current_diag(), resp.status, url)
+    page.on("response", _watch_cf)
+
     text = ""
     for attempt in (1, 2, 3):
         if deadline is not None and _budget_left(deadline) <= 1:
@@ -3330,6 +3417,9 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
         else:
             log("小程序页面已加载（第 %d 次）" % attempt)
         await page.wait_for_timeout(2500)
+        # 页面稳定后抓一次现场：指纹、Turnstile 控件、挑战参数都记进诊断，
+        # 原始值进诊断文件，人话结论进面板。
+        await _collect_diag(page, target)
         scroll = await _scroll_to_top(page)
         if attempt == 1:
             log("页面滚动位置：%s → %s（滚动容器 %s 个）"
@@ -3591,6 +3681,8 @@ async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir
                 job_state["shot_dir"] = shot_dir
                 job_state["shots"] = shots
             await page.bring_to_front()
+            # 接管后先记一次现场：验证结果出来后再看，就分不清是「没渲染」还是「被拒」了。
+            await _collect_diag(page, target)
             state, _ = await _turnstile_state(page)
             token = await _turnstile_token(page)
             log("接管时验证状态：%s%s" % (state, "，已拿到 token" if token else ""))
@@ -3610,7 +3702,7 @@ async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir
             # 不能因为流程里有 click 就把它当成「先点按钮再验证」的站。
             auto = (not has_click) or (has_follow and not first_is_click)
             # 自动签到型没有按钮可等，判定阈值只要 30 秒；有按钮的站得给足渲染时间
-            verify_timeout = _budget_timeout(deadline, 45 if auto else 110)
+            verify_timeout = _budget_timeout(deadline, 60 if auto else 110)
             if _budget_left(deadline) is not None and _budget_left(deadline) <= 1:
                 raise TimeoutError("原生阶段预算用完（卡在人机验证）")
             remaining = _budget_left(deadline)
@@ -3676,10 +3768,12 @@ async def _run_native(pw, chrome, display, url, target, proxy_cfg, log, shot_dir
 
 
 async def run_browser(url, target, proxy, log, shot_dir=None, state=None, refresh_url=None,
-                      follow_return=None, ai_click=None, timezone_name=""):
+                      follow_return=None, ai_click=None, timezone_name="", diag=None,
+                      proxy_label=""):
     """打开小程序页面 → 过 Turnstile → 点签到 → 回读结果。
 
     state 是 main.py 的任务 job，用于记录当前阶段和超时截图。
+    diag 是 main.py 传进来的诊断对象（dict），这里只往里写，不负责落库。
     """
     from playwright.async_api import async_playwright
 
@@ -3691,6 +3785,13 @@ async def run_browser(url, target, proxy, log, shot_dir=None, state=None, refres
     timezone_name = str(timezone_name or "Asia/Shanghai")
     xs = max(200, int(round(profile["screen_width"] * profile["device_scale_factor"])))
     ys = max(200, int(round(profile["screen_height"] * profile["device_scale_factor"])))
+    set_diag(diag)
+    if isinstance(diag, dict):
+        expected = diag.setdefault("expected", {})
+        expected["timezone"] = timezone_name
+        if proxy_label:
+            expected["proxy_label"] = str(proxy_label)[:40]
+    reset_cursor((xs, ys))
     display = ensure_display(xs, ys)
     headless = not bool(display)
     proxy_cfg = _proxy_of(proxy)
