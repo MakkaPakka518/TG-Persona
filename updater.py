@@ -25,6 +25,7 @@ import tarfile
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
@@ -94,11 +95,13 @@ def _log(msg):
 
 
 _TOKEN_CACHE = {"value": None}
+_API_CHECK_LOCK = threading.Lock()
 
 
 def refresh_token():
     """面板保存/清除令牌后清缓存，下一次拉取立即生效。"""
-    _TOKEN_CACHE["value"] = None
+    with _API_CHECK_LOCK:
+        _TOKEN_CACHE["value"] = None
 
 
 def _github_token():
@@ -117,9 +120,9 @@ def _github_token():
         return ""
 
 
-def _http_get(url, timeout=30, limit=MAX_ARCHIVE):
+def _http_get(url, timeout=30, limit=MAX_ARCHIVE, *, authenticated=True):
     headers = {"User-Agent": "tg-persona-updater"}
-    token = _github_token()
+    token = _github_token() if authenticated else ""
     if token:
         headers["Authorization"] = "Bearer " + token
         headers["Accept"] = "application/vnd.github+json"
@@ -245,11 +248,81 @@ def _valid_version(raw):
     return value
 
 
+def _public_branch_commit() -> str:
+    """Read the exact branch SHA using Git's public read-only ref advertisement."""
+    url = f"https://github.com/{REPO}.git/info/refs?service=git-upload-pack"
+    data = _http_get(url, timeout=20, limit=2 * 1024 * 1024, authenticated=False)
+    offset = 0
+    target = b"refs/heads/" + BRANCH.encode("ascii")
+    while offset + 4 <= len(data):
+        size = data[offset:offset + 4]
+        if not re.fullmatch(rb"[0-9a-f]{4}", size):
+            break
+        size = int(size, 16)
+        if size == 0:  # Git flush packet
+            offset += 4
+            continue
+        if size < 4 or offset + size > len(data):
+            break
+        line = data[offset + 4:offset + size].split(b"\0", 1)[0].rstrip(b"\n")
+        sha, _, ref = line.partition(b" ")
+        if ref == target and re.fullmatch(rb"[0-9a-f]{40}", sha):
+            return sha.decode("ascii")
+        offset += size
+    raise RuntimeError(f"无法从公开仓库读取 {BRANCH} 分支提交")
+
+
+def _api_rate_limit_delay(error, failures: int) -> int:
+    """Prefer GitHub's server hint; otherwise use a bounded exponential cooldown."""
+    headers = error.headers or {}
+    waits = [min(60 * 60, 300 * (2 ** min(max(0, failures - 1), 6)))]
+    retry_after = headers.get("Retry-After", "")
+    reset = headers.get("X-RateLimit-Reset", "")
+    if str(retry_after).isdigit():
+        waits.append(int(retry_after))
+    if headers.get("X-RateLimit-Remaining") == "0" and str(reset).isdigit():
+        waits.append(int(reset) - int(time.time()))
+    return max(60, min(60 * 60, max(waits)))
+
+
+def _authenticated_branch_commit():
+    """Use REST API with configured token; return None during/after rate limit for public fallback."""
+    with _API_CHECK_LOCK:
+        with _STATE_LOCK:
+            _load_state()
+            retry_at = float(STATE.get("github_api_retry_at") or 0)
+        if retry_at > time.time():
+            return None
+        url = f"https://api.github.com/repos/{REPO}/commits/{BRANCH}"
+        try:
+            commit = json.loads(_http_get(url, timeout=20, limit=1024 * 1024))["sha"]
+            with _STATE_LOCK:
+                _state(github_api_retry_at=0, github_api_rate_limit_failures=0)
+            return commit
+        except urllib.error.HTTPError as error:
+            headers = error.headers or {}
+            limited = error.code == 429 or (error.code == 403 and (
+                headers.get("X-RateLimit-Remaining") == "0"
+                or headers.get("Retry-After")
+                or "rate limit" in str(error.reason).lower()))
+            if not limited:
+                raise
+            with _STATE_LOCK:
+                failures = int(STATE.get("github_api_rate_limit_failures") or 0) + 1
+                delay = _api_rate_limit_delay(error, failures)
+                _state(github_api_retry_at=int(time.time()) + delay,
+                       github_api_rate_limit_failures=failures)
+            return None
+
+
 def _resolve_main():
-    # Resolve once; both VERSION and tarball use this exact commit, never HEAD.
-    url = f"https://api.github.com/repos/{REPO}/commits/{BRANCH}"
-    commit = json.loads(_http_get(url, timeout=20, limit=1024 * 1024))["sha"]
-    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+    # VERSION and tarball still use the same validated commit, never moving HEAD.
+    commit = _authenticated_branch_commit() if _github_token() else None
+    if commit is None:
+        # The repository is public. Git's read-only ref advertisement has no
+        # GitHub REST core quota and preserves a pinned SHA for VERSION/archive.
+        commit = _public_branch_commit()
+    if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise RuntimeError("main commit 无效")
     version = _valid_version(_http_get(
         f"https://raw.githubusercontent.com/{REPO}/{commit}/VERSION",
@@ -258,9 +331,44 @@ def _resolve_main():
 
 
 def fetch_latest_version():
-    """Lightweight background probe: read main/VERSION without spending API quota."""
+    """Lightweight raw VERSION probe with persisted exponential failure backoff."""
+    with _STATE_LOCK:
+        _load_state()
+        retry_at = int(STATE.get("latest_probe_retry_at") or 0)
+        latest = STATE.get("latest")
+        if retry_at > int(time.time()):
+            if latest:
+                return latest
+            raise RuntimeError("更新版本探测暂缓，约 %d 秒后重试" % (retry_at - int(time.time())))
     url = f"{RAW_VERSION}?t={int(time.time() * 1000)}"
-    return _valid_version(_http_get(url, timeout=15, limit=4096))
+    try:
+        version = _valid_version(_http_get(url, timeout=15, limit=4096))
+    except Exception as error:
+        with _STATE_LOCK:
+            _load_state()
+            failures = int(STATE.get("latest_probe_failures") or 0) + 1
+            delay = min(6 * 60 * 60, 120 * (2 ** min(failures - 1, 7)))
+            if isinstance(error, urllib.error.HTTPError):
+                headers = error.headers or {}
+                retry_after = headers.get("Retry-After", "")
+                reset = headers.get("X-RateLimit-Reset", "")
+                if str(retry_after).isdigit():
+                    delay = max(delay, int(retry_after))
+                if headers.get("X-RateLimit-Remaining") == "0" and str(reset).isdigit():
+                    delay = max(delay, int(reset) - int(time.time()))
+            delay = max(60, min(6 * 60 * 60, delay))
+            _state(latest_probe_retry_at=int(time.time()) + delay,
+                   latest_probe_failures=failures,
+                   latest_probe_error=str(error)[:200])
+        error_headers = (error.headers or {}) if isinstance(error, urllib.error.HTTPError) else {}
+        if isinstance(error, urllib.error.HTTPError) and (error.code == 429 or (
+                error.code == 403 and (error_headers.get("X-RateLimit-Remaining") == "0"
+                                       or "rate limit" in str(error.reason).lower()))):
+            raise RuntimeError("GitHub 版本文件探测触发限流，约 %d 秒后自动重试" % delay) from None
+        raise
+    with _STATE_LOCK:
+        _state(latest_probe_retry_at=0, latest_probe_failures=0, latest_probe_error="")
+    return version
 
 
 def is_newer(version):

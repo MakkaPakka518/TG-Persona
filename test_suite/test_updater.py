@@ -9,12 +9,21 @@ import tarfile
 import tempfile
 import threading
 import unittest
+from urllib.error import HTTPError
 from unittest.mock import Mock, patch
 
 import updater as u
 
 SHA = "a" * 40
 SHA2 = "b" * 40
+
+
+def ref_advertisement(*rows):
+    def packet(line):
+        return f"{len(line) + 4:04x}".encode() + line
+    return packet(b"# service=git-upload-pack\n") + b"0000" + b"".join(
+        packet(row.encode() + b"\n") for row in rows) + b"0000"
+
 DEFAULT = {
     "running": False, "ok": None, "current": None, "latest": None,
     "available": False, "phase": "", "log": [], "checked_at": 0,
@@ -56,7 +65,8 @@ class UpdaterTest(unittest.TestCase):
                            "web/index.html": "old panel", ".env": "private"}.items():
             (self.base / name).write_text(body)
         for name, value in {"BASE": self.base, "DATA": self.base / "data",
-                            "VERSION_FILE": self.base / "VERSION", "STATE": dict(DEFAULT, log=[])}.items():
+                            "VERSION_FILE": self.base / "VERSION", "STATE": dict(DEFAULT, log=[]),
+                            "_TOKEN_CACHE": {"value": ""}}.items():
             p = patch.object(u, name, value)
             p.start()
             self.addCleanup(p.stop)
@@ -119,16 +129,102 @@ class UpdaterTest(unittest.TestCase):
         def get(url, **kwargs):
             calls.append(url)
             return json.dumps({"sha": SHA}).encode() if "api.github" in url else b"1.1.0\n"
-        with patch.object(u, "_http_get", side_effect=get):
+        with patch.object(u, "_http_get", side_effect=get), patch.object(u, "_github_token", return_value="mock"):
             self.assertEqual(u.fetch_latest(), "1.1.0")
         self.assertTrue(calls[0].endswith("/commits/main"))
         self.assertIn("/" + SHA + "/VERSION", calls[1])
         self.assertEqual(u.snapshot()["latest_commit"], SHA)
         self.assertTrue(u.snapshot()["available"])
 
+    def test_public_check_reads_exact_branch_without_rest_api(self):
+        refs = ref_advertisement(SHA2 + " HEAD\0symref=HEAD:refs/heads/main", SHA2 + " refs/heads/main-old",
+                                 SHA + " refs/heads/main", SHA2 + " refs/tags/main")
+        with patch.object(u, "_http_get", side_effect=[refs, b"1.1.0\n"]) as get:
+            self.assertEqual(u.fetch_latest(), "1.1.0")
+        self.assertIn("/info/refs?service=git-upload-pack", get.call_args_list[0].args[0])
+        self.assertFalse(get.call_args_list[0].kwargs["authenticated"])
+        self.assertIn("/" + SHA + "/VERSION", get.call_args_list[1].args[0])
+        self.assertEqual(u.snapshot()["latest_commit"], SHA)
+
+    def test_public_check_rejects_missing_ref_or_malformed_packets(self):
+        for blob in (ref_advertisement(SHA + " refs/heads/main-other"), b"bad!" + SHA.encode(), b"fffftoo short"):
+            with self.subTest(blob=blob), patch.object(u, "_http_get", return_value=blob) as get:
+                with self.assertRaisesRegex(RuntimeError, "无法从公开仓库读取"):
+                    u.fetch_latest()
+                get.assert_called_once()
+
+    def test_authenticated_limit_falls_back_to_public_git_and_cools_down_rest_api(self):
+        error = HTTPError("https://api.github.com/", 403, "rate limit exceeded",
+                          {"X-RateLimit-Remaining": "0", "Retry-After": "120"}, None)
+        refs = ref_advertisement(SHA + " HEAD\0symref=HEAD:refs/heads/main", SHA + " refs/heads/main")
+        with patch.object(u, "_github_token", return_value="mock"), \
+                patch.object(u, "_http_get", side_effect=[error, refs, b"1.1.0\n", refs, b"1.1.0\n"]) as get, \
+                patch.object(u.time, "time", return_value=500):
+            self.assertEqual(u.fetch_latest(), "1.1.0")
+            self.assertEqual(u.fetch_latest(), "1.1.0")
+        self.assertEqual(get.call_count, 5)
+        self.assertEqual(sum("api.github.com" in call.args[0] for call in get.call_args_list), 1)
+        self.assertEqual(u.snapshot()["github_api_rate_limit_failures"], 1)
+        self.assertEqual(u.snapshot()["github_api_retry_at"], 800)
+        self.assertEqual(u.snapshot()["latest_commit"], SHA)
+
+    def test_authenticated_rate_limit_backoff_is_capped_at_one_hour(self):
+        error = HTTPError("https://api.github.com/", 403, "rate limit exceeded",
+                          {"X-RateLimit-Remaining": "0", "Retry-After": "7200",
+                           "X-RateLimit-Reset": "100000"}, None)
+        with patch.object(u.time, "time", return_value=1000):
+            self.assertEqual(u._api_rate_limit_delay(error, 1), 3600)
+            self.assertEqual(u._api_rate_limit_delay(error, 20), 3600)
+
+    def test_update_prepare_uses_public_fallback_after_authenticated_limit(self):
+        error = HTTPError("https://api.github.com/", 403, "rate limit exceeded",
+                          {"X-RateLimit-Remaining": "0", "Retry-After": "120"}, None)
+        refs = ref_advertisement(SHA + " HEAD\0symref=HEAD:refs/heads/main", SHA + " refs/heads/main")
+        with patch.object(u, "_github_token", return_value="mock"), \
+                patch.object(u, "_http_get", side_effect=[error, refs, b"1.1.0\n", archive()]) as get, \
+                patch.object(u, "_restart_plan", return_value={"mode": "systemd", "python": "python"}), \
+                patch.object(u, "_launch_helper") as launch, \
+                patch.object(u.time, "time", return_value=500):
+            fd = u._acquire_lock()
+            u._state(running=True)
+            u._do_update(fd, force=True)
+        self.assertEqual(get.call_count, 4)
+        self.assertEqual(sum("api.github.com" in call.args[0] for call in get.call_args_list), 1)
+        self.assertTrue(launch.called)
+        self.assertTrue(u.snapshot()["running"])
+
+    def test_light_probe_rate_limit_has_persisted_exponential_backoff(self):
+        error = HTTPError(u.RAW_VERSION, 403, "rate limit exceeded",
+                          {"X-RateLimit-Remaining": "0", "Retry-After": "600"}, None)
+        with patch.object(u.time, "time", return_value=1000), \
+                patch.object(u, "_http_get", side_effect=[error, b"9.9.9\n"]) as get:
+            with self.assertRaisesRegex(RuntimeError, "限流.*600 秒"):
+                u.fetch_latest_version()
+            u._state(latest="1.2.3")
+            self.assertEqual(u.fetch_latest_version(), "1.2.3")
+            get.assert_called_once()
+            self.assertEqual(u.snapshot()["latest_probe_failures"], 1)
+            self.assertEqual(u.snapshot()["latest_probe_retry_at"], 1600)
+        with patch.object(u.time, "time", return_value=1601), \
+                patch.object(u, "_http_get", return_value=b"9.9.9\n"):
+            self.assertEqual(u.fetch_latest_version(), "9.9.9")
+        self.assertEqual(u.snapshot()["latest_probe_failures"], 0)
+        self.assertEqual(u.snapshot()["latest_probe_retry_at"], 0)
+
+    def test_authenticated_generic_403_is_not_a_rate_limit(self):
+        error = HTTPError("https://api.github.com/", 403, "Forbidden", {"X-RateLimit-Remaining": "3"}, None)
+        with patch.object(u, "_github_token", return_value="mock"), \
+                patch.object(u, "_http_get", side_effect=error) as get:
+            for _ in range(2):
+                with self.assertRaises(HTTPError):
+                    u.fetch_latest()
+            self.assertEqual(get.call_count, 2)
+            self.assertEqual(u.snapshot().get("github_api_retry_at", 0), 0)
+
     def test_bad_remote_commit_and_versions(self):
         for sha in ("main", "../evil", "short", "g" * 40):
-            with self.subTest(sha=sha), patch.object(u, "_http_get", return_value=json.dumps({"sha": sha}).encode()):
+            with self.subTest(sha=sha), patch.object(u, "_github_token", return_value="mock"), \
+                    patch.object(u, "_http_get", return_value=json.dumps({"sha": sha}).encode()):
                 with self.assertRaises(RuntimeError):
                     u._resolve_main()
         for version in (b"", b"1.2", b"1.2.3\nextra", b"nonsense"):

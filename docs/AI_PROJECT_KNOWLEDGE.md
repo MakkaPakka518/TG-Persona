@@ -128,10 +128,11 @@
 
 ### 3.5 更新检查、弹窗与历史
 
-- 服务启动约 5 秒后先检查一次，之后 `update_watch_loop()` 每 60 秒轻量读取 GitHub `main/VERSION`，不依赖用户打开面板；只有发现新版本才调用 GitHub API 补全提交并推送。
-- `/api/version?check=1` 仍用于面板即时检查，返回 `update_popup_enabled` / `update_push_enabled` 供前端判断。
+- 服务启动约 5 秒后开始后台巡检，之后 `update_watch_loop()` 每 120 秒轻量读取公开 `main/VERSION`，不依赖用户打开面板；探测失败会持久化指数退避（2 分钟起、最高 6 小时），已有缓存时暂用缓存。后台发现新版本或缺少提交快照时才解析 commit；同一已知版本按既有快照继续通知。
+- 公开仓库无 GitHub Token 时，通过 Git 公开 refs 读取 `main` 的完整 SHA，不请求 REST API；配置 Token 时优先用 REST 获取 SHA。REST 限流（429 或可确认的 403）后，记录服务端提示并冷却，最长 1 小时，再回退公开 refs；普通 403 不冒充限流。提交 SHA 校验通过后，`VERSION` 与更新包都固定到该 SHA。
+- `/api/version?check=1` 仍用于面板即时检查，返回 `update_popup_enabled` / `update_push_enabled` 供前端判断；手动检查和实际更新均重新解析最新 commit，可发现版本号未变但提交已有更新的情况。
 - 发现新版本时，面板每次进入都会弹更新日志，直到真正更新；「当前关闭」只关本次，「今日不再显示」按浏览器本地日期隐藏到次日。弹窗主按钮只跳「设置 → 系统更新」，不直接触发更新。
-- `/api/version/changelog` 按最新 commit 拉取远程 `CHANGELOG.md`，返回当前版本到最新版本之间漏掉的条目；`/api/version/history` 只读本地 `CHANGELOG.md`，给更新中心展示最近 10 个版本。
+- `/api/version/changelog` 按固定 commit 拉取远程 `CHANGELOG.md`，返回当前版本到最新版本之间漏掉的条目；`/api/version/history` 只读本地 `CHANGELOG.md`，给更新中心展示最近 10 个版本。
 - Bark / TG 更新推送由 `notify_update_push` 控制，同一版本用 `notify_update_version` 去重；只有至少一个通道成功送达才落库，失败下一轮自动重试。`notify_update_popup` 只控制面板弹窗，不影响后台检查或推送。
 - 历史版本只做展示，不提供选择旧版本回溯更新。旧代码事务备份不含 `data`，数据库 schema 与依赖不能安全回退。
 - `data/backup-*` / `data/update-*` 代码备份满 6 份后，`backup_retention_loop()` 调 `updater.auto_cleanup_backups()` 保留最新 1 份；低于 6 份不动，更新/恢复持锁时 60 秒后重试。

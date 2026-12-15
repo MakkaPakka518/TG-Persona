@@ -547,9 +547,11 @@ def probe():
         check(calls['tg']==1 and calls['bark']==2, '一个通道失败时只补发失败通道，不重复TG')
         check(partial.get('notify_update_version')=='' and partial.get('notify_update_tg_version')=='9.9.9', '部分送达不能标记整条完成')
         ticks=[]
+        tick_sleeps=[]
         async def fake_notify():
             ticks.append('notify')
         async def fake_sleep(seconds):
+            tick_sleeps.append(seconds)
             if seconds == 5:
                 return
             raise asyncio.CancelledError
@@ -566,6 +568,26 @@ def probe():
                     pass
         asyncio.run(watch_tick())
         check(ticks == ['notify'], '后台巡检无需打开面板也能推送新版本')
+        check(tick_sleeps == [5, 120], '后台更新巡检按两分钟间隔执行')
+        cached_calls={'fetch':0,'notify':0,'probe':0,'sleep':0,'intervals':[]}
+        async def cached_notify():
+            cached_calls['notify']+=1
+        async def cached_sleep(seconds):
+            cached_calls['intervals'].append(seconds)
+            if seconds==5:return
+            cached_calls['sleep']+=1
+            if cached_calls['sleep']>=2:raise asyncio.CancelledError
+        async def cached_watch():
+            with patch.object(main.updater,'snapshot',return_value={'running':False,'latest':'9.9.9','latest_commit':'a'*40}), \
+                 patch.object(main.updater,'fetch_latest_version',side_effect=lambda:(cached_calls.__setitem__('probe',cached_calls['probe']+1) or '9.9.9')), \
+                 patch.object(main.updater,'is_newer',return_value=True), \
+                 patch.object(main.updater,'fetch_latest',side_effect=lambda:cached_calls.__setitem__('fetch',cached_calls['fetch']+1)), \
+                 patch.object(main,'_notify_update_available',side_effect=cached_notify), \
+                 patch.object(main.asyncio,'sleep',side_effect=cached_sleep):
+                try:await main.update_watch_loop()
+                except asyncio.CancelledError:pass
+        asyncio.run(cached_watch())
+        check(cached_calls=={'fetch':0,'notify':2,'probe':2,'sleep':2,'intervals':[5,120,120]}, '后台已缓存同版本 pinned commit 时不重复解析 REST/refs commit')
         from types import SimpleNamespace
         class FakeResponse:
             def raise_for_status(self):
