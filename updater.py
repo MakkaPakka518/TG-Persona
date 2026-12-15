@@ -96,6 +96,9 @@ def _log(msg):
 
 _TOKEN_CACHE = {"value": None}
 _API_CHECK_LOCK = threading.Lock()
+# 单飞标记：避免并发重复打 REST，又不把锁（和面板保存令牌的 refresh_token）
+# 一起卡在网络请求上。
+_API_INFLIGHT = {"value": False}
 
 
 def refresh_token():
@@ -286,33 +289,41 @@ def _api_rate_limit_delay(error, failures: int) -> int:
 
 
 def _authenticated_branch_commit():
-    """Use REST API with configured token; return None during/after rate limit for public fallback."""
+    """Use REST API with configured token; return None during/after rate limit for public fallback.
+
+    锁只保护状态读写和单飞标记；网络请求在锁外进行，免得面板保存令牌时的
+    refresh_token() 被一次 20 秒的请求堵住。
+    """
     with _API_CHECK_LOCK:
         with _STATE_LOCK:
             _load_state()
             retry_at = float(STATE.get("github_api_retry_at") or 0)
-        if retry_at > time.time():
+        if retry_at > time.time() or _API_INFLIGHT["value"]:
             return None
-        url = f"https://api.github.com/repos/{REPO}/commits/{BRANCH}"
-        try:
-            commit = json.loads(_http_get(url, timeout=20, limit=1024 * 1024))["sha"]
-            with _STATE_LOCK:
-                _state(github_api_retry_at=0, github_api_rate_limit_failures=0)
-            return commit
-        except urllib.error.HTTPError as error:
-            headers = error.headers or {}
-            limited = error.code == 429 or (error.code == 403 and (
-                headers.get("X-RateLimit-Remaining") == "0"
-                or headers.get("Retry-After")
-                or "rate limit" in str(error.reason).lower()))
-            if not limited:
-                raise
-            with _STATE_LOCK:
-                failures = int(STATE.get("github_api_rate_limit_failures") or 0) + 1
-                delay = _api_rate_limit_delay(error, failures)
-                _state(github_api_retry_at=int(time.time()) + delay,
-                       github_api_rate_limit_failures=failures)
-            return None
+        _API_INFLIGHT["value"] = True
+    url = f"https://api.github.com/repos/{REPO}/commits/{BRANCH}"
+    try:
+        commit = json.loads(_http_get(url, timeout=20, limit=1024 * 1024))["sha"]
+    except urllib.error.HTTPError as error:
+        headers = error.headers or {}
+        limited = error.code == 429 or (error.code == 403 and (
+            headers.get("X-RateLimit-Remaining") == "0"
+            or headers.get("Retry-After")
+            or "rate limit" in str(error.reason).lower()))
+        if not limited:
+            raise
+        with _STATE_LOCK:
+            failures = int(STATE.get("github_api_rate_limit_failures") or 0) + 1
+            delay = _api_rate_limit_delay(error, failures)
+            _state(github_api_retry_at=int(time.time()) + delay,
+                   github_api_rate_limit_failures=failures)
+        return None
+    finally:
+        with _API_CHECK_LOCK:
+            _API_INFLIGHT["value"] = False
+    with _STATE_LOCK:
+        _state(github_api_retry_at=0, github_api_rate_limit_failures=0)
+    return commit
 
 
 def _resolve_main():

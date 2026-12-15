@@ -8,6 +8,7 @@ import subprocess
 import tarfile
 import tempfile
 import threading
+import time
 import unittest
 from urllib.error import HTTPError
 from unittest.mock import Mock, patch
@@ -152,6 +153,28 @@ class UpdaterTest(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "无法从公开仓库读取"):
                     u.fetch_latest()
                 get.assert_called_once()
+
+    def test_rest_call_does_not_block_token_refresh(self):
+        """REST 请求在锁外进行：网络慢时保存令牌不能被卡住。"""
+        started, gate = threading.Event(), threading.Event()
+
+        def slow(*args, **kwargs):
+            started.set()
+            gate.wait(5)
+            return json.dumps({"sha": "a" * 40}).encode()
+
+        with patch.object(u, "_http_get", slow), patch.object(u, "_state", lambda **kw: u.STATE.update(kw)):
+            u.STATE.update(github_api_retry_at=0, github_api_rate_limit_failures=0)
+            worker = threading.Thread(target=u._authenticated_branch_commit, daemon=True)
+            worker.start()
+            self.assertTrue(started.wait(2))
+            began = time.time()
+            u.refresh_token()
+            self.assertLess(time.time() - began, 1.0)
+            # 单飞：同一时刻第二个调用直接放弃，不会重复打 REST。
+            self.assertIsNone(u._authenticated_branch_commit())
+            gate.set()
+            worker.join(5)
 
     def test_authenticated_limit_falls_back_to_public_git_and_cools_down_rest_api(self):
         error = HTTPError("https://api.github.com/", 403, "rate limit exceeded",
