@@ -2630,6 +2630,22 @@ def item_watch_state(item: dict) -> dict:
     }
 
 
+def last_played_stamp(item: dict) -> str:
+    """最近播放时间的字符串键，用来合并 IsResumable / IsPlayed 两个列表。
+
+    Emby 的官方位置是 UserData.LastPlayedDate，且需要在 Fields 里带
+    UserDataLastPlayedDate 才会返回；个别服务把它放在条目根上的 DatePlayed，
+    这里一并兜底。缺字段时返回空串，排序就退化成两条列表各自的顺序。
+    """
+    item = item if isinstance(item, dict) else {}
+    user_data = item.get("UserData") if isinstance(item.get("UserData"), dict) else {}
+    for value in (user_data.get("LastPlayedDate"), item.get("DatePlayed")):
+        text = str(value or "").strip()
+        if text:
+            return text
+    return ""
+
+
 def item_can_resume(item: dict) -> bool:
     """没看完且进度低于 70% 才续播；Played=true 优先视为已看完。"""
     state = item_watch_state(item)
@@ -2931,8 +2947,10 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                 "IncludeItemTypes": "Movie,Episode",
                 "MediaTypes": "Video",
                 "Limit": str(CONTINUE_HISTORY_LIMIT),
+                # UserDataLastPlayedDate 必须显式要：不写的话不少 Emby 只在
+                # 明确请求时才返回 UserData.LastPlayedDate，合并排序就没依据了。
                 "Fields": "RunTimeTicks,SeriesId,SeriesName,ParentIndexNumber,IndexNumber,"
-                          "Overview,DateCreated,UserData,ProductionYear",
+                          "Overview,DateCreated,UserData,UserDataLastPlayedDate,ProductionYear",
                 "SortBy": "DatePlayed",
                 "SortOrder": "Descending",
                 "EnableUserData": "true",
@@ -2944,15 +2962,20 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                     rows = await fetch_user_items(dict(common, Filters=filter_name))
                 except Exception:
                     rows = []
-                for row in rows:
+                for rank, row in enumerate(rows):
                     item_id = str(row.get("Id") or "").strip()
-                    if item_id and item_id not in merged:
-                        merged[item_id] = row
-            history = list(merged.values())
-            # LastPlayedDate 是 UserItemDataDto 的官方字段，比条目根上的 DatePlayed 可靠。
-            history.sort(key=lambda row: (item_watch_state(row)["last_played"],
-                                          _as_int(row.get("DateCreated"))), reverse=True)
-            return history
+                    if not item_id:
+                        continue
+                    stamped = (last_played_stamp(row), -rank, index)
+                    if item_id in merged:
+                        # 两条列表都出现时留更近播放的那条记录。
+                        if stamped[0] and stamped[0] > merged[item_id][0]:
+                            merged[item_id] = (stamped[0], -rank, index, row)
+                        continue
+                    merged[item_id] = (stamped[0], -rank, index, row)
+            entries = sorted(merged.values(), key=lambda e: (e[0], e[1], -e[2]),
+                             reverse=True)
+            return [entry[3] for entry in entries]
 
         def candidate(item: dict, label: str, fresh_start: bool = False) -> dict:
             state = item_watch_state(item)

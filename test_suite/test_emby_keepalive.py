@@ -989,6 +989,65 @@ class WatchModeTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result["ok"], result)
         self.assertEqual(self._playing(fake)[0]["ItemId"], "e1")
 
+    async def test_play_history_requests_last_played_date_field(self):
+        """#30：Fields 里必须显式带 UserDataLastPlayedDate，否则服务端不返回播放时间。"""
+        e1 = episode_row("e1", 1, 1, played=True, percent=100,
+                         last_played="2026-12-01T10:00:00Z")
+        e2 = episode_row("e2", 1, 2)
+        fake = FakeEmby(series_items=[e1, e2], history_items=[e1])
+        account = account_row(self.db, watch_mode="continue", duration_mode="range",
+                              dur_min_sec=60, dur_max_sec=60, stream_cap_mb=1024)
+        await self._run(account, fake)
+        history_queries = [q for m, path, q in fake.requests
+                           if path == "/emby/Users/u1/Items" and "Filters=" in q]
+        self.assertTrue(history_queries)
+        for query in history_queries:
+            self.assertIn("UserDataLastPlayedDate", query)
+
+    async def test_continue_prefers_newer_played_series_over_older_resume(self):
+        """最近看完 A 的一集，要接着看 A 的下一集，而不是更早没看完的 B（#30）。"""
+        b1 = {"Id": "b1", "Name": "B 第1集", "Type": "Episode", "SeriesId": "sB",
+              "SeriesName": "旧剧乙", "ParentIndexNumber": 1, "IndexNumber": 1,
+              "RunTimeTicks": 600 * TICKS,
+              "UserData": {"Played": False, "PlayedPercentage": 15,
+                           "PlaybackPositionTicks": 90 * TICKS,
+                           "LastPlayedDate": "2026-12-01T10:00:00Z"}}
+        b2 = {"Id": "b2", "Name": "B 第2集", "Type": "Episode", "SeriesId": "sB",
+              "SeriesName": "旧剧乙", "ParentIndexNumber": 1, "IndexNumber": 2,
+              "RunTimeTicks": 600 * TICKS, "UserData": {"Played": False}}
+        a1 = {"Id": "a1", "Name": "A 第1集", "Type": "Episode", "SeriesId": "sA",
+              "SeriesName": "新剧甲", "ParentIndexNumber": 1, "IndexNumber": 1,
+              "RunTimeTicks": 600 * TICKS,
+              "UserData": {"Played": True, "PlayedPercentage": 100,
+                           "LastPlayedDate": "2026-12-14T20:00:00Z"}}
+        a2 = {"Id": "a2", "Name": "A 第2集", "Type": "Episode", "SeriesId": "sA",
+              "SeriesName": "新剧甲", "ParentIndexNumber": 1, "IndexNumber": 2,
+              "RunTimeTicks": 600 * TICKS, "UserData": {"Played": False}}
+        fake = FakeEmby(series_items=[b1, b2, a1, a2], history_items=[b1, a1])
+        account = account_row(self.db, watch_mode="continue", duration_mode="range",
+                              dur_min_sec=120, dur_max_sec=120, stream_cap_mb=1024)
+        result = await self._run(account, fake)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(self._playing(fake)[0]["ItemId"], "a2")
+
+    async def test_continue_history_falls_back_when_dates_missing(self):
+        """服务端仍不返回播放时间时退化成两条列表各自顺序（未看完优先），不报错。"""
+        b1 = {"Id": "b1", "Name": "B 第1集", "Type": "Episode", "SeriesId": "sB",
+              "RunTimeTicks": 600 * TICKS,
+              "UserData": {"Played": False, "PlayedPercentage": 15,
+                           "PlaybackPositionTicks": 90 * TICKS}}
+        a1 = {"Id": "a1", "Name": "A 第1集", "Type": "Episode", "SeriesId": "sA",
+              "RunTimeTicks": 600 * TICKS,
+              "UserData": {"Played": True, "PlayedPercentage": 100}}
+        a2 = {"Id": "a2", "Name": "A 第2集", "Type": "Episode", "SeriesId": "sA",
+              "RunTimeTicks": 600 * TICKS, "UserData": {"Played": False}}
+        fake = FakeEmby(series_items=[b1, a1, a2], history_items=[b1, a1])
+        account = account_row(self.db, watch_mode="continue", duration_mode="range",
+                              dur_min_sec=120, dur_max_sec=120, stream_cap_mb=1024)
+        result = await self._run(account, fake)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(self._playing(fake)[0]["ItemId"], "b1")
+
     async def test_continue_without_history_falls_back_to_random_latest(self):
         latest = {"Id": "i1", "Name": "最新电影", "Type": "Movie",
                   "RunTimeTicks": 600 * TICKS}
