@@ -366,6 +366,32 @@ def ensure_theme_params(url):
 # 只补浏览器侧最小的 Telegram WebView 桥。小程序里 @telegram-apps/sdk 初始化时会调用
 # TelegramWebviewProxy.postEvent；纯 Chromium 没有这个对象会抛 UnknownEnvError，
 # 页面路由直接进 Oops，连签到按钮都不会渲染。原生 WebView 已有该对象时不覆盖。
+# 真 Chrome 的页面里 window.chrome 是存在的，但无头/精简环境只有 loadTimes、csi、app，
+# 没有 runtime；以前写的是 `window.chrome = window.chrome || {runtime:{}}`，只要 chrome
+# 已存在就永远不会补上 runtime，于是 hasChrome=false 这个差异一直留在指纹里。
+STEALTH_JS = (
+    "(function(){"
+    "var c=window.chrome=window.chrome||{};"
+    "if(!c.runtime){"
+    "var noop=function(){};"
+    "var evt=function(){return {addListener:noop,removeListener:noop,hasListener:function(){return false;}};};"
+    "var miss=function(){throw new Error('Could not establish connection. "
+    "Receiving end does not exist.');};"
+    "var runtime={id:undefined,connect:miss,sendMessage:miss,"
+    "getManifest:function(){return {};},"
+    "getURL:function(p){return 'chrome-extension://invalid/'+String(p==null?'':p);},"
+    "onConnect:evt(),onMessage:evt(),onConnectExternal:evt(),onMessageExternal:evt()};"
+    "try{Object.defineProperty(c,'runtime',{value:runtime,writable:true,configurable:true,enumerable:true});}"
+    "catch(e){c.runtime=runtime;}"
+    "}"
+    "if(!c.app){c.app={isInstalled:false,getDetails:function(){return null;},"
+    "getIsInstalled:function(){return false;},"
+    "installState:function(cb){if(cb)cb('not_installed');},"
+    "InstallState:{DISABLED:'disabled',INSTALLED:'installed',NOT_INSTALLED:'not_installed'},"
+    "RunningState:{CANNOT_RUN:'cannot_run',READY_TO_RUN:'ready_to_run',RUNNING:'running'}};}"
+    "})();"
+)
+
 TG_WEBVIEW_BRIDGE_JS = (
     "window.TelegramWebviewProxy=window.TelegramWebviewProxy||{postEvent:function(){}};"
 )
@@ -4021,8 +4047,7 @@ async def _run_browser_session(pw, chrome, display, headless, url, target, proxy
     context.set_default_timeout(20000)
     init_script = (
         "Object.defineProperty(navigator,'webdriver',{get:()=>undefined});"
-        "window.chrome=window.chrome||{runtime:{}};"
-        + TG_WEBVIEW_BRIDGE_JS
+        + STEALTH_JS + TG_WEBVIEW_BRIDGE_JS
     )
     if webgl_mode(profile.get("webgl_spoof")) == "on":
         vendor, renderer = webgl_identity(profile)

@@ -17967,6 +17967,10 @@ async def cf_diagnose(target_id: str):
         analysis = obj.get("analysis")
         if not isinstance(analysis, str) or not analysis.strip():
             raise ValueError("AI 没有返回排障分析，请重试")
+        analysis = analysis.strip()
+        # 上游偶尔会在句子中间截断；别让用户面对半句话，直接提示可以继续追问。
+        if len(analysis) > 30 and analysis[-1] not in "。！？.!?…；;：:）)」』":
+            analysis += "（这段回答被上游截断了，点下面的「追问」可以接着问）"
         suggestions = []
         for item in (obj.get("suggestions") if isinstance(obj.get("suggestions"), list) else []):
             if not isinstance(item, dict) or not cf_signin.ai_suggestion_ok(item.get("field"), item.get("value")):

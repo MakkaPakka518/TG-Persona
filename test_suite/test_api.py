@@ -477,6 +477,9 @@ def probe():
             prose=https_client.post('/api/cf/%s/diagnose' % cf_id).json()
             check(prose['ok'] and 'Turnstile' in prose['analysis'], 'AI 只回人话没给 JSON 时排障照样出结论')
             check(prose['suggestions']==[], '人话兜底不伪造参数建议')
+        with patch.object(main,'assistant_call_ai',new=AsyncMock(return_value='{"analysis":"卡在 Turnstile 验证框根本没渲染出来，因为 Cloudflare 会把它当","suggestions":[]}')):
+            cut=https_client.post('/api/cf/%s/diagnose' % cf_id).json()
+            check(cut['ok'] and '被上游截断' in cut['analysis'], '排障回答被截断时给出继续追问的提示')
         with patch.object(main,'assistant_call_ai',new=AsyncMock(return_value='```json\n{"analysis":"控件没渲染出来","suggestions":[]}\n```')):
             fenced=https_client.post('/api/cf/%s/diagnose' % cf_id).json()
             check(fenced['ok'] and fenced['analysis']=='控件没渲染出来', '带代码块的 JSON 也能读')

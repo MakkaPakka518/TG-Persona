@@ -1525,6 +1525,26 @@ class GlArgsTests(unittest.TestCase):
         self.assertIn('] + LANG_ARGS + GL_ARGS', source)
 
 
+class StealthScriptTests(unittest.TestCase):
+    """window.chrome 存在但没有 runtime 时也要补上，别让 hasChrome=false 留在指纹里。"""
+
+    def test_stealth_script_fills_runtime_even_when_chrome_exists(self):
+        js = cf_signin.STEALTH_JS
+        self.assertIn("window.chrome=window.chrome||{}", js)
+        self.assertIn('defineProperty(c,\'runtime\'', js)
+        self.assertNotIn('window.chrome=window.chrome||{runtime:{}}', js)
+
+    def test_runtime_looks_like_a_real_page_object(self):
+        js = cf_signin.STEALTH_JS
+        for key in ('getManifest', 'getURL', 'sendMessage', 'onMessage', 'onConnect'):
+            self.assertIn(key, js)
+        self.assertIn('id:undefined', js)
+
+    def test_init_script_uses_stealth_constant(self):
+        source = Path('app/cf_signin.py').read_text(encoding='utf-8')
+        self.assertIn('+ STEALTH_JS + TG_WEBVIEW_BRIDGE_JS', source)
+
+
 class WebglSpoofTests(unittest.TestCase):
     """WebGL 伪装：默认关（兼容老任务），按任务打开后才加参数和注入脚本。"""
 

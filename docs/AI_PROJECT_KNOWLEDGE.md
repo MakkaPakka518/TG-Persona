@@ -423,7 +423,11 @@
 - AI 模式需要支持图片输入的 AI API；线路不支持图片时会直接失败，不会默默换回脚本。
 - 成本：每次观察最多 8 步，每步一张视口截图；提示词明确把页面文字当不可信数据，禁止点广告、充值、退出等无关按钮。
 
-### 6.3.1 WebGL 伪装（任务级开关，默认关）
+### 6.3.1 指纹补齐与 WebGL 伪装
+
+- `cf_signin.STEALTH_JS` 在 Playwright 上下文加载前注入：无条件补齐 `chrome.runtime`（无 `id`、`connect/sendMessage` 抛真实报错、`getManifest()` 返回 `{}`、`getURL()` 返回 `chrome-extension://invalid/...`、四个事件对象带 `addListener/removeListener/hasListener`）与 `chrome.app`（`isInstalled=false`）。不要再写 `window.chrome = window.chrome || {runtime:{}}`——Chromium 里 `window.chrome` 非空但没有 `runtime`，这种写法补不上，诊断会一直报 `hasChrome=false`。原生 Chrome 阶段不注入。
+
+### 6.3.2 WebGL 伪装（任务级开关，默认关）
 
 - 字段：目标级 `webgl_spoof`，只允许 `on` / `off`；旧目标缺字段一律 `off`，启动参数与注入脚本都和以前完全一致。
 - 关闭（默认）：`GL_ARGS` 保持空，不加任何 GL 参数，也不注入 WebGL 脚本。历史上全局强制 SwiftShader 曾让部分站点更容易挂，所以不能改回默认开启。

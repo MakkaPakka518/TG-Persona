@@ -15,6 +15,8 @@
 - AI 模式的诊断口径单独区分：诊断对象记 `mode=ai`，结论改成「AI 自己点了 N 次没通过」「AI 没点到验证框」「AI 没看到验证控件」，不再误报成脚本模式的说法；AI 模式点完会补采 Turnstile 状态、token 与 `cf_clearance`。
 - MiniApp 签到的「浏览器环境」新增「WebGL 伪装」开关，按任务单独开、默认关闭：开启后用 SwiftShader 提供 WebGL，并在页面加载前把 `WEBGL_debug_renderer_info`、`VENDOR`/`RENDERER` 换成常见集显标识（Win 报 Intel UHD + D3D11、macOS 报 Apple Metal、Android 报 Adreno、其他 Linux 报 Mesa Intel），页面不再读到“没有 WebGL”或 SwiftShader。老任务字段缺失时按关闭处理，启动参数和注入脚本保持原样。
 - 诊断对 WebGL 的说法更具体：建不出上下文时提示可以打开 WebGL 伪装，已开伪装且仍是软件渲染时只说明“显卡名已替换”，不再一律当成可疑指纹。
+- 补上 `chrome.runtime` 指纹：Playwright 的 Chromium 里 `window.chrome` 一直非空但没有 `runtime`，原来那句 `window.chrome = window.chrome || {runtime:{}}` 永远不生效，诊断里长期挂着「没有 chrome.runtime（hasChrome=false）」。现在加载前无条件补齐真实的 `chrome.runtime`（`id` 未定义、`connect/sendMessage` 抛真实报错、`getManifest` 返空、`getURL` 走 `chrome-extension://invalid/`、事件对象带三个标准方法）和 `chrome.app`。
+- 「AI 排错」如果回答被上游截断，会在末尾补一句提示可以点「追问」继续，不再停在半句话上。
 - 修「AI 排错」点了报「AI 没有返回有效任务 JSON」：排障输出先按严格 JSON 读，读不动就自动剥代码块、捞出 `analysis` 正文，实在只有一段人话时直接用这段人话作为结论，不再把这个当失败弹回去。
 
 ## 2.9.34 · 2026-12-15
