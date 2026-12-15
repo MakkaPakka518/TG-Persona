@@ -350,6 +350,18 @@ async function test(name,fn){
     assert(html.includes("FocusSwitchSet.syncTheme(t)"));
     assert(html.includes('.fs-mount .sr{'));
   });
+  await test('刷新首屏用已保存标签显示页面而不是先露出总览',async()=>{
+    const initial=html.indexOf("document.documentElement.dataset.initialTab=t");
+    assert(initial>0&&initial<html.indexOf('<main>'),'首屏应在主体绘制前读取标签');
+    assert(html.includes('html[data-initial-tab="settings"] #tab-overview{display:none!important}'),'设置页首屏必须隐藏总览');
+    for(const tab of ['autos','groups','rules','logs','settings'])assert(html.includes(`html[data-initial-tab="${tab}"] #t-${tab}`),`${tab} 首屏必须按记忆选中导航`);
+    assert(html.includes('html[data-initial-tab]:not([data-initial-tab="overview"]) #t-overview{color:var(--dim)!important'),'恢复非总览页时首屏必须取消总览高亮');
+    assert(html.includes('restoreActiveTab(true)'),'DOM 初始恢复只切视觉');
+    assert(html.includes('function goTabWithOptions(t,opts)')&&html.includes('if(opts.visualOnly)return'),'首屏恢复不得提前加载网络数据');
+    assert(html.includes("document.documentElement.removeAttribute('data-initial-tab')"),'运行脚本接管导航后应移除首屏临时样式，后续点击沿用原有标签样式');
+    assert(html.includes("if(!opts.visualOnly)document.documentElement.dataset.tabSwitching='1'")&&html.includes('html[data-tab-switching] .tabbar .tb{transition-property:flex,padding!important}'),'点击切页时避免旧高亮和新高亮的颜色过渡重叠');
+    assert(html.includes('restoreActiveTab(false)'),'初始化完成后再加载目标页');
+  });
   await test('底部导航可选经典/悬浮/简约/浮岛，并修复键盘收起后输入框焦点',async()=>{
     assert(html.includes('data-dock-card="classic"')&&html.includes('data-dock-card="hover"')&&html.includes('data-dock-card="compact"')&&html.includes('data-dock-card="float"'));
     assert(html.includes("L.getItem('tgp_dock_v')")&&html.includes("d='float'"),'首屏要做一次性浮岛迁移');
@@ -399,6 +411,29 @@ async function test(name,fn){
     assert(html.includes('cb.insertAdjacentElement(\'afterend\',t)'));
     assert(html.includes("new MutationObserver(function(ms)"));
     assert(html.includes('input[type="checkbox"]:focus-visible+.tick'));
+  });
+  await test('复选框已有对勾时复用，重新扫描不会重复插入',async()=>{
+    const existing={classList:{contains:name=>name==='tick'}};
+    function checkbox(nextElementSibling){
+      return {type:'checkbox',nextElementSibling,insertions:[],insertAdjacentElement(position,node){
+        assert.strictEqual(position,'afterend');this.nextElementSibling=node;this.insertions.push(node);
+      }};
+    }
+    const appearance=checkbox(existing),plain=checkbox(null);
+    const start=html.indexOf('/* 勾选按钮：为每个复选框补一个可见的勾选块');
+    const end=html.indexOf('</script>',start);
+    assert(start>=0&&end>start);
+    let rescan;
+    vm.runInNewContext(html.slice(start,end),{
+      document:{readyState:'complete',body:{},querySelectorAll:()=>[appearance,plain],
+        createElement:()=>({setAttribute(){}})},
+      MutationObserver:class{constructor(callback){rescan=callback}observe(){}}
+    });
+    rescan([{addedNodes:[{querySelectorAll:()=>[appearance,plain]}]}]);
+    assert.strictEqual(appearance.__tick,existing);
+    assert.strictEqual(appearance.insertions.length,0);
+    assert.strictEqual(plain.insertions.length,1);
+    assert.strictEqual(plain.__tick.className,'tick');
   });
   await test('退出改为长按3秒确认并走燃烧转场，登录同样走燃烧',async()=>{
     assert(html.includes('id="burnConfirm"')&&html.includes('id="bcHold"')&&html.includes('id="burnFx"'));
