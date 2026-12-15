@@ -13853,26 +13853,28 @@ async def notify_digest_loop():
 async def update_watch_loop():
     """Check main/VERSION even when nobody opens the panel; push once per version.
 
-    The lightweight probe avoids spending GitHub API quota on every minute, so a
-    release is noticed within a minute instead of waiting for the next 10-minute
-    window. Only a newer version triggers the full commit-pinned check.
+    The lightweight probe avoids spending GitHub API quota on every check, so a
+    release is noticed within about two minutes. Resolve the commit once per new version;
+    manual checks and actual updates can still discover newer same-version commits.
     """
     await asyncio.sleep(5)
     log.info("后台更新巡检已启动")
     while True:
         try:
-            if not updater.snapshot().get("running"):
+            snapshot = updater.snapshot()
+            if not snapshot.get("running"):
                 latest = await asyncio.get_running_loop().run_in_executor(
                     None, updater.fetch_latest_version)
                 if updater.is_newer(latest):
-                    log.info("后台发现新版本：v%s", latest)
-                    await asyncio.get_running_loop().run_in_executor(None, updater.fetch_latest)
+                    if snapshot.get("latest") != latest or not snapshot.get("latest_commit"):
+                        log.info("后台发现新版本：v%s", latest)
+                        await asyncio.get_running_loop().run_in_executor(None, updater.fetch_latest)
                     await _notify_update_available()
         except asyncio.CancelledError:
             raise
         except Exception as exc:
             log.warning("后台检查更新失败，稍后重试: %s", exc)
-        await asyncio.sleep(60)
+        await asyncio.sleep(120)
 
 
 async def backup_retention_loop():
