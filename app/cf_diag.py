@@ -230,11 +230,18 @@ def _judge_fingerprint(diag, facts, expected):
         elif not (ua_android or ua_ios or ua_windows or ua_mac) and "linux" not in ua.lower():
             note(diag, "info", "UA 没有声明常见系统，指纹一致性偏弱。")
     renderer = str(facts.get("webglRenderer") or "")
-    if renderer in ("error",):
+    spoofed = bool(expected.get("webgl_spoof"))
+    if renderer in ("none", ""):
+        note(diag, "warn", "页面根本建不出 WebGL 上下文，显卡这一项是空的；"
+                           "可以在任务「浏览器环境」里打开 WebGL 伪装再试一次。")
+    elif renderer in ("error",):
         note(diag, "warn", "页面里取不到 WebGL 信息，显卡能力这一项是空的。")
     elif any(word in renderer.lower() for word in ("swiftshader", "llvmpipe", "softpipe", "angle (google")):
-        note(diag, "warn", "显卡走的是软件渲染（%s），真实浏览器一般不会是这种渲染器。"
-             % renderer[:48])
+        if spoofed:
+            note(diag, "info", "WebGL 伪装已开：实际是软件渲染，但页面读到的显卡名已被替换成常见型号。")
+        else:
+            note(diag, "warn", "显卡走的是软件渲染（%s），真实浏览器一般不会是这种渲染器；"
+                               "可以在任务「浏览器环境」里打开 WebGL 伪装。" % renderer[:48])
     want_tz = str(expected.get("timezone") or "")
     got_tz = str(facts.get("tz") or "")
     if want_tz and got_tz and want_tz != got_tz:

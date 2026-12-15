@@ -55,6 +55,10 @@ CHROME_DEB_URL_ARM64 = "https://dl.google.com/linux/direct/google-chrome-stable_
 # 变量保留为空列表，方便以后按实际环境补非 SwiftShader 的参数。
 GL_ARGS = []
 
+# WebGL 伪装：默认关（以前全局强制 SwiftShader 时，部分站点的挑战反而更容易挂，
+# 所以退回默认关闭），只在任务里显式打开时才给这条任务加软件渲染 + 显卡字符串。
+WEBGL_ARGS = ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
+
 # 只加 --lang 改不了 navigator.languages，真实中文环境报的是 zh-CN,zh。
 LANG_ARGS = ["--lang=zh-CN", "--accept-lang=zh-CN,zh;q=0.9"]
 
@@ -192,7 +196,7 @@ TARGET_FIELDS = ("id", "name", "bot", "start_cmd", "panel_kw", "btn_kw", "btn_ch
                  "success_kw", "auto", "auto_sign", "flow", "steps", "run_at", "run_end",
                  "browser_preset", "ua", "screen_width", "screen_height", "viewport_mode",
                  "viewport_width", "viewport_height", "is_mobile", "has_touch",
-                 "device_scale_factor")
+                 "device_scale_factor", "webgl_spoof")
 
 DEFAULTS = {
     "name": "",
@@ -515,6 +519,7 @@ def browser_profile(target):
         "is_mobile": is_mobile,
         "has_touch": has_touch,
         "device_scale_factor": dpr,
+        "webgl_spoof": webgl_mode(target.get("webgl_spoof")),
         "locale": "zh-CN",
     }
 
@@ -535,7 +540,48 @@ def native_extra_args(profile):
         args.append("--touch-events=enabled")
     if float(profile.get("device_scale_factor") or 1) != 1:
         args.append("--force-device-scale-factor=%g" % float(profile["device_scale_factor"]))
+    args.extend(webgl_args(profile))
     return args
+
+
+def webgl_mode(value):
+    """WebGL 伪装开关：只认 on / off，旧任务缺字段一律 off（保持原行为）。"""
+    return "on" if str(value or "").strip().lower() in ("on", "1", "true", "yes") else "off"
+
+
+def webgl_args(profile):
+    """WebGL 伪装开启时要加的启动参数；关闭时返回空，保证老任务完全不变。"""
+    if webgl_mode((profile or {}).get("webgl_spoof")) != "on":
+        return []
+    return list(WEBGL_ARGS)
+
+
+def webgl_identity(profile):
+    """按 UA 选一套常见的显卡标识，别让页面自己读出来是 SwiftShader。"""
+    ua = str((profile or {}).get("ua") or "").lower()
+    if "android" in ua:
+        return ("Qualcomm", "Adreno (TM) 650")
+    if "iphone" in ua or "ipad" in ua or "mac os x" in ua:
+        return ("Google Inc. (Apple)",
+                "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)")
+    if "windows" in ua:
+        return ("Google Inc. (Intel)",
+                "ANGLE (Intel, Intel(R) UHD Graphics 630 (CFL GT2) Direct3D11 vs_5_0 ps_5_0, D3D11)")
+    return ("Google Inc. (Intel)",
+            "ANGLE (Intel, Mesa Intel(R) UHD Graphics 620 (KBL GT2), OpenGL 4.6)")
+
+
+def webgl_spoof_js(profile):
+    """覆盖 WEBGL_debug_renderer_info 与 VENDOR/RENDERER，其它参数原样放行。"""
+    vendor, renderer = webgl_identity(profile)
+    return (
+        "(function(){var V=%r,R=%r;"
+        "function patch(P){if(!P||P.__tgWebgl)return;P.__tgWebgl=1;var o=P.getParameter;"
+        "P.getParameter=function(p){if(p===37445||p===7936)return V;"
+        "if(p===37446||p===7937)return R;return o.apply(this,arguments);};}"
+        "patch(window.WebGLRenderingContext&&WebGLRenderingContext.prototype);"
+        "patch(window.WebGL2RenderingContext&&WebGL2RenderingContext.prototype);})();"
+        % (vendor, renderer))
 
 
 def normalize_env(raw):
@@ -575,6 +621,7 @@ def normalize_env(raw):
         "device_scale_factor": _float_range(
             raw.get("device_scale_factor", preset["device_scale_factor"]),
             preset["device_scale_factor"], 1, 4),
+        "webgl_spoof": webgl_mode(raw.get("webgl_spoof")),
     }
 
 
@@ -3833,6 +3880,7 @@ async def run_browser(url, target, proxy, log, shot_dir=None, state=None, refres
     if isinstance(diag, dict):
         expected = diag.setdefault("expected", {})
         expected["timezone"] = timezone_name
+        expected["webgl_spoof"] = webgl_mode(profile.get("webgl_spoof")) == "on"
         if proxy_label:
             expected["proxy_label"] = str(proxy_label)[:40]
     reset_cursor((xs, ys))
@@ -3945,7 +3993,7 @@ async def _run_browser_session(pw, chrome, display, headless, url, target, proxy
             "--disable-backgrounding-occluded-windows",
             "--disable-renderer-backgrounding",
             "--disable-background-timer-throttling",
-        ] + LANG_ARGS + GL_ARGS,
+        ] + LANG_ARGS + GL_ARGS + webgl_args(profile),
     )
     # 每个任务独立设置 UA、screen、viewport、移动端/触摸和 DPR；timezone 统一跟随面板。
     # Playwright 没有原生 Chrome 的 --app 窗口；viewport 关闭时用窗口内容区尺寸兜底，
@@ -3971,11 +4019,17 @@ async def _run_browser_session(pw, chrome, display, headless, url, target, proxy
         context_kwargs["proxy"] = proxy_cfg
     context = await browser.new_context(**context_kwargs)
     context.set_default_timeout(20000)
-    await context.add_init_script(
+    init_script = (
         "Object.defineProperty(navigator,'webdriver',{get:()=>undefined});"
         "window.chrome=window.chrome||{runtime:{}};"
         + TG_WEBVIEW_BRIDGE_JS
     )
+    if webgl_mode(profile.get("webgl_spoof")) == "on":
+        vendor, renderer = webgl_identity(profile)
+        init_script += webgl_spoof_js(profile)
+        log("WebGL 伪装：软件渲染 + 显卡标成 %s / %s（仅这条任务）"
+            % (vendor, renderer.split(",")[0][:40]))
+    await context.add_init_script(init_script)
     page = await context.new_page()
     if state is not None:
         state["page"] = page

@@ -4256,6 +4256,8 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
                 <div><label for="cfDpr">设备像素比（DPR）</label><input type="number" id="cfDpr" min="1" max="4" step="0.001" oninput="cfEnvEdited()"></div>
                 <div><button class="ghost" type="button" style="width:100%;min-height:44px" onclick="fitCfEnvToUA()">按 UA 匹配尺寸</button></div>
               </div>
+              <label class="check"><input type="checkbox" id="cfWebgl"> WebGL 伪装（软件渲染 + 常见显卡名，默认关闭）</label>
+              <div class="hint">开启后浏览器用 SwiftShader 提供 WebGL，并把显卡厂商/型号标成常见集显，页面读到的就不再是“没有 WebGL”或 SwiftShader。部分站点开了反而更容易被判异常，所以默认关闭，只给需要的任务单独开。</div>
               <div class="hint">时区固定跟随面板：<b id="cfPanelTz">加载中…</b>；语言固定 zh-CN。每条任务可以单独设置，互不影响。</div>
             </div>
           </details>
@@ -10353,7 +10355,8 @@ function cfEnvOf(t){
     viewport_mode:t.viewport_mode==='on'?'on':'off',
     viewport_width:Number(t.viewport_width||d.viewport_width),viewport_height:Number(t.viewport_height||d.viewport_height),
     is_mobile:!!t.is_mobile,has_touch:!!t.has_touch,
-    device_scale_factor:Number(t.device_scale_factor||d.device_scale_factor)
+    device_scale_factor:Number(t.device_scale_factor||d.device_scale_factor),
+    webgl_spoof:t.webgl_spoof==='on'?'on':'off'
   };
 }
 function fillCfEnvForm(t){
@@ -10369,6 +10372,7 @@ function fillCfEnvForm(t){
   $('#cfMobile').checked=env.is_mobile;
   $('#cfTouch').checked=env.has_touch;
   $('#cfDpr').value=env.device_scale_factor;
+  $('#cfWebgl').checked=env.webgl_spoof==='on';
   syncCfViewportFields();
 }
 function renderCfEnvPresetOptions(){
@@ -10385,7 +10389,7 @@ function cfEnvCompact(t){
   const label=key==='custom'?'自定义':cfEnvLabel(key);
   const w=Number(t.screen_width||cfEnvDefaults().screen_width),h=Number(t.screen_height||cfEnvDefaults().screen_height);
   const vp=t.viewport_mode==='on'?('VP '+Number(t.viewport_width||w)+'×'+Number(t.viewport_height||h)):'VP 关';
-  return label+' · '+w+'×'+h+' · '+vp;
+  return label+' · '+w+'×'+h+' · '+vp+(t.webgl_spoof==='on'?' · WebGL':'');
 }
 function renderCfEnvSummary(){
   const key=$('#cfEnvPreset')?.value||'current';
@@ -10626,6 +10630,7 @@ async function saveCfTarget(){
     is_mobile:$('#cfMobile').checked,
     has_touch:$('#cfTouch').checked,
     device_scale_factor:dpr,
+    webgl_spoof:$('#cfWebgl').checked?'on':'off',
     run_at:$('#cfRunAt').value.trim()||'08:30',
     run_end:$('#cfRunEnd').value.trim()||'09:00',
     auto:$('#cfAuto').checked

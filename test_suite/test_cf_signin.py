@@ -1511,7 +1511,7 @@ class Python38CompatTests(unittest.TestCase):
 
 
 class GlArgsTests(unittest.TestCase):
-    """启动参数不再强制 SwiftShader，避免 renderer 暴露软件渲染特征。"""
+    """启动参数默认不强制 SwiftShader；只有任务显式开了 WebGL 伪装才加。"""
 
     def test_gl_args_do_not_force_software_webgl(self):
         self.assertEqual(cf_signin.GL_ARGS, [])
@@ -1523,6 +1523,70 @@ class GlArgsTests(unittest.TestCase):
         source = Path('app/cf_signin.py').read_text(encoding='utf-8')
         self.assertIn('args.extend(GL_ARGS)', source)
         self.assertIn('] + LANG_ARGS + GL_ARGS', source)
+
+
+class WebglSpoofTests(unittest.TestCase):
+    """WebGL 伪装：默认关（兼容老任务），按任务打开后才加参数和注入脚本。"""
+
+    def test_default_is_off_and_adds_nothing(self):
+        profile = cf_signin.browser_profile({'bot': '@demo_bot'})
+        self.assertEqual(profile['webgl_spoof'], 'off')
+        self.assertEqual(cf_signin.webgl_args(profile), [])
+        self.assertEqual(cf_signin.native_extra_args(profile), [])
+
+    def test_switching_on_adds_software_render_flags(self):
+        profile = cf_signin.browser_profile({'bot': '@demo_bot', 'webgl_spoof': 'on'})
+        self.assertEqual(profile['webgl_spoof'], 'on')
+        args = cf_signin.webgl_args(profile)
+        self.assertIn('--use-gl=angle', args)
+        self.assertIn('--use-angle=swiftshader', args)
+        self.assertIn('--enable-unsafe-swiftshader', args)
+        self.assertIn('--use-angle=swiftshader', cf_signin.native_extra_args(profile))
+
+    def test_unknown_value_falls_back_to_off(self):
+        self.assertEqual(cf_signin.webgl_mode('maybe'), 'off')
+        self.assertEqual(cf_signin.webgl_mode(None), 'off')
+        self.assertEqual(cf_signin.webgl_mode('ON'), 'on')
+
+    def test_identity_follows_ua_platform(self):
+        windows = cf_signin.webgl_identity({'ua': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'})
+        self.assertIn('Intel', windows[1])
+        self.assertIn('D3D11', windows[1])
+        android = cf_signin.webgl_identity({'ua': 'Mozilla/5.0 (Linux; Android 14; Pixel 8)'})
+        self.assertEqual(android[0], 'Qualcomm')
+        apple = cf_signin.webgl_identity({'ua': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'})
+        self.assertIn('Apple', apple[1])
+        linux = cf_signin.webgl_identity({'ua': 'Mozilla/5.0 (X11; Linux x86_64)'})
+        self.assertIn('Mesa', linux[1])
+
+    def test_spoof_script_overrides_renderer_params(self):
+        js = cf_signin.webgl_spoof_js({'ua': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'})
+        self.assertIn('37445', js)
+        self.assertIn('37446', js)
+        self.assertIn('WebGL2RenderingContext', js)
+        self.assertIn('Intel', js)
+        self.assertNotIn('SwiftShader', js)
+
+    def test_profile_round_trip_keeps_toggle(self):
+        row = cf_signin.normalize_target({'bot': '@demo_bot', 'webgl_spoof': 'on'})
+        self.assertEqual(row['webgl_spoof'], 'on')
+        other = cf_signin.normalize_target({'bot': '@demo_bot'})
+        self.assertEqual(other['webgl_spoof'], 'off')
+
+    def test_diag_explains_missing_webgl_and_suggests_toggle(self):
+        diag = cf_diag.new({})
+        cf_diag._judge_fingerprint(diag, {'webglRenderer': 'none',
+                                          'ua': 'Mozilla/5.0 (X11; Linux x86_64)',
+                                          'platform': 'Linux x86_64', 'plugins': 3}, {})
+        self.assertTrue(any('WebGL 伪装' in item['text'] for item in diag['notes']))
+
+    def test_diag_says_spoof_active_when_software_render_is_spoofed(self):
+        diag = cf_diag.new({})
+        cf_diag._judge_fingerprint(diag, {'webglRenderer': 'Google SwiftShader',
+                                          'ua': 'Mozilla/5.0 (X11; Linux x86_64)',
+                                          'platform': 'Linux x86_64', 'plugins': 3},
+                                  {'webgl_spoof': True})
+        self.assertTrue(any('WebGL 伪装已开' in item['text'] for item in diag['notes']))
 
 
 class CleanupTests(unittest.TestCase):

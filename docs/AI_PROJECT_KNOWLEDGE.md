@@ -423,6 +423,13 @@
 - AI 模式需要支持图片输入的 AI API；线路不支持图片时会直接失败，不会默默换回脚本。
 - 成本：每次观察最多 8 步，每步一张视口截图；提示词明确把页面文字当不可信数据，禁止点广告、充值、退出等无关按钮。
 
+### 6.3.1 WebGL 伪装（任务级开关，默认关）
+
+- 字段：目标级 `webgl_spoof`，只允许 `on` / `off`；旧目标缺字段一律 `off`，启动参数与注入脚本都和以前完全一致。
+- 关闭（默认）：`GL_ARGS` 保持空，不加任何 GL 参数，也不注入 WebGL 脚本。历史上全局强制 SwiftShader 曾让部分站点更容易挂，所以不能改回默认开启。
+- 开启：启动参数追加 `--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader`（原生和 Playwright 两条路径都加），Playwright 上下文额外注入 `webgl_spoof_js()`，把 `37445/37446`（UNMASKED_VENDOR/RENDERER）和 `7936/7937`（VENDOR/RENDERER）替换成按 UA 选的常见显卡标识；原生阶段无法在加载前注入脚本，只加参数。
+- 诊断：`expected["webgl_spoof"]` 会告诉 `cf_diag._judge_fingerprint()` 当前是否开了伪装；没建出 WebGL 上下文时结论会提示「可以在任务里打开 WebGL 伪装」，已开且仍在软件渲染时只说「显卡名已替换」，不再报 bad。
+
 ### 6.4 签到排错顺序
 
 1. 看有没有“小程序页面已加载”；没有则是取地址/浏览器启动问题。
