@@ -361,6 +361,13 @@ def analyze(diag):
                                "等于没验过。")
         else:
             note(diag, "warn", "整段时间都没点成勾选框（控件在封闭 shadow root 里，或者位置没算准）。")
+    facts = diag.get("facts") or {}
+    expect_cf = bool((diag.get("expected") or {}).get("needs_cf"))
+    if (expect_cf and not tok
+            and not int(facts.get("widgetIframes") or 0)
+            and not str(facts.get("sitekey") or "").strip()):
+        note(diag, "warn", "这次页面上始终没有 Turnstile 控件（iframe 0、sitekey 空），"
+                           "不是点歪了，是控件本身没加载出来；稍后重跑一次再看。")
     diag["line"] = summary_line(diag)
     return diag
 

@@ -417,6 +417,7 @@
 - 字段：目标级 `control_mode`，只允许 `script`（默认）和 `ai`；旧目标没有该字段时按 `script` 运行，不能改原有步骤语义。
 - 前端：MiniApp 签到表单的「AI 操控模式」开关，关闭即原脚本；任务卡会标「AI 操控」或「脚本点击」。
 - 后端：`cf_signin._step_ai_control()` 把 Playwright 截图、页面文字和可见按钮/iframe 列表交给 `main._cf_ai_click()`，再由已启用的多模态 AI 返回 `click` / `wait` / `done` JSON。
+- 控件就绪：`wait_cf` 进入 AI 之前先 `_wait_turnstile_widget()` 等 Turnstile 真的渲染（CDP 框 / challenge iframe / `data-sitekey` / `window.turnstile` 任一），最多 25 秒；每次落点击前再用 `_turnstile_widget_ready()` 确认一次，控件没到就跳过这次点击（诊断事件 `ai_click_skipped`，reason=widget_not_ready），不要对着弹窗空白区域盲点。
 - 边界：AI 只接管 `wait_cf` 和 `click`；`wait_result`、`follow_return_url`、地址刷新、结果判定仍走原逻辑。AI 点击的是页面坐标（优先用服务端给出的元素 index），不执行脚本 `_mouse_click_button()` 作为兜底。
 - 点击执行：AI 给的坐标会交给 `_human_click_at(source="ai")`，和脚本模式共用同一套拟人轨迹（贝塞尔路径、悬停微调、65~135ms 按压、点完移开），轨迹本身失败才退回 `page.mouse.click()` 并在诊断里记 `ai_click_error`。验证页的「开始验证」入口按钮同样走拟人轨迹（`source=portal`）。
 - 诊断口径：AI 模式在诊断对象里记 `mode=ai`，`analyze()` 按模式出结论（「AI 自己点了 N 次没通过」「AI 没点到验证框」「AI 没看到验证控件」），不会套用脚本模式的措辞；`wait_cf` 交给 AI 后补采 Turnstile 状态、token 和 `cf_clearance`。

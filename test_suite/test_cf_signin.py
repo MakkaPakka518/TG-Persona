@@ -1525,6 +1525,91 @@ class GlArgsTests(unittest.TestCase):
         self.assertIn('] + LANG_ARGS + GL_ARGS', source)
 
 
+class WidgetReadinessTests(unittest.TestCase):
+    """AI 只能在 Turnstile 真的渲染出来之后点，控件没到位就别盲点。"""
+
+    def test_wait_returns_true_once_widget_appears(self):
+        page = SimpleNamespace()
+        calls = [False, False, True]
+
+        async def fake_ready(_page):
+            return calls.pop(0) if calls else True
+
+        with patch.object(cf_signin, '_turnstile_widget_ready', fake_ready):
+            ok = asyncio.run(cf_signin._wait_turnstile_widget(page, lambda message: None,
+                                                              timeout=5, poll=0.01))
+        self.assertTrue(ok)
+
+    def test_wait_gives_up_and_records_event(self):
+        page = SimpleNamespace()
+        diag = cf_diag.new({})
+        cf_signin.set_diag(diag)
+        try:
+            with patch.object(cf_signin, '_turnstile_widget_ready',
+                              AsyncMock(return_value=False)):
+                ok = asyncio.run(cf_signin._wait_turnstile_widget(
+                    page, lambda message: None, timeout=0.05, poll=0.01))
+        finally:
+            cf_signin.set_diag(None)
+        self.assertFalse(ok)
+        self.assertTrue(any(item.get('name') == 'widget_not_ready'
+                            for item in diag['events']))
+
+    def test_ai_click_is_skipped_while_widget_missing(self):
+        logs = []
+        page = SimpleNamespace(
+            mouse=SimpleNamespace(move=AsyncMock(), down=AsyncMock(), up=AsyncMock(),
+                                  click=AsyncMock()),
+            wait_for_timeout=AsyncMock(),
+            evaluate=AsyncMock(return_value={}),
+            viewport_size={'width': 1280, 'height': 800},
+        )
+        diag = cf_diag.new({})
+        cf_signin.set_diag(diag)
+        decisions = [json.dumps({'action': 'click', 'x': 0.5, 'y': 0.6})]
+
+        async def fake_ai(_content):
+            return decisions.pop(0) if decisions else json.dumps({'action': 'done'})
+
+        try:
+            with patch.object(cf_signin, '_ai_scroll_to_cf', AsyncMock(return_value=None)), \
+                    patch.object(cf_signin, '_wait_turnstile_widget',
+                                 AsyncMock(return_value=False)), \
+                    patch.object(cf_signin, '_turnstile_widget_ready',
+                                 AsyncMock(return_value=False)), \
+                    patch.object(cf_signin, '_ai_snapshot', AsyncMock(
+                        return_value={'width': 1000, 'height': 800, 'items': []})), \
+                    patch.object(cf_signin, '_ai_screenshot_b64', AsyncMock(return_value='')), \
+                    patch.object(cf_signin, '_page_text', AsyncMock(return_value='请先完成验证')), \
+                    patch.object(cf_signin, '_hit_success', Mock(return_value=False)):
+                asyncio.run(cf_signin._step_ai_control(
+                    page, {'name': '测试站'}, 'wait_cf', '', fake_ai, logs.append,
+                    max_steps=2))
+        finally:
+            cf_signin.set_diag(None)
+        page.mouse.down.assert_not_awaited()
+        page.mouse.click.assert_not_awaited()
+        self.assertTrue(any('先不盲点' in line for line in logs))
+        self.assertTrue(any(item.get('name') == 'ai_click_skipped'
+                            for item in diag['events']))
+
+    def test_diag_says_widget_never_rendered(self):
+        diag = cf_diag.new({})
+        diag['expected'] = {'needs_cf': True}
+        diag['facts'] = {'widgetIframes': 0, 'sitekey': '', 'ua': 'Mozilla/5.0',
+                         'platform': 'Linux x86_64', 'plugins': 3}
+        cf_diag.analyze(diag)
+        self.assertTrue(any('始终没有 Turnstile 控件' in item['text'] for item in diag['notes']))
+
+    def test_no_widget_note_when_target_has_no_turnstile(self):
+        diag = cf_diag.new({})
+        diag['expected'] = {'needs_cf': False}
+        diag['facts'] = {'widgetIframes': 0, 'sitekey': '', 'ua': 'Mozilla/5.0',
+                         'platform': 'Linux x86_64', 'plugins': 3}
+        cf_diag.analyze(diag)
+        self.assertFalse(any('始终没有 Turnstile 控件' in item['text'] for item in diag['notes']))
+
+
 class StealthScriptTests(unittest.TestCase):
     """window.chrome 存在但没有 runtime 时也要补上，别让 hasChrome=false 留在指纹里。"""
 
@@ -2492,6 +2577,10 @@ class AiControlMouseTests(unittest.TestCase):
 
         try:
             with patch.object(cf_signin, '_ai_scroll_to_cf', AsyncMock(return_value=None)), \
+                    patch.object(cf_signin, '_wait_turnstile_widget',
+                                 AsyncMock(return_value=True)), \
+                    patch.object(cf_signin, '_turnstile_widget_ready',
+                                 AsyncMock(return_value=True)), \
                     patch.object(cf_signin, '_ai_snapshot', AsyncMock(return_value=snapshot)), \
                     patch.object(cf_signin, '_ai_screenshot_b64', AsyncMock(return_value='')), \
                     patch.object(cf_signin, '_page_text', AsyncMock(return_value='签到成功')), \
@@ -2523,6 +2612,10 @@ class AiControlMouseTests(unittest.TestCase):
 
         try:
             with patch.object(cf_signin, '_ai_scroll_to_cf', AsyncMock(return_value=None)), \
+                    patch.object(cf_signin, '_wait_turnstile_widget',
+                                 AsyncMock(return_value=True)), \
+                    patch.object(cf_signin, '_turnstile_widget_ready',
+                                 AsyncMock(return_value=True)), \
                     patch.object(cf_signin, '_ai_snapshot', AsyncMock(
                         return_value={'width': 1000, 'height': 800, 'items': []})), \
                     patch.object(cf_signin, '_ai_screenshot_b64', AsyncMock(return_value='')), \

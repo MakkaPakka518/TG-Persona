@@ -3071,7 +3071,52 @@ def _ai_text_match(candidate, wanted):
     return right in left or left in right
 
 
-async def _diag_sample_cf(page):
+async def _turnstile_widget_ready(page):
+    """Turnstile 控件是不是真的渲染出来了：CDP 框、challenge iframe、sitekey、window.turnstile 任一存在即可。
+
+    弹窗里那块空白区域不算“控件就绪”，AI 按坐标点上去等于没点，所以先问这个。
+    """
+    try:
+        if await _turnstile_box_via_cdp(page):
+            return True
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        if await _turnstile_frames(page):
+            return True
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        info = await page.evaluate(
+            """() => ({
+                ok: !!(document.querySelector('[data-sitekey]')
+                       || document.querySelector('iframe[src*="challenges.cloudflare.com"]')
+                       || (window.turnstile && window.turnstile.getResponse)),
+                ifr: document.querySelectorAll('iframe').length
+            })""")
+    except Exception:  # noqa: BLE001
+        return False
+    return bool(isinstance(info, dict) and info.get("ok"))
+
+
+async def _wait_turnstile_widget(page, log, timeout=25, poll=1.2):
+    """等 Turnstile 控件渲染完成再让 AI 去点；等不到就别盲点，直接说没渲染。"""
+    started = time.monotonic()
+    while True:
+        if await _turnstile_widget_ready(page):
+            waited = time.monotonic() - started
+            if waited >= 1.5:
+                log("Turnstile 控件渲染出来了（等了 %.0f 秒）" % waited)
+            return True
+        if time.monotonic() - started >= timeout:
+            log("等了 %d 秒 Turnstile 控件仍没渲染（没有 iframe、没有 sitekey），先不盲点"
+                % int(timeout))
+            cf_diag.event(current_diag(), "widget_not_ready", waited=int(timeout))
+            return False
+        await asyncio.sleep(poll)
+
+
+async def _diag_sample_cf(page, target=None):
     """补采一次 Turnstile 现状：AI 点完也要把 token / cf_clearance 落进诊断。"""
     diag = current_diag()
     if not diag:
@@ -3084,6 +3129,8 @@ async def _diag_sample_cf(page):
             cf_diag.token(diag, len(token))
         if await _clearance_value(page):
             cf_diag.clearance(diag, True)
+        if target:
+            await _collect_diag(page, target)
     except Exception as error:  # noqa: BLE001
         cf_diag.event(diag, "diag_sample_error", error=type(error).__name__)
 
@@ -3103,9 +3150,15 @@ async def _step_ai_control(page, target, goal_kind, arg, ai_click, log, deadline
         goal = ("找到并点击页面上文字包含「%s」的按钮。若被 Cloudflare/Turnstile 挡住，"
                 "先点验证框，验证通过后再点目标按钮；确认已经点到目标按钮后返回 done。" % arg)
     else:
+        # 弹窗刚出来时 iframe 常常还没加载完，这时让 AI 点等于点空气；先等控件真的到位。
+        widget_ready = await _wait_turnstile_widget(
+            page, log, timeout=_budget_timeout(deadline, 25))
         await _ai_scroll_to_cf(page)
         goal = ("检查并处理 Cloudflare/Turnstile：有验证框或勾选框就先点它；"
                 "验证通过（或页面上本来就没有验证）后返回 done，不要点签到按钮。")
+        if not widget_ready:
+            goal += ("注意：页面上到现在还没有真正渲染出来的 Turnstile 控件（没有 iframe、"
+                     "没有 sitekey），不要对着空白区域盲点，先返回 wait 继续观察。")
     history = []
     clicks = 0
     matched = 0
@@ -3154,6 +3207,12 @@ async def _step_ai_control(page, target, goal_kind, arg, ai_click, log, deadline
             if blocked:
                 history.append("第 %d 步：拒绝点击高风险按钮「%s」" % (index + 1, blocked))
                 log("AI 想点高风险按钮「%s」，已拒绝，重新观察" % blocked)
+                continue
+            if goal_kind == "wait_cf" and not await _turnstile_widget_ready(page):
+                history.append("第 %d 步：验证控件还没渲染，先不点" % (index + 1))
+                log("AI 想点验证框，但 Turnstile 控件还没渲染出来，这次先不盲点")
+                cf_diag.event(current_diag(), "ai_click_skipped", reason="widget_not_ready")
+                await page.wait_for_timeout(1500)
                 continue
             width = float((snapshot or {}).get("width") or 0)
             height = float((snapshot or {}).get("height") or 0)
@@ -3442,6 +3501,9 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
     """按 flow 一步步走：页面加载 → 各步骤 → 判定结果。每个站顺序不同，各配各的。"""
     steps = parse_flow(target)
     ai_mode = control_mode(target) == "ai"
+    diag = current_diag()
+    if isinstance(diag, dict):
+        diag.setdefault("expected", {})["needs_cf"] = bool(needs_cf(target))
     if ai_mode and not callable(ai_click):
         raise RuntimeError("这个目标是 AI 操控模式，但当前没有可用的 AI API；"
                            "请先在设置里启用支持图片输入的线路")
@@ -3611,7 +3673,7 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
                 if name == "wait_cf" and ai_mode:
                     text = await _step_ai_control(page, target, "wait_cf", "", ai_click,
                                                   log, deadline=deadline)
-                    await _diag_sample_cf(page)
+                    await _diag_sample_cf(page, target)
                 elif name == "click" and ai_mode:
                     text = await _step_ai_control(page, target, "click", arg, ai_click,
                                                   log, deadline=deadline)
