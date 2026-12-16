@@ -43,6 +43,32 @@ class DataMigrationTests(unittest.TestCase):
         self.assertFalse(migration._allowed('../data/config.db'));self.assertFalse(migration._allowed('data/accounts/bad/config.db'))
         shutil.rmtree(export_work);shutil.rmtree(stage)
 
+    def test_mimic_style_and_distill_state_migration_round_trip(self):
+        directory=self.data/'accounts'/self.aid
+        database(directory/'config.db',[
+            ("CREATE TABLE mimic_profiles(tg_id TEXT PRIMARY KEY,profile TEXT,sample_count INTEGER,last_sample_id INTEGER,updated_at INTEGER)",()),
+            ("INSERT INTO mimic_profiles VALUES(?,?,?,?,?)",('owner','- 旧画像：爱用短句',20,10,123456)),
+            ("CREATE TABLE mimic_samples(id INTEGER PRIMARY KEY,text TEXT,created_at INTEGER)",()),
+            ("INSERT INTO mimic_samples VALUES(?,?,?)",(1,'蒸馏用号主样本',123456)),
+            ("CREATE TABLE mimic_auto_state(tg_id TEXT PRIMARY KEY,cursor INTEGER,last_run_at INTEGER,last_error TEXT)",()),
+            ("INSERT INTO mimic_auto_state VALUES(?,?,?,?)",('owner',1,123456,'')),
+            ("CREATE TABLE owner_persona(id TEXT PRIMARY KEY,profile TEXT,persona_json TEXT,mbti TEXT,zodiac TEXT,corrections TEXT,updated_at INTEGER,source_chars INTEGER)",()),
+            ("INSERT INTO owner_persona VALUES(?,?,?,?,?,?,?,?)",('owner','- 号主自画像','{}','INFP','金牛','别用波浪号',123456,88)),
+            ("CREATE TABLE chat_message_archive(id INTEGER PRIMARY KEY,chat_id TEXT,text TEXT,created_at INTEGER)",()),
+            ("INSERT INTO chat_message_archive VALUES(?,?,?,?)",(1,'-1','归档消息',123456)),
+        ])
+        package,work=migration.create_package(self.base,self.data,[self.aid],'2.9.38','backup-password')
+        _,_,stage=migration.stage_package(self.base,package,'backup-password','2.9.38')
+        restored=sqlite3.connect(stage/'new/data/accounts'/self.aid/'config.db')
+        try:
+            self.assertEqual(restored.execute("SELECT profile,sample_count FROM mimic_profiles WHERE tg_id='owner'").fetchone(),('- 旧画像：爱用短句',20))
+            self.assertEqual(restored.execute("SELECT text FROM mimic_samples").fetchone()[0],'蒸馏用号主样本')
+            self.assertEqual(restored.execute("SELECT cursor FROM mimic_auto_state WHERE tg_id='owner'").fetchone()[0],1)
+            self.assertEqual(restored.execute("SELECT corrections FROM owner_persona WHERE id='owner'").fetchone()[0],'别用波浪号')
+            self.assertEqual(restored.execute("SELECT text FROM chat_message_archive").fetchone()[0],'归档消息')
+        finally: restored.close()
+        shutil.rmtree(work);shutil.rmtree(stage)
+
     def test_skill_five_mib_migration_boundary(self):
         skill=self.data/'skill.md';skill.write_bytes(b'A'*migration.SKILL_MAX_BYTES)
         package,work=migration.create_package(self.base,self.data,[self.aid],'1.16.1','backup-password')

@@ -724,6 +724,36 @@ def chat_get_mimic_profile(db, tg_id):
     return chat_evolution.get_mimic_profile(db, tg_id)
 
 
+def chat_add_mimic_samples(db, samples, **kwargs):
+    from . import chat_evolution
+    return chat_evolution.add_mimic_samples(db, samples, **kwargs)
+
+
+def chat_count_mimic_samples(db):
+    from . import chat_evolution
+    return chat_evolution.count_mimic_samples(db)
+
+
+def chat_mimic_auto_cursor(db, tg_id="owner"):
+    from . import chat_evolution
+    return chat_evolution.mimic_auto_cursor(db, tg_id)
+
+
+def chat_mimic_pending_count(db, tg_id="owner"):
+    from . import chat_evolution
+    return chat_evolution.mimic_pending_count(db, tg_id)
+
+
+def chat_get_mimic_samples(db, after_id=0, limit=1000, newest_first=False):
+    from . import chat_evolution
+    return chat_evolution.get_mimic_samples(db, after_id=after_id, limit=limit, newest_first=newest_first)
+
+
+def chat_mark_mimic_auto(db, tg_id="owner", cursor=0, error=""):
+    from . import chat_evolution
+    return chat_evolution.mark_mimic_auto(db, tg_id=tg_id, cursor=cursor, error=error)
+
+
 def chat_split_explicit_parts(text, max_parts=3):
     from . import chat_evolution
     return chat_evolution.split_explicit_parts(text, max_parts=max_parts)

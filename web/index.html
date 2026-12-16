@@ -5969,7 +5969,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
               <button class="ghost" type="button" onclick="saveOwnerPersona()">保存标签与纠正</button>
             </div>
             <div class="memory-row" id="ownerMimicBlock" style="margin-top:12px">
-              <div class="memory-head"><div class="hint"><b>说话风格蒸馏</b>（从号主最近真实聊天样本增量提炼口头禅、句长、语气和标点，作为最高优先级语言风格）</div>
+              <div class="memory-head"><div class="hint"><b>说话风格蒸馏</b>（每收集到 10 条号主聊天样本自动在原有画像上增量蒸馏一次，也可手动触发；作为最高优先级语言风格）</div>
                 <button class="ghost memory-edit" type="button" id="ownerMimicDistill" onclick="distillOwnerMimic()">蒸馏风格</button></div>
               <div class="hint" id="ownerMimicState">读取中…</div>
               <div class="hint memory-preview" id="ownerMimicBody" style="white-space:pre-wrap"></div>
@@ -16385,9 +16385,11 @@ async function loadOwnerMimic(c){
   const c2=c||accountContext();
   try{
     const d=await api('/api/ai/mimic',{_account:c2});if(!isCurrentAccount(c2))return;
-    $('#ownerMimicBody').textContent=d.profile||'还没有风格画像，点「蒸馏风格」从最近号主聊天样本提炼';
+    $('#ownerMimicBody').textContent=d.profile||'还没有风格画像，每收集 10 条号主聊天样本会自动增量蒸馏，也可以点「蒸馏风格」立即生成';
     const when=d.updated_at?new Date(Number(d.updated_at)*1000).toLocaleString():'';
-    $('#ownerMimicState').textContent=d.profile?('样本 '+Number(d.sample_count||0)+' 条'+(when?' · '+when:'')):'启用状态：'+(d.enabled?'开':'关');
+    const step=Number(d.auto_step||10),pending=Number(d.pending||0);
+    const auto=d.enabled?('每收集 '+step+' 条自动增量蒸馏'+(pending?('（待处理 '+pending+'/'+step+'）'):'')):'风格注入与自动蒸馏已关闭';
+    $('#ownerMimicState').textContent=(d.profile?('样本 '+Number(d.sample_count||0)+' 条'+(when?' · '+when:'')):'启用状态：'+(d.enabled?'开':'关'))+' · '+auto;
   }catch(e){$('#ownerMimicState').textContent='风格画像读取失败：'+e.message}
 }
 async function distillOwnerMimic(){

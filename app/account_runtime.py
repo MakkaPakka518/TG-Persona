@@ -172,6 +172,7 @@ class AccountRuntime:
     health_task: object = None
     ai_learning_task: object = None
     ai_learning_worker_task: object = None
+    ai_mimic_worker_task: object = None
     ai_learning_busy: bool = False
     ai_learning_next_at: int = 0
     ai_skill_upload_busy: bool = False
@@ -192,6 +193,7 @@ class AccountRuntime:
     _ai_flock_lock: object = None
     _skill_lock: object = None
     _knowledge_lock: object = None
+    _mimic_lock: object = None
     request_count: int = 0
     lock_owner: object = None
 
@@ -258,6 +260,12 @@ class AccountRuntime:
         if self._knowledge_lock is None:
             self._knowledge_lock = asyncio.Lock()
         return self._knowledge_lock
+
+    @property
+    def mimic_lock(self):
+        if self._mimic_lock is None:
+            self._mimic_lock = asyncio.Lock()
+        return self._mimic_lock
 
     @property
     def ai_budget_lock(self):
@@ -374,7 +382,7 @@ class AccountRuntime:
             self.client = None
             self.handler_registered = False
             self.clear_auto_queue()
-            for name in ("watcher_task", "signin_task", "scheduled_task", "poll_task", "keepalive_task", "emby_ka_task", "housekeeping_task", "health_task", "ai_learning_task", "ai_learning_worker_task", "durable_task", "summary_task"):
+            for name in ("watcher_task", "signin_task", "scheduled_task", "poll_task", "keepalive_task", "emby_ka_task", "housekeeping_task", "health_task", "ai_learning_task", "ai_learning_worker_task", "ai_mimic_worker_task", "durable_task", "summary_task"):
                 setattr(self, name, None)
             self.tg_phone = ""
             self.tg_state.update(phase="idle", phone="", me=None, err=None, health_error=None)
@@ -399,6 +407,7 @@ class AccountRuntime:
             self._ai_flock_lock = None
             self._skill_lock = None
             self._knowledge_lock = None
+            self._mimic_lock = None
             self.ai_learning_busy = False
             self.ai_learning_next_at = 0
             self.custom_trigger_pending.clear()

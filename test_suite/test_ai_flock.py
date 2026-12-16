@@ -363,6 +363,36 @@ class AIFlockTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):self.b['_write_skill']('overwrite')
             self.assertEqual(outside.read_text(),'safe')
 
+    async def test_mimic_auto_distills_every_ten_samples_on_existing_profile(self):
+        await self.provider();b=self.b;runtime=b['get_runtime']();db=b['conn']
+        pf=b['persona_features']
+        pf.chat_save_mimic_profile(db,'owner','- 旧画像：爱用短句',sample_count=5,last_sample_id=5)
+        b['_call_ai_any']=AsyncMock(return_value='- 旧画像：爱用短句\n- 新画像：喜欢吐槽')
+        b['_store_learning_samples']([(0,'-1','样本 '+str(i),'owner') for i in range(9)])
+        self.assertIsNone(runtime.ai_mimic_worker_task)
+        self.assertEqual(pf.chat_mimic_pending_count(db,'owner'),9)
+        b['_store_learning_samples']([(0,'-1','样本 9','owner')])
+        task=runtime.ai_mimic_worker_task;self.assertIsNotNone(task);await task
+        self.assertEqual(pf.chat_mimic_pending_count(db,'owner'),0)
+        saved=pf.chat_get_mimic_profile(db,'owner');self.assertIn('新画像',saved['profile']);self.assertEqual(saved['sample_count'],10)
+        prompt=b['_call_ai_any'].await_args.args[0]
+        self.assertIn('旧画像：爱用短句',prompt);self.assertIn('样本 9',prompt);self.assertIn('严禁清空或整段替换旧画像',prompt)
+        db.execute("DELETE FROM ai_learning_samples WHERE role='owner'");db.commit()
+        b['_call_ai_any']=AsyncMock(return_value='- 旧画像：爱用短句\n- 新画像：喜欢吐槽\n- 追加：爱用句号')
+        b['_store_learning_samples']([(0,'-1','新样本 '+str(i),'owner') for i in range(10)])
+        task=runtime.ai_mimic_worker_task;self.assertIsNotNone(task);await task
+        prompt=b['_call_ai_any'].await_args.args[0]
+        self.assertIn('新画像：喜欢吐槽',prompt);self.assertIn('新样本 9',prompt)
+        saved=pf.chat_get_mimic_profile(db,'owner');self.assertIn('追加：爱用句号',saved['profile']);self.assertEqual(saved['sample_count'],20)
+        self.assertEqual(pf.chat_mimic_pending_count(db,'owner'),0)
+        # 自动蒸馏失败时不推进游标，保留这 10 条待下次采集重试，旧画像不被清空。
+        b['_call_ai_any']=AsyncMock(side_effect=RuntimeError('provider down'))
+        b['_store_learning_samples']([(0,'-1','失败样本 '+str(i),'owner') for i in range(10)])
+        task=runtime.ai_mimic_worker_task;self.assertIsNotNone(task);await task
+        self.assertEqual(pf.chat_mimic_pending_count(db,'owner'),10)
+        self.assertIn('追加：爱用句号',pf.chat_get_mimic_profile(db,'owner')['profile'])
+        row=db.execute("SELECT last_error FROM mimic_auto_state WHERE tg_id='owner'").fetchone();self.assertIn('provider down',row[0])
+
     async def test_learning_status_collecting_ready_error_and_success(self):
         provider=await self.provider();runtime=self.b['get_runtime']();db=self.b['conn'];db.execute("INSERT INTO watched_groups VALUES('-1','群',0)");db.commit()
         for key,value in {'flock_learning_enabled':'1','flock_learning_groups':'-1','flock_learning_start':'17:00','flock_learning_end':'19:00','flock_learning_provider_ids':provider}.items():self.b['set_setting'](key,value)

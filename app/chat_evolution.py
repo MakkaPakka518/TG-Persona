@@ -44,6 +44,17 @@ def init_schema(db) -> None:
             sample_count INTEGER NOT NULL DEFAULT 0, last_sample_id INTEGER NOT NULL DEFAULT 0,
             updated_at INTEGER NOT NULL DEFAULT 0
         );
+        CREATE TABLE IF NOT EXISTS mimic_samples (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            text TEXT NOT NULL,
+            created_at INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS mimic_auto_state (
+            tg_id TEXT PRIMARY KEY,
+            cursor INTEGER NOT NULL DEFAULT 0,
+            last_run_at INTEGER NOT NULL DEFAULT 0,
+            last_error TEXT NOT NULL DEFAULT ''
+        );
         """
     )
     try:
@@ -342,7 +353,7 @@ def style_distill_prompt(samples, previous=""):
     cleaned = [sanitize_sample(s) for s in samples if str(s or "").strip()]
     return (
         "你是人格与说话风格蒸馏器。输入是同一个人在群里的真实消息，每行一条。\n"
-        "把这个人当作可扮演的角色，增量蒸馏成简洁、可直接执行的人格画像；已有画像存在时在其基础上合并更新，不要推翻重写。\n"
+        "把这个人当作可扮演的角色，增量蒸馏成简洁、可直接执行的人格画像；已有画像存在时必须在旧画像基础上合并更新，保留仍然成立的旧条目，只根据新样本补充或修正，严禁清空或整段替换旧画像。\n"
         "输出要求：直接输出中文条目，不要前言、解释或 Markdown 代码块，总长度不超过 600 字。\n"
         "覆盖维度：整体性格、价值观与态度、对待他人方式、情绪触发、互动习惯、常用口头禅/语气词、句长节奏、标点/emoji 习惯、高频词/错别字/网络用语。\n"
         "只提炼“这是一个怎样的人、怎么说话”，绝不记录住址、电话、真实姓名、账号、邮箱、链接等隐私，也不要编造样本里没有的事实。\n"
@@ -388,6 +399,73 @@ def get_mimic_profile(db, tg_id):
         return dict(row) if row else None
     except sqlite3.Error:
         return None
+
+
+def add_mimic_samples(db, samples, created_at=None):
+    texts = [str(s or "").strip() for s in (samples or []) if str(s or "").strip()]
+    if not texts:
+        return 0
+    ts = int(time.time() if created_at is None else created_at)
+    db.executemany("INSERT INTO mimic_samples(text,created_at) VALUES(?,?)",
+                   [(text[:4000], ts) for text in texts])
+    # 自动蒸馏只取最近 10 条一批；样本池保留最近 1000 条供手动蒸馏最多 200 条使用。
+    db.execute("DELETE FROM mimic_samples WHERE id NOT IN "
+               "(SELECT id FROM mimic_samples ORDER BY id DESC LIMIT 1000)")
+    db.commit()
+    return len(texts)
+
+
+def count_mimic_samples(db):
+    try:
+        return int(db.execute("SELECT COUNT(*) FROM mimic_samples").fetchone()[0] or 0)
+    except sqlite3.Error:
+        return 0
+
+
+def mimic_auto_cursor(db, tg_id="owner"):
+    try:
+        row = db.execute("SELECT cursor FROM mimic_auto_state WHERE tg_id=?", (str(tg_id),)).fetchone()
+        return int(row[0] or 0) if row else 0
+    except sqlite3.Error:
+        return 0
+
+
+def mimic_pending_count(db, tg_id="owner"):
+    cursor = mimic_auto_cursor(db, tg_id)
+    try:
+        return int(db.execute("SELECT COUNT(*) FROM mimic_samples WHERE id>?", (cursor,)).fetchone()[0] or 0)
+    except sqlite3.Error:
+        return 0
+
+
+def get_mimic_samples(db, after_id=0, limit=1000, newest_first=False):
+    order = "DESC" if newest_first else "ASC"
+    try:
+        rows = db.execute(
+            "SELECT id,text FROM mimic_samples WHERE id>? ORDER BY id " + order + " LIMIT ?",
+            (int(after_id or 0), int(limit)),
+        ).fetchall()
+    except sqlite3.Error:
+        return []
+    return [(int(row[0]), str(row[1] or "")) for row in rows]
+
+
+def mark_mimic_auto(db, tg_id="owner", cursor=0, error=""):
+    now = int(time.time())
+    if error:
+        db.execute(
+            "INSERT INTO mimic_auto_state(tg_id,cursor,last_run_at,last_error) VALUES(?,0,?,?) "
+            "ON CONFLICT(tg_id) DO UPDATE SET last_run_at=excluded.last_run_at,last_error=excluded.last_error",
+            (str(tg_id), now, str(error)[:300]),
+        )
+    else:
+        db.execute(
+            "INSERT INTO mimic_auto_state(tg_id,cursor,last_run_at,last_error) VALUES(?,?,?,'') "
+            "ON CONFLICT(tg_id) DO UPDATE SET cursor=MAX(mimic_auto_state.cursor,excluded.cursor),"
+            "last_run_at=excluded.last_run_at,last_error=''",
+            (str(tg_id), int(cursor or 0), now),
+        )
+    db.commit()
 
 
 def split_explicit_parts(text, max_parts=3):

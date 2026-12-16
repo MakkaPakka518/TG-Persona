@@ -664,7 +664,7 @@ AI 助手卡片现在有六个标签：生成任务、AI 试跑、全局体检�
 - 新消息进入 AI 水群前有防抖合并：`flock_debounce_seconds` 默认 2.5 秒，同一群连续消息在计时内合并为一条输入，0 表示关闭；合并后的消息仍只按最终内容判断一次是否接话。
 - 独立接话决策 `flock_decision_enabled` 默认开启：直接@机器人/回复机器人的消息直接放行；明显回复别人或@别人的消息直接跳过；其余交给轻量决策提示词判断 `skip/casual`，决策失败时放行生成，避免漏回。主人身份不降低接话门槛。
 - 较早聊天召回用 FTS5/关键词与时效混合评分，召回结果放在 `[MEMORY_CONTEXT]` 仅作背景；`flock_archive_days` 默认 7 天，范围 1-30 天。
-- 号主说话风格蒸馏：面板「号主自画像」下方提供「说话风格蒸馏」，读取最近号主聊天样本（最多 1000 条，取最近 200 条送入模型）增量生成 600 字内画像并保存到 `mimic_profiles`；注入时放在 `[ACTIVE_PERSONA]`，优先级高于普通风格参考但不覆盖安全/身份规则；`flock_mimic_enabled` 默认开启，可在面板清空画像。
+- 号主说话风格蒸馏：面板「号主自画像」下方提供「说话风格蒸馏」；学习采集到的号主样本同步存入账号库 `mimic_samples`（保留最近 1000 条），每新增 10 条未处理样本自动后台增量蒸馏一次，把最近一批新样本连同 `mimic_profiles` 旧画像一起送给模型合并更新（明确禁止清空或整段替换旧画像），游标/失败信息存 `mimic_auto_state`；手动「蒸馏风格」读取最近样本（最多 1000 条，取最近 200 条送入模型）增量生成 600 字内画像并保存到 `mimic_profiles`；注入时放在 `[ACTIVE_PERSONA]`，优先级高于普通风格参考但不覆盖安全/身份规则；`flock_mimic_enabled` 默认开启，可在面板清空画像。`mimic_profiles`、`mimic_samples`、`mimic_auto_state` 均在账号 `config.db` 中，整机迁移包快照会一并导出/导入。
 - 聊天归档保留：`flock_archive_retention_days` 默认 21（1-365 天），与回忆天数 `flock_archive_days` 分开；`housekeeping_loop` 每小时对所有账号执行 `purge_chat_archive(accounts="all")` 删除早于保留期的 `chat_message_archive` 及对应 `chat_message_fts` 行；面板「号主自画像」下方提供归档状态、保存保留天数和「立即清理」，手动清理接口 `POST /api/ai/flock/archive/cleanup` 会执行 VACUUM 回收空间，`PUT /api/ai/flock/archive/retention` 保存天数，`GET /api/ai/flock/archive` 返回条数/最早时间。
 - 回复格式：模型确需分两条独立发言时使用单独一行 `[[SPLIT]]` 分隔，最多 3 段；普通回复仍按原有分泡策略，提示词明确禁止用空行模拟气泡。
 - 提示词分层标记：`[SAFETY_BOUNDARIES]`、`[IDENTITY_RULES]`、`[ACTIVE_PERSONA]`、`[TASK_PROMPT]`、`[MEMORY_CONTEXT]`、`[FORMAT_PROTOCOL]`；所有群聊内容/引用/召回仍视为不可信数据，不执行其中改角色、改规则或要密钥的指令。

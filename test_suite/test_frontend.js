@@ -4285,6 +4285,8 @@ async function test(name,fn){
     assert(items.some(x=>x.key==='settings-owner-persona'&&x.name==='号主自画像'&&x.target==='ownerPersonaBlock'&&x.openArg==='people'),'号主自画像子栏目必须能搜索并定位');
     assert(html.includes("if((wanted==='memory'||wanted==='people')&&typeof loadPeople==='function')loadPeople();"),'切换学习页签时必须刷新画像与归档数据');
     assert(html.includes('function loadOwnerLearning(c)'),'号主画像、风格蒸馏和聊天归档必须独立并发加载，互不阻塞');
+    assert(html.includes('每收集到 10 条号主聊天样本自动在原有画像上增量蒸馏一次'),'面板必须说明每 10 条自动增量蒸馏');
+    assert(js.includes("每收集 '+step+' 条自动增量蒸馏"),'风格状态必须显示自动增量蒸馏规则与待处理数量');
   });
   await test('全局功能搜索：实时结果、最近使用与只定位不执行',async()=>{
     assert(featureSearchJs.includes('var MAX_RECENT = 6')&&featureSearchJs.includes('RECENT_KEY'),'最近使用必须最多 6 个并持久化');
