@@ -57,27 +57,59 @@
     gap: 9px;
   }
 
-  #btnTheme {
-    width: 64px;
-    height: 34px;
-    margin: 0 0 2px 4px;
-  }
-
-  #accountTop {
-    width: 100%;
+  /* 桌面侧栏底部三件套：主题 / 切换账号 / 搜索 统一等宽 */
+  #hdrSet > #btnTheme,
+  #hdrSet > #accountTop + .cs-control.cs-header,
+  #hdrSet > #btnFeatureSearch {
+    width: 100% !important;
+    min-width: 0 !important;
     max-width: none !important;
-    height: 38px;
-    padding: 0 11px;
-    border-radius: 10px;
-    font-size: 12.5px;
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+    box-sizing: border-box;
   }
 
-  #btnFeatureSearch {
-    width: 100%;
+  #hdrSet > #btnTheme {
     height: 38px;
+    margin: 0 !important;
+  }
+
+  #hdrSet > #accountTop + .cs-control.cs-header .cs-trigger {
+    width: 100% !important;
+    height: 38px !important;
+    min-height: 38px !important;
+  }
+
+  #hdrSet > #btnFeatureSearch {
+    height: 38px !important;
+    min-height: 38px !important;
     padding: 0 12px;
     border-radius: 10px;
     font-size: 12.5px;
+  }
+
+  html[data-component="sketch"] #hdrSet > #btnTheme {
+    height: var(--sk-chip) !important;
+  }
+  html[data-component="sketch"] #hdrSet > #btnTheme .sk-switch { width: 100%; }
+  html[data-component="sketch"] #hdrSet > #btnTheme .sk-box { width: 100%; }
+  html[data-component="sketch"] #hdrSet > #accountTop + .cs-control.cs-header .cs-trigger,
+  html[data-component="sketch"] #hdrSet > #btnFeatureSearch {
+    height: var(--sk-chip) !important;
+    min-height: var(--sk-chip) !important;
+  }
+
+  html[data-component="focus"] #hdrSet > #btnTheme {
+    height: var(--focus-cap) !important;
+  }
+  html[data-component="focus"] #hdrSet > #btnTheme::after {
+    top: 0 !important;
+    height: 100% !important;
+  }
+  html[data-component="focus"] #hdrSet > #accountTop + .cs-control.cs-header .cs-trigger,
+  html[data-component="focus"] #hdrSet > #btnFeatureSearch {
+    height: var(--focus-cap) !important;
+    min-height: var(--focus-cap) !important;
   }
 
   /* 导航从顶栏变成左侧栏，底部 tabbar 的 DOM 不动 */
