@@ -57,59 +57,89 @@
     gap: 9px;
   }
 
-  /* 桌面侧栏底部三件套：主题 / 切换账号 / 搜索 统一等宽 */
-  #hdrSet > #btnTheme,
-  #hdrSet > #accountTop + .cs-control.cs-header,
-  #hdrSet > #btnFeatureSearch {
-    width: 100% !important;
-    min-width: 0 !important;
-    max-width: none !important;
-    margin-left: 0 !important;
-    margin-right: 0 !important;
-    box-sizing: border-box;
+  /* 桌面侧栏底部三件套：账号 / 搜索 缩小到与主题开关等长，不拉伸主题开关 */
+  #hdrSet > #btnTheme {
+    flex: 0 0 auto;
+    margin-left: 0;
   }
 
-  #hdrSet > #btnTheme {
-    height: 38px;
-    margin: 0 !important;
+  #hdrSet > #accountTop + .cs-control.cs-header,
+  #hdrSet > #btnFeatureSearch {
+    flex: 0 0 auto;
+    width: 64px !important;
+    min-width: 0 !important;
+    max-width: 64px !important;
+    box-sizing: border-box;
   }
 
   #hdrSet > #accountTop + .cs-control.cs-header .cs-trigger {
     width: 100% !important;
-    height: 38px !important;
-    min-height: 38px !important;
+    height: 34px !important;
+    min-height: 34px !important;
+    padding: 0 6px !important;
+    gap: 3px;
+    font-size: 11px;
+  }
+  #hdrSet > #accountTop + .cs-control.cs-header .cs-value {
+    font-size: 11px;
   }
 
   #hdrSet > #btnFeatureSearch {
-    height: 38px !important;
-    min-height: 38px !important;
-    padding: 0 12px;
-    border-radius: 10px;
-    font-size: 12.5px;
+    height: 34px !important;
+    min-height: 34px !important;
+    padding: 0 5px !important;
+    gap: 4px;
+    font-size: 11px;
+  }
+  #hdrSet > #btnFeatureSearch svg {
+    width: 14px;
+    height: 14px;
+    flex: 0 0 auto;
   }
 
-  html[data-component="sketch"] #hdrSet > #btnTheme {
-    height: var(--sk-chip) !important;
+  html[data-component="focus"] #hdrSet > #accountTop + .cs-control.cs-header,
+  html[data-component="focus"] #hdrSet > #btnFeatureSearch {
+    flex: 0 0 auto;
+    width: 84px !important;
+    max-width: 84px !important;
   }
-  html[data-component="sketch"] #hdrSet > #btnTheme .sk-switch { width: 100%; }
-  html[data-component="sketch"] #hdrSet > #btnTheme .sk-box { width: 100%; }
-  html[data-component="sketch"] #hdrSet > #accountTop + .cs-control.cs-header .cs-trigger,
-  html[data-component="sketch"] #hdrSet > #btnFeatureSearch {
-    height: var(--sk-chip) !important;
-    min-height: var(--sk-chip) !important;
-  }
-
-  html[data-component="focus"] #hdrSet > #btnTheme {
+  html[data-component="focus"] #hdrSet > #accountTop + .cs-control.cs-header .cs-trigger {
     height: var(--focus-cap) !important;
+    min-height: var(--focus-cap) !important;
+    padding: 0 10px !important;
+    font-size: 12px;
   }
-  html[data-component="focus"] #hdrSet > #btnTheme::after {
-    top: 0 !important;
-    height: 100% !important;
+  html[data-component="focus"] #hdrSet > #accountTop + .cs-control.cs-header .cs-value {
+    font-size: 12px;
   }
-  html[data-component="focus"] #hdrSet > #accountTop + .cs-control.cs-header .cs-trigger,
   html[data-component="focus"] #hdrSet > #btnFeatureSearch {
     height: var(--focus-cap) !important;
     min-height: var(--focus-cap) !important;
+    padding: 0 10px !important;
+    gap: 5px;
+    font-size: 12px;
+  }
+
+  html[data-component="sketch"] #hdrSet > #accountTop + .cs-control.cs-header,
+  html[data-component="sketch"] #hdrSet > #btnFeatureSearch {
+    flex: 0 0 auto;
+    width: 84px !important;
+    max-width: 84px !important;
+  }
+  html[data-component="sketch"] #hdrSet > #accountTop + .cs-control.cs-header .cs-trigger {
+    height: var(--sk-chip) !important;
+    min-height: var(--sk-chip) !important;
+    padding: 0 8px !important;
+    font-size: 12px;
+  }
+  html[data-component="sketch"] #hdrSet > #accountTop + .cs-control.cs-header .cs-value {
+    font-size: 12px;
+  }
+  html[data-component="sketch"] #hdrSet > #btnFeatureSearch {
+    height: var(--sk-chip) !important;
+    min-height: var(--sk-chip) !important;
+    padding: 0 8px !important;
+    font-size: 12px;
   }
 
   /* 导航从顶栏变成左侧栏，底部 tabbar 的 DOM 不动 */
