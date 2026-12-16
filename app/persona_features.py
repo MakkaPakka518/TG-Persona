@@ -737,3 +737,13 @@ def chat_compose_prompt_layers(layers):
 def chat_wrap_layer(name, text):
     from . import chat_evolution
     return chat_evolution.wrap_layer(name, text)
+
+
+def chat_archive_cleanup(db, retention_days=21, **kwargs):
+    from . import chat_evolution
+    return chat_evolution.archive_cleanup(db, retention_days, **kwargs)
+
+
+def chat_archive_stats(db):
+    from . import chat_evolution
+    return chat_evolution.archive_stats(db)

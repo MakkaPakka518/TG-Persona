@@ -13448,11 +13448,40 @@ async def scheduled_register_loop():
         await asyncio.sleep(max(0.05, 1 - time.time() % 1))
 
 
+def purge_chat_archive(retention_days=None, *, accounts="current", vacuum=False):
+    """清理超过保留天数的聊天归档；accounts='all' 时逐个账号执行。"""
+    if accounts == "all":
+        runtimes = [runtime for runtime in account_registry.accounts.values() if not runtime.closing]
+    else:
+        runtimes = [get_runtime()]
+    total_removed = 0
+    total_fts = 0
+    detail = []
+    for runtime in runtimes:
+        try:
+            with use_runtime(runtime):
+                days = retention_days
+                if days is None:
+                    try:
+                        days = int(get_setting("flock_archive_retention_days", "21") or 21)
+                    except (TypeError, ValueError):
+                        days = 21
+                removed, removed_fts = persona_features.chat_archive_cleanup(
+                    get_account_db(), days, vacuum=vacuum)
+                total_removed += removed
+                total_fts += removed_fts
+                detail.append({"account": runtime.id, "removed": removed, "removed_fts": removed_fts})
+        except Exception:
+            log.debug("聊天归档清理失败 account=%s", getattr(runtime, "id", "?"), exc_info=True)
+    return {"removed": total_removed, "removed_fts": total_fts, "accounts": detail}
+
+
 async def housekeeping_loop():
     """每小时:清理过期日志"""
     while True:
         try:
             purge_hits()
+            purge_chat_archive(accounts="all")
             persona_store.cleanup(get_account_db())
             if get_current_account_id() == "default":
                 purge_sessions()
@@ -19107,7 +19136,7 @@ SETTING_KEYS = ["tz", "log_keep_days", "cooldown", "delay", "ignore_bots", "api_
                 "proxy_pro_kernel", "proxy_pro_nodes", "proxy_subs",
                 "ai_base", "ai_key", "ai_model", "ai_enabled", "ocr_enabled",
                 "flock_enabled", "flock_count", "flock_minutes", "flock_pool", "task_concurrency",
-                "flock_debounce_seconds", "flock_decision_enabled", "flock_archive_days", "flock_mimic_enabled",
+                "flock_debounce_seconds", "flock_decision_enabled", "flock_archive_days", "flock_archive_retention_days", "flock_mimic_enabled",
                 "water_ai_enabled", "water_ai_groups", "water_ai_start", "water_ai_end", "water_ai_prompt",
                 "signin_global_enabled", "signin_global_start", "signin_global_end",
                 "signin_global_second_enabled", "signin_global_second_start", "signin_global_second_end",
@@ -19117,7 +19146,8 @@ SETTING_KEYS = ["tz", "log_keep_days", "cooldown", "delay", "ignore_bots", "api_
                 "auto_backup_last_file"]
 DEFAULTS = {"cooldown": "20", "delay": "1.0 3.0", "ignore_bots": "1", "theme": "dark", "theme_color": "daynight", "ui_component": "pixel", "ui_dock": "float",
             "flock_count": "5", "flock_minutes": "5", "task_concurrency": "2", "ocr_enabled": "1", "log_keep_days": "30",
-            "flock_debounce_seconds": "2.5", "flock_decision_enabled": "1", "flock_archive_days": "7", "flock_mimic_enabled": "1",
+            "flock_debounce_seconds": "2.5", "flock_decision_enabled": "1", "flock_archive_days": "7",
+            "flock_archive_retention_days": "21", "flock_mimic_enabled": "1",
             "water_ai_enabled": "0", "water_ai_groups": "", "water_ai_start": "09:00", "water_ai_end": "22:00",
             "water_ai_prompt": DEFAULT_AI_FLOCK_PROMPT,
             "signin_global_enabled": "0", "signin_global_start": "00:05", "signin_global_end": "00:41",
@@ -19683,7 +19713,8 @@ async def update_settings(body: dict):
         body = dict(body)
         body["task_concurrency"] = str(concurrency)
     chat_defaults = {"flock_debounce_seconds": "2.5", "flock_decision_enabled": "1",
-                     "flock_archive_days": "7", "flock_mimic_enabled": "1"}
+                     "flock_archive_days": "7", "flock_archive_retention_days": "21",
+                     "flock_mimic_enabled": "1"}
     if any(key in body for key in chat_defaults):
         body = dict(body)
         if "flock_debounce_seconds" in body:
@@ -19698,10 +19729,18 @@ async def update_settings(body: dict):
             try:
                 days = int(str(body["flock_archive_days"]).strip())
             except (TypeError, ValueError):
-                raise HTTPException(400, "聊天归档天数须为 1-30 的整数") from None
+                raise HTTPException(400, "聊天回忆天数须为 1-30 的整数") from None
             if not 1 <= days <= 30:
-                raise HTTPException(400, "聊天归档天数须为 1-30 的整数")
+                raise HTTPException(400, "聊天回忆天数须为 1-30 的整数")
             body["flock_archive_days"] = str(days)
+        if "flock_archive_retention_days" in body:
+            try:
+                keep = int(str(body["flock_archive_retention_days"]).strip())
+            except (TypeError, ValueError):
+                raise HTTPException(400, "聊天归档保留天数须为 1-365 的整数") from None
+            if not 1 <= keep <= 365:
+                raise HTTPException(400, "聊天归档保留天数须为 1-365 的整数")
+            body["flock_archive_retention_days"] = str(keep)
         for key in ("flock_decision_enabled", "flock_mimic_enabled"):
             if key in body:
                 value = body[key]
@@ -20232,6 +20271,35 @@ async def delete_mimic():
     db.execute("DELETE FROM mimic_profiles WHERE tg_id='owner'")
     db.commit()
     return {"ok": True}
+
+
+class ArchiveRetentionInput(BaseModel):
+    days: int = Field(21, ge=1, le=365)
+
+
+@app.get("/api/ai/flock/archive")
+async def get_chat_archive():
+    db = get_account_db()
+    try:
+        retention = int(get_setting("flock_archive_retention_days", "21") or 21)
+    except (TypeError, ValueError):
+        retention = 21
+    return {"retention_days": max(1, min(retention, 365)),
+            **persona_features.chat_archive_stats(db)}
+
+
+@app.put("/api/ai/flock/archive/retention")
+async def put_chat_archive_retention(body: ArchiveRetentionInput):
+    await update_settings({"flock_archive_retention_days": str(body.days)})
+    return {"ok": True, "retention_days": int(body.days)}
+
+
+@app.post("/api/ai/flock/archive/cleanup")
+async def post_chat_archive_cleanup():
+    result = purge_chat_archive(accounts="current", vacuum=True)
+    db = get_account_db()
+    stats = persona_features.chat_archive_stats(db)
+    return {"ok": True, **result, **stats}
 
 
 @app.get("/api/ai/flock/people/{tg_id}/history")

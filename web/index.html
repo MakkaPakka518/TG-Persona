@@ -5975,6 +5975,13 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
               <div class="hint memory-preview" id="ownerMimicBody" style="white-space:pre-wrap"></div>
               <button class="ghost" type="button" onclick="clearOwnerMimic()">清空风格画像</button>
             </div>
+            <div class="memory-row" id="archiveRetentionBlock" style="margin-top:12px">
+              <div class="memory-head"><div class="hint"><b>聊天归档</b>（只保留最近自定义天数，每小时自动清理过期消息与检索索引）</div>
+                <button class="ghost memory-edit" type="button" id="archiveCleanupBtn" onclick="cleanupChatArchive()">立即清理</button></div>
+              <div class="memory-actions"><input id="archiveRetentionDays" type="number" min="1" max="365" step="1" inputmode="numeric" aria-label="聊天归档保留天数" style="max-width:120px"><button class="ghost" type="button" onclick="saveArchiveRetention()">保存保留天数</button></div>
+              <div class="hint" id="archiveRetentionState">读取中…</div>
+              <div class="hint" id="archiveCleanupResult"></div>
+            </div>
             <div class="learning-status state-waiting" id="peopleStatusBox" role="status" aria-live="polite"><span class="learning-status-dot" aria-hidden="true"></span><div class="learning-status-main"><div class="learning-status-title" id="peopleStatusTitle">人物画像 · 读取中</div><div class="learning-status-meta" id="peopleStatusDetail"></div></div></div>
             <div id="peopleList"></div>
         </div>
@@ -16365,6 +16372,7 @@ async function loadOwnerPersona(c){
     $('#ownerPersonaState').textContent=d.updated?('最近蒸馏 '+d.updated+' · 材料 '+Number(d.source_chars||0)+' 字'):'还没有自画像';
   }catch(e){$('#ownerPersonaState').textContent='自画像读取失败：'+e.message}
   loadOwnerMimic(c2);
+  loadChatArchive(c2);
 }
 async function loadOwnerMimic(c){
   const c2=c||accountContext();
@@ -16385,6 +16393,28 @@ async function clearOwnerMimic(){
   const c=accountContext();
   try{await api('/api/ai/mimic',{method:'DELETE',_account:c});if(!isCurrentAccount(c))return;toast('已清空说话风格画像');await loadOwnerMimic(c)}
   catch(e){if(isCurrentAccount(c))toast('清空失败：'+e.message,1)}
+}
+async function loadChatArchive(c){
+  const c2=c||accountContext();
+  try{
+    const d=await api('/api/ai/flock/archive',{_account:c2});if(!isCurrentAccount(c2))return;
+    $('#archiveRetentionDays').value=String(d.retention_days||21);
+    const oldest=d.oldest?new Date(Number(d.oldest)*1000).toLocaleDateString():'—';
+    $('#archiveRetentionState').textContent='当前归档 '+Number(d.messages||0)+' 条 · 最早 '+oldest+' · 只保留最近 '+Number(d.retention_days||21)+' 天';
+  }catch(e){$('#archiveRetentionState').textContent='归档状态读取失败：'+e.message}
+}
+async function saveArchiveRetention(){
+  const c=accountContext(),raw=String($('#archiveRetentionDays').value||'').trim();
+  const days=Number(raw);
+  if(!Number.isInteger(days)||days<1||days>365){toast('保留天数须为 1-365 的整数',1);return}
+  try{await api('/api/ai/flock/archive/retention',{method:'PUT',_account:c,body:JSON.stringify({days})});if(!isCurrentAccount(c))return;toast('归档保留天数已保存为 '+days+' 天');await loadChatArchive(c)}
+  catch(e){if(isCurrentAccount(c))toast('保存失败：'+e.message,1)}
+}
+async function cleanupChatArchive(){
+  const c=accountContext(),btn=$('#archiveCleanupBtn');if(!btn||btn.disabled)return;btn.disabled=true;$('#archiveCleanupResult').textContent='正在清理过期归档…';
+  try{const d=await api('/api/ai/flock/archive/cleanup',{method:'POST',_account:c,body:JSON.stringify({})});if(!isCurrentAccount(c))return;toast('已清理 '+Number(d.removed||0)+' 条归档');await loadChatArchive(c);$('#archiveCleanupResult').textContent='本次清理 '+Number(d.removed||0)+' 条消息、'+Number(d.removed_fts||0)+' 条索引，剩余 '+Number(d.messages||0)+' 条'}
+  catch(e){if(isCurrentAccount(c))$('#archiveCleanupResult').textContent='清理失败：'+e.message}
+  finally{btn.disabled=false}
 }
 async function distillOwnerPersona(){
   const c=accountContext(),btn=$('#ownerPersonaDistill');if(!btn||btn.disabled)return;btn.disabled=true;$('#ownerPersonaState').textContent='正在读取 md 并蒸馏…';

@@ -102,6 +102,26 @@ class ChatEvolutionTests(unittest.IsolatedAsyncioTestCase):
                          ['一', '二', '三 四'])
         self.assertEqual(ce.split_explicit_parts('[[SPLIT]]'), [])
 
+    def test_archive_cleanup_respects_retention_and_fts(self):
+        now = int(time.time())
+        ce.archive_message(self.db, '-1', '很久以前的旧消息 电影', msg_id=1,
+                           sender_id='u1', created_at=now - 22 * 86400)
+        ce.archive_message(self.db, '-1', '最近三天的消息 电影', msg_id=2,
+                           sender_id='u1', created_at=now - 3 * 86400)
+        removed, removed_fts = ce.archive_cleanup(self.db, 21, now=now)
+        self.assertEqual(removed, 1)
+        self.assertGreaterEqual(removed_fts, 1)
+        self.assertEqual(ce.archive_stats(self.db)['messages'], 1)
+        rows = ce.search_archive(self.db, '-1', '电影')
+        self.assertEqual(len(rows), 1)
+        self.assertIn('最近三天', rows[0]['text'])
+        # 自定义更短保留时间
+        ce.archive_message(self.db, '-1', '十天前消息', msg_id=3,
+                           sender_id='u1', created_at=now - 10 * 86400)
+        removed2, _ = ce.archive_cleanup(self.db, 5, now=now)
+        self.assertEqual(removed2, 1)
+        self.assertEqual(ce.archive_stats(self.db)['messages'], 1)
+
     def test_prompt_layers_have_fixed_priority(self):
         text = ce.compose_prompt_layers([
             ('FORMAT_PROTOCOL', '格式'), ('ACTIVE_PERSONA', '人格'),
@@ -122,10 +142,13 @@ class ChatEvolutionBackendTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(b['_bubble_parts']('第一句[[SPLIT]]第二句', rng=lambda: 0.99),
                              ['第一句', '第二句'])
             self.assertEqual(b['_bubble_parts']('普通一句', rng=lambda: 0.99), ['普通一句'])
-            await b['update_settings']({'flock_debounce_seconds': '3.5', 'flock_decision_enabled': '0'})
+            await b['update_settings']({'flock_debounce_seconds': '3.5', 'flock_decision_enabled': '0',
+                                        'flock_archive_retention_days': '30'})
             self.assertEqual(b['get_setting']('flock_debounce_seconds'), '3.5')
             self.assertEqual(b['get_setting']('flock_decision_enabled'), '0')
+            self.assertEqual(b['get_setting']('flock_archive_retention_days'), '30')
             for bad in ({'flock_debounce_seconds': '99'}, {'flock_archive_days': '0'},
+                        {'flock_archive_retention_days': '0'}, {'flock_archive_retention_days': '366'},
                         {'flock_decision_enabled': 'maybe'}):
                 with self.subTest(bad=bad), self.assertRaises(Exception):
                     await b['update_settings'](bad)

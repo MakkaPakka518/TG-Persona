@@ -416,3 +416,49 @@ def compose_prompt_layers(layers):
 def wrap_layer(name, text):
     text = str(text or "").strip()
     return f"[{name}]\n{text}" if text else ""
+
+def archive_cleanup(db, retention_days=21, *, now=None, vacuum=False):
+    """Delete archived chat messages older than retention_days and drop orphan FTS rows.
+
+    Returns (deleted_messages, deleted_fts_rows). retention_days <= 0 is treated as 1.
+    """
+    try:
+        days = max(1, min(int(retention_days), 365))
+    except (TypeError, ValueError):
+        days = 21
+    cutoff = int(time.time() if now is None else now) - days * 86400
+    removed = 0
+    removed_fts = 0
+    try:
+        try:
+            cur = db.execute("DELETE FROM chat_message_fts WHERE archive_id IN "
+                             "(SELECT id FROM chat_message_archive WHERE created_at < ?)", (cutoff,))
+            removed_fts = cur.rowcount or 0
+        except sqlite3.Error:
+            removed_fts = 0
+        cur = db.execute("DELETE FROM chat_message_archive WHERE created_at < ?", (cutoff,))
+        removed = cur.rowcount or 0
+        db.commit()
+    except sqlite3.Error:
+        try:
+            db.rollback()
+        except sqlite3.Error:
+            pass
+        return 0, 0
+    if vacuum and (removed or removed_fts):
+        try:
+            db.execute("VACUUM")
+            db.commit()
+        except sqlite3.Error:
+            pass
+    return removed, removed_fts
+
+
+def archive_stats(db):
+    now = int(time.time())
+    try:
+        row = db.execute("SELECT COUNT(*) AS n, MIN(created_at) AS oldest FROM chat_message_archive").fetchone()
+    except sqlite3.Error:
+        return {"messages": 0, "oldest": 0}
+    return {"messages": int(row["n"] or 0) if row else 0,
+            "oldest": int(row["oldest"] or 0) if row else 0}
