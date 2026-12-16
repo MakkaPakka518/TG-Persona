@@ -647,3 +647,93 @@ async def summary_loop(api):
         except Exception as error:
             api["log"].warning("定时摘要处理失败: %s", api["_safe_ai_error"](error))
         await asyncio.sleep(30)
+
+
+# ---- Chat evolution wrappers (debounce / decision / memory / mimic / split / prompt layers) ----
+def chat_init(db):
+    from . import chat_evolution
+    chat_evolution.init_schema(db)
+
+
+def chat_archive(db, chat_id, text, **kwargs):
+    from . import chat_evolution
+    return chat_evolution.archive_message(db, chat_id, text, **kwargs)
+
+
+def chat_memory_block(db, chat_id, query="", **kwargs):
+    from . import chat_evolution
+    return chat_evolution.memory_block(db, chat_id, query, **kwargs)
+
+
+def chat_recent_messages(db, chat_id, limit=20):
+    from . import chat_evolution
+    return chat_evolution.recent_messages(db, chat_id, limit)
+
+
+def chat_merge_pending(messages):
+    from . import chat_evolution
+    return chat_evolution.merge_pending(messages)
+
+
+def chat_submit_debounce(runtime, chat_id, text, **kwargs):
+    from . import chat_evolution
+    hub = getattr(runtime, "chat_debounce_hub", None)
+    if hub is None or not hasattr(hub, "submit"):
+        hub = chat_evolution.DebounceHub()
+        runtime.chat_debounce_hub = hub
+    return hub.submit(runtime, chat_id, text, **kwargs)
+
+
+def chat_cancel_debounce(runtime, chat_id):
+    hub = getattr(runtime, "chat_debounce_hub", None)
+    return hub.cancel(chat_id) if hub is not None else None
+
+
+def chat_decision_prompt(**kwargs):
+    from . import chat_evolution
+    return chat_evolution.decision_prompt(**kwargs)
+
+
+def chat_parse_decision(text):
+    from . import chat_evolution
+    return chat_evolution.parse_decision(text)
+
+
+def chat_hard_decision(**kwargs):
+    from . import chat_evolution
+    return chat_evolution.hard_decision(**kwargs)
+
+
+def chat_style_distill_prompt(samples, previous=""):
+    from . import chat_evolution
+    return chat_evolution.style_distill_prompt(samples, previous)
+
+
+def chat_parse_style_profile(text, **kwargs):
+    from . import chat_evolution
+    return chat_evolution.parse_style_profile(text, **kwargs)
+
+
+def chat_save_mimic_profile(db, tg_id, profile, **kwargs):
+    from . import chat_evolution
+    return chat_evolution.save_mimic_profile(db, tg_id, profile, **kwargs)
+
+
+def chat_get_mimic_profile(db, tg_id):
+    from . import chat_evolution
+    return chat_evolution.get_mimic_profile(db, tg_id)
+
+
+def chat_split_explicit_parts(text, max_parts=3):
+    from . import chat_evolution
+    return chat_evolution.split_explicit_parts(text, max_parts=max_parts)
+
+
+def chat_compose_prompt_layers(layers):
+    from . import chat_evolution
+    return chat_evolution.compose_prompt_layers(layers)
+
+
+def chat_wrap_layer(name, text):
+    from . import chat_evolution
+    return chat_evolution.wrap_layer(name, text)

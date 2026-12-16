@@ -810,7 +810,8 @@ class AIFlockTests(unittest.IsolatedAsyncioTestCase):
         self.b['cache_snapshot']=lambda:({'-1003'},[]);self.b['_run_ai_flock']=AsyncMock()
         event=SimpleNamespace(is_group=True,out=False,chat_id=-1003,raw_text='你是机器人吗',is_reply=True,
                               get_sender=AsyncMock(return_value=SimpleNamespace(bot=False)),get_reply_message=AsyncMock(side_effect=RuntimeError('offline')))
-        await self.b['on_group_message'](event);await asyncio.sleep(0)
+        self.b['set_setting']('flock_debounce_seconds','0')
+        await self.b['on_group_message'](event);await asyncio.sleep(0);await asyncio.sleep(0)
         self.b['_run_ai_flock'].assert_awaited_once_with(-1003,'你是机器人吗',False)
 
     async def test_context_reply_is_short_logged_and_rate_limited(self):

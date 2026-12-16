@@ -5968,6 +5968,13 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
               <textarea id="ownerPersonaCorrections" rows="2" maxlength="600" placeholder="号主纠正：水群时不许做的事，例如「别用波浪号」「别主动喊人名字」"></textarea>
               <button class="ghost" type="button" onclick="saveOwnerPersona()">保存标签与纠正</button>
             </div>
+            <div class="memory-row" id="ownerMimicBlock" style="margin-top:12px">
+              <div class="memory-head"><div class="hint"><b>说话风格蒸馏</b>（从号主最近真实聊天样本增量提炼口头禅、句长、语气和标点，作为最高优先级语言风格）</div>
+                <button class="ghost memory-edit" type="button" id="ownerMimicDistill" onclick="distillOwnerMimic()">蒸馏风格</button></div>
+              <div class="hint" id="ownerMimicState">读取中…</div>
+              <div class="hint memory-preview" id="ownerMimicBody" style="white-space:pre-wrap"></div>
+              <button class="ghost" type="button" onclick="clearOwnerMimic()">清空风格画像</button>
+            </div>
             <div class="learning-status state-waiting" id="peopleStatusBox" role="status" aria-live="polite"><span class="learning-status-dot" aria-hidden="true"></span><div class="learning-status-main"><div class="learning-status-title" id="peopleStatusTitle">人物画像 · 读取中</div><div class="learning-status-meta" id="peopleStatusDetail"></div></div></div>
             <div id="peopleList"></div>
         </div>
@@ -16357,6 +16364,27 @@ async function loadOwnerPersona(c){
     $('#ownerPersonaBody').textContent=d.profile||'还没有自画像，点「重新蒸馏」用面板里的 md 生成一份';
     $('#ownerPersonaState').textContent=d.updated?('最近蒸馏 '+d.updated+' · 材料 '+Number(d.source_chars||0)+' 字'):'还没有自画像';
   }catch(e){$('#ownerPersonaState').textContent='自画像读取失败：'+e.message}
+  loadOwnerMimic(c2);
+}
+async function loadOwnerMimic(c){
+  const c2=c||accountContext();
+  try{
+    const d=await api('/api/ai/mimic',{_account:c2});if(!isCurrentAccount(c2))return;
+    $('#ownerMimicBody').textContent=d.profile||'还没有风格画像，点「蒸馏风格」从最近号主聊天样本提炼';
+    const when=d.updated_at?new Date(Number(d.updated_at)*1000).toLocaleString():'';
+    $('#ownerMimicState').textContent=d.profile?('样本 '+Number(d.sample_count||0)+' 条'+(when?' · '+when:'')):'启用状态：'+(d.enabled?'开':'关');
+  }catch(e){$('#ownerMimicState').textContent='风格画像读取失败：'+e.message}
+}
+async function distillOwnerMimic(){
+  const c=accountContext(),btn=$('#ownerMimicDistill');if(!btn||btn.disabled)return;btn.disabled=true;$('#ownerMimicState').textContent='正在读取号主聊天样本并蒸馏…';
+  try{const d=await api('/api/ai/mimic/distill',{method:'POST',_account:c,body:JSON.stringify({tg_id:'owner'})});if(!isCurrentAccount(c))return;toast('说话风格已更新 · 样本 '+Number(d.sample_count||0)+' 条');await loadOwnerMimic(c)}
+  catch(e){if(isCurrentAccount(c))$('#ownerMimicState').textContent='蒸馏失败：'+e.message}
+  finally{btn.disabled=false}
+}
+async function clearOwnerMimic(){
+  const c=accountContext();
+  try{await api('/api/ai/mimic',{method:'DELETE',_account:c});if(!isCurrentAccount(c))return;toast('已清空说话风格画像');await loadOwnerMimic(c)}
+  catch(e){if(isCurrentAccount(c))toast('清空失败：'+e.message,1)}
 }
 async function distillOwnerPersona(){
   const c=accountContext(),btn=$('#ownerPersonaDistill');if(!btn||btn.disabled)return;btn.disabled=true;$('#ownerPersonaState').textContent='正在读取 md 并蒸馏…';

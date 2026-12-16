@@ -13,8 +13,8 @@ from app import legacy_cleanup  # noqa: E402
 
 class ModuleLayoutTests(unittest.TestCase):
     def test_cleanup_list_has_exact_modules(self):
-        self.assertEqual(len(legacy_cleanup.LEGACY_MODULES), 17)
-        self.assertEqual(len(set(legacy_cleanup.LEGACY_MODULES)), 17)
+        self.assertEqual(len(legacy_cleanup.LEGACY_MODULES), 20)
+        self.assertEqual(len(set(legacy_cleanup.LEGACY_MODULES)), 20)
         for name in legacy_cleanup.LEGACY_MODULES:
             self.assertTrue((ROOT / "app" / (name + ".py")).is_file(), name)
 
