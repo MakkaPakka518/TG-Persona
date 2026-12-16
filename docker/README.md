@@ -64,4 +64,4 @@ PANEL_PASSWORD='至少六位' docker compose up -d --build
 
 ## 端口与反向代理
 
-容器内固定监听 `8090`，宿主机端口由 `PORT` 控制。反向代理时把 `TRUSTED_PROXIES` 设为代理地址，并确保代理覆盖 `X-Forwarded-For` / `X-Forwarded-Proto`。
+容器内固定监听 `8090`，默认 IPv6 双栈（同时接受 IPv4 / IPv6，内核不支持 IPv6 时自动回退 IPv4），宿主机端口由 `PORT` 控制。反向代理时把 `TRUSTED_PROXIES` 设为代理地址（支持 IPv6 和 CIDR），并确保代理覆盖 `X-Forwarded-For` / `X-Forwarded-Proto`。

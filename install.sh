@@ -119,7 +119,8 @@ After=network.target
 [Service]
 Type=simple
 WorkingDirectory=$INSTALL_DIR
-ExecStart=$INSTALL_DIR/venv/bin/python -m uvicorn main:app --host 0.0.0.0 --port $PORT --no-proxy-headers
+ExecStart=$INSTALL_DIR/venv/bin/python main.py
+Environment=PORT=$PORT
 Environment=TG_AGENT_SOCKET=/run/tg-persona-agent/agent.sock
 Environment=TG_AGENT_TOKEN_FILE=/run/tg-persona-agent/token
 Restart=always
@@ -142,7 +143,12 @@ else
 fi
 
 # ---------- 7. 输出访问信息 ----------
-LOCAL_IP=$(hostname -I 2>/dev/null | awk '{print $1}' || echo "你的服务器IP")
+LOCAL_IP=$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+(\.[0-9]+){3}$' | head -1 || true)
+if [ -z "$LOCAL_IP" ]; then
+    LOCAL_IP=$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E ':' | head -1 || true)
+    [ -n "$LOCAL_IP" ] && LOCAL_IP="[$LOCAL_IP]"
+fi
+[ -n "$LOCAL_IP" ] || LOCAL_IP="你的服务器IP"
 echo ""
 echo "=============================================================="
 echo "  TG Persona 部署完成"

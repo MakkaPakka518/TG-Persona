@@ -164,15 +164,19 @@ curl -fsSL https://raw.githubusercontent.com/MakkaPakka518/TG-Persona/main/docke
 
 - 默认账号会话在 `data/tg.session`，其他账号在 `data/accounts/<id>/tg.session`，目录权限 700、文件 600。
 - 面板密码只以 scrypt 哈希存于 `data/config.db`；随机 token 服务端 30 天过期；连续输错触发 PNG 验证码和锁定。
-- 面板默认监听 `0.0.0.0`。不建议直接暴露 8090；至少用防火墙限定 IP，或通过 Nginx 反代加 HTTPS。
+- 面板默认监听 IPv6 双栈 `::`（同时接收 IPv4 与 IPv6；系统不支持 IPv6 时自动回退 `0.0.0.0`）。不建议直接暴露 8090；至少用防火墙限定 IP，或通过 Nginx 反代加 HTTPS。
+- 旧版 systemd 若还是 `ExecStart=... uvicorn main:app --host 0.0.0.0`，升级后面板更新不会改 unit；把 ExecStart 改成 `/opt/tg-persona/venv/bin/python main.py` 并设置 `Environment=PORT=8090`，重启后即启用双栈。Docker 版重建容器后也会使用双栈入口。
 - 频繁回复可能触发 Telegram FloodWait，请合理设置冷却；程序会自动等待限流结束。
 
 直接暴露公网时，至少做一件事：
 
 ```bash
 # 方案 A：只监听本机，用 SSH 隧道访问（最简单）
-sed -i 's/--host 0.0.0.0/--host 127.0.0.1/' /etc/systemd/system/tg-persona.service
-systemctl daemon-reload && systemctl restart tg-persona
+systemctl edit tg-persona
+# 在打开的文件里写入：
+# [Service]
+# Environment="TG_HOST=127.0.0.1"
+systemctl restart tg-persona
 # 本地：ssh -L 8090:127.0.0.1:8090 root@你的服务器 → http://127.0.0.1:8090
 
 # 方案 B：nginx 反代 + Let's Encrypt HTTPS
@@ -185,7 +189,7 @@ systemctl daemon-reload && systemctl restart tg-persona
 ```bash
 systemctl stop tg-persona
 sqlite3 /opt/tg-persona/data/config.db "delete from settings where key='panel_pw_hash'"
-PANEL_PASSWORD=新密码 /opt/tg-persona/venv/bin/python -m uvicorn main:app --port 8090
+PANEL_PASSWORD=新密码 TG_HOST=127.0.0.1 PORT=8090 /opt/tg-persona/venv/bin/python main.py
 systemctl start tg-persona
 ```
 
@@ -196,14 +200,15 @@ systemctl start tg-persona
 <details>
 <summary>反向代理（nginx）</summary>
 
-新安装已禁用 uvicorn 自动代理头解析。旧服务请在 ExecStart 中补上 `--no-proxy-headers`；应用只信任 `TRUSTED_PROXIES` 中明确配置的 IP/CIDR。
+应用不自动信任代理头（`--no-proxy-headers`），只信任 `TRUSTED_PROXIES` 中明确配置的 IP/CIDR；IPv4、IPv6 和 IPv4-mapped IPv6（如双栈下的 `::ffff:127.0.0.1`）都会按同一规则匹配。
 
 ```ini
 # systemctl edit tg-persona
 [Service]
 Environment="TRUSTED_PROXIES=127.0.0.1,::1"
+Environment="TG_HOST=127.0.0.1"
 ExecStart=
-ExecStart=/opt/tg-persona/venv/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8090 --no-proxy-headers
+ExecStart=/opt/tg-persona/venv/bin/python main.py
 ```
 
 ```nginx
@@ -224,7 +229,7 @@ location / {
 
 - **收不到验证码**：确认手机号带国家码，Telegram 要求号码前不要加 `+`。
 - **登录后群列表为空**：确认登录的是已经加入群组的账号。
-- **改了端口**：编辑 service 里的 `--port` 或设置环境变量 `PORT`，然后 `systemctl daemon-reload && systemctl restart tg-persona`。
+- **改了端口**：设置环境变量 `PORT`（或在安装时指定 `PORT`），然后 `systemctl daemon-reload && systemctl restart tg-persona`。
 - **怎么看实时日志**：`sudo journalctl -u tg-persona -f`。
 - **部署方式能换吗**：可以，先用「设置 → 加密整机迁移」导出 `.tgp`，再在新部署里导入；不要在原机器同时保留两套。
 

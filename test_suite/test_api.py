@@ -239,6 +239,16 @@ def probe():
             'sec-fetch-site': 'cross-site'})), '终端 WebSocket 跨站仍拒绝')
         check(server_console._ws_origin_ok(ws_headers({
             'host': 'tg.example.com:443', 'origin': 'https://tg.example.com'})), '终端 WebSocket 默认端口差异不影响同源')
+        check(server_console._host_matches_origin('https://[2606:4700:4700::1111]', '[2606:4700:4700::1111]:443'),
+              'IPv6 Host 默认端口同源判断')
+        check(server_console._host_matches_origin('http://[2606:4700:4700::1111]:8090', '[2606:4700:4700::1111]:8090'),
+              'IPv6 Host 带端口同源判断')
+        check(not server_console._host_matches_origin('https://[2606:4700:4700::1111]', '[2606:4700:4700::2222]:443'),
+              '不同 IPv6 地址不能判同源')
+        fake_req = SimpleNamespace(headers={'host': 'worker.internal:8090', 'x-forwarded-host': '[2606:4700:4700::1111]:8090'},
+                                   client=SimpleNamespace(host='::ffff:127.0.0.1'))
+        check(server_console._request_host(fake_req) == '[2606:4700:4700::1111]:8090',
+              'IPv4-mapped 回环对端也能信任 IPv6 X-Forwarded-Host')
         check(client.get('/api/server/status').json().get('unlocked') is True, '解锁状态可读')
         check(client.get('/api/server/files').status_code == 503, 'Agent 未安装时文件接口返回 503')
         check(client.get('/api/proxy').json().get('ai_node') == '', 'AI 出口默认本机直连')

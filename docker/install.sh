@@ -33,7 +33,11 @@ if docker inspect "$NAME" >/dev/null 2>&1; then
   if [ "${TG_PERSONA_RECREATE:-0}" != "1" ]; then
     say "容器 $NAME 已存在，直接启动。"
     docker start "$NAME" >/dev/null
-    IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+    IP="$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+(\.[0-9]+){3}$' | head -1 || true)"
+    if [ -z "$IP" ]; then
+        IP="$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E ':' | head -1 || true)"
+        [ -n "$IP" ] && IP="[$IP]"
+    fi
     [ -n "$IP" ] || IP="服务器IP"
     EXIST_PORT="$(docker port "$NAME" 8090/tcp 2>/dev/null | head -1 | sed 's/.*://')"
     [ -n "$EXIST_PORT" ] || EXIST_PORT="$PORT"
@@ -106,7 +110,11 @@ for _ in $(seq 1 30); do
   sleep 2
 done
 
-IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+IP="$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+(\.[0-9]+){3}$' | head -1 || true)"
+if [ -z "$IP" ]; then
+  IP="$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E ':' | head -1 || true)"
+  [ -n "$IP" ] && IP="[$IP]"
+fi
 [ -n "$IP" ] || IP="服务器IP"
 say ""
 say "=============================================="

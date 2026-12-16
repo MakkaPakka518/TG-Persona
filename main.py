@@ -43,6 +43,7 @@ from urllib.parse import quote
 import hmac
 import csv
 import difflib
+import errno
 import io
 from app.rule_match import match_rule
 import itertools
@@ -7363,38 +7364,74 @@ def drop_all_sessions():
 def load_trusted_proxies():
     nets = []
     for item in os.environ.get("TRUSTED_PROXIES", "").split(","):
-        if item.strip():
-            try:
-                nets.append(ipaddress.ip_network(item.strip(), strict=False))
-            except ValueError:
-                raise ValueError("TRUSTED_PROXIES 必须是逗号分隔的 IP/CIDR") from None
+        raw = item.strip()
+        if not raw:
+            continue
+        if raw.startswith("[") and raw.endswith("]"):
+            raw = raw[1:-1]
+        try:
+            nets.append(ipaddress.ip_network(raw, strict=False))
+        except ValueError:
+            raise ValueError("TRUSTED_PROXIES 必须是逗号分隔的 IP/CIDR") from None
     return tuple(nets)
 
 
 TRUSTED_PROXIES = load_trusted_proxies()
 
 
-def _trusted_ip(host):
+def _ip_candidates(value):
+    """解析 IP 令牌；IPv4-mapped IPv6（::ffff:127.0.0.1）同时给出 IPv4 候选。"""
+    text = str(value or "").strip()
+    if not text:
+        return []
+    if text.startswith("["):
+        end = text.find("]")
+        if end < 0:
+            return []
+        rest = text[end + 1:]
+        if rest and (not rest.startswith(":") or not rest[1:].isdigit()):
+            return []
+        text = text[1:end]
     try:
-        addr = ipaddress.ip_address(host)
-        return any(addr in net for net in TRUSTED_PROXIES)
+        addr = ipaddress.ip_address(text)
     except ValueError:
-        return False
+        return []
+    mapped = getattr(addr, "ipv4_mapped", None)
+    return [mapped, addr] if mapped else [addr]
+
+
+def _canonical_ip(value):
+    candidates = _ip_candidates(value)
+    return candidates[0] if candidates else None
+
+
+def _is_loopback_ip(host):
+    addr = _canonical_ip(host)
+    return bool(addr and addr.is_loopback)
+
+
+def _trusted_ip(host):
+    for addr in _ip_candidates(host):
+        for net in TRUSTED_PROXIES:
+            if addr.version == net.version and addr in net:
+                return True
+    return False
 
 
 def client_ip(request) -> str:
     # 必须配合 uvicorn --no-proxy-headers,这里只认原始 TCP 对端。
     peer = request.client.host if request.client else "?"
+    peer = str(_canonical_ip(peer) or peer)
     xff = request.headers.get("x-forwarded-for", "")
     if not _trusted_ip(peer) or not xff or len(xff) > 2048:
         return peer
     chain = xff.split(",")
     if len(chain) > 20:
         return peer
-    try:
-        chain = [str(ipaddress.ip_address(ip.strip())) for ip in chain]
-    except ValueError:
+    parsed = [_canonical_ip(ip) for ip in chain]
+    if any(addr is None for addr in parsed):
         return peer
+    chain = [str(addr) for addr in parsed]
     # 从右侧可信跳点回溯,不把攻击者伪造的最左地址用作限速键。
     for hop in reversed(chain):
         if not _trusted_ip(peer):
@@ -7493,7 +7530,8 @@ def _public_base_from_request(request):
     peer = request.client.host if request.client else "?"
     # 本机反代 / Cloudflare Tunnel 都从回环进来；即使没配 TRUSTED_PROXIES，
     # 也只把回环当“显示地址”的可信来源，不影响限速用的 client_ip。
-    trusted = _trusted_ip(peer) or peer in ("127.0.0.1", "::1")
+    # 双栈监听时 IPv4 回环可能以 ::ffff:127.0.0.1 出现，需按回环识别。
+    trusted = _trusted_ip(peer) or _is_loopback_ip(peer)
     if trusted:
         origin = _origin_public_base(request)
         if origin:
@@ -24394,8 +24432,52 @@ app.include_router(build_ai_assistant_router(
 ))
 
 # ---------------- 启动 ----------------
+def _create_listen_socket(port, host=""):
+    """创建监听 socket：默认 IPv6 双栈（:: 同时收 IPv4），内核不支持时回退 0.0.0.0。"""
+    target = str(host or "").strip()
+    if target.startswith("[") and target.endswith("]"):
+        target = target[1:-1]
+
+    attempts = []
+    if target:
+        family = socket.AF_INET6 if ":" in target else socket.AF_INET
+        attempts.append((family, target, family == socket.AF_INET6 and target == "::"))
+    else:
+        attempts.extend([
+            (socket.AF_INET6, "::", True),
+            (socket.AF_INET, "0.0.0.0", False),
+        ])
+
+    last_error = None
+    for family, bind_host, dual_stack in attempts:
+        sock = None
+        try:
+            sock = socket.socket(family, socket.SOCK_STREAM)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            if family == socket.AF_INET6 and dual_stack and hasattr(socket, "IPV6_V6ONLY"):
+                sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+            sock.bind((bind_host, int(port)))
+            sock.set_inheritable(True)
+            return sock, bind_host
+        except OSError as error:
+            last_error = error
+            if sock is not None:
+                try:
+                    sock.close()
+                except OSError:
+                    pass
+            if target or error.errno not in (
+                    errno.EAFNOSUPPORT, errno.EPROTONOSUPPORT, errno.EADDRNOTAVAIL):
+                raise
+    raise last_error or OSError("无法创建监听 socket")
+
+
 if __name__ == "__main__":
     import uvicorn
 
     port = int(os.environ.get("PORT", "8090"))
-    uvicorn.run(app, host="0.0.0.0", port=port, log_level="info", proxy_headers=False)
+    requested_host = os.environ.get("TG_HOST", "")
+    listen_sock, bind_host = _create_listen_socket(port, requested_host)
+    server = uvicorn.Server(uvicorn.Config(
+        app, host=bind_host, port=port, log_level="info", proxy_headers=False))
+    server.run(sockets=[listen_sock])

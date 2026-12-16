@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import os
@@ -153,14 +154,26 @@ async def _agent_json(method: str, path: str, **kwargs) -> dict:
         raise HTTPException(502, "宿主 Agent 返回了无法解析的数据")
 
 
+def _is_loopback_peer(host: str) -> bool:
+    """识别回环地址；双栈监听下 IPv4 回环可能是 ::ffff:127.0.0.1。"""
+    try:
+        addr = ipaddress.ip_address(str(host or "").strip())
+        mapped = getattr(addr, "ipv4_mapped", None)
+        if mapped is not None:
+            addr = mapped
+        return addr.is_loopback
+    except ValueError:
+        return False
+
+
 def _request_host(request: Request) -> str:
     """取浏览器实际访问的 Host；反代会话优先用可信代理带来的 X-Forwarded-Host。"""
     host = request.headers.get("host", "")
     peer = request.client.host if request.client else ""
     try:
-        trusted = _panel(request)._trusted_ip(peer) or peer in ("127.0.0.1", "::1")
+        trusted = _panel(request)._trusted_ip(peer) or _is_loopback_peer(peer)
     except Exception:
-        trusted = peer in ("127.0.0.1", "::1")
+        trusted = _is_loopback_peer(peer)
     if trusted:
         forwarded = request.headers.get("x-forwarded-host", "").split(",")[0].strip()
         if forwarded:

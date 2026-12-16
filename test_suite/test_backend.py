@@ -316,6 +316,57 @@ class BackendBase(unittest.IsolatedAsyncioTestCase):
         req.headers['x-forwarded-for'] = 'bogus, 10.0.0.2'
         self.assertEqual(self.b['client_ip'](req), '127.0.0.1')
 
+    async def test_proxy_ipv6_chain_and_mapped_loopback(self):
+        b = self.b
+        b['TRUSTED_PROXIES'] = (
+            ipaddress.ip_network('127.0.0.1/32'),
+            ipaddress.ip_network('::1/128'),
+            ipaddress.ip_network('10.0.0.0/8'),
+            ipaddress.ip_network('2001:db8:1::/48'),
+        )
+        self.assertTrue(b['_trusted_ip']('::ffff:127.0.0.1'))
+        self.assertTrue(b['_trusted_ip']('::1'))
+        self.assertTrue(b['_trusted_ip']('::ffff:10.1.2.3'))
+        self.assertTrue(b['_is_loopback_ip']('::ffff:127.0.0.1'))
+        self.assertFalse(b['_is_loopback_ip']('::ffff:203.0.113.5'))
+
+        # 双栈监听时 IPv4 对端可能以 IPv4-mapped 形式出现；混合 IPv4/IPv6 多层代理应回溯到最近不可信跳点。
+        req = request('::ffff:127.0.0.1', **{
+            'x-forwarded-for': '2001:db8::99, 198.51.100.2, 10.0.0.2',
+            'x-forwarded-proto': 'https',
+        })
+        self.assertEqual(b['client_ip'](req), '198.51.100.2')
+        self.assertTrue(b['request_https'](req))
+
+        req = request('::1', **{
+            'x-forwarded-for': '[2001:db8::10]:443, 2001:db8:1::2',
+            'x-forwarded-proto': 'https',
+        })
+        self.assertEqual(b['client_ip'](req), '2001:db8::10')
+        self.assertTrue(b['request_https'](req))
+
+        req = request('::ffff:203.0.113.5', **{'x-forwarded-for': '10.0.0.2'})
+        self.assertEqual(b['client_ip'](req), '203.0.113.5')
+
+    async def test_default_listener_is_dual_stack_or_ipv4_fallback(self):
+        sock, bind_host = self.b['_create_listen_socket'](0)
+        try:
+            self.assertIn(bind_host, ('::', '0.0.0.0'))
+            port = sock.getsockname()[1]
+            if sock.family == getattr(socket, 'AF_INET6', object()):
+                self.assertEqual(sock.getsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY), 0)
+            sock.listen(1)
+            conn = socket.create_connection(('127.0.0.1', port), timeout=2)
+            conn.close()
+        finally:
+            sock.close()
+        local_sock, local_host = self.b['_create_listen_socket'](0, '127.0.0.1')
+        try:
+            self.assertEqual(local_host, '127.0.0.1')
+            self.assertEqual(local_sock.family, socket.AF_INET)
+        finally:
+            local_sock.close()
+
     async def test_cookie_https_and_http(self):
         for scheme in ('http', 'https'):
             response = Response({})

@@ -78,6 +78,16 @@ class BarkIconTests(unittest.IsolatedAsyncioTestCase):
     def test_private_host_is_ignored(self):
         self.assertEqual(self.b['_public_base_from_request'](self.request(host='192.168.1.8:8090')), '')
         self.assertEqual(self.b['_public_base_from_request'](self.request(host='127.0.0.1:8090')), '')
+        self.assertEqual(self.b['_public_base_from_request'](self.request(host='[::1]:8090')), '')
+
+    def test_ipv6_public_host_and_mapped_loopback_proxy(self):
+        b = self.b
+        # 双栈监听下 IPv4 回环也可能是 ::ffff:127.0.0.1，应继续信任本机反代头。
+        req = self.request(host='[2606:4700:4700::1111]:8090', peer='::ffff:127.0.0.1')
+        self.assertEqual(b['_public_base_from_request'](req), 'http://[2606:4700:4700::1111]:8090')
+        req = self.request(host='worker.internal:8090', peer='::ffff:127.0.0.1',
+                           forwarded_host='[2606:4700:4700::1111]', forwarded_proto='https')
+        self.assertEqual(b['_public_base_from_request'](req), 'https://[2606:4700:4700::1111]')
 
     async def test_remember_base_and_bark_icon(self):
         b = self.b

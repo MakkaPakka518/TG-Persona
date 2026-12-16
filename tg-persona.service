@@ -5,12 +5,15 @@ After=network.target
 [Service]
 Type=simple
 WorkingDirectory=/opt/tg-persona
-ExecStart=/opt/tg-persona/venv/bin/python -m uvicorn main:app --host 0.0.0.0 --port 8090 --no-proxy-headers
+ExecStart=/opt/tg-persona/venv/bin/python main.py
+Environment=PORT=8090
 Restart=always
 RestartSec=5
 # 首次密码用 data/panel_password.txt(600)预置，启动后转为哈希并删除。
 # 不要把密码写进任何 0644 的 systemd unit。
-# nginx 反代时可按实际地址设置可信代理：
+# 默认自动监听 IPv6 双栈（同时收 IPv4）；系统不支持 IPv6 时自动回退 0.0.0.0。
+# 只想监听指定地址时用：Environment=TG_HOST=127.0.0.1 或 TG_HOST=::1
+# nginx 反代时可按实际地址设置可信代理（支持 IPv6 与 CIDR）：
 # Environment=TRUSTED_PROXIES=127.0.0.1,::1
 
 [Install]

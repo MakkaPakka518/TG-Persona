@@ -55,6 +55,8 @@
 ## 2. 系统架构
 
 - 后端：`main.py` 是 FastAPI 入口，包含 Telegram 账号运行时、监听、调度、签到、注册、任务 API 和面板 API。
+- 监听与网络兼容：默认入口 `python main.py` 创建 IPv6 双栈监听 socket（`::` + `IPV6_V6ONLY=0`，同时接收 IPv4/IPv6），系统不支持 IPv6 时回退 `0.0.0.0`；需要指定地址时用 `TG_HOST`（如 `127.0.0.1`、`::1`、`::`）。systemd、Docker 与安装脚本默认都走这条入口。
+- 信任代理与回源识别：`TRUSTED_PROXIES` 支持 IPv4、IPv6 与 CIDR；`_canonical_ip` 会把 IPv4-mapped IPv6（`::ffff:127.0.0.1` 等）归一成 IPv4 再匹配回环/可信代理，因此双栈监听下本机反代仍能识别 `X-Forwarded-For`、`X-Forwarded-Proto`、`X-Forwarded-Host`，服务器管理的同源校验与 `panel_public_base` 也兼容 IPv6 Host（`[addr]:port`）。
 - 前端：`web/index.html` 是单文件面板，负责账号切换、任务卡、编辑表单、日志、AI 草稿/排障展示；全局功能搜索的界面与定位在 `web/static/feature-search.js`，功能索引集中在 `web/static/feature-search-config.js`。
 - 账号隔离：每个 Telegram 账号有独立运行时和独立 `config.db`；任务、日志、设置、会话都按当前账号读取。AI 排障只能看当前账号、当前任务主键 `rule_id=-任务id` 的日志。
 - 配置库：每个账号的 `data/config.db`；核心表包括 `automations`（任务）、`hits`（执行日志）、`settings`（设置）、`watched_groups`（监听群）、`panel_sessions`（面板会话）。
