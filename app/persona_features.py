@@ -729,6 +729,11 @@ def chat_add_mimic_samples(db, samples, **kwargs):
     return chat_evolution.add_mimic_samples(db, samples, **kwargs)
 
 
+def chat_owner_archive_samples(db, limit=1000):
+    from . import chat_evolution
+    return chat_evolution.owner_archive_samples(db, limit=limit)
+
+
 def chat_count_mimic_samples(db):
     from . import chat_evolution
     return chat_evolution.count_mimic_samples(db)

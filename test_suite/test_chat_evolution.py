@@ -87,13 +87,33 @@ class ChatEvolutionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('[手机号]', prompt)
         self.assertIn('旧画像', prompt)
         self.assertIn('600 字', prompt)
-        profile = ce.parse_style_profile('```\n- 爱用短句。。。\n- 打电话 13912345678\n```')
+        self.assertIn('严禁输出“样本量极小”', prompt)
+        self.assertNotIn('样本量极小，以上为初始蒸馏，后续有新消息可增量合并', prompt.split('已有画像：',1)[0])
+        profile = ce.parse_style_profile('```\n- 爱用短句。。。\n- 打电话 13912345678\n（样本量极小，以上为初始蒸馏，后续有新消息可增量合并。）\n```')
         self.assertNotIn('13912345678', profile)
         self.assertIn('[手机号]', profile)
         ce.save_mimic_profile(self.db, 'owner', profile, sample_count=50, last_sample_id=9)
         saved = ce.get_mimic_profile(self.db, 'owner')
         self.assertEqual(saved['sample_count'], 50)
         self.assertIn('爱用短句', saved['profile'])
+        self.assertNotIn('样本量极小', saved['profile'])
+        self.db.execute("UPDATE mimic_profiles SET profile=? WHERE tg_id='owner'",
+                        ('- 旧画像条目\n（样本量极小，以上为初始蒸馏，后续有新消息可增量合并。）',))
+        self.db.commit()
+        self.assertNotIn('样本量极小', ce.get_mimic_profile(self.db, 'owner')['profile'])
+
+    def test_owner_archive_samples_excludes_ai_messages(self):
+        now = int(time.time())
+        ce.archive_message(self.db, '-1', '号主本人说的话', msg_id=10, sender_id='999', sender_name='我',
+                           is_owner=True, created_at=now)
+        ce.archive_message(self.db, '-1', 'AI 水群自己说的话', msg_id=11, sender_name='我',
+                           is_owner=True, created_at=now + 1)
+        ce.archive_message(self.db, '-1', '已登记生成的号主壳消息', msg_id=12, sender_id='999', sender_name='我',
+                           is_owner=True, created_at=now + 2)
+        self.db.execute("CREATE TABLE IF NOT EXISTS generated_messages(chat_id TEXT,message_id INTEGER,ts INTEGER,text TEXT,kind TEXT)")
+        self.db.execute("INSERT INTO generated_messages(chat_id,message_id,ts,text,kind) VALUES('-1',12,?, '', 'ai_flock')", (now,))
+        self.db.commit()
+        self.assertEqual(ce.owner_archive_samples(self.db), ['号主本人说的话'])
 
     def test_split_explicit_parts_only_on_marker_and_limits_three(self):
         self.assertIsNone(ce.split_explicit_parts('普通一句话\n换行不是分段'))

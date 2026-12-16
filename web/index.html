@@ -5226,7 +5226,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <div class="hint" id="backupsReason">请先查看备份；清理只删除备份，不删除数据库、会话或 venv。</div>
           <div class="flex backup-actions" style="margin-top:10px;flex-wrap:wrap">
             <button class="ghost" type="button" id="backupsLoadBtn" onclick="loadBackups()">查看备份</button>
-            <button class="btn" type="button" id="backupsKeepBtn" onclick="cleanupBackups('keep_latest')" disabled>保留最新一份，清理其余（推荐）</button>
+            <button class="btn" type="button" id="backupsKeepBtn" onclick="cleanupBackups('keep_latest')" disabled>保留最新一份，清理其余</button>
             <button class="danger" type="button" id="backupsAllBtn" onclick="cleanupBackups('all')" disabled>删除全部备份</button>
           </div>
           <div id="backupsList" style="margin-top:10px;max-height:260px;overflow:auto"></div>

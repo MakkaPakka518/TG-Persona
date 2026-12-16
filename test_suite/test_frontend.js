@@ -751,7 +751,7 @@ async function test(name,fn){
     for(const id of ['backupsInfo','backupsReason','backupsList','backupsResult','backupsLoadBtn','backupsKeepBtn','backupsAllBtn'])assert(card.includes('id="'+id+'"'));
     assert(card.indexOf('id="backupsKeepBtn"')<card.indexOf('id="backupsAllBtn"'));
     assert(/id="backupsKeepBtn"[^>]*disabled/.test(card));assert(/id="backupsAllBtn"[^>]*disabled/.test(card));
-    assert(card.includes('推荐'));run('syncBackupButtons()');assert(element('#backupsKeepBtn').disabled&&element('#backupsAllBtn').disabled);
+    assert(card.includes('保留最新一份，清理其余')&&!card.includes('保留最新一份，清理其余（推荐）'));run('syncBackupButtons()');assert(element('#backupsKeepBtn').disabled&&element('#backupsAllBtn').disabled);
     let sent=0;context.api=async()=>{sent++;return {}};await run("cleanupBackups('all')");assert.strictEqual(sent,0);
   });
   await test('GET 备份展示份数空间及名称元数据，所有文本均拒绝 HTML sink',async()=>{

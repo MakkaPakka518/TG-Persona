@@ -5655,6 +5655,10 @@ async def _mimic_distill(tg_id="owner", provider_ids="", samples=None, cursor_id
             if rows:
                 sample_list = [text for _, text in reversed(rows) if str(text or "").strip()]
                 last_id = int(rows[0][0])
+                if len(sample_list) < MIMIC_AUTO_STEP:
+                    archive = persona_features.chat_owner_archive_samples(db, 1000)
+                    if len(archive) > len(sample_list):
+                        source, sample_list, last_id = "archive", archive, 0
             else:
                 source = "learning"
                 try:
@@ -5665,6 +5669,10 @@ async def _mimic_distill(tg_id="owner", provider_ids="", samples=None, cursor_id
                     rows = []
                 sample_list = [str(row[1] or "") for row in reversed(rows) if str(row[1] or "").strip()]
                 last_id = int(rows[0][0]) if rows else 0
+                if not sample_list:
+                    archive = persona_features.chat_owner_archive_samples(db, 1000)
+                    if archive:
+                        source, sample_list, last_id = "archive", archive, 0
         else:
             sample_list = [str(text or "") for text in samples if str(text or "").strip()]
             last_id = int(cursor_id or 0)
@@ -20406,7 +20414,16 @@ async def get_mimic():
 
 @app.post("/api/ai/mimic/distill")
 async def post_mimic_distill(body: MimicDistillInput):
-    return await _mimic_distill(body.tg_id or "owner", body.provider_ids or "")
+    try:
+        return await _mimic_distill(body.tg_id or "owner", body.provider_ids or "")
+    except HTTPException:
+        raise
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
+    except Exception as error:
+        detail = _safe_ai_error(error, "")
+        log.warning("手动蒸馏号主风格失败: %s", detail)
+        raise HTTPException(502, "号主风格蒸馏失败：" + detail) from None
 
 
 @app.delete("/api/ai/mimic")

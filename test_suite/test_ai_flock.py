@@ -428,6 +428,30 @@ class AIFlockTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('追加：爱用句号',pf.chat_get_mimic_profile(db,'owner')['profile'])
         row=db.execute("SELECT last_error FROM mimic_auto_state WHERE tg_id='owner'").fetchone();self.assertIn('provider down',row[0])
 
+    async def test_manual_mimic_distill_falls_back_to_owner_archive_and_strips_meta_note(self):
+        await self.provider();b=self.b;db=b['conn'];db.execute("INSERT INTO watched_groups VALUES('-1','群',0)");db.commit()
+        now=int(b['time'].time())
+        db.execute("INSERT INTO chat_message_archive(chat_id,msg_id,sender_id,sender_name,is_owner,reply_to,text,created_at) VALUES('-1',1,'999','我',1,0,'号主真实长句风格样本',?)",(now,))
+        db.execute("INSERT INTO chat_message_archive(chat_id,msg_id,sender_id,sender_name,is_owner,reply_to,text,created_at) VALUES('-1',2,'','我',1,0,'AI水群自己说的话',?)",(now,))
+        db.commit()
+        b['_call_ai_any']=AsyncMock(return_value='- 号主说话偏短句\n（样本量极小，以上为初始蒸馏，后续有新消息可增量合并。）')
+        result=await b['_mimic_distill']('owner','')
+        prompt=b['_call_ai_any'].await_args.args[0]
+        self.assertIn('号主真实长句风格样本',prompt);self.assertNotIn('AI水群自己说的话',prompt)
+        self.assertNotIn('样本量极小',result['profile']);self.assertIn('号主说话偏短句',result['profile'])
+        saved=b['persona_features'].chat_get_mimic_profile(db,'owner');self.assertNotIn('样本量极小',saved['profile'])
+
+    async def test_manual_mimic_distill_errors_are_not_generic_500(self):
+        b=self.b;b['conn'].execute("DELETE FROM mimic_samples");b['conn'].execute("DELETE FROM ai_learning_samples");b['conn'].execute("DELETE FROM chat_message_archive");b['conn'].commit()
+        with self.assertRaises(HTTPException) as failed:
+            await b['post_mimic_distill'](b['MimicDistillInput'](tg_id='owner'))
+        self.assertEqual(failed.exception.status_code,400);self.assertIn('还没有号主聊天样本',failed.exception.detail)
+        b['conn'].execute("INSERT INTO mimic_samples(text,created_at) VALUES('有一条样本',0)");b['conn'].commit()
+        b['_call_ai_any']=AsyncMock(side_effect=RuntimeError('provider exploded key=secret'))
+        with self.assertRaises(HTTPException) as failed:
+            await b['post_mimic_distill'](b['MimicDistillInput'](tg_id='owner'))
+        self.assertEqual(failed.exception.status_code,502);self.assertIn('号主风格蒸馏失败',failed.exception.detail)
+
     async def test_learning_status_collecting_ready_error_and_success(self):
         provider=await self.provider();runtime=self.b['get_runtime']();db=self.b['conn'];db.execute("INSERT INTO watched_groups VALUES('-1','群',0)");db.commit()
         for key,value in {'flock_learning_enabled':'1','flock_learning_groups':'-1','flock_learning_start':'17:00','flock_learning_end':'19:00','flock_learning_provider_ids':provider}.items():self.b['set_setting'](key,value)
