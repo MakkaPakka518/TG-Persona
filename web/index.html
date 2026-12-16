@@ -472,24 +472,6 @@ html[data-theme="light"] .grp-pick .gp.on{color:#15803d}
 #flockLearningCard input[type=text],#flockLearningCard input[type=number],#flockLearningCard input[type=time],#flockLearningCard input[type=datetime-local],#flockLearningCard input[type=file],#flockLearningCard select,#flockLearningCard textarea,#flockLearningCard button{min-width:0;max-width:100%;box-sizing:border-box}
 #flockLearningCard input[type=file]{display:block;width:100%;overflow:hidden}#flockLearningCard input[type=file]::file-selector-button{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .memory-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.chat-feature-row{display:flex;flex-direction:column;gap:8px}
-.chat-feature-head{display:flex;align-items:flex-start;gap:12px;min-width:0}
-.chat-feature-title{flex:1 1 auto;min-width:0}
-.chat-feature-title b{display:block;margin-bottom:4px;font-size:13.5px;font-weight:650;color:var(--txt)}
-.chat-feature-title .hint{margin:0;font-size:12px;line-height:1.55}
-.chat-feature-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:0}
-.memory-row .chat-feature-btn{flex:0 0 108px;width:108px!important;min-width:108px;height:44px;min-height:44px!important;padding:0 10px!important;font-size:13px;white-space:nowrap;line-height:1}
-.chat-feature-row .hint{margin:0}
-.archive-retention-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0}
-.archive-retention-row .nf{flex:0 0 148px;width:148px;max-width:148px;height:44px;margin:0}
-.archive-retention-row .nf>input{height:44px;min-height:0!important;padding:0 4px!important;font-size:16px}
-.archive-retention-row .nf-btn{width:40px;height:44px;min-height:0!important;padding:0}
-@media(max-width:759px){
-  .memory-row .chat-feature-btn{height:48px;min-height:48px!important}
-  .archive-retention-row .nf{height:48px}
-  .archive-retention-row .nf>input,.archive-retention-row .nf-btn{height:48px}
-}
-
 .memory-edit{flex:none;padding:4px 10px}
 .memory-preview{margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .learning-status{display:flex;align-items:flex-start;gap:9px;min-width:0;margin-top:14px;padding:10px 11px;border:1px solid var(--hair2);border-radius:9px;background:var(--panel2)}.learning-status-dot{width:8px;height:8px;flex:none;margin-top:6px;border-radius:50%;background:var(--dim)}.learning-status-main{min-width:0;flex:1}.learning-status-title{font-weight:650;overflow-wrap:anywhere}.learning-status-meta,.learning-status-error{margin-top:2px;color:var(--dim);font-size:12px;line-height:1.5;overflow-wrap:anywhere}.learning-status-error{color:var(--err)}.learning-status.state-ready .learning-status-dot,.learning-status.state-active .learning-status-dot{background:var(--ok)}.learning-status.state-waiting .learning-status-dot{background:var(--warn)}.learning-status.state-error .learning-status-dot{background:var(--err)}
@@ -5986,24 +5968,17 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
               <textarea id="ownerPersonaCorrections" rows="2" maxlength="600" placeholder="号主纠正：水群时不许做的事，例如「别用波浪号」「别主动喊人名字」"></textarea>
               <button class="ghost" type="button" onclick="saveOwnerPersona()">保存标签与纠正</button>
             </div>
-            <div class="memory-row chat-feature-row" id="ownerMimicBlock">
-              <div class="chat-feature-head">
-                <div class="chat-feature-title"><b>说话风格蒸馏</b><div class="hint">从号主最近真实聊天样本增量提炼口头禅、句长、语气和标点，作为最高优先级语言风格</div></div>
-                <button class="ghost chat-feature-btn" type="button" id="ownerMimicDistill" onclick="distillOwnerMimic()">蒸馏风格</button>
-              </div>
+            <div class="memory-row" id="ownerMimicBlock" style="margin-top:12px">
+              <div class="memory-head"><div class="hint"><b>说话风格蒸馏</b>（从号主最近真实聊天样本增量提炼口头禅、句长、语气和标点，作为最高优先级语言风格）</div>
+                <button class="ghost memory-edit" type="button" id="ownerMimicDistill" onclick="distillOwnerMimic()">蒸馏风格</button></div>
               <div class="hint" id="ownerMimicState">读取中…</div>
               <div class="hint memory-preview" id="ownerMimicBody" style="white-space:pre-wrap"></div>
-              <div class="chat-feature-actions"><button class="ghost chat-feature-btn" type="button" onclick="clearOwnerMimic()">清空风格画像</button></div>
+              <button class="ghost" type="button" onclick="clearOwnerMimic()">清空风格画像</button>
             </div>
-            <div class="memory-row chat-feature-row" id="archiveRetentionBlock">
-              <div class="chat-feature-head">
-                <div class="chat-feature-title"><b>聊天归档</b><div class="hint">只保留最近自定义天数，每小时自动清理过期消息与检索索引</div></div>
-                <button class="ghost chat-feature-btn" type="button" id="archiveCleanupBtn" onclick="cleanupChatArchive()">立即清理</button>
-              </div>
-              <div class="archive-retention-row">
-                <input id="archiveRetentionDays" type="number" min="1" max="365" step="1" inputmode="numeric" aria-label="聊天归档保留天数">
-                <button class="ghost chat-feature-btn" type="button" onclick="saveArchiveRetention()">保存保留天数</button>
-              </div>
+            <div class="memory-row" id="archiveRetentionBlock" style="margin-top:12px">
+              <div class="memory-head"><div class="hint"><b>聊天归档</b>（只保留最近自定义天数，每小时自动清理过期消息与检索索引）</div>
+                <button class="ghost memory-edit" type="button" id="archiveCleanupBtn" onclick="cleanupChatArchive()">立即清理</button></div>
+              <div class="memory-actions"><input id="archiveRetentionDays" type="number" min="1" max="365" step="1" inputmode="numeric" aria-label="聊天归档保留天数" style="max-width:120px"><button class="ghost" type="button" onclick="saveArchiveRetention()">保存保留天数</button></div>
               <div class="hint" id="archiveRetentionState">读取中…</div>
               <div class="hint" id="archiveCleanupResult"></div>
             </div>
@@ -8280,7 +8255,6 @@ function openSettingsDetail(btn){
   if(ids.includes('learnHubCard')){
     const active=document.querySelector('#learnHubCard .ai-tab-pane.ai-on');
     setLearnPane(active?.dataset.aiPane||'learn');
-    loadPeople();
   }
   document.getElementById('tab-settings').classList.add('m-set-detail');
   if(ids.includes('proxyCard')){loadProxy();loadProxyPro();loadProxySubs()}
