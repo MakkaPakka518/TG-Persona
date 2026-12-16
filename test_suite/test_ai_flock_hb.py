@@ -146,6 +146,35 @@ class FlockFeatureSwitchTests(unittest.TestCase):
     def test_default_switches_off(self):
         body = self.b['AIFlockJobInput'](name='x', groups='-1', prompt='聊')
         self.assertEqual((body.skip_reason, body.group_memory, body.quality_review), (0, 0, 0))
+        self.assertEqual(body.heartbeat_enabled, 1)
+
+
+class FlockHeartbeatSwitchTests(unittest.TestCase):
+    """任务关闭兜底心跳后，后台定时唤醒不再选中该任务。"""
+
+    def setUp(self):
+        import sqlite3
+        self.b = load_backend()
+        self.db = sqlite3.connect(':memory:')
+        self.db.row_factory = sqlite3.Row
+        self.db.execute('CREATE TABLE ai_flock_jobs(id INTEGER PRIMARY KEY, groups TEXT, enabled INTEGER)')
+        self.db.execute("INSERT INTO ai_flock_jobs VALUES(1,'-1001',1)")
+        self.db.commit()
+        self.b['get_account_db'] = lambda: self.db
+        self.b['_flock_hb_load'] = lambda job, chat: {'next_wake_at': 1}
+
+    def tearDown(self):
+        self.db.close()
+
+    def test_disabled_heartbeat_is_skipped(self):
+        self.b['_ai_flock_source'] = lambda chat: {'kind': 'scheduled', 'job_id': 1, 'inactive_mode': 1, 'heartbeat_enabled': 0}
+        self.assertEqual(self.b['_flock_heartbeat_targets'](), [])
+
+    def test_enabled_heartbeat_still_targets(self):
+        self.b['_ai_flock_source'] = lambda chat: {'kind': 'scheduled', 'job_id': 1, 'inactive_mode': 1, 'heartbeat_enabled': 1}
+        targets = self.b['_flock_heartbeat_targets']()
+        self.assertEqual(len(targets), 1)
+        self.assertEqual(targets[0][1], '-1001')
 
 
 if __name__ == '__main__':
