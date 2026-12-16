@@ -4280,6 +4280,11 @@ async function test(name,fn){
     assert(items.some(x=>x.name==='保活中心'&&x.path.join(' › ')==='自动 › 观看保号 › 保活中心'),'保活中心路径必须为面包屑格式');
     assert(items.some(x=>x.name==='服务器管理'&&x.locked===true),'服务器管理必须标记为需解锁');
     assert(items.some(x=>x.name==='服务器终端'&&x.lockTarget==='serverLocked'),'服务器子页锁定后必须回落到解锁卡片');
+    assert(items.some(x=>x.key==='settings-chat-archive'&&x.name==='聊天归档'&&x.target==='archiveRetentionBlock'&&x.open==='setLearnPane'&&x.openArg==='people'),'聊天归档子栏目必须能搜索并定位到 AI 学习拓展画像页');
+    assert(items.some(x=>x.key==='settings-mimic'&&x.name==='说话风格蒸馏'&&x.target==='ownerMimicBlock'&&x.openArg==='people'),'说话风格蒸馏子栏目必须能搜索并定位');
+    assert(items.some(x=>x.key==='settings-owner-persona'&&x.name==='号主自画像'&&x.target==='ownerPersonaBlock'&&x.openArg==='people'),'号主自画像子栏目必须能搜索并定位');
+    assert(html.includes("if((wanted==='memory'||wanted==='people')&&typeof loadPeople==='function')loadPeople();"),'切换学习页签时必须刷新画像与归档数据');
+    assert(html.includes('function loadOwnerLearning(c)'),'号主画像、风格蒸馏和聊天归档必须独立并发加载，互不阻塞');
   });
   await test('全局功能搜索：实时结果、最近使用与只定位不执行',async()=>{
     assert(featureSearchJs.includes('var MAX_RECENT = 6')&&featureSearchJs.includes('RECENT_KEY'),'最近使用必须最多 6 个并持久化');

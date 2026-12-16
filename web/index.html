@@ -7341,7 +7341,7 @@ function switchAccount(id){
   tgPhase='idle';tgBusy=false;tgBusyAccount='';tgBusyEpoch=0;tgBusyText='';tgPhoneDraft='';tgCodeDraft='';tgRemarkDraft='';tgAddMode=false;tgLoginAccountId='';tgAutoRename=false;tgUseCustomApi=false;
   try{localStorage.setItem('tgp_selected_id',id)}catch(e){}
   resetAccountCaches();renderAccounts();
-  loadState();loadSettings();loadAutos();loadWebSignins();loadCf();loadRules();loadRuleGroups();loadDialogs();loadLogs();renderTgCard();loadEmbyTemplates();loadEmbyAccounts();
+  loadState();loadSettings();loadAutos();loadWebSignins();loadCf();loadRules();loadRuleGroups();loadDialogs();loadLogs();renderTgCard();loadEmbyTemplates();loadEmbyAccounts();loadPeople();
 }
 async function manageAccount(action){
   if(accountsBusy)return;
@@ -8231,6 +8231,7 @@ function setLearnPane(pane){
     btn.classList.toggle('on',on);
     btn.setAttribute('aria-selected',on?'true':'false');
   }
+  if((wanted==='memory'||wanted==='people')&&typeof loadPeople==='function')loadPeople();
 }
 function openSettingsDetail(btn){
   const ids=String(btn&&btn.dataset?btn.dataset.msetTarget:'')||'';
@@ -8254,7 +8255,9 @@ function openSettingsDetail(btn){
   if(title)title.textContent=String(btn.dataset.msetTitle||'设置');
   if(ids.includes('learnHubCard')){
     const active=document.querySelector('#learnHubCard .ai-tab-pane.ai-on');
-    setLearnPane(active?.dataset.aiPane||'learn');
+    const pane=active?.dataset.aiPane||'learn';
+    setLearnPane(pane);
+    if(pane==='learn'&&typeof loadPeople==='function')loadPeople();
   }
   document.getElementById('tab-settings').classList.add('m-set-detail');
   if(ids.includes('proxyCard')){loadProxy();loadProxyPro();loadProxySubs()}
@@ -16371,6 +16374,10 @@ async function loadOwnerPersona(c){
     $('#ownerPersonaBody').textContent=d.profile||'还没有自画像，点「重新蒸馏」用面板里的 md 生成一份';
     $('#ownerPersonaState').textContent=d.updated?('最近蒸馏 '+d.updated+' · 材料 '+Number(d.source_chars||0)+' 字'):'还没有自画像';
   }catch(e){$('#ownerPersonaState').textContent='自画像读取失败：'+e.message}
+}
+function loadOwnerLearning(c){
+  const c2=c||accountContext();
+  loadOwnerPersona(c2);
   loadOwnerMimic(c2);
   loadChatArchive(c2);
 }
@@ -16467,7 +16474,7 @@ function renderPeopleList(c){
   }
 }
 function autoGrowTextarea(el,max=200){if(!el)return;el.style.height='auto';el.style.height=Math.max(88,Math.min(max,el.scrollHeight))+'px'}
-async function loadPeople(){const c=accountContext();loadOwnerPersona(c);try{const data=await api('/api/ai/flock/people',{_account:c});if(!isCurrentAccount(c))return;$('#peopleNormalEnabled').checked=!!data.normal;$('#peopleWhiteEnabled').checked=!!data.white;$('#peopleHistoryEnabled').checked=!!data.history;if(data.history_start)$('#peopleHistoryStart').value=data.history_start;if(data.history_end)$('#peopleHistoryEnd').value=data.history_end;$('#peopleProfileEnabled').checked=!!data.profile;$('#peopleAutoDistill').checked=!!data.auto_distill;if(Number.isFinite(data.lines))$('#peopleLines').value=data.lines;if(Number.isFinite(data.white_lines))$('#peopleWhiteLines').value=data.white_lines;if(Number.isFinite(data.window))$('#peopleWindow').value=data.window;if(Number.isFinite(data.white_window))$('#peopleWhiteWindow').value=data.white_window;if(Number.isFinite(data.budget))$('#peopleBudget').value=data.budget;$('#peopleWhitelist').value=data.whitelist||'';autoGrowTextarea($('#peopleWhitelist'));peopleGroupSel=new Set(csvValues(data.groups||''));peopleAiGroups=data.ai_groups||'';renderPeopleStatus(data);renderPeopleGroups();renderFriendsUpload(data);peopleProviderSel=new Set(csvValues(data.provider_ids||''));renderPeopleProviders();peopleLastError=String(data.last_error||'');peopleStep=Number(data.auto_step||10);peopleItems=data.items||[];renderPeopleList(c);const pr=$('#waterAiPeopleRefHint');if(pr)pr.textContent='人物画像：'+((data.normal||data.white)?('已启用（普通 '+(data.normal?'开':'关')+' / 白名单 '+(data.white?'开':'关')+'，注入预算 '+Number(data.budget||0)+' 字'+(data.auto_distill?'，自动蒸馏开':'')+(data.history?'，历史蒸馏 '+data.history_start+'~'+data.history_end:'')+'）'):'已关闭');$('#peopleStatus').textContent=(data.items||[]).length?('已记录 '+Number((data.items||[]).length)+' 人'):'还没有记录到任何人'}catch(e){$('#peopleStatus').textContent='读取失败：'+e.message}}
+async function loadPeople(){const c=accountContext();loadOwnerLearning(c);try{const data=await api('/api/ai/flock/people',{_account:c});if(!isCurrentAccount(c))return;$('#peopleNormalEnabled').checked=!!data.normal;$('#peopleWhiteEnabled').checked=!!data.white;$('#peopleHistoryEnabled').checked=!!data.history;if(data.history_start)$('#peopleHistoryStart').value=data.history_start;if(data.history_end)$('#peopleHistoryEnd').value=data.history_end;$('#peopleProfileEnabled').checked=!!data.profile;$('#peopleAutoDistill').checked=!!data.auto_distill;if(Number.isFinite(data.lines))$('#peopleLines').value=data.lines;if(Number.isFinite(data.white_lines))$('#peopleWhiteLines').value=data.white_lines;if(Number.isFinite(data.window))$('#peopleWindow').value=data.window;if(Number.isFinite(data.white_window))$('#peopleWhiteWindow').value=data.white_window;if(Number.isFinite(data.budget))$('#peopleBudget').value=data.budget;$('#peopleWhitelist').value=data.whitelist||'';autoGrowTextarea($('#peopleWhitelist'));peopleGroupSel=new Set(csvValues(data.groups||''));peopleAiGroups=data.ai_groups||'';renderPeopleStatus(data);renderPeopleGroups();renderFriendsUpload(data);peopleProviderSel=new Set(csvValues(data.provider_ids||''));renderPeopleProviders();peopleLastError=String(data.last_error||'');peopleStep=Number(data.auto_step||10);peopleItems=data.items||[];renderPeopleList(c);const pr=$('#waterAiPeopleRefHint');if(pr)pr.textContent='人物画像：'+((data.normal||data.white)?('已启用（普通 '+(data.normal?'开':'关')+' / 白名单 '+(data.white?'开':'关')+'，注入预算 '+Number(data.budget||0)+' 字'+(data.auto_distill?'，自动蒸馏开':'')+(data.history?'，历史蒸馏 '+data.history_start+'~'+data.history_end:'')+'）'):'已关闭');$('#peopleStatus').textContent=(data.items||[]).length?('已记录 '+Number((data.items||[]).length)+' 人'):'还没有记录到任何人'}catch(e){const st=$('#peopleStatus');if(st)st.textContent='读取失败：'+e.message;const box=$('#peopleStatusBox'),title=$('#peopleStatusTitle'),detail=$('#peopleStatusDetail');if(box)box.className='learning-status state-waiting';if(title)title.textContent='人物画像 · 读取失败';if(detail)detail.textContent=String(e&&e.message||e)}}
 async function savePerson(tgId,note,profile,c,extra){
   const body={note:note,profile:profile,mbti:(extra&&extra.mbti)||'',zodiac:(extra&&extra.zodiac)||'',corrections:(extra&&extra.corrections)||''};
   try{await api('/api/ai/flock/people/'+encodeURIComponent(tgId),{method:'PUT',body:JSON.stringify(body),_account:c||accountContext()});if(!isCurrentAccount(c||accountContext()))return;$('#peopleStatus').textContent='已保存 TG '+tgId+' 的备注与画像'}catch(e){$('#peopleStatus').textContent='保存失败：'+e.message}}
@@ -18694,7 +18701,7 @@ function refreshVisibleTab(){
   else if(activeTab==='autos')loadAutos();
   else if(activeTab==='groups')loadDialogs();
   else if(activeTab==='rules')loadRules();
-  else if(activeTab==='settings')loadSettings();
+  else if(activeTab==='settings'){loadSettings();if(typeof mSetDetailState!=='undefined'&&Array.isArray(mSetDetailState)&&mSetDetailState.some(x=>x.el&&x.el.id==='learnHubCard')&&typeof loadPeople==='function')loadPeople();}
 }
 function pollVisibleState(){if(panelLocked||pageIsHidden())return;loadState();if(activeTab==='logs'){const reading=logLoadedMore||logMoreBusy||logOpenIds.size>0||window.scrollY>120;if(!reading)loadLogs()}else{loadLogs()}if(activeTab==='settings'){if(!waterAISkillBusy&&!waterAISkillLoading)loadFlockSkill(true);loadInstances()}}
 if(document.addEventListener)document.addEventListener('visibilitychange',()=>{if(!pageIsHidden())refreshVisibleTab()});
