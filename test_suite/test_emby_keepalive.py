@@ -975,6 +975,45 @@ class WatchModeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(playing[0]["ItemId"], "e2")
         self.assertEqual(playing[0]["PositionTicks"], 0)
 
+    async def test_continue_quota_advances_after_episode_plan_end_rounding(self):
+        """#32：1488s 剧集按 int(片长*0.97)=1443s 播完，应按单集计划口径继续下一集。"""
+        e1 = episode_row("e1", 1, 1, played=True, percent=100,
+                         last_played="2026-12-01T10:00:00Z")
+        e2 = episode_row("e2", 1, 2)
+        e3 = episode_row("e3", 1, 3)
+        for ep in (e1, e2, e3):
+            ep["RunTimeTicks"] = 1488 * TICKS
+        fake = FakeEmby(items=[], search_items=[], series_items=[e1, e2, e3], history_items=[e1])
+        account = account_row(self.db, watch_mode="continue", duration_mode="quota",
+                              quota_days=1, quota_minutes=70, quota_mode="calendar",
+                              stream_cap_mb=1024)
+        with patch.object(ka, "quota_watch_plan", return_value=4200):
+            result = await self._run(account, fake)
+        self.assertTrue(result["ok"], result)
+        ids = [body["ItemId"] for body in self._playing(fake)]
+        self.assertEqual(ids, ["e2", "e3"], result.get("steps"))
+        self.assertIn("继续看下一部", [s["name"] for s in result["steps"]])
+        self.assertEqual(result["play_sec"], 1443 * 2)
+
+    async def test_continue_quota_stops_normally_when_budget_runs_out(self):
+        """#32：剩余预算 600 秒时播满预算应正常结束，不能误判为片尾而接播。"""
+        e1 = episode_row("e1", 1, 1, played=True, percent=100,
+                         last_played="2026-12-01T10:00:00Z")
+        e2 = episode_row("e2", 1, 2)
+        e3 = episode_row("e3", 1, 3)
+        for ep in (e1, e2, e3):
+            ep["RunTimeTicks"] = 1488 * TICKS
+        fake = FakeEmby(series_items=[e1, e2, e3], history_items=[e1])
+        account = account_row(self.db, watch_mode="continue", duration_mode="quota",
+                              quota_days=1, quota_minutes=10, quota_mode="calendar",
+                              stream_cap_mb=1024)
+        with patch.object(ka, "quota_watch_plan", return_value=600):
+            result = await self._run(account, fake)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["play_sec"], 600)
+        self.assertEqual([body["ItemId"] for body in self._playing(fake)], ["e2"])
+        self.assertNotIn("继续看下一部", [s["name"] for s in result["steps"]])
+
     async def test_continue_movie_falls_through_to_next_history(self):
         movie = {"Id": "m1", "Name": "已看完电影", "Type": "Movie",
                  "RunTimeTicks": 600 * TICKS,

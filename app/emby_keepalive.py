@@ -3249,6 +3249,8 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                     end_ticks = cap_ticks
                     play_sec = max(1, int((end_ticks - start_ticks) / 10000000))
                 ended = end_ticks >= cap_ticks - 1000000
+            episode_cap_sec = max(30, int(runtime_sec * 0.97)) if runtime_sec > 0 else 0
+            plan_ended = bool(runtime_ticks) and episode_cap_sec > 0 and play_sec >= episode_cap_sec
             plan, plan_meta = build_plan(start_ticks, end_ticks, play_sec,
                                          weak_net=bool(options["weak_net"]),
                                          seek=bool(options["seek"]))
@@ -3459,7 +3461,8 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                 + min(play_sec, watched_steps * HEARTBEAT_SEC)
             return {"ok": True, "msg": "已看 %ss" % play_sec, "reason": "",
                     "play_sec": play_sec, "bytes": stream_bytes, "item": state["item"],
-                    "ended": bool(ended), "selection": chosen}
+                    "ended": bool(ended), "plan_ended": bool(plan_ended),
+                    "selection": chosen}
 
         # 9) 按模式串起来：quota / 继续观看 / 指定剧集不够时长就继续下一集，
         #    其余模式保持原逻辑只播一部。
@@ -3521,7 +3524,12 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                 state["series_finished"] = True
                 state["series_finished_name"] = str(
                     account.get("watch_series_name") or one.get("item") or "")[:160]
-            if not one.get("ended"):
+            episode_ended = bool(one.get("ended"))
+            if not episode_ended and watch_mode == "continue" and duration_mode == "quota":
+                # target_play_sec() 按整秒截断单集片长上限，与原始 cap_ticks 的小数位最多差 1 秒；
+                # 累计时长 + 继续观看按单集计划口径判断接播，原始 cap_ticks 仍用于播放位置和断点。
+                episode_ended = bool(one.get("plan_ended"))
+            if not episode_ended:
                 break
             if duration_mode != "quota" and state.get("task_target_sec") and \
                     total_play + 10 >= int(state["task_target_sec"]):
