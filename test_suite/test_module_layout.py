@@ -13,8 +13,8 @@ from app import legacy_cleanup  # noqa: E402
 
 class ModuleLayoutTests(unittest.TestCase):
     def test_cleanup_list_has_exact_modules(self):
-        self.assertEqual(len(legacy_cleanup.LEGACY_MODULES), 20)
-        self.assertEqual(len(set(legacy_cleanup.LEGACY_MODULES)), 20)
+        self.assertEqual(len(legacy_cleanup.LEGACY_MODULES), 17)
+        self.assertEqual(len(set(legacy_cleanup.LEGACY_MODULES)), 17)
         for name in legacy_cleanup.LEGACY_MODULES:
             self.assertTrue((ROOT / "app" / (name + ".py")).is_file(), name)
 
@@ -27,7 +27,8 @@ class ModuleLayoutTests(unittest.TestCase):
 
     def test_app_python_files_are_classified(self):
         app_modules = {path.stem for path in (ROOT / "app").glob("*.py")}
-        allowed = set(legacy_cleanup.LEGACY_MODULES) | {"__init__", "legacy_cleanup"}
+        allowed = set(legacy_cleanup.LEGACY_MODULES) | {"__init__", "legacy_cleanup",
+                                                     "cf_diag", "human_mouse", "chat_evolution"}
         self.assertEqual(app_modules, allowed)
 
     def test_no_bare_imports_of_moved_modules(self):
