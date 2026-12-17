@@ -436,11 +436,12 @@ class AIFlockTests(unittest.IsolatedAsyncioTestCase):
         now=int(b['time'].time())
         db.execute("INSERT INTO chat_message_archive(chat_id,msg_id,sender_id,sender_name,is_owner,reply_to,text,created_at) VALUES('-1',1,'999','我',1,0,'号主真实长句风格样本',?)",(now,))
         db.execute("INSERT INTO chat_message_archive(chat_id,msg_id,sender_id,sender_name,is_owner,reply_to,text,created_at) VALUES('-1',2,'','我',1,0,'AI水群自己说的话',?)",(now,))
+        db.execute("INSERT INTO chat_message_archive(chat_id,msg_id,sender_id,sender_name,is_owner,reply_to,text,created_at) VALUES('-1',3,'999','我',1,0,'嗯',?)",(now,))
         db.commit()
         b['_call_ai_any']=AsyncMock(return_value='- 号主说话偏短句\n（样本量极小，以上为初始蒸馏，后续有新消息可增量合并。）')
         result=await b['_mimic_distill']('owner','')
         prompt=b['_call_ai_any'].await_args.args[0]
-        self.assertIn('号主真实长句风格样本',prompt);self.assertNotIn('AI水群自己说的话',prompt)
+        self.assertIn('号主真实长句风格样本',prompt);self.assertNotIn('AI水群自己说的话',prompt);self.assertNotIn('嗯',prompt)
         self.assertNotIn('样本量极小',result['profile']);self.assertIn('号主说话偏短句',result['profile'])
         saved=b['persona_features'].chat_get_mimic_profile(db,'owner');self.assertNotIn('样本量极小',saved['profile'])
 

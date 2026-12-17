@@ -5702,7 +5702,8 @@ async def _mimic_distill(tg_id="owner", provider_ids="", samples=None, cursor_id
                 sample_list = [text for _, text in reversed(rows) if str(text or "").strip()]
                 last_id = int(rows[0][0])
                 if len(sample_list) < MIMIC_AUTO_STEP:
-                    archive = persona_features.chat_owner_archive_samples(db, 1000)
+                    archive = [text for text in persona_features.chat_owner_archive_samples(db, 1000)
+                               if _mimic_sample_keep(text)]
                     if len(archive) > len(sample_list):
                         source, sample_list, last_id = "archive", archive, 0
             else:
@@ -5716,7 +5717,8 @@ async def _mimic_distill(tg_id="owner", provider_ids="", samples=None, cursor_id
                 sample_list = [str(row[1] or "") for row in reversed(rows) if str(row[1] or "").strip()]
                 last_id = int(rows[0][0]) if rows else 0
                 if not sample_list:
-                    archive = persona_features.chat_owner_archive_samples(db, 1000)
+                    archive = [text for text in persona_features.chat_owner_archive_samples(db, 1000)
+                               if _mimic_sample_keep(text)]
                     if archive:
                         source, sample_list, last_id = "archive", archive, 0
         else:
@@ -6126,6 +6128,19 @@ def _learning_coverage(norm):
     if not chars:
         return 0.0
     return sum(1 for ch in chars if ch in _LE_CHARS) / len(chars)
+
+
+def _mimic_sample_keep(text):
+    """手动回退归档样本时复用学习过滤的噪声规则，语气词/纯符号/过短复读不进蒸馏。"""
+    raw = str(text or "").strip()
+    norm = _learning_norm(raw)
+    if not norm or not re.search(r"[\u4e00-\u9fffA-Za-z]", raw) or len(norm) < 4:
+        return False
+    if _LE_REPEAT.fullmatch(raw):
+        return False
+    if len(norm) <= 6 and all(ch in _LE_NEUTRAL for ch in norm):
+        return False
+    return True
 
 
 def _learning_signal(chat, text, ts=None):
