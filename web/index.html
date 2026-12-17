@@ -5978,7 +5978,13 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
                 <button class="ghost memory-edit" type="button" id="ownerMimicDistill" onclick="distillOwnerMimic()">蒸馏风格</button></div>
               <div class="hint" id="ownerMimicState">读取中…</div>
               <div class="hint memory-preview" id="ownerMimicBody" style="white-space:pre-wrap"></div>
-              <button class="ghost" type="button" onclick="clearOwnerMimic()">清空风格画像</button>
+              <textarea id="ownerMimicEditor" class="hidden" maxlength="4000" placeholder="直接修改说话风格画像里的错误描述，保存后会用于 AI 水群" aria-label="编辑说话风格画像"></textarea>
+              <div class="memory-actions">
+                <button class="ghost" type="button" id="ownerMimicEdit" onclick="editOwnerMimic()">编辑</button>
+                <button class="ghost hidden" type="button" id="ownerMimicSave" onclick="saveOwnerMimic()">保存修改</button>
+                <button class="ghost hidden" type="button" id="ownerMimicCancel" onclick="cancelOwnerMimicEdit()">取消</button>
+                <button class="ghost" type="button" id="ownerMimicClear" onclick="clearOwnerMimic()">清空风格画像</button>
+              </div>
             </div>
             <div class="memory-row" id="archiveRetentionBlock" style="margin-top:12px">
               <div class="memory-head"><div class="hint"><b>聊天归档</b>（只保留最近自定义天数，每小时自动清理过期消息与检索索引）</div>
@@ -16023,7 +16029,18 @@ for(const prefix of ['br','lk','cr','wl'])$('#'+prefix+'AiFlockProviders').addEv
 
 // ---------- AI 水群任务与学习 ----------
 let waterAIJobs=[],waterAIJobsSeq=0,editingWaterAIJobId=null,waterAIJobAccount=null,waterAIJobBusy=false;
-let ownerMimicPreview={id:'',epoch:-1,loaded:false,profile:'',error:''};
+let ownerMimicPreview={id:'',epoch:-1,loaded:false,profile:'',error:''},ownerMimicEditing=false;
+function setOwnerMimicEditing(on){
+  ownerMimicEditing=!!on;
+  const editing=!!on;
+  $('#ownerMimicBody').classList.toggle('hidden',editing);
+  $('#ownerMimicEditor').classList.toggle('hidden',!editing);
+  $('#ownerMimicEdit').classList.toggle('hidden',editing);
+  $('#ownerMimicSave').classList.toggle('hidden',!editing);
+  $('#ownerMimicCancel').classList.toggle('hidden',!editing);
+  $('#ownerMimicClear').classList.toggle('hidden',editing);
+  $('#ownerMimicDistill').disabled=editing;
+}
 // ---------- AI 水群分身形象：总览与水群共用一套状态 ----------
 const AI_BOT_LABELS=Object.freeze({default:'待命',working:'工作中',sleeping:'休眠'});
 const AI_BOT_HINT=Object.freeze({default:'在线，等群消息',working:'1 分钟内说过话',sleeping:'不在任务生效时段'});
@@ -16412,6 +16429,7 @@ async function loadOwnerMimic(c){
   const c2=c||accountContext();
   try{
     const d=await api('/api/ai/mimic',{_account:c2});if(!isCurrentAccount(c2))return;
+    if(ownerMimicEditing)setOwnerMimicEditing(false);
     $('#ownerMimicBody').textContent=d.profile||'还没有风格画像，每收集 10 条号主聊天样本会自动增量蒸馏，也可以点「蒸馏风格」立即生成';
     ownerMimicPreview={id:c2.id,epoch:c2.epoch,loaded:true,profile:String(d.profile||'').trim(),error:''};renderWaterAIMimicPreview();
     const when=d.updated_at?new Date(Number(d.updated_at)*1000).toLocaleString():'';
@@ -16426,9 +16444,30 @@ async function distillOwnerMimic(){
   catch(e){if(isCurrentAccount(c))$('#ownerMimicState').textContent='蒸馏失败：'+e.message}
   finally{btn.disabled=false}
 }
+function editOwnerMimic(){
+  const text=$('#ownerMimicBody').textContent.trim();
+  $('#ownerMimicEditor').value=text.startsWith('还没有风格画像')?'':text;
+  setOwnerMimicEditing(true);
+  $('#ownerMimicEditor').focus();
+}
+function cancelOwnerMimicEdit(){
+  setOwnerMimicEditing(false);
+  loadOwnerMimic(accountContext());
+}
+async function saveOwnerMimic(){
+  const c=accountContext(),profile=String($('#ownerMimicEditor').value||'').trim();
+  if(!profile){toast('风格画像不能为空；要清空请点「清空风格画像」',1);return}
+  const btn=$('#ownerMimicSave');if(btn.disabled)return;btn.disabled=true;
+  try{
+    await api('/api/ai/mimic',{method:'PUT',_account:c,body:JSON.stringify({profile})});
+    if(!isCurrentAccount(c))return;
+    setOwnerMimicEditing(false);toast('说话风格画像已保存');await loadOwnerMimic(c);
+  }catch(e){if(isCurrentAccount(c))toast('保存失败：'+e.message,1)}
+  finally{btn.disabled=false}
+}
 async function clearOwnerMimic(){
   const c=accountContext();
-  try{await api('/api/ai/mimic',{method:'DELETE',_account:c});if(!isCurrentAccount(c))return;toast('已清空说话风格画像');await loadOwnerMimic(c)}
+  try{await api('/api/ai/mimic',{method:'DELETE',_account:c});if(!isCurrentAccount(c))return;setOwnerMimicEditing(false);toast('已清空说话风格画像');await loadOwnerMimic(c)}
   catch(e){if(isCurrentAccount(c))toast('清空失败：'+e.message,1)}
 }
 async function loadChatArchive(c){
