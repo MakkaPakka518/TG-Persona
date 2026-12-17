@@ -454,6 +454,28 @@ class AIFlockTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(b['persona_features'].chat_count_mimic_samples(db),1)
         stored=db.execute('SELECT text FROM mimic_samples').fetchall();self.assertEqual([row[0] for row in stored],['我封私信了'])
 
+    async def test_owner_reply_context_is_isolated_from_style_samples(self):
+        await self.provider();b=self.b;db=b['conn'];now=int(b['time'].time())
+        db.execute("INSERT INTO watched_groups VALUES('-1','群',0)")
+        db.execute("INSERT INTO chat_message_archive(chat_id,msg_id,sender_id,sender_name,is_owner,reply_to,text,created_at) "
+                   "VALUES('-1',7,'777','Kristen',0,0,'我要取的时候不让我用',?)",(now,))
+        db.commit()
+        for key,value in {'flock_learning_enabled':'1','flock_learning_groups':'-1','flock_learning_start':'17:00','flock_learning_end':'19:00'}.items():b['set_setting'](key,value)
+        event=SimpleNamespace(is_group=True,chat_id=-1,id=8,raw_text='加个底线_',sender_id='999',reply_to_msg_id=7,
+                              via_bot_id=None,fwd_from=None,post=False,get_sender=AsyncMock())
+        await b['_collect_learning_event'](event,'owner')
+        records=b['persona_features'].chat_get_mimic_sample_records(db)
+        self.assertEqual([item['text'] for item in records],['加个底线_'])
+        self.assertEqual(records[0]['context'],'Kristen：我要取的时候不让我用')
+        b['_call_ai_any']=AsyncMock(return_value='- 号主说话直给')
+        await b['_mimic_distill']('owner','')
+        prompt=b['_call_ai_any'].await_args.args[0]
+        owner_part,context_part=prompt.split('回复上下文参考（不是号主本人消息',1)
+        self.assertIn('加个底线_',owner_part);self.assertNotIn('我要取的时候不让我用',owner_part)
+        self.assertIn('Kristen：我要取的时候不让我用',context_part)
+        self.assertIn('至少 2 条不同的号主本人消息',prompt)
+        self.assertIn('严禁从中提炼风格',prompt)
+
     async def test_manual_mimic_profile_edit_preserves_counts_and_rejects_blank(self):
         b=self.b;db=b['conn']
         b['persona_features'].chat_save_mimic_profile(db,'owner','- 旧画像',sample_count=33,last_sample_id=33)

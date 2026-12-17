@@ -5690,22 +5690,59 @@ OWNER_PERSONA_PROMPT = (
 MIMIC_AUTO_STEP = 10
 
 
-async def _mimic_distill(tg_id="owner", provider_ids="", samples=None, cursor_id=None):
+def _event_reply_to_id(event):
+    try:
+        reply_to = getattr(event, "reply_to_msg_id", None)
+        if not reply_to:
+            target = getattr(event, "reply_to", None)
+            reply_to = getattr(target, "reply_to_msg_id", None) if target is not None else 0
+        return int(reply_to or 0)
+    except Exception:
+        return 0
+
+
+def _mimic_reply_context(chat_id, reply_to):
+    """只取被回复的他人消息作为临时参考，不进入号主样本池。"""
+    try:
+        rid = int(reply_to or 0)
+        if rid <= 0:
+            return ""
+        row = get_account_db().execute(
+            "SELECT sender_name,text FROM chat_message_archive "
+            "WHERE chat_id=? AND msg_id=? AND is_owner=0 AND TRIM(text)<>'' "
+            "ORDER BY id DESC LIMIT 1", (str(chat_id), rid)).fetchone()
+        if not row:
+            return ""
+        name = str(row[0] or "").strip()[:40] or "对方"
+        text = str(row[1] or "").strip()[:300]
+        return (name + "：" + text) if text else ""
+    except Exception:
+        return ""
+
+
+async def _mimic_distill(tg_id="owner", provider_ids="", samples=None, cursor_id=None, contexts=None):
     runtime = get_runtime()
     tg_id = str(tg_id or "owner")
     async with runtime.mimic_lock:
         db = get_account_db()
         source = "mimic"
+        context_list = []
         if samples is None:
-            rows = persona_features.chat_get_mimic_samples(db, after_id=0, limit=1000, newest_first=True)
-            if rows:
-                sample_list = [text for _, text in reversed(rows) if str(text or "").strip()]
-                last_id = int(rows[0][0])
+            records = persona_features.chat_get_mimic_sample_records(
+                db, after_id=0, limit=1000, newest_first=True)
+            if records:
+                ordered = list(reversed(records))
+                sample_list = [item["text"] for item in ordered if str(item["text"] or "").strip()]
+                context_list = [item["context"] for item in ordered if str(item["text"] or "").strip()]
+                last_id = int(records[0]["id"])
                 if len(sample_list) < MIMIC_AUTO_STEP:
-                    archive = [text for text in persona_features.chat_owner_archive_samples(db, 1000)
-                               if _mimic_sample_keep(text)]
-                    if len(archive) > len(sample_list):
-                        source, sample_list, last_id = "archive", archive, 0
+                    archive_records = [(text, ctx) for text, ctx in persona_features.chat_owner_archive_records(db, 1000)
+                                       if _mimic_sample_keep(text)]
+                    if len(archive_records) > len(sample_list):
+                        source = "archive"
+                        sample_list = [text for text, _ctx in archive_records]
+                        context_list = [ctx for _text, ctx in archive_records]
+                        last_id = 0
             else:
                 source = "learning"
                 try:
@@ -5715,19 +5752,32 @@ async def _mimic_distill(tg_id="owner", provider_ids="", samples=None, cursor_id
                 except sqlite3.Error:
                     rows = []
                 sample_list = [str(row[1] or "") for row in reversed(rows) if str(row[1] or "").strip()]
+                context_list = [""] * len(sample_list)
                 last_id = int(rows[0][0]) if rows else 0
                 if not sample_list:
-                    archive = [text for text in persona_features.chat_owner_archive_samples(db, 1000)
-                               if _mimic_sample_keep(text)]
-                    if archive:
-                        source, sample_list, last_id = "archive", archive, 0
+                    archive_records = [(text, ctx) for text, ctx in persona_features.chat_owner_archive_records(db, 1000)
+                                       if _mimic_sample_keep(text)]
+                    if archive_records:
+                        source = "archive"
+                        sample_list = [text for text, _ctx in archive_records]
+                        context_list = [ctx for _text, ctx in archive_records]
+                        last_id = 0
         else:
-            sample_list = [str(text or "") for text in samples if str(text or "").strip()]
+            raw_contexts = list(contexts or [])
+            pairs = []
+            for index, text in enumerate(samples):
+                value = str(text or "").strip()
+                if value:
+                    context = str(raw_contexts[index] or "").strip() if index < len(raw_contexts) else ""
+                    pairs.append((value, context))
+            sample_list = [text for text, _ctx in pairs]
+            context_list = [ctx for _text, ctx in pairs]
             last_id = int(cursor_id or 0)
         if not sample_list:
             raise ValueError("还没有号主聊天样本，先在监听群聊几句并开启学习采集")
         previous = persona_features.chat_get_mimic_profile(db, tg_id) or {}
-        prompt = persona_features.chat_style_distill_prompt(sample_list[-200:], previous.get("profile", ""))
+        prompt = persona_features.chat_style_distill_prompt(
+            sample_list[-200:], previous.get("profile", ""), contexts=context_list[-200:])
         reply = await _call_ai_any(prompt, max_tokens=_learning_distill_max_tokens(),
                                    provider_ids=str(provider_ids or "").strip() or None,
                                    feature="ai_flock", trace={})
@@ -5765,16 +5815,17 @@ async def _mimic_auto_worker():
         while _mimic_auto_enabled():
             db = get_account_db()
             cursor = persona_features.chat_mimic_auto_cursor(db, "owner")
-            rows = persona_features.chat_get_mimic_samples(db, after_id=cursor, limit=MIMIC_AUTO_STEP)
+            rows = persona_features.chat_get_mimic_sample_records(db, after_id=cursor, limit=MIMIC_AUTO_STEP)
             if len(rows) < MIMIC_AUTO_STEP:
                 break
             provider_ids = _mimic_auto_provider_ids()
             if provider_ids is None:
                 break
-            batch = [text for _, text in rows]
-            last_id = int(rows[-1][0])
+            batch = [item["text"] for item in rows]
+            contexts = [item["context"] for item in rows]
+            last_id = int(rows[-1]["id"])
             try:
-                await _mimic_distill("owner", provider_ids, samples=batch, cursor_id=last_id)
+                await _mimic_distill("owner", provider_ids, samples=batch, contexts=contexts, cursor_id=last_id)
             except Exception as error:
                 note = _learning_error_text(error)
                 try:
@@ -6494,15 +6545,22 @@ def _store_learning_samples(samples):
     if not samples:
         return 0
     db = get_account_db()
+    normalized = []
+    for sample in samples:
+        ts, chat_id, text, role = sample[0], sample[1], sample[2], sample[3]
+        context = str(sample[4] or "").strip()[:400] if len(sample) > 4 else ""
+        role = role if role in ("owner", "group") else "group"
+        normalized.append((int(ts), str(chat_id), text, role, context))
     db.executemany("INSERT INTO ai_learning_samples(ts,chat_id,text,role) VALUES(?,?,?,?)",
-                   [(int(ts), str(chat_id), text, role if role in ("owner", "group") else "group")
-                     for ts, chat_id, text, role in samples])
-    owner_texts = [str(text or "") for ts, chat_id, text, role in samples
-                   if (role if role in ("owner", "group") else "group") == "owner" and str(text or "").strip()]
+                   [(int(ts), str(chat_id), text, role) for ts, chat_id, text, role, _context in normalized])
+    owner_items = [(str(text or ""), context) for ts, chat_id, text, role, context in normalized
+                   if role == "owner" and str(text or "").strip()]
+    owner_texts = [text for text, _context in owner_items]
     if owner_texts:
-        persona_features.chat_add_mimic_samples(db, owner_texts)
+        persona_features.chat_add_mimic_samples(
+            db, owner_texts, contexts=[context for _text, context in owner_items])
     for role in ("owner", "group"):
-        count = sum((sample[3] if sample[3] in ("owner", "group") else "group") == role for sample in samples)
+        count = sum(sample[3] == role for sample in normalized)
         if count:
             _learning_metric(role, collected=count)
     batch_size = _learning_budget("flock_learning_batch_size", AI_FLOCK_LEARNING_MESSAGES)
@@ -6588,13 +6646,15 @@ async def _collect_learning_event(event, role):
         return
     if person is not None and _people_capture(person, key, text):
         _people_schedule(getattr(person, "id", ""))
-    _store_learning_samples([(time.time(), key, text, role)])
+    reply_to = _event_reply_to_id(event)
+    context = _mimic_reply_context(key, reply_to) if role == "owner" else ""
+    _store_learning_samples([(time.time(), key, text, role, context)])
     if role == "owner":
         try:
             me = (runtime.tg_state.get("me") or {}).get("id")
             _flock_archive_message(key, text, msg_id=getattr(event, "id", 0) or 0,
                                    sender_id=str(me or getattr(event, "sender_id", "") or ""),
-                                   sender_name="我", is_owner=True)
+                                   sender_name="我", is_owner=True, reply_to=reply_to)
         except Exception:
             pass
 
@@ -6609,7 +6669,7 @@ async def on_outgoing_learning(event):
                 and get_account_db().execute("SELECT 1 FROM watched_groups WHERE chat_id=?", (key,)).fetchone()):
             _flock_archive_message(key, text, msg_id=getattr(event, "id", 0) or 0,
                                    sender_id=str((getattr(event, "sender_id", "") or "")),
-                                   sender_name="我", is_owner=True)
+                                   sender_name="我", is_owner=True, reply_to=_event_reply_to_id(event))
     except Exception:
         pass
     await _collect_learning_event(event, "owner")
