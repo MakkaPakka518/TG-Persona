@@ -734,6 +734,26 @@ def chat_owner_archive_samples(db, limit=1000):
     return chat_evolution.owner_archive_samples(db, limit=limit)
 
 
+def chat_owner_archive_sample_rows(db, after_id=0, limit=10):
+    from . import chat_evolution
+    return chat_evolution.owner_archive_sample_rows(db, after_id=after_id, limit=limit)
+
+
+def chat_owner_archive_pending_count(db, after_id=0):
+    from . import chat_evolution
+    return chat_evolution.owner_archive_pending_count(db, after_id=after_id)
+
+
+def chat_owner_archive_count(db):
+    from . import chat_evolution
+    return chat_evolution.owner_archive_count(db)
+
+
+def chat_owner_archive_last(db):
+    from . import chat_evolution
+    return chat_evolution.owner_archive_last(db)
+
+
 def chat_count_mimic_samples(db):
     from . import chat_evolution
     return chat_evolution.count_mimic_samples(db)

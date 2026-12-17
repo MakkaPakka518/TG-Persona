@@ -431,6 +431,45 @@ class AIFlockTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('追加：爱用句号',pf.chat_get_mimic_profile(db,'owner')['profile'])
         row=db.execute("SELECT last_error FROM mimic_auto_state WHERE tg_id='owner'").fetchone();self.assertIn('provider down',row[0])
 
+    async def test_owner_archive_auto_distill_captures_short_messages_without_learning_switch(self):
+        await self.provider();b=self.b;runtime=b['get_runtime']();db=b['conn']
+        db.execute("INSERT INTO watched_groups VALUES('-1','群',0)");db.commit()
+        b['_call_ai_any']=AsyncMock(return_value='- 号主说话偏短句')
+        for i,text in enumerate(('行','可以','叫吧','我封私信了','反代秒播','那是','又','就是','我恨','我的')):
+            if i==9:
+                break
+            db.execute("INSERT INTO chat_message_archive(chat_id,msg_id,sender_id,sender_name,is_owner,reply_to,text,created_at) "
+                       "VALUES('-1',?,'999','我',1,0,?,?)",(i+1,text,int(self.b['time'].time())-20+i))
+        db.commit()
+        b['_handle_owner_ai_event']=AsyncMock(return_value=False)
+        event=SimpleNamespace(is_group=True,chat_id=-1,id=10,raw_text='行',sender_id='999',via_bot_id=None,fwd_from=None,post=False)
+        await b['on_outgoing_learning'](event)
+        self.assertEqual(b['persona_features'].chat_owner_archive_count(db),10)
+        self.assertIsNotNone(runtime.ai_mimic_worker_task)
+        await runtime.ai_mimic_worker_task
+        saved=b['persona_features'].chat_get_mimic_profile(db,'owner')
+        self.assertEqual(saved['sample_count'],10)
+        prompt=b['_call_ai_any'].await_args.args[0]
+        self.assertIn('行',prompt);self.assertIn('我封私信了',prompt)
+        self.assertEqual(b['_mimic_owner_pending_count'](db),0)
+
+    async def test_mimic_archive_cursor_skips_existing_profile_and_manual_distill_clears_pending(self):
+        b=self.b;db=b['conn'];now=int(b['time'].time())
+        db.executemany("INSERT INTO chat_message_archive(chat_id,msg_id,sender_id,sender_name,is_owner,reply_to,text,created_at) "
+                       "VALUES('-1',?,'999','我',1,0,?,?)",[(i+1,'短句样本 '+str(i),now-100+i) for i in range(33)]);db.commit()
+        b['persona_features'].chat_save_mimic_profile(db,'owner','- 已有画像',sample_count=33,last_sample_id=33)
+        self.assertEqual(b['_mimic_owner_pending_count'](db),0)
+        self.assertEqual(b['persona_features'].chat_mimic_auto_cursor(db,b['MIMIC_ARCHIVE_STATE_ID']),33)
+        db.executemany("INSERT INTO chat_message_archive(chat_id,msg_id,sender_id,sender_name,is_owner,reply_to,text,created_at) "
+                       "VALUES('-1',?,'999','我',1,0,?,?)",[(100+i,'新消息 '+str(i),now+i) for i in range(3)]);db.commit()
+        self.assertEqual(b['_mimic_owner_pending_count'](db),3)
+        b['_call_ai_any']=AsyncMock(return_value='- 合并后的号主风格')
+        result=await b['_mimic_distill']('owner','')
+        self.assertEqual(result['sample_count'],36);self.assertEqual(result['profile'],'- 合并后的号主风格')
+        self.assertEqual(b['_mimic_owner_pending_count'](db),0)
+        saved=b['persona_features'].chat_get_mimic_profile(db,'owner')
+        self.assertEqual(saved['sample_count'],36)
+
     async def test_manual_mimic_distill_falls_back_to_owner_archive_and_strips_meta_note(self):
         await self.provider();b=self.b;db=b['conn'];db.execute("INSERT INTO watched_groups VALUES('-1','群',0)");db.commit()
         now=int(b['time'].time())

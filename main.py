@@ -5688,23 +5688,60 @@ OWNER_PERSONA_PROMPT = (
 
 
 MIMIC_AUTO_STEP = 10
+MIMIC_ARCHIVE_STATE_ID = "owner_archive"
 
 
-async def _mimic_distill(tg_id="owner", provider_ids="", samples=None, cursor_id=None):
+def _mimic_archive_cursor(db):
+    """自动蒸馏在号主归档上的游标；老账号首次运行时若画像已覆盖全部归档则直接追平。"""
+    try:
+        row = db.execute("SELECT cursor FROM mimic_auto_state WHERE tg_id=?",
+                         (MIMIC_ARCHIVE_STATE_ID,)).fetchone()
+        if row:
+            return int(row[0] or 0)
+    except sqlite3.Error:
+        return 0
+    last_id, last_ts = persona_features.chat_owner_archive_last(db)
+    if not last_id:
+        return 0
+    profile = persona_features.chat_get_mimic_profile(db, "owner") or {}
+    try:
+        archive_count = persona_features.chat_owner_archive_count(db)
+        if (int(profile.get("sample_count") or 0) >= archive_count
+                and int(profile.get("updated_at") or 0) >= int(last_ts or 0)):
+            persona_features.chat_mark_mimic_auto(db, MIMIC_ARCHIVE_STATE_ID, cursor=last_id, error="")
+            return last_id
+    except Exception:
+        pass
+    return 0
+
+
+def _mimic_owner_pending_count(db):
+    """号主自动蒸馏待处理数：有归档时以归档为准，老数据回退到 mimic_samples。"""
+    try:
+        if persona_features.chat_owner_archive_count(db) > 0:
+            return persona_features.chat_owner_archive_pending_count(db, _mimic_archive_cursor(db))
+    except Exception:
+        pass
+    return persona_features.chat_mimic_pending_count(db, "owner")
+
+
+async def _mimic_distill(tg_id="owner", provider_ids="", samples=None, cursor_id=None, source_kind="mimic"):
     runtime = get_runtime()
     tg_id = str(tg_id or "owner")
     async with runtime.mimic_lock:
         db = get_account_db()
-        source = "mimic"
+        source = source_kind if source_kind in ("archive", "mimic", "learning") else "mimic"
         if samples is None:
+            archive = persona_features.chat_owner_archive_samples(db, 1000)
             rows = persona_features.chat_get_mimic_samples(db, after_id=0, limit=1000, newest_first=True)
-            if rows:
+            if archive:
+                source = "archive"
+                sample_list = archive
+                last_id = persona_features.chat_owner_archive_last(db)[0]
+            elif rows:
+                source = "mimic"
                 sample_list = [text for _, text in reversed(rows) if str(text or "").strip()]
                 last_id = int(rows[0][0])
-                if len(sample_list) < MIMIC_AUTO_STEP:
-                    archive = persona_features.chat_owner_archive_samples(db, 1000)
-                    if len(archive) > len(sample_list):
-                        source, sample_list, last_id = "archive", archive, 0
             else:
                 source = "learning"
                 try:
@@ -5715,10 +5752,6 @@ async def _mimic_distill(tg_id="owner", provider_ids="", samples=None, cursor_id
                     rows = []
                 sample_list = [str(row[1] or "") for row in reversed(rows) if str(row[1] or "").strip()]
                 last_id = int(rows[0][0]) if rows else 0
-                if not sample_list:
-                    archive = persona_features.chat_owner_archive_samples(db, 1000)
-                    if archive:
-                        source, sample_list, last_id = "archive", archive, 0
         else:
             sample_list = [str(text or "") for text in samples if str(text or "").strip()]
             last_id = int(cursor_id or 0)
@@ -5732,10 +5765,17 @@ async def _mimic_distill(tg_id="owner", provider_ids="", samples=None, cursor_id
         profile = persona_features.chat_parse_style_profile(reply, max_chars=1000)
         if not profile:
             raise ValueError("模型返回的风格画像为空")
-        sample_count = persona_features.chat_count_mimic_samples(db) if source == "mimic" else len(sample_list)
+        if source == "archive":
+            sample_count = persona_features.chat_owner_archive_count(db)
+        elif source == "mimic":
+            sample_count = persona_features.chat_count_mimic_samples(db)
+        else:
+            sample_count = len(sample_list)
         persona_features.chat_save_mimic_profile(db, tg_id, profile,
                                                  sample_count=sample_count, last_sample_id=last_id)
-        if source == "mimic" and tg_id == "owner":
+        if source == "archive" and tg_id == "owner":
+            persona_features.chat_mark_mimic_auto(db, MIMIC_ARCHIVE_STATE_ID, cursor=last_id, error="")
+        elif source == "mimic" and tg_id == "owner":
             persona_features.chat_mark_mimic_auto(db, tg_id, cursor=last_id, error="")
         return {"ok": True, "tg_id": tg_id, "profile": profile,
                 "sample_count": sample_count, "updated_at": int(time.time())}
@@ -5762,21 +5802,33 @@ async def _mimic_auto_worker():
     try:
         while _mimic_auto_enabled():
             db = get_account_db()
-            cursor = persona_features.chat_mimic_auto_cursor(db, "owner")
-            rows = persona_features.chat_get_mimic_samples(db, after_id=cursor, limit=MIMIC_AUTO_STEP)
+            use_archive = persona_features.chat_owner_archive_count(db) > 0
+            if use_archive:
+                cursor = _mimic_archive_cursor(db)
+                rows = persona_features.chat_owner_archive_sample_rows(db, after_id=cursor, limit=MIMIC_AUTO_STEP)
+                state_id = MIMIC_ARCHIVE_STATE_ID
+                source_kind = "archive"
+                batch = [text for _, text in rows]
+                last_id = int(rows[-1][0]) if rows else cursor
+            else:
+                cursor = persona_features.chat_mimic_auto_cursor(db, "owner")
+                rows = persona_features.chat_get_mimic_samples(db, after_id=cursor, limit=MIMIC_AUTO_STEP)
+                state_id = "owner"
+                source_kind = "mimic"
+                batch = [text for _, text in rows]
+                last_id = int(rows[-1][0]) if rows else cursor
             if len(rows) < MIMIC_AUTO_STEP:
                 break
             provider_ids = _mimic_auto_provider_ids()
             if provider_ids is None:
                 break
-            batch = [text for _, text in rows]
-            last_id = int(rows[-1][0])
             try:
-                await _mimic_distill("owner", provider_ids, samples=batch, cursor_id=last_id)
+                await _mimic_distill("owner", provider_ids, samples=batch, cursor_id=last_id,
+                                     source_kind=source_kind)
             except Exception as error:
                 note = _learning_error_text(error)
                 try:
-                    persona_features.chat_mark_mimic_auto(db, "owner", cursor=cursor, error=note)
+                    persona_features.chat_mark_mimic_auto(db, state_id, cursor=cursor, error=note)
                 except Exception:
                     pass
                 log.warning("说话风格自动蒸馏失败: %s", note)
@@ -5793,7 +5845,7 @@ def _schedule_mimic_auto_distill():
     if task is not None and not task.done():
         return False
     db = get_account_db()
-    if persona_features.chat_mimic_pending_count(db, "owner") < MIMIC_AUTO_STEP:
+    if _mimic_owner_pending_count(db) < MIMIC_AUTO_STEP:
         return False
     if _mimic_auto_provider_ids() is None:
         return False
@@ -6592,9 +6644,14 @@ async def on_outgoing_learning(event):
         text = str(getattr(event, "raw_text", "") or "").strip()
         if (getattr(event, "is_group", False) and text and not text.startswith("/")
                 and get_account_db().execute("SELECT 1 FROM watched_groups WHERE chat_id=?", (key,)).fetchone()):
+            me = (get_runtime().tg_state.get("me") or {}).get("id")
+            sender_id = str(getattr(event, "sender_id", "") or me or "")
             _flock_archive_message(key, text, msg_id=getattr(event, "id", 0) or 0,
-                                   sender_id=str((getattr(event, "sender_id", "") or "")),
-                                   sender_name="我", is_owner=True)
+                                   sender_id=sender_id, sender_name="我", is_owner=True)
+            try:
+                _schedule_mimic_auto_distill()
+            except Exception as error:
+                log.warning("说话风格自动蒸馏调度失败: %s", _learning_error_text(error))
     except Exception:
         pass
     await _collect_learning_event(event, "owner")
@@ -20492,9 +20549,15 @@ class MimicDistillInput(BaseModel):
 async def get_mimic():
     db = get_account_db()
     profile = persona_features.chat_get_mimic_profile(db, "owner") or {}
+    pending = _mimic_owner_pending_count(db)
+    if pending >= MIMIC_AUTO_STEP:
+        try:
+            _schedule_mimic_auto_distill()
+        except Exception:
+            pass
     return {"enabled": get_setting("flock_mimic_enabled", "1") == "1",
             "auto_step": MIMIC_AUTO_STEP,
-            "pending": persona_features.chat_mimic_pending_count(db, "owner"), **profile}
+            "pending": pending, **profile}
 
 
 @app.post("/api/ai/mimic/distill")

@@ -443,20 +443,70 @@ def add_mimic_samples(db, samples, created_at=None):
     return len(texts)
 
 
+OWNER_ARCHIVE_FILTER = (
+    "a.is_owner=1 AND TRIM(a.text)<>'' AND COALESCE(a.sender_id,'')<>'' "
+    "AND NOT (a.msg_id>0 AND EXISTS (SELECT 1 FROM generated_messages g "
+    "WHERE g.chat_id=a.chat_id AND g.message_id=a.msg_id))"
+)
+
+
 def owner_archive_samples(db, limit=1000):
     """归档里号主本人发出的消息（排除没有 sender_id 的 AI 水群消息与 generated_messages）。"""
     try:
         rows = db.execute(
             "SELECT a.text FROM chat_message_archive a "
-            "WHERE a.is_owner=1 AND TRIM(a.text)<>'' AND COALESCE(a.sender_id,'')<>'' "
-            "AND NOT (a.msg_id>0 AND EXISTS (SELECT 1 FROM generated_messages g "
-            "WHERE g.chat_id=a.chat_id AND g.message_id=a.msg_id)) "
+            "WHERE " + OWNER_ARCHIVE_FILTER + " "
             "ORDER BY a.created_at DESC,a.id DESC LIMIT ?",
             (max(1, min(int(limit), 1000)),),
         ).fetchall()
         return [str(row[0] or "").strip() for row in reversed(rows) if str(row[0] or "").strip()]
     except sqlite3.Error:
         return []
+
+
+def owner_archive_sample_rows(db, after_id=0, limit=10):
+    """按归档自增 ID 顺序取号主消息，供自动增量蒸馏消费。"""
+    try:
+        rows = db.execute(
+            "SELECT a.id,a.text FROM chat_message_archive a "
+            "WHERE " + OWNER_ARCHIVE_FILTER + " AND a.id>? "
+            "ORDER BY a.id ASC LIMIT ?",
+            (int(after_id or 0), max(1, min(int(limit), 1000))),
+        ).fetchall()
+        return [(int(row[0]), str(row[1] or "").strip()) for row in rows if str(row[1] or "").strip()]
+    except sqlite3.Error:
+        return []
+
+
+def owner_archive_pending_count(db, after_id=0):
+    try:
+        return int(db.execute(
+            "SELECT COUNT(*) FROM chat_message_archive a WHERE " + OWNER_ARCHIVE_FILTER + " AND a.id>?",
+            (int(after_id or 0),),
+        ).fetchone()[0] or 0)
+    except sqlite3.Error:
+        return 0
+
+
+def owner_archive_count(db):
+    try:
+        return int(db.execute(
+            "SELECT COUNT(*) FROM chat_message_archive a WHERE " + OWNER_ARCHIVE_FILTER
+        ).fetchone()[0] or 0)
+    except sqlite3.Error:
+        return 0
+
+
+def owner_archive_last(db):
+    """返回(最新归档ID, 最新消息时间)，没有号主样本时为(0, 0)。"""
+    try:
+        row = db.execute(
+            "SELECT a.id,a.created_at FROM chat_message_archive a WHERE " + OWNER_ARCHIVE_FILTER +
+            " ORDER BY a.id DESC LIMIT 1"
+        ).fetchone()
+        return (int(row[0]), int(row[1] or 0)) if row else (0, 0)
+    except sqlite3.Error:
+        return (0, 0)
 
 
 def count_mimic_samples(db):
