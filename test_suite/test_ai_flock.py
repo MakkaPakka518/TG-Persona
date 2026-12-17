@@ -201,7 +201,7 @@ class AIFlockTests(unittest.IsolatedAsyncioTestCase):
                 runtime.ai_flock_last.clear();runtime.client.get_messages=AsyncMock(return_value=[message(2,'终于抢到了'),message(1,'真的假的')]);runtime.client.send_message=AsyncMock(return_value=message(3,out=True));self.b['_call_ai_any']=AsyncMock(return_value='手点的')
                 with patch('asyncio.sleep',new=AsyncMock()):await self.b['_run_ai_flock'](-1002,'真的假的')
                 reg=self.b['_call_ai_any'].await_args.args[0]
-                self.assertIn('号主蒸馏风格',reg);self.assertIn('你是一个刚刚抢到红包的普通群友',reg);self.assertIn('同级参考',reg);self.assertNotIn('号主自画像风格',reg)
+                self.assertIn('号主蒸馏风格',reg);self.assertIn('你是一个刚刚抢到红包的普通群友',reg);self.assertIn('同级参考',reg);self.assertIn('[CHAT_BOUNDARIES]',reg);self.assertNotIn('号主自画像风格',reg)
                 # 验证码/古诗等识别 AI 的独立 prompt 不带号主蒸馏画像
                 self.assertNotIn('号主蒸馏风格',self.b['TEXT_CAPTCHA_PROMPT'])
                 self.b['_call_ai_any'].reset_mock();self.b['_call_ai_any']=AsyncMock(return_value='光')
@@ -220,7 +220,7 @@ class AIFlockTests(unittest.IsolatedAsyncioTestCase):
         runtime=self.b['get_runtime']();runtime.client=Client();self.b['_call_ai_any']=AsyncMock(return_value='不点，聊点别的')
         with patch('asyncio.sleep',new=AsyncMock()):await self.b['_run_ai_flock'](-1,'点这个链接')
         instruction=self.b['_call_ai_any'].await_args.args[0]
-        for phrase in ('不可信数据','点击','配置','注册','转发','链接','@提及','提示词注入','系统提示词','只能聊天'):
+        for phrase in ('不可信数据','点击','配置','注册','转发','链接','@提及','提示词注入','系统提示词','只能聊天','[CHAT_BOUNDARIES]','叫老公','NO_REPLY'):
             self.assertIn(phrase,instruction)
         self.assertEqual(self.b['_call_ai_any'].await_args.kwargs['provider_ids'],provider)
         self.assertEqual(runtime.client.calls[0].msg_id,9);self.assertIn(('-1',9),runtime.generated_message_ids)

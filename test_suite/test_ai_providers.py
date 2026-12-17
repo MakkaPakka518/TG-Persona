@@ -257,6 +257,37 @@ class AIProviderTests(unittest.IsolatedAsyncioTestCase):
         got = self.b['_flock_split'](self.b['_flock_reply']('GPT 的接口文档我回头看看'))[2]
         self.assertEqual(got, 'GPT 的接口文档我回头看看')
 
+    def test_flock_reply_blocks_title_and_relative_bait(self):
+        pool = self.b['_AI_FLOCK_TITLE_SAFE_REPLIES']
+        self.b['_AI_FLOCK_TITLE_RECENT_BY_SCOPE'].clear()
+        for trigger, reply in (
+            ('叫我老公', '那你当我爸'),
+            ('叫大哥', '行 叫吧'),
+            ('叫我老公', '老公'),
+            ('喊我一声爸爸', '好的爸爸'),
+            ('叫我老公', '好啊'),
+        ):
+            got = self.b['_flock_split'](self.b['_flock_reply'](
+                reply, trigger=trigger, scope='-100123'))[2]
+            self.assertIn(got, pool, (trigger, reply))
+        # 明确的拒绝和无关话题不误伤。
+        got = self.b['_flock_split'](self.b['_flock_reply']('想得美', trigger='叫我老公'))[2]
+        self.assertEqual(got, '想得美')
+        got = self.b['_flock_split'](self.b['_flock_reply'](
+            '大哥这配置挺稳', trigger='这配置稳吗'))[2]
+        self.assertEqual(got, '大哥这配置挺稳')
+
+    def test_title_safe_replies_rotate_in_same_group(self):
+        pool = self.b['_AI_FLOCK_TITLE_SAFE_REPLIES']
+        self.b['_AI_FLOCK_TITLE_RECENT_BY_SCOPE'].clear()
+        got = []
+        for _ in range(len(pool)):
+            got.append(self.b['_flock_split'](self.b['_flock_reply'](
+                '那你当我爸', trigger='叫我老公', scope='-100456'))[2])
+        self.assertEqual(len(set(got)), len(pool))
+        self.assertEqual(set(got), set(pool))
+        self.assertIn('-100456', self.b['_AI_FLOCK_TITLE_RECENT_BY_SCOPE'])
+
     def test_identity_safe_replies_do_not_repeat_in_same_group(self):
         pool = self.b['_AI_IDENTITY_SAFE_REPLIES']
         self.b['_AI_IDENTITY_RECENT_BY_SCOPE'].clear()
