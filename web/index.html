@@ -15165,7 +15165,23 @@ function toggleSystemAppearance(checked){
   if(enabled&&systemAppearanceQuery)applyTheme(systemAppearanceQuery.matches?'light':'dark');
   renderSystemAppearance();
 }
-if(systemAppearanceQuery){const onSystemAppearanceChange=e=>{try{if(localStorage.getItem('tgp_theme_mode')==='system')applyTheme(e.matches?'light':'dark')}catch(err){}};try{systemAppearanceQuery.addEventListener('change',onSystemAppearanceChange)}catch(e){try{systemAppearanceQuery.addListener(onSystemAppearanceChange)}catch(err){}}}
+function syncSystemAppearance(){
+  try{
+    if(localStorage.getItem('tgp_theme_mode')!=='system'||!systemAppearanceQuery)return;
+    applyTheme(systemAppearanceQuery.matches?'light':'dark');
+  }catch(e){}
+}
+if(systemAppearanceQuery){
+  try{
+    if(typeof systemAppearanceQuery.addEventListener==='function')systemAppearanceQuery.addEventListener('change',syncSystemAppearance);
+    else if(typeof systemAppearanceQuery.addListener==='function')systemAppearanceQuery.addListener(syncSystemAppearance);
+  }catch(e){try{systemAppearanceQuery.addListener(syncSystemAppearance)}catch(err){}}
+  // Some browsers defer or miss media-query notifications while the device sleeps.
+  // Reconcile on resume/focus as well; applyTheme is idempotent for the current mode.
+  window.addEventListener('focus',syncSystemAppearance);
+  window.addEventListener('pageshow',syncSystemAppearance);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncSystemAppearance()});
+}
 
 // ---------- 日夜像素开关（按面板主题取色）----------
 const PixelSwitch=(function(){
@@ -18898,7 +18914,12 @@ async function bootstrap(){
   try{setTimeout(()=>{hardenInputAutofill();enhanceNumberFields();clearAutofilledLogSearch()},900)}catch(e){}
   renderEmojis();renderAIFlockReactionPickers();pickAction('reply');pickGrabAct('reply');
   renderAccounts();loadAccounts();loadState();loadSettings();loadRules();loadAutos();loadWebSignins();loadCf();loadGameTasks();loadRuleGroups();
-  applyTheme((localStorage.getItem('tgp_theme'))||'dark');
+  // 首屏脚本已按系统外观初始化，但 bootstrap 会在稍后再应用主题；system 模式
+  // 必须重新读取当前媒体查询，不能用上次保存的 tgp_theme 覆盖本次设备外观。
+  const bootTheme=(()=>{try{
+    if(localStorage.getItem('tgp_theme_mode')==='system')return matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';
+  }catch(e){}return localStorage.getItem('tgp_theme')||'dark'})();
+  applyTheme(bootTheme);
   applyThemeColor((localStorage.getItem('tgp_theme_color'))||'daynight',false);
   renderSystemAppearance();
   applyComponent(localStorage.getItem('tgp_component')||'pixel',false);
