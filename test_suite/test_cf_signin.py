@@ -591,7 +591,8 @@ class CfEnvProgressTests(unittest.TestCase):
         self.assertTrue(cf_signin.chrome_official("/usr/bin/google-chrome-stable"))
         self.assertFalse(cf_signin.chrome_official(
             "/root/.cache/ms-playwright/chromium-1140/chrome-linux/chrome"))
-        self.assertFalse(cf_signin.chrome_official(""))
+        with patch.object(cf_signin, "chrome_path", return_value=""):
+            self.assertFalse(cf_signin.chrome_official(""))
 
     def test_missing_official_chrome_is_reported(self):
         status = cf_signin.env_detail()
@@ -2287,6 +2288,32 @@ class WebSigninBrowserTests(unittest.TestCase):
     def test_empty_steps_keep_legacy_http_flow(self):
         self.assertEqual(web_signin_browser.steps_of({'steps': ''}), [])
         self.assertEqual(web_signin_browser.steps_of({'steps': '[]'}), [])
+
+    def test_login_form_fallback_requires_both_visible_fields(self):
+        page = SimpleNamespace()
+        with patch.object(web_signin_browser, '_first_visible',
+                          new=AsyncMock(side_effect=[object(), object()])):
+            self.assertTrue(asyncio.run(web_signin_browser._login_form_visible(page, {})))
+        with patch.object(web_signin_browser, '_first_visible',
+                          new=AsyncMock(side_effect=[object(), None])):
+            self.assertFalse(asyncio.run(web_signin_browser._login_form_visible(page, {})))
+
+    def test_api_returns_status_and_data_from_browser_response_object(self):
+        page = SimpleNamespace(evaluate=AsyncMock(return_value={
+            'status': 200, 'data': {'accessToken': 'test-token'}
+        }))
+        status, data = asyncio.run(web_signin_browser._api(
+            page, 'https://example.com/', 'POST', '/api/auth/login',
+            {'username': 'tester', 'password': 'test-password'}))
+        self.assertEqual(status, 200)
+        self.assertEqual(data, {'accessToken': 'test-token'})
+
+    def test_api_reports_unexpected_browser_response_shape(self):
+        page = SimpleNamespace(evaluate=AsyncMock(return_value=None))
+        status, data = asyncio.run(web_signin_browser._api(
+            page, 'https://example.com', 'GET', '/api/auth/me'))
+        self.assertEqual(status, 0)
+        self.assertIn('message', data)
 
     def test_browser_sessions_always_close_context_and_browser(self):
         """网页任务结束后不能把 Chrome 留在后台吃内存。"""
