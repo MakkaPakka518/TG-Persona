@@ -336,6 +336,35 @@ async function test(name,fn){
     assert(html.includes("el.textContent='请输入图形验证码'"));
     assert(html.includes("fetch('/api/settings',{headers:{'Accept':'application/json'}}"));
   });
+  await test('重开页面时跟随模式优先使用当前系统外观而非旧缓存',async()=>{
+    const match=js.match(/const bootTheme=(\(\(\)=>\{[\s\S]*?\}\)\(\));/);
+    assert(match,'启动主题选择逻辑必须存在');
+    const resolve=Function('localStorage','matchMedia','return '+match[1]);
+    const values={tgp_theme_mode:'system',tgp_theme:'light'};
+    const systemDark=resolve({getItem:key=>values[key]||null},query=>{
+      assert.strictEqual(query,'(prefers-color-scheme: light)');return {matches:false};
+    });
+    assert.strictEqual(systemDark,'dark','系统已变暗时不能被旧的亮色缓存覆盖');
+    values.tgp_theme_mode='manual';
+    assert.strictEqual(resolve({getItem:key=>values[key]||null},()=>({matches:false})),'light',
+      '手动模式应继续使用保存的主题');
+    assert.strictEqual(resolve({getItem(){throw new Error('blocked')}},query=>{throw new Error('blocked')}),'dark',
+      '本地存储不可用时安全回退暗色');
+  });
+  await test('系统外观恢复时仅在主题真的变化后重应用，不重放动画',async()=>{
+    const match=js.match(/function syncSystemAppearance\(\)\{[\s\S]*?\n\}/);
+    assert(match,'系统外观同步函数必须存在');
+    const make=(mode,matches,current)=>{
+      const calls=[];
+      const fn=Function('localStorage','systemAppearanceQuery','document','applyTheme','return '+match[0])(
+        {getItem:()=>mode},{matches}, {documentElement:{dataset:{theme:current}}}, theme=>calls.push(theme));
+      fn();return calls;
+    };
+    assert.deepStrictEqual(make('system',true,'light'),[],'系统外观未变化时不应重放主题切换动画');
+    assert.deepStrictEqual(make('system',false,'light'),['dark'],'系统外观变化后应同步到暗色');
+    assert.deepStrictEqual(make('system',true,'dark'),['light'],'系统外观变化后应同步到亮色');
+    assert.deepStrictEqual(make('manual',true,'dark'),[],'手动模式不应被系统外观覆盖');
+  });
   await test('主题组件：主题/组件两栏，右上角三件套成套切换',async()=>{
     assert(html.includes('主题与组件</span>'));
     assert(html.includes('data-ap-tab="theme"')&&html.includes('data-ap-tab="component"'));
