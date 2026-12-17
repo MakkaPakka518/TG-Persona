@@ -143,6 +143,10 @@ class FlockFeatureSwitchTests(unittest.TestCase):
         got = self.b['_flock_reply']('SKIP|a|b', False, True)
         self.assertNotIn('|', got.split('|', 1)[1])
 
+    def test_skip_note_drops_model_minutes_prefix(self):
+        got = self.b['_flock_reply']('SKIP|5|别人已经在答了', False, True)
+        self.assertEqual(got, 'NO_REPLY|别人已经在答了')
+
     def test_default_switches_off(self):
         body = self.b['AIFlockJobInput'](name='x', groups='-1', prompt='聊')
         self.assertEqual((body.skip_reason, body.group_memory, body.quality_review), (0, 0, 0))

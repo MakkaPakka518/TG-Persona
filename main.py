@@ -2418,7 +2418,8 @@ def _flock_reply(value, registration=False, skip_reason=False, trigger="", scope
         # 等待时长只由面板兜底区间决定，模型写的分钟数一律丢弃；理由只留 24 字。
         note = ""
         if skip_reason and sep:
-            note = re.sub(r"[|｜\r\n]", " ", body).strip()[:24]
+            note = re.sub(r"^\s*\d{1,2}\s*[|｜:：,，-]?\s*", "", body)
+            note = re.sub(r"[|｜\r\n]", " ", note).strip()[:24]
         return "NO_REPLY|" + (note or "0")
     minutes = 0
     if sep and re.fullmatch(r"\d{1,2}", head):
@@ -4546,6 +4547,9 @@ def _ai_flock_source(chat_id):
                     "end_next_day": job["end_next_day"],
                     "inactive_mode": (job["inactive_mode"] if "inactive_mode" in job.keys() else 0),
                     "heartbeat_enabled": (job["heartbeat_enabled"] if "heartbeat_enabled" in job.keys() else 1),
+                    "skip_reason": (job["skip_reason"] if "skip_reason" in job.keys() else 0),
+                    "group_memory": (job["group_memory"] if "group_memory" in job.keys() else 0),
+                    "quality_review": (job["quality_review"] if "quality_review" in job.keys() else 0),
                     "budget_messages": (job["budget_messages"] if "budget_messages" in job.keys() else 0),
                     "gap_min": (job["gap_min"] if "gap_min" in job.keys() else 1),
                     "gap_max": (job["gap_max"] if "gap_max" in job.keys() else 3),
@@ -4697,24 +4701,8 @@ def _flock_frequency_ready(chat_id, direct_to_self=False):
             data["next_wake_at"] = now_epoch + _flock_hb_gap(source) * 60
             _flock_hb_save(job_id, key, data)
             return True
-        if now_epoch < wake_at:
-            # 群里有人说话不该干等心跳：距上次评估超过 90 秒就重新评估一轮。
-            last_msg = float(data.get("last_msg_at") or 0)
-            if last_msg and now_epoch - last_msg >= 90:
-                data["last_msg_at"] = now_epoch
-                data["next_wake_at"] = now_epoch + _flock_hb_gap(source) * 60
-                _flock_hb_save(job_id, key, data)
-                log.info("水群消息驱动 群=%s 有人在说，提前评估一轮", key)
-                return True
-            progress = {"job_id": job_id, "chat_id": key}
-            _flock_stage(progress, "waiting_wake",
-                         "下次唤醒 %s（约 %d 分钟后）" % (time.strftime("%H:%M", time.localtime(wake_at)),
-                                          max(1, int(round((wake_at - now_epoch) / 60)))))
-            runtime.ai_flock_status[key] = progress
-            return False
-        # 先占住一个兜底间隔，模型返回后会用自己的数字覆盖，避免并发重复触发。
-        data["next_wake_at"] = now_epoch + _flock_hb_gap(source, None) * 60
-        _flock_hb_save(job_id, key, data)
+        # 不干预模式仍然看群消息：SKIP 的 next_wake_at 只用于兜底心跳主动看群，
+        # 不能屏蔽消息触发；新消息按上面的发言冷却/活跃额度正常进入评估。
         return True
     state["count"] += 1
     threshold = state.setdefault("threshold", random.randint(source["min_messages"], source["max_messages"]))
@@ -4947,13 +4935,14 @@ async def _run_ai_flock_body(chat_id, trigger_text, direct_to_self=False, *, tes
                 gap_text = ""
                 if last_spoke:
                     gap_text = "你上次在这个群说话是 %d 分钟前。" % max(0, int((time.time() - float(last_spoke)) / 60))
+                skip_hint = ("SKIP|一句 12 字内的不回复理由（例如 SKIP|别人已经在答了）"
+                             if source.get("skip_reason") else "SKIP")
                 instruction += (
                     "\n这一轮由你自己决定要不要开口。" + gap_text +
-                    ("如果这轮不说，就在 SKIP 后面用「|」补一句 12 字内的理由，例如 SKIP|别人已经在答了。"
-                     if source.get("skip_reason") else "") +
-                    "只有在话题跟你完全无关、群里正在吵架、或你刚说完整段话没人接时才输出 SKIP 加一个数字（2 到 30）；"
-                    "只要群友在聊的内容你能接一句，就直接说，格式是“数字|你要说的话”，数字是下次多久再来。"
-                    "只输出这一行，不要解释。"
+                    "只有在话题跟你完全无关、群里正在吵架、或你刚说完整段话没人接时才不回复；"
+                    "只要群友在聊的内容你能接一句，就直接输出要发的话，不要加数字前缀。"
+                    "选择不回复时只输出“" + skip_hint + "”，不要再写分钟数或额外解释；"
+                    "只输出这一行。"
                 )
         used_ids = []
         if not registration and source.get("group_memory"):
@@ -5047,8 +5036,9 @@ async def _run_ai_flock_body(chat_id, trigger_text, direct_to_self=False, *, tes
                 instruction += ("\n当前触发消息：" + json.dumps(trigger, ensure_ascii=False)
                                 + ("。这是直接回复你的消息，可以自然接话。" if direct_to_self else "。根据聊天语境决定是否参与。"))
             else:
-                instruction += ("\n这一轮没有新消息，是你自己想起来看一眼群里最近的聊天。"
-                                "最近的话题还能接一句就接，用“数字|你要说的话”；真的插不上才 SKIP。"
+                skip_hint = ("SKIP|一句 12 字内的不回复理由" if source.get("skip_reason") else "SKIP")
+                instruction += ("\n这一轮是你自己想起来看一眼群里最近的聊天。"
+                                "最近的话题还能接一句就直接输出要发的话；真的插不上才输出“" + skip_hint + "”。"
                                 "不要复述别人的话。")
             # 心跳模式下"该不该说"已经交给模型，这段不能再说"程序已决定让你说"。
             if source.get("active_mode"):
@@ -5107,17 +5097,22 @@ async def _run_ai_flock_body(chat_id, trigger_text, direct_to_self=False, *, tes
             return
         kind, next_minutes, reply_text = _flock_split(reply)
         if kind == "skip":
+            note = (reply_text or "").strip()[:24]
             if source.get("inactive_mode") and source.get("job_id") and not testing:
                 streak = _flock_hb_skip(source, key)
                 wake_at = float(_flock_hb_load(source["job_id"], key).get("next_wake_at") or 0)
-                reason_text = "模型选择不说，%s 再看（%s 分钟后，已连续 %s 次）" % (
-                    time.strftime("%H:%M", time.localtime(wake_at)) if wake_at else "稍后",
-                    max(1, int(round((wake_at - time.time()) / 60))) if wake_at else 1, streak)
+                if source.get("heartbeat_enabled", 1):
+                    watch_text = "%s 兜底心跳再看（%s 分钟后）；期间有新消息仍会评估" % (
+                        time.strftime("%H:%M", time.localtime(wake_at)) if wake_at else "稍后",
+                        max(1, int(round((wake_at - time.time()) / 60))) if wake_at else 1)
+                else:
+                    watch_text = "有新消息会按冷却继续评估"
+                reason_text = "模型选择不说%s（已连续 %s 次）；%s" % (
+                    "（" + (note or ("模型未附理由" if source.get("skip_reason") else "未记录理由")) + "）",
+                    streak, watch_text)
             else:
-                reason_text = "模型明确选择不回复（NO_REPLY），不换线路强迫发言"
-            note = (reply_text or "").strip()[:24]
-            if note:
-                reason_text = "模型选择不说（%s）%s" % (note, reason_text[len("模型选择不说"):])
+                reason_text = ("模型明确选择不回复（%s），不换线路强迫发言" %
+                               (note or "NO_REPLY"))
             runtime.ai_flock_last[key] = time.monotonic()
             _flock_stage(progress, "skipped", reason_text)
             add_hit("ai_flock", False, chat_id=key, content=trigger[:120],

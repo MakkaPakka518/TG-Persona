@@ -704,15 +704,21 @@ class AIFlockTests(unittest.IsolatedAsyncioTestCase):
         db.commit()
         model = self.b['AIFlockJobInput']
         created = await self.b['create_ai_flock_job'](model(name='心跳', groups='-1', start_time='00:00', end_time='23:59',
-            prompt='聊', provider_ids=provider, inactive_mode=1, budget_messages=2))
+            prompt='聊', provider_ids=provider, inactive_mode=1, budget_messages=2,
+            skip_reason=1, group_memory=1, quality_review=1))
         self.assertEqual(tuple(db.execute('SELECT inactive_mode,budget_messages FROM ai_flock_jobs WHERE id=?',
                                           (created['id'],)).fetchone()), (1, 2))
+        source = self.b['_ai_flock_source']('-1')
+        self.assertEqual((source.get('skip_reason'), source.get('group_memory'), source.get('quality_review')), (1, 1, 1))
         runtime = self.b['get_runtime']()
         runtime.ai_flock_frequency.clear()
         runtime.ai_flock_last.clear()
         runtime.ai_flock_status.clear()
-        self.assertFalse(self.b['_flock_frequency_ready']('-1', False))
-        self.assertIn('waiting_wake', runtime.ai_flock_status['-1']['stage'])
+        # 不干预模式仍看群消息：首次消息即可进入评估，不再卡在 waiting_wake。
+        self.assertTrue(self.b['_flock_frequency_ready']('-1', False))
+        self.b['_flock_hb_save'](created['id'], '-1',
+                                 {'next_wake_at': self.b['time'].time() + 300, 'recent': []})
+        self.assertTrue(self.b['_flock_frequency_ready']('-1', False))
         # 到点后放行，但活跃额度已用满时必须停在 resting。
         self.b['_flock_hb_save'](created['id'], '-1',
                                  {'next_wake_at': 0, 'recent': [self.b['time'].time(), self.b['time'].time()]})
@@ -720,6 +726,30 @@ class AIFlockTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('resting', runtime.ai_flock_status['-1']['stage'])
         # 直接回复本人无视额度，避免"看见也不理"。
         self.assertTrue(self.b['_flock_frequency_ready']('-1', True))
+
+    async def test_inactive_skip_records_reason_and_keeps_watching_messages(self):
+        provider = await self.provider()
+        db = self.b['conn']
+        db.execute("INSERT INTO watched_groups VALUES('-1','群',0)")
+        db.commit()
+        await self.b['create_ai_flock_job'](self.b['AIFlockJobInput'](
+            name='不干预', groups='-1', start_time='00:00', end_time='23:59', prompt='聊',
+            provider_ids=provider, inactive_mode=1, skip_reason=1, heartbeat_enabled=0))
+        runtime = self.b['get_runtime']()
+        runtime.ai_flock_last.clear()
+        runtime.ai_flock_status.clear()
+        runtime.client.get_messages = AsyncMock(return_value=[message(1, '今天天气不错')])
+        runtime.client.send_message = AsyncMock(return_value=message(2, out=True))
+        self.b['_call_ai_any'] = AsyncMock(return_value='SKIP|别人已经在答了')
+        with patch('asyncio.sleep', new=AsyncMock()):
+            await self.b['_run_ai_flock'](-1, '可以下载的')
+        instruction = self.b['_call_ai_any'].await_args.args[0]
+        self.assertIn('SKIP|一句 12 字内的不回复理由', instruction)
+        reason = runtime.ai_flock_status['-1']['reason']
+        self.assertIn('别人已经在答了', reason)
+        self.assertIn('有新消息会按冷却继续评估', reason)
+        runtime.ai_flock_last.clear()
+        self.assertTrue(self.b['_flock_frequency_ready']('-1', False))
 
     async def test_learning_filter_allows_technical_nouns_but_blocks_command_lines(self):
         allowed = self.b['_safe_skill_markdown']("- 群里常讨论 ssh 配置和内网穿透", label="群知识")
