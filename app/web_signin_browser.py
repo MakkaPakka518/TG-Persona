@@ -180,6 +180,15 @@ async def _first_visible(page, selectors):
     return None
 
 
+async def _login_form_visible(page, row):
+    """判断当前页面是否仍停在普通账号密码登录表单。"""
+    user = await _first_visible(
+        page, _selectors(row, "login_user_selector", LOGIN_USER_SELECTORS))
+    password = await _first_visible(
+        page, _selectors(row, "login_pass_selector", LOGIN_PASS_SELECTORS))
+    return user is not None and password is not None
+
+
 async def _cf_on_page(page):
     """快速判断当前页有没有 CF/Turnstile，避免没验证的站白等 30 秒。"""
     try:
@@ -342,12 +351,17 @@ _FETCH_JS = """async ({method, url, payload, token}) => {
 
 
 async def _api(page, site, method, path, payload=None, token=""):
-    return await page.evaluate(_FETCH_JS, {
+    response = await page.evaluate(_FETCH_JS, {
         "method": method,
         "url": site.rstrip("/") + path,
         "payload": payload,
         "token": token,
     })
+    # _FETCH_JS 返回 {status, data} 对象；不能直接二元解包，否则 Python
+    # 会迭代字典键名（"status"、"data"），导致登录状态和 token 永远读错。
+    if not isinstance(response, dict):
+        return 0, {"message": "浏览器接口返回格式异常"}
+    return response.get("status", 0), response.get("data")
 
 
 async def _inject_token(page, key, token):
@@ -503,6 +517,37 @@ async def run(row, log=print, timezone_name="Asia/Shanghai"):
                     await _inject_token(page, token_key, token)
                 await page.goto(browser_url, wait_until="domcontentloaded", timeout=45000)
                 await page.wait_for_timeout(1600)
+                if page_steps:
+                    # 有些站点的 API 登录虽返回 token，但前端不接受外部注入的通用
+                    # storage key。若页面仍显示账号密码表单，回退到真实网页登录，
+                    # 让站点自己的前端建立会话；不绑定任何特定站点或 storage key。
+                    if await _login_form_visible(page, row):
+                        log("签到页仍显示登录表单，回退到浏览器表单登录")
+                        fallback_token = await _form_login(page, row, stages, log)
+                        form_login_ok = bool(fallback_token) or not await _login_form_visible(
+                            page, row)
+                        if not form_login_ok:
+                            raise RuntimeError("API 登录后仍停在登录表单，浏览器表单登录也未成功")
+                        if fallback_token:
+                            await _inject_token(page, token_key, fallback_token)
+                        await page.goto(browser_url, wait_until="domcontentloaded", timeout=45000)
+                        await page.wait_for_timeout(1600)
+                    # SPA 的签到面板可能晚于首屏 DOM 才渲染；在执行配置点击前
+                    # 等待按钮/结果区域出现，避免页面还在空白加载时误报找不到按钮。
+                    await cf_signin._wait_for_sign_area(page, target, log)
+                    # 登录表单也可能由 SPA 延迟渲染；等待页面稳定后再做一次回退判断。
+                    if await _login_form_visible(page, row):
+                        log("页面加载后仍显示登录表单，回退到浏览器表单登录")
+                        fallback_token = await _form_login(page, row, stages, log)
+                        form_login_ok = bool(fallback_token) or not await _login_form_visible(
+                            page, row)
+                        if not form_login_ok:
+                            raise RuntimeError("浏览器表单登录后仍未离开登录页")
+                        if fallback_token:
+                            await _inject_token(page, token_key, fallback_token)
+                        await page.goto(browser_url, wait_until="domcontentloaded", timeout=45000)
+                        await page.wait_for_timeout(1600)
+                        await cf_signin._wait_for_sign_area(page, target, log)
                 if "checkin" in stages and not any(
                         step.get("type") == "wait_cf" for step in steps):
                     result["stage"] = "checkin_cf"
