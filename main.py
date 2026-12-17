@@ -1958,7 +1958,7 @@ TOPIC_STOP_TERMS = frozenset("""
 哈哈哈 呵呵 嘿嘿 嗯嗯 谢谢 好的 收到 了解 明白 懂了
 the and for with that this you are was were have has not but from
 """.split())
-AI_FLOCK_DISTILL_MAX_TOKENS = 1600
+AI_FLOCK_DISTILL_MAX_TOKENS = 0  # 0 表示不限制蒸馏输出 Token，可在 AI 学习设置中手动设上限
 AI_FLOCK_LEARNING_RANGES = {
     "flock_learning_batch_size": (10, 200), "flock_learning_message_chars": (40, 4096),
     "flock_learning_skill_chars": (500, SKILL_MAX_BYTES), "flock_learning_max_tokens": (100, 32768),
@@ -2308,11 +2308,12 @@ async def _call_ai_request(cfg, content, max_tokens=512, assistant_mode=False, f
                 raise RuntimeError("总结达到本次输出 Token 上限，请开启“不限制总结长度”或缩短总结范围")
             raise RuntimeError("总结被模型服务商的输出上限截断，请缩短总结范围或换用输出额度更大的模型")
         if (assistant_mode or feature in ("ai_flock", "people", "learning")) and finish in ("length", "max_tokens"):
+            limit_text = ("服务商或模型上限" if max_tokens is None else "本次上限（" + str(max_tokens) + "）")
             if feature == "learning":
-                raise RuntimeError("AI 输出达到本次上限（" + str(max_tokens) + "），蒸馏结果不完整；改用更少条目或提高上限")
+                raise RuntimeError("AI 输出达到" + limit_text + "，蒸馏结果不完整；改用更少条目或换用输出额度更大的模型")
             if feature == "people":
-                raise RuntimeError("AI 输出达到本次上限（" + str(max_tokens) + "），画像不完整；改用更少样本或提高输出上限")
-            raise RuntimeError("AI 输出达到本次上限（" + str(max_tokens) + "），正文不完整；未使用截断内容，请简化描述或换用较少思考的模型")
+                raise RuntimeError("AI 输出达到" + limit_text + "，画像不完整；改用更少样本或提高输出上限")
+            raise RuntimeError("AI 输出达到" + limit_text + "，正文不完整；未使用截断内容，请简化描述或换用较少思考的模型")
         if not reply:
             if isinstance(reasoning, str) and reasoning.strip():
                 raise RuntimeError("AI 仅返回思考过程、没有最终正文；请提高最大输出 Token 或降低思考强度")
@@ -2873,18 +2874,8 @@ async def _distill_study_group(blocks, target_stage, fade_count=0, chat_id="", m
     except ValueError:
         # 学习专用 API 没配时退回默认可用 API，分层整理不该因此停摆。
         provider_ids = []
-    reply = ""
-    # 思考型模型 800 Token 常常只吐思考过程，逐级加预算重试一次。
-    for index, budget in enumerate((AI_FLOCK_DISTILL_MAX_TOKENS, AI_FLOCK_DISTILL_MAX_TOKENS * 3)):
-        try:
-            reply = await _call_ai_any(prompt, max_tokens=budget,
-                                       provider_ids=provider_ids, feature="learning")
-            break
-        except Exception as error:
-            retryable = ("仅返回思考过程" in str(error)) or ("画像不完整" in str(error)) \
-                or ("蒸馏结果不完整" in str(error))
-            if index == 1 or not retryable:
-                raise
+    reply = await _call_ai_any(prompt, max_tokens=_learning_distill_max_tokens(),
+                               provider_ids=provider_ids, feature="learning")
     if str(reply or "").strip().upper() == "NO_MEMORY":
         return ""
     safe = _safe_skill_markdown(reply, max_bytes=8 * 1024, allow_empty=target_stage == "fading",
@@ -4227,16 +4218,8 @@ async def _distill_memory_group(blocks, target_stage, fade_count=0, created_at=N
         + json.dumps(source, ensure_ascii=False)
     )
     provider_ids = _valid_provider_ids(get_setting("flock_learning_provider_ids", ""), True)
-    reply = ""
-    # 思考型模型会先消耗输出 Token 再给正文；截断时用 3 倍预算重试一次。
-    for index, budget in enumerate((AI_FLOCK_DISTILL_MAX_TOKENS, AI_FLOCK_DISTILL_MAX_TOKENS * 3)):
-        try:
-            reply = await _call_ai_any(prompt, max_tokens=budget, provider_ids=provider_ids, feature="learning")
-            break
-        except Exception as error:
-            retryable = ("仅返回思考过程" in str(error)) or ("蒸馏结果不完整" in str(error))
-            if index == 1 or not retryable:
-                raise
+    reply = await _call_ai_any(prompt, max_tokens=_learning_distill_max_tokens(),
+                               provider_ids=provider_ids, feature="learning")
     safe = ("" if str(reply or "").strip().upper() == "NO_MEMORY" else
             _safe_skill_markdown(reply, max_bytes=32 * 1024, allow_empty=target_stage == "fading"))
     if safe and len(safe) >= len(source):
@@ -5318,6 +5301,17 @@ def _learning_budget(key, default):
     return _budget_value(get_setting(key, str(default)), default, AI_FLOCK_LEARNING_RANGES[key], key)
 
 
+def _learning_distill_max_tokens():
+    raw = str(get_setting("flock_learning_distill_max_tokens", str(AI_FLOCK_DISTILL_MAX_TOKENS)) or "").strip()
+    if raw in ("", "0"):
+        return None
+    try:
+        value = int(raw)
+    except ValueError:
+        return None
+    return value if 100 <= value <= 32768 else None
+
+
 def _learning_error_text(error):
     text = _safe_ai_error(error)
     for row in get_account_db().execute("SELECT text FROM ai_learning_samples LIMIT 200"):
@@ -5681,7 +5675,7 @@ async def _mimic_distill(tg_id="owner", provider_ids="", samples=None, cursor_id
             raise ValueError("还没有号主聊天样本，先在监听群聊几句并开启学习采集")
         previous = persona_features.chat_get_mimic_profile(db, tg_id) or {}
         prompt = persona_features.chat_style_distill_prompt(sample_list[-200:], previous.get("profile", ""))
-        reply = await _call_ai_any(prompt, max_tokens=900,
+        reply = await _call_ai_any(prompt, max_tokens=_learning_distill_max_tokens(),
                                    provider_ids=str(provider_ids or "").strip() or None,
                                    feature="ai_flock", trace={})
         profile = persona_features.chat_parse_style_profile(reply, max_chars=1000)
@@ -20055,6 +20049,7 @@ class AIFlockSkillInput(BaseModel):
     flock_learning_message_chars: Optional[int] = Field(None, ge=40, le=4096)
     flock_learning_skill_chars: Optional[int] = Field(None, ge=500, le=SKILL_MAX_BYTES)
     flock_learning_max_tokens: Optional[int] = Field(None, ge=100, le=32768)
+    flock_learning_distill_max_tokens: Optional[int] = Field(None, ge=0, le=32768)
     flock_learning_unlimited: Optional[int] = Field(None, ge=0, le=1)
     flock_learning_unlimited_start: Optional[str] = Field(None, max_length=16)
     flock_learning_unlimited_end: Optional[str] = Field(None, max_length=16)
@@ -20074,6 +20069,7 @@ _FLOCK_SKILL_DEFAULTS = {
     "flock_learning_message_chars": str(AI_FLOCK_LEARNING_MESSAGE_CHARS),
     "flock_learning_skill_chars": str(AI_FLOCK_LEARNING_SKILL_CHARS),
     "flock_learning_max_tokens": str(AI_FLOCK_LEARNING_MAX_TOKENS),
+    "flock_learning_distill_max_tokens": str(AI_FLOCK_DISTILL_MAX_TOKENS),
     "flock_learning_unlimited": "0",
     "flock_learning_unlimited_start": "", "flock_learning_unlimited_end": "",
     "flock_deep_learning_enabled": "0", "flock_deep_learning_start": "",
@@ -20721,6 +20717,17 @@ async def update_ai_flock_skill(body: AIFlockSkillInput):
                              ("flock_learning_skill_chars", AI_FLOCK_LEARNING_SKILL_CHARS),
                              ("flock_learning_max_tokens", AI_FLOCK_LEARNING_MAX_TOKENS)):
             values[key] = str(_budget_value(values[key], default, AI_FLOCK_LEARNING_RANGES[key], key))
+        distill_limit = str(values["flock_learning_distill_max_tokens"] or "").strip()
+        if distill_limit in ("", "0"):
+            values["flock_learning_distill_max_tokens"] = "0"
+        else:
+            try:
+                distill_number = int(distill_limit)
+            except ValueError:
+                raise ValueError("蒸馏输出上限须为 0（不限制）或 100-32768") from None
+            if distill_number != 0 and not 100 <= distill_number <= 32768:
+                raise ValueError("蒸馏输出上限须为 0（不限制）或 100-32768")
+            values["flock_learning_distill_max_tokens"] = str(distill_number)
     except ValueError as error:
         raise HTTPException(400, str(error)) from None
     if any(values[key] == "1" for key in ("flock_learning_enabled", "flock_learning_unlimited",
@@ -20738,6 +20745,7 @@ async def update_ai_flock_skill(body: AIFlockSkillInput):
     meaningful = {"flock_learning_enabled", "flock_learning_groups", "flock_learning_start",
                   "flock_learning_end", "flock_learning_provider_ids", "flock_learning_batch_size",
                   "flock_learning_message_chars", "flock_learning_skill_chars", "flock_learning_max_tokens",
+                  "flock_learning_distill_max_tokens",
                   "flock_learning_unlimited", "flock_learning_unlimited_start", "flock_learning_unlimited_end",
                   "flock_deep_learning_enabled", "flock_deep_learning_start", "flock_deep_learning_end"}
     if any(key in supplied and values[key] != previous_values[key] for key in meaningful):

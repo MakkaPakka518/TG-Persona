@@ -383,8 +383,11 @@ class AIFlockTests(unittest.IsolatedAsyncioTestCase):
             runtime.client.send_file=AsyncMock(side_effect=slow_upload);upload=asyncio.create_task(self.b['_upload_flock_skill']());await entered.wait()
             with self.assertRaisesRegex(ValueError,'正在上传'):await self.b['_upload_flock_skill']()
             release.set();await upload;self.assertFalse(runtime.ai_skill_upload_busy)
-            body=self.b['AIFlockSkillInput'](content='- 新风格',flock_learning_enabled=1,flock_learning_groups='-1',flock_learning_start='09:00',flock_learning_end='11:00',flock_learning_provider_ids=provider,flock_skill_upload_time='03:00',flock_learning_batch_size=200,flock_learning_message_chars=4096,flock_learning_skill_chars=self.b['SKILL_MAX_BYTES'],flock_learning_max_tokens=32768,flock_learning_unlimited=0,flock_skill_distill_enabled=1,flock_skill_distill_time='04:30')
-            self.assertTrue((await self.b['update_ai_flock_skill'](body))['ok']);settings=await self.b['get_ai_flock_skill']();self.assertNotIn('content',settings);self.assertEqual(tuple(settings[key] for key in ('flock_learning_batch_size','flock_learning_message_chars','flock_learning_skill_chars','flock_learning_max_tokens','flock_learning_unlimited','flock_skill_distill_enabled','flock_skill_distill_time')),('200','4096',str(self.b['SKILL_MAX_BYTES']),'32768','0','1','04:30'))
+            body=self.b['AIFlockSkillInput'](content='- 新风格',flock_learning_enabled=1,flock_learning_groups='-1',flock_learning_start='09:00',flock_learning_end='11:00',flock_learning_provider_ids=provider,flock_skill_upload_time='03:00',flock_learning_batch_size=200,flock_learning_message_chars=4096,flock_learning_skill_chars=self.b['SKILL_MAX_BYTES'],flock_learning_max_tokens=32768,flock_learning_distill_max_tokens=4096,flock_learning_unlimited=0,flock_skill_distill_enabled=1,flock_skill_distill_time='04:30')
+            self.assertTrue((await self.b['update_ai_flock_skill'](body))['ok']);settings=await self.b['get_ai_flock_skill']();self.assertNotIn('content',settings);self.assertEqual(tuple(settings[key] for key in ('flock_learning_batch_size','flock_learning_message_chars','flock_learning_skill_chars','flock_learning_max_tokens','flock_learning_distill_max_tokens','flock_learning_unlimited','flock_skill_distill_enabled','flock_skill_distill_time')),('200','4096',str(self.b['SKILL_MAX_BYTES']),'32768','4096','0','1','04:30'))
+            with self.assertRaises(HTTPException):await self.b['update_ai_flock_skill'](self.b['AIFlockSkillInput'](flock_learning_distill_max_tokens=99))
+            self.assertEqual((await self.b['update_ai_flock_skill'](self.b['AIFlockSkillInput'](flock_learning_distill_max_tokens=0))),{'ok':True})
+            self.assertEqual((await self.b['get_ai_flock_skill']())['flock_learning_distill_max_tokens'],'0')
             with self.assertRaises(HTTPException):await self.b['update_ai_flock_skill'](self.b['AIFlockSkillInput'](flock_learning_batch_size=9))
             with self.assertRaises(HTTPException):await self.b['update_ai_flock_skill'](self.b['AIFlockSkillInput'](flock_learning_batch_size=201))
             with self.assertRaises(HTTPException):await self.b['update_ai_flock_skill'](self.b['AIFlockSkillInput'](flock_learning_unlimited=2))
@@ -795,6 +798,18 @@ class AIFlockTests(unittest.IsolatedAsyncioTestCase):
             block=self.b['_skill_memory_blocks'](self.b['_read_skill']())[0];block['meta']['created_at']=now-86400
             runtime.skill_file.write_text(pinned+self.b['_skill_memory_block'](block['body'],'recent',now-86400))
             await self.b['_distill_flock_skill']();blocks=self.b['_skill_memory_blocks'](self.b['_read_skill']());self.assertEqual(blocks[0]['meta']['stage'],'detail');self.assertTrue(self.b['_read_skill']().startswith(pinned))
+
+    async def test_distill_output_limit_defaults_to_unlimited_and_allows_manual_limit(self):
+        await self.provider();b=self.b
+        self.assertIsNone(b['_learning_distill_max_tokens']())
+        blocks=b['_skill_memory_blocks'](b['_skill_memory_block']('- 一条旧的细节风格规则','detail',0))
+        b['_call_ai_any']=AsyncMock(return_value='- 压缩后的摘要风格')
+        await b['_distill_memory_group'](blocks,'summary',created_at=0)
+        self.assertIsNone(b['_call_ai_any'].await_args.kwargs['max_tokens'])
+        b['set_setting']('flock_learning_distill_max_tokens','2048')
+        b['_call_ai_any']=AsyncMock(return_value='- 压缩后的摘要风格')
+        await b['_distill_memory_group'](blocks,'summary',created_at=0)
+        self.assertEqual(b['_call_ai_any'].await_args.kwargs['max_tokens'],2048)
 
     async def test_distill_detail_after_seven_days_preserves_pinned_content(self):
         await self.provider();runtime=self.b['get_runtime']();now=int(self.b['time'].time());pinned='# PINNED MANUAL\nkeep exactly\n'
