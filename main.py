@@ -489,6 +489,8 @@ def db_init(database=None):
         ("signin_window_mode", "TEXT DEFAULT 'random'"),
         ("signin_success_mask", "INTEGER DEFAULT 0"),
         ("signin_attempt_slot", "INTEGER DEFAULT -1"),
+        ("signin_schedule_day", "TEXT DEFAULT ''"),
+        ("signin_schedule_slot", "INTEGER DEFAULT -1"),
         ("icon_url", "TEXT DEFAULT ''"),
         ("result_delay", "REAL DEFAULT 0"),
         ("result_timeout", "INTEGER DEFAULT 30"),
@@ -12120,6 +12122,7 @@ def _reset_auto_schedule(aid, clear_success=False):
             base, last = now, ""
         next_at = max(now, _keepalive_next_at(a, base))
     db.execute("UPDATE automations SET last_at=?,last_attempt=0,retry_count=0,retry_day='',signin_attempt_slot=-1,"
+               "signin_schedule_day='',signin_schedule_slot=-1,"
                "signin_success_mask=CASE WHEN ? THEN 0 ELSE signin_success_mask END,"
                "next_run_at=?,last_status='',failure_notified='' WHERE id=?",
                (last, int(bool(clear_success)), next_at, aid))
@@ -12270,6 +12273,41 @@ def _signin_slot(a, current, allow_outside=False, success_mask=0):
     return None
 
 
+def _signin_scheduled_slot(a, today):
+    """当天已排期的槽位；窗口结束后仍保留，直到该槽位成功或进入终态。"""
+    try:
+        day = str(a["signin_schedule_day"] or "")
+        raw = a["signin_schedule_slot"]
+    except (KeyError, IndexError, TypeError):
+        return None
+    if day != today:
+        return None
+    try:
+        slot = int(raw if raw is not None else -1)
+    except (TypeError, ValueError):
+        return None
+    spans = _signin_window_spans(a)
+    return slot if 0 <= slot < len(spans) else None
+
+
+def _signin_slot_terminal(a, today, slot):
+    """该槽位是否已不需要再自动执行：成功、待确认、手动停止或重试耗尽。"""
+    if _signin_mask(a, today) & (1 << slot):
+        return True
+    try:
+        attempt_slot = int(a["signin_attempt_slot"] if a["signin_attempt_slot"] is not None else -1)
+    except (KeyError, IndexError, TypeError, ValueError):
+        attempt_slot = -1
+    if a["retry_day"] != today or attempt_slot != slot:
+        return False
+    status = str(a["last_status"] or "")
+    if status in ("success", "unconfirmed", "stopped"):
+        return True
+    if status in ("failed", "interrupted"):
+        return int(a["retry_count"] or 0) >= _retry_limit(a)
+    return False
+
+
 def _summary_names(label, names):
     if not names:
         return ""
@@ -12299,10 +12337,15 @@ def _maybe_notify_global_signin_summary():
     latest_end = max((end for row in rows for _, end in _signin_window_spans(row)), default=0)
     groups = {"success": [], "unconfirmed": [], "failed": [], "stopped": [], "not_run": []}
     pending = []
+    scheduled_pending = []
     for row in rows:
         mask, required = _signin_mask(row, today), _signin_required_mask(row)
+        scheduled_slot = _signin_scheduled_slot(row, today)
         if required and mask == required:
             groups["success"].append(row["name"])
+        elif scheduled_slot is not None and not _signin_slot_terminal(row, today, scheduled_slot):
+            # 已排期任务不设窗口截止时间：排队/退避/离线恢复后仍会继续，汇总必须等它到终态。
+            scheduled_pending.append(row["name"])
         elif required > 1 and current.hour * 60 + current.minute < latest_end:
             pending.append(row["name"])
         elif row["retry_day"] == today and row["last_status"] == "unconfirmed":
@@ -12314,6 +12357,8 @@ def _maybe_notify_global_signin_summary():
             groups["failed"].append(row["name"])
         else:
             pending.append(row["name"])
+    if scheduled_pending:
+        return False
     if pending and current.hour * 60 + current.minute < latest_end:
         return False
     groups["not_run"].extend(pending)
@@ -12531,8 +12576,16 @@ async def _execute_auto_body(aid, manual=False, trigger_context=None):
         now = int(time.time())
         current = now_local()
         today = current.strftime("%Y-%m-%d")
-        signin_slot = (_signin_slot(a, current, allow_outside=manual, success_mask=_signin_mask(a, today))
-                       if _is_signin_type(a["type"]) else -1)
+        if _is_signin_type(a["type"]):
+            if manual:
+                signin_slot = _signin_slot(a, current, allow_outside=True, success_mask=_signin_mask(a, today))
+            else:
+                # 当天已经排期的槽位不受窗口结束时间限制；窗口外只能执行这些已排期任务。
+                signin_slot = _signin_scheduled_slot(a, today)
+                if signin_slot is None:
+                    signin_slot = _signin_slot(a, current, success_mask=_signin_mask(a, today))
+        else:
+            signin_slot = -1
         count = int(a["retry_count"] or 0)
         if not manual:
             if _is_signin_type(a["type"]):
@@ -12540,7 +12593,7 @@ async def _execute_auto_body(aid, manual=False, trigger_context=None):
                     return result
                 same_slot = (a["retry_day"] == today
                              and int(a["signin_attempt_slot"] if a["signin_attempt_slot"] is not None else -1) == signin_slot)
-                if (same_slot and (a["last_status"] == "unconfirmed" or count >= _retry_limit(a))
+                if (same_slot and (a["last_status"] in ("unconfirmed", "stopped") or count >= _retry_limit(a))
                         or same_slot and a["next_run_at"] and now < a["next_run_at"]):
                     return result
             if a["type"] == "keepalive" and now < int(a["next_run_at"] or 0):
@@ -12662,37 +12715,67 @@ def _keepalive_tick():
 
 
 def _signin_tick():
-    if get_runtime().client is None or get_runtime().tg_state["phase"] != "ready":
-        return
+    runtime = get_runtime()
+    ready = runtime.client is not None and runtime.tg_state["phase"] == "ready"
     current = now_local()
     today = current.strftime("%Y-%m-%d")
     nowm = current.hour * 60 + current.minute
     now = int(time.time())
-    for key in list(get_runtime().signin_plans):
-        if key[1] != today:
-            get_runtime().signin_plans.pop(key, None)
-    for a in get_account_db().execute("SELECT * FROM automations WHERE enabled=1 AND type IN ('signin','signin_poem') ORDER BY id DESC").fetchall():
-        if a["id"] in get_runtime().auto_tasks:
+    for key in list(runtime.signin_plans):
+        if len(key) >= 2 and key[1] != today:
+            runtime.signin_plans.pop(key, None)
+    db = get_account_db()
+    for a in db.execute("SELECT * FROM automations WHERE enabled=1 AND type IN ('signin','signin_poem') ORDER BY id DESC").fetchall():
+        if a["id"] in runtime.auto_tasks:
             continue
-        slot = _signin_slot(a, current, success_mask=_signin_mask(a, today))
-        if slot is None or _signin_mask(a, today) & (1 << slot):
+        mask = _signin_mask(a, today)
+        spans = _signin_window_spans(a)
+        current_slot = _signin_slot(a, current, success_mask=mask)
+        scheduled_slot = _signin_scheduled_slot(a, today)
+        slot = None
+        if current_slot is not None and not (mask & (1 << current_slot)):
+            if (scheduled_slot is not None and scheduled_slot != current_slot
+                    and not _signin_slot_terminal(a, today, scheduled_slot)):
+                # 前一个已排期槽位还没到终态，先把它跑完，不能把排期覆盖掉。
+                slot = scheduled_slot
+            else:
+                if scheduled_slot != current_slot:
+                    db.execute("UPDATE automations SET signin_schedule_day=?,signin_schedule_slot=? WHERE id=?",
+                               (today, current_slot, a["id"]))
+                    db.commit()
+                slot = current_slot
+        elif scheduled_slot is not None and not (mask & (1 << scheduled_slot)):
+            # 当天已经排过期的任务：窗口外也保留并继续执行，不设截止时间。
+            slot = scheduled_slot
+        if slot is None or slot >= len(spans):
+            continue
+        if mask & (1 << slot) or _signin_slot_terminal(a, today, slot):
             continue
         attempt_slot = int(a["signin_attempt_slot"] if a["signin_attempt_slot"] is not None else -1)
-        if a["retry_day"] == today and attempt_slot == slot:
-            if a["last_status"] == "unconfirmed" or a["retry_count"] >= _retry_limit(a) or now < a["next_run_at"]:
+        count = int(a["retry_count"] or 0)
+        same_slot = a["retry_day"] == today and attempt_slot == slot
+        if same_slot:
+            if (a["last_status"] in ("unconfirmed", "stopped") or count >= _retry_limit(a)
+                    or now < int(a["next_run_at"] or 0)):
                 continue
-        elif a["retry_count"] or attempt_slot != slot:
-            get_account_db().execute("UPDATE automations SET retry_count=0,next_run_at=0,signin_attempt_slot=? WHERE id=?",
-                                     (slot, a["id"]))
-            get_account_db().commit()
-        w0, w1 = _signin_window_spans(a)[slot]
+        elif count or attempt_slot != slot:
+            db.execute("UPDATE automations SET retry_count=0,next_run_at=0,signin_attempt_slot=? WHERE id=?",
+                       (slot, a["id"]))
+            db.commit()
+        w0, w1 = spans[slot]
         key = (a["id"], today, slot)
-        if key not in get_runtime().signin_plans:
-            same_retry = a["retry_day"] == today and attempt_slot == slot and a["retry_count"]
-            get_runtime().signin_plans[key] = nowm if same_retry else random.randint(w0, w1 - 1)
-        if nowm >= get_runtime().signin_plans[key]:
+        if key not in runtime.signin_plans:
+            same_retry = same_slot and count > 0
+            if w0 <= nowm < w1:
+                runtime.signin_plans[key] = nowm if same_retry else random.randint(w0, w1 - 1)
+            else:
+                # 已排期但窗口已过（排队、离线或重启恢复）：不设截止时间，直接补入队。
+                runtime.signin_plans[key] = nowm
+        # 未就绪时先把排期记下来，等 TG 恢复后继续执行；不能因为离线丢掉当天任务。
+        if ready and nowm >= runtime.signin_plans[key]:
             _queue_auto(a["id"])
-    _maybe_notify_global_signin_summary()
+    if ready:
+        _maybe_notify_global_signin_summary()
 
 
 # ---------------- 网页签到(不走 Telethon,纯 HTTP) ----------------
@@ -17255,6 +17338,8 @@ async def update_auto(aid: int, body: AutoIn):
         ("signin_window_mode", body.signin_window_mode)))
     if schedule_changed:
         set_setting("signin_summary_day", "")
+        get_account_db().execute("UPDATE automations SET signin_schedule_day='',signin_schedule_slot=-1 WHERE id=?", (aid,))
+        get_account_db().commit()
     _reset_auto_schedule(aid, clear_success=changed)
     return {"ok": True}
 
@@ -20129,6 +20214,15 @@ async def update_settings(body: dict):
         if values != previous:
             for runtime in account_registry.accounts.values():
                 runtime.signin_plans.clear()
+                if getattr(runtime, "id", None) is not None:
+                    try:
+                        with use_runtime(runtime):
+                            db = get_account_db()
+                            db.execute("UPDATE automations SET signin_schedule_day='',signin_schedule_slot=-1 "
+                                       "WHERE type IN ('signin','signin_poem') AND signin_independent=0")
+                            db.commit()
+                    except Exception:  # noqa: BLE001
+                        log.exception("统一签到时间变更后清理排期失败：%s", runtime.id)
     notify_time_keys = ("notify_digest_time", "notify_quiet_start", "notify_quiet_end")
     for key in notify_time_keys:
         if key in body and _parse_hhmm(body.get(key)) is None:
