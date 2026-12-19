@@ -3776,6 +3776,14 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <label>监控群</label>
           <div class="hint" style="margin:0 0 8px">不勾 = 全部监听群</div>
           <div id="pGroups" class="grp-pick"></div>
+          <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="rpTimeOn" style="width:auto" onchange="toggleRedpacketTime()"> 限制每天领取时间段（关闭 = 24 小时运行）</label>
+          <div id="rpTimeBox" class="hidden">
+            <div class="flex">
+              <div><label for="rpWinStart">开始</label><input type="text" id="rpWinStart" value="08:00" readonly onclick="openTimePicker('rpWinStart')"></div>
+              <div><label for="rpWinEnd">结束</label><input type="text" id="rpWinEnd" value="23:00" readonly onclick="openTimePicker('rpWinEnd')"></div>
+            </div>
+            <div class="hint">只在每天这个时间段内自动领取红包；支持跨午夜（如 22:00–08:00），时间段外不点击也不占冷却。</div>
+          </div>
           <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="pSuccessReply" style="width:auto" onchange="toggleRedpacketReply()"> 抢到后回群发一条</label>
           <div id="pSuccessReplyBox" class="hidden">
             <div class="flex">
@@ -12412,7 +12420,7 @@ function autoDesc(a){
   if(a.type==='scheduled_register')return `${esc(a.target)}，${esc(a.command)}，${esc(autoWindow(a))}，按钮 ${esc(a.btn_text)}，${buttonModeLabel(a.button_mode)}${a.history_first?'，历史卡片优先':''}${Number(a.poll_interval)>0?'，关闭弹窗每 '+esc(String(a.poll_interval))+' 秒重试':''}，收到 ${esc(a.keywords)} 后回复，成功 ${esc(a.success_kw)}，每步等待 ${esc(String(a.result_timeout??30))}秒`;
   if(a.type==='link_register')return `群:${esc(a.groups||'全部监听群')} · 自动识别机器人 · 按钮 ${esc(a.btn_text)} · ${buttonModeLabel(a.button_mode)}${Number(a.link_mode)===0?' · 随机一条':' · 串行最多 '+esc(String(a.link_limit??4))+' 条'} · 失效等待 ${esc(String(a.link_wait??5))}秒 · 成功 ${esc(a.success_kw)}${a.existing_kw?' · 已有号即停止':''}${a.success_reply_enabled?' · 成功后 '+esc(String(a.success_reply_delay??5))+' 秒群内发送 '+esc(a.success_reply_text):''}${a.ai_flock_enabled?' · AI 水群 '+esc(String(a.ai_flock_minutes??5))+' 分钟':''}${a.link_credential_set?' · 已保存账号信息':' · 未填写账号信息'}`;
   if(a.type==='grabcodes')return `群:${esc(a.groups||'全部监听群')} · 触发:${esc(a.keywords)} · ${a.action==='send'?'群内发送':'回复'}${a.poll_interval>0?' · 轮询'+a.poll_interval+'s@'+esc(a.target):''}`;
-  if(a.type==='redpacket')return `群:${esc(a.groups||'全部监听群')} · 触发:${esc(a.keywords)}`;
+  if(a.type==='redpacket')return `群:${esc(a.groups||'全部监听群')} · ${(+a.keep_window&&a.win_start&&a.win_end)?`时间段 ${esc(a.win_start)}–${esc(a.win_end)}`:'24 小时运行'}`;
   if(a.type==='keepalive'){
     const iv=+a.poll_interval||0;
     const ivTxt=iv%86400===0?(iv/86400)+' 天':(iv%3600===0?(iv/3600)+' 小时':Math.round(iv/60)+' 分钟');
@@ -12549,8 +12557,8 @@ function editAutoItem(id){
     $('#kWinWrap').classList.toggle('hidden',!winOn);
     $('#kCancel').style.display='inline-block';
   }else{
-    $('#rpName').value=a.name;setAutoGroups('redpacket',a.groups);$('#pSuccessReply').checked=!!a.success_reply_enabled;$('#pSuccessDelay').value=a.success_reply_delay??40;$('#pSuccessText').value=a.success_reply_text||'';$('#pAiFlock').checked=!!a.ai_flock_enabled;$('#pAiWindow').value=a.success_window_seconds??40;$('#pAiPrompt').value=a.ai_flock_prompt||'';$('#pCdUnlimited').checked=!!a.cooldown_unlimited;$('#rpCd').value=a.cooldown??5;toggleRedpacketReply();toggleRedpacketFlock();
-    $('#rpCd').value=a.cooldown;$('#rpCancel').style.display='inline-block';
+    $('#rpName').value=a.name;setAutoGroups('redpacket',a.groups);const rpWinOn=!!(+a.keep_window||0);$('#rpTimeOn').checked=rpWinOn;$('#rpWinStart').value=rpWinOn?(a.win_start||'08:00'):'08:00';$('#rpWinEnd').value=rpWinOn?(a.win_end||'23:00'):'23:00';$('#pSuccessReply').checked=!!a.success_reply_enabled;$('#pSuccessDelay').value=a.success_reply_delay??40;$('#pSuccessText').value=a.success_reply_text||'';$('#pAiFlock').checked=!!a.ai_flock_enabled;$('#pAiWindow').value=a.success_window_seconds??40;$('#pAiPrompt').value=a.ai_flock_prompt||'';$('#pCdUnlimited').checked=!!a.cooldown_unlimited;$('#rpCd').value=a.cooldown??5;toggleRedpacketTime();toggleRedpacketReply();toggleRedpacketFlock();
+    $('#rpCancel').style.display='inline-block';
   }
   openAutoForm(editAuto.type);
   const first={signin:'#sName',scheduled_register:'#trName',grabcodes:'#gName',custom:'#cName',redpacket:'#rpName',keepalive:'#kName',link_register:'#lkName',whitelist_register:'#wlName'}[editAuto.type];
@@ -12569,7 +12577,7 @@ function cancelAutoEdit(t){
     code_register:()=>{$('#crName').value='';setCodeGroup('');$('#crBot').value='';$('#crButton').value='注册';$('#crButtonMode').value='script';$('#crReady').value='已进入注册状态';$('#crExisting').value='无法启用续期功能';$('#crUser').value='';$('#crSecret').value='';$('#crMode').value='1';$('#crLimit').value=4;$('#crWait').value=3;$('#crSuccess').value='成功';$('#crFail').value='';$('#crTimeout').value=30;$('#crGroupReply').checked=false;$('#crReplyText').value='';$('#crReplyDelay').value=5;$('#crReplyFields').classList.add('hidden');$('#crAiFlock').checked=false;$('#crAiFlockMinutes').value=5;$('#crAiFlockPrompt').value=DEFAULT_REGISTRATION_AI_FLOCK_PROMPT;setRegistrationAIFlock('cr','','');setIntegerFields('crAiFlock',{},AI_FLOCK_LIMIT_SPECS,'ai_flock_');$('#crAiFlockKnowledgeOnDemand').checked=false;$('#crAiFlockFields').classList.add('hidden');$('#crCancel').style.display='none'},
     whitelist_register:()=>{$('#wlName').value='';setWhiteGroup('');$('#wlBot').value='';$('#wlButton').value='白名单码';$('#wlButtonMode').value='script';$('#wlReady').value='白名单激活码';$('#wlExisting').value='需要您先拥有 Emby 账户';$('#wlMode').value='1';$('#wlLimit').value=4;$('#wlWait').value=3;$('#wlSuccess').value='签出的白名单';$('#wlFail').value='';$('#wlTimeout').value=30;$('#wlGroupReply').checked=false;$('#wlReplyText').value='';$('#wlReplyDelay').value=5;$('#wlReplyFields').classList.add('hidden');$('#wlAiFlock').checked=false;$('#wlAiFlockMinutes').value=5;$('#wlAiFlockPrompt').value=DEFAULT_REGISTRATION_AI_FLOCK_PROMPT;setRegistrationAIFlock('wl','','');setIntegerFields('wlAiFlock',{},AI_FLOCK_LIMIT_SPECS,'ai_flock_');$('#wlAiFlockKnowledgeOnDemand').checked=false;$('#wlAiFlockFields').classList.add('hidden');$('#wlCancel').style.display='none'},
     button_register:()=>{$('#brName').value='';setAutoGroups('button_register','');$('#brAnnouncement').value='定时注册';$('#brAnnouncementButton').value='点击注册';$('#brCommand').value='/start';$('#brButton').value='创建';$('#brButtonMode').value='script';$('#brReady').value='注册状态';$('#brExisting').value='';$('#brUser').value='';$('#brSecret').value='';$('#brSuccess').value='成功';$('#brFail').value='';$('#brTimeout').value=30;$('#brGroupReply').checked=true;$('#brReplyText').value='拿下！';$('#brReplyDelay').value=5;$('#brGroupReplyFields').classList.remove('hidden');$('#brAiFlock').checked=false;$('#brAiFlockMinutes').value=5;$('#brAiFlockPrompt').value=DEFAULT_REGISTRATION_AI_FLOCK_PROMPT;setRegistrationAIFlock('br','','');setIntegerFields('brAiFlock',{},AI_FLOCK_LIMIT_SPECS,'ai_flock_');$('#brAiFlockKnowledgeOnDemand').checked=false;$('#brAiFlockFields').classList.add('hidden');$('#brCancel').style.display='none'},
-    redpacket:()=>{$('#rpName').value='';setAutoGroups('redpacket','');$('#pSuccessReply').checked=false;$('#pSuccessDelay').value='40';$('#pSuccessText').value='';$('#pAiFlock').checked=false;$('#pAiWindow').value='40';$('#pAiPrompt').value='';$('#pCdUnlimited').checked=false;$('#rpCd').value='5';toggleRedpacketReply();toggleRedpacketFlock();$('#rpCancel').style.display='none'},
+    redpacket:()=>{$('#rpName').value='';setAutoGroups('redpacket','');$('#rpTimeOn').checked=false;$('#rpWinStart').value='08:00';$('#rpWinEnd').value='23:00';$('#pSuccessReply').checked=false;$('#pSuccessDelay').value='40';$('#pSuccessText').value='';$('#pAiFlock').checked=false;$('#pAiWindow').value='40';$('#pAiPrompt').value='';$('#pCdUnlimited').checked=false;$('#rpCd').value='5';toggleRedpacketTime();toggleRedpacketReply();toggleRedpacketFlock();$('#rpCancel').style.display='none'},
     keepalive:()=>{$('#kName').value='';$('#kTarget').value='';$('#kText').value='';$('#kEvery').value=7;$('#kUnit').value='86400';$('#kDel').value=10;$('#kWinOn').checked=false;$('#kWinStart').value='09:00';$('#kWinEnd').value='11:00';$('#kWinWrap').classList.add('hidden');$('#kCancel').style.display='none'}}[t]||(()=>{}))();
   syncEditTaskIconButtons();
 }
@@ -13149,6 +13157,7 @@ const REDPACKET_DEFAULT_PROMPT=`你是刚在群里随手领到红包的普通群
 说话像手机临时打字，每次3至10个字，最多一句。不提金额，不@人，不感谢发红包的。
 不用“卧槽”“圆梦”“终于中了”“已收到”“感谢理解”“作为”这类夸张或客服措辞。
 不要每句都带语气词，标点可省，只输出聊天内容。`;
+function toggleRedpacketTime(){$('#rpTimeBox').classList.toggle('hidden',!$('#rpTimeOn').checked);}
 function toggleRedpacketReply(){$('#pSuccessReplyBox').classList.toggle('hidden',!$('#pSuccessReply').checked);}
 function toggleRedpacketFlock(){$('#pAiFlockBox').classList.toggle('hidden',!$('#pAiFlock').checked);}
 function resetRedpacketPrompt(){$('#pAiPrompt').value=REDPACKET_DEFAULT_PROMPT;toast('已恢复内置红包人格');}
@@ -13550,7 +13559,11 @@ async function saveAuto(type){
     if(!body.reply_text)return toast('请填写要发送的内容',1);
     if(iv<60)return toast('间隔最少 1 分钟',1);
   }else{
+    const rpTimeOn=$('#rpTimeOn').checked,rpStart=$('#rpWinStart').value||'',rpEnd=$('#rpWinEnd').value||'';
     body={type,name:$('#rpName').value.trim(),groups:getAutoGroups('redpacket'),
+      keep_window:rpTimeOn?1:0,
+      win_start:rpTimeOn?rpStart:'08:00',
+      win_end:rpTimeOn?rpEnd:'23:00',
       success_reply_enabled:$('#pSuccessReply').checked?1:0,
       success_reply_delay:Number($('#pSuccessDelay').value)||0,
       success_reply_text:$('#pSuccessText').value.trim(),
@@ -13560,6 +13573,10 @@ async function saveAuto(type){
       cooldown_unlimited:$('#pCdUnlimited').checked?1:0,
       cooldown:Number($('#rpCd').value)||0};
     if(!body.name)return toast('请填写任务名称',1);
+    if(rpTimeOn){
+      if(!rpStart||!rpEnd)return toast('抢红包时间段要同时填开始和结束',1);
+      if(rpStart===rpEnd)return toast('抢红包时间段开始和结束不能相同',1);
+    }
   }
   const aiButtonMode=(body.button_mode&&body.button_mode!=='script')||(type==='custom'&&parseSteps(body.custom_steps).some(step=>step.t==='click'&&step.mode!=='script'));
   if(aiButtonMode&&!aiProviders.some(provider=>provider.enabled))return toast('AI 按钮模式需要先在设置中添加并启用 AI API',1);
@@ -13777,7 +13794,7 @@ async function exportConfig(selected){
 
 // ---------- AI 助手：所有保存和应用均由用户确认 ----------
 const AI_TASK_FIELDS='type,name,icon_url,target,command,win_start,win_end,signin_independent,signin_second_enabled,signin_second_start,signin_second_end,signin_windows,signin_window_mode,scheduled_at,click_btn,btn_text,btn_emoji,button_mode,popup_success_kw,popup_fail_kw,click_times,click_interval,command_delay,button_delay,result_delay,result_timeout,result_mode,refresh_buttons,success_kw,fail_kw,points_pat,is_chat,retries,signin_captcha,signin_recognition_mode,signin_captcha_source,signin_image_prompt,signin_image_action,ai_provider_ids,ai_flock_enabled,ai_flock_minutes,ai_flock_prompt,ai_flock_knowledge_chars,groups,keywords,action,reply_text,poll_interval,custom_trigger,custom_steps,chain_retry,cooldown,cooldown_unlimited,success_window_seconds,keep_window,poem_box_wait,poem_delete_on_success,poem_guard_enabled,poem_guard_bot,poem_guard_btn_text,poem_guard_btn_emoji,poem_guard_wait,link_mode,link_limit,link_wait,existing_kw,success_reply_enabled,success_reply_text,success_reply_delay,announcement_kw,announcement_button,history_first,enabled'.split(',');
-const AI_LABELS={type:'任务类型',name:'名称',target:'目标',command:'发送指令',win_start:'开始时间',win_end:'结束时间',signin_independent:'独立于统一时间',signin_second_enabled:'开启第二时间段',signin_second_start:'第二时间段开始',signin_second_end:'第二时间段结束',signin_windows:'自定义时间段',signin_window_mode:'多时间段执行方式',scheduled_at:'计划时间',click_btn:'点击按钮',btn_text:'按钮文字',btn_emoji:'按钮表情',button_mode:'按钮处理模式',popup_success_kw:'成功弹窗关键词',popup_fail_kw:'失败弹窗关键词',command_delay:'命令后等待（秒）',button_delay:'按钮后等待（秒）',result_delay:'结果判断前延迟（秒）',result_timeout:'等待最终回复上限（秒）',result_mode:'结果判定依据',click_times:'连点次数',click_interval:'连点间隔（毫秒）',refresh_buttons:'刷新按钮状态',success_kw:'成功关键词',fail_kw:'失败关键词',retries:'额外重试次数',signin_recognition_mode:'验证处理',signin_captcha_source:'验证来源',signin_image_prompt:'图片识别提示词',signin_image_action:'图片识别动作',ai_provider_ids:'识别 API',custom_trigger:'触发条件',custom_steps:'步骤配置',reply_text:'发送内容',poll_interval:'执行间隔（秒）',chain_retry:'步骤重试次数',icon_url:'图标',enabled:'启用状态'};
+const AI_LABELS={type:'任务类型',name:'名称',target:'目标',command:'发送指令',win_start:'开始时间',win_end:'结束时间',keep_window:'时间段开关',signin_independent:'独立于统一时间',signin_second_enabled:'开启第二时间段',signin_second_start:'第二时间段开始',signin_second_end:'第二时间段结束',signin_windows:'自定义时间段',signin_window_mode:'多时间段执行方式',scheduled_at:'计划时间',click_btn:'点击按钮',btn_text:'按钮文字',btn_emoji:'按钮表情',button_mode:'按钮处理模式',popup_success_kw:'成功弹窗关键词',popup_fail_kw:'失败弹窗关键词',command_delay:'命令后等待（秒）',button_delay:'按钮后等待（秒）',result_delay:'结果判断前延迟（秒）',result_timeout:'等待最终回复上限（秒）',result_mode:'结果判定依据',click_times:'连点次数',click_interval:'连点间隔（毫秒）',refresh_buttons:'刷新按钮状态',success_kw:'成功关键词',fail_kw:'失败关键词',retries:'额外重试次数',signin_recognition_mode:'验证处理',signin_captcha_source:'验证来源',signin_image_prompt:'图片识别提示词',signin_image_action:'图片识别动作',ai_provider_ids:'识别 API',custom_trigger:'触发条件',custom_steps:'步骤配置',reply_text:'发送内容',poll_interval:'执行间隔（秒）',chain_retry:'步骤重试次数',icon_url:'图标',enabled:'启用状态'};
 const AI_RANGES={command_delay:[0,120],button_delay:[0,120],result_delay:[0,120],result_timeout:[1,300],refresh_buttons:[0,1],click_times:[1,20],click_interval:[50,3000],retries:[0,5],poll_interval:[60,7776000],click_btn:[0,1],history_first:[0,1],keep_window:[0,1],link_mode:[0,1],link_limit:[2,4],link_wait:[2,15],success_reply_enabled:[0,1],success_reply_delay:[0,300],cooldown:[0,86400],cooldown_unlimited:[0,1],success_window_seconds:[10,600],poem_box_wait:[0,120],poem_guard_wait:[0,120],poem_delete_on_success:[0,1],chain_retry:[1,5]};
 const AI_TEXT_FIELDS=['win_start','win_end','success_kw','fail_kw','btn_text','btn_emoji','command','signin_captcha_source','button_mode','scheduled_at','existing_kw','success_reply_text','announcement_kw','announcement_button','keywords','reply_text','action'];
 const AI_DIAG_FIELDS={
@@ -13786,7 +13803,7 @@ const AI_DIAG_FIELDS={
   signin_guard:['btn_text','btn_emoji','button_mode'],
   scheduled_register:['scheduled_at','btn_text','btn_emoji','button_mode','history_first','result_timeout','poll_interval'],
   grabcodes:['keywords','poll_interval','cooldown','cooldown_unlimited','action','reply_text'],
-  redpacket:['keywords','cooldown','cooldown_unlimited','success_window_seconds','success_reply_enabled','success_reply_text','success_reply_delay'],
+  redpacket:['keywords','cooldown','cooldown_unlimited','success_window_seconds','success_reply_enabled','success_reply_text','success_reply_delay','keep_window','win_start','win_end'],
   custom:['chain_retry'],
   keepalive:['poll_interval','win_start','win_end','keep_window','cooldown','cooldown_unlimited'],
   link_register:['link_mode','link_limit','link_wait','existing_kw','success_reply_enabled','success_reply_text','success_reply_delay','btn_text','btn_emoji','button_mode'],
@@ -14039,7 +14056,7 @@ async function saveAIDraft(){
     $('#aiDraftText').value='';invalidateAIDraft();toast('已保存为停用任务，请复核后启用');loadAutos();
   }catch(e){if(isCurrentAccount(c))toast(e.message,1)}finally{if(isCurrentAccount(c))aiDraftBusy=false;syncAIDraftButtons()}
 }
-const AI_DIAG_LABELS={command_delay:'命令后等待（秒）',button_delay:'按钮后等待（秒）',result_delay:'结果判断前延迟（秒）',result_timeout:'等待最终回复上限（秒）',refresh_buttons:'连点模式（0=复用按钮，1=刷新）',click_times:'连点次数',click_interval:'连点间隔（毫秒）',retries:'额外重试次数',poll_interval:'执行间隔（秒）',win_start:'开始时间',win_end:'结束时间',success_kw:'成功关键词',fail_kw:'失败关键词',btn_text:'按钮文字',btn_emoji:'按钮表情',command:'发送指令',button_mode:'按钮处理模式',click_btn:'点击按钮',scheduled_at:'计划时间',history_first:'历史卡片优先',keywords:'触发关键词',action:'触发动作',reply_text:'回复内容',cooldown:'冷却时间（秒）',cooldown_unlimited:'不受冷却限制',success_window_seconds:'成功窗口（秒）',success_reply_enabled:'成功后回群',success_reply_text:'成功回群内容',success_reply_delay:'成功回群延迟（秒）',link_mode:'链接模式（0=随机，1=串行）',link_limit:'最多链接数',link_wait:'失效等待（秒）',existing_kw:'已有号关键词',announcement_kw:'公告关键词',announcement_button:'公告按钮',keep_window:'随机时间段',poem_box_wait:'盲盒额外等待（秒）',poem_guard_wait:'群验证额外等待（秒）',poem_delete_on_success:'成功后删诗词',chain_retry:'步骤重试次数'};
+const AI_DIAG_LABELS={command_delay:'命令后等待（秒）',button_delay:'按钮后等待（秒）',result_delay:'结果判断前延迟（秒）',result_timeout:'等待最终回复上限（秒）',refresh_buttons:'连点模式（0=复用按钮，1=刷新）',click_times:'连点次数',click_interval:'连点间隔（毫秒）',retries:'额外重试次数',poll_interval:'执行间隔（秒）',win_start:'开始时间',win_end:'结束时间',success_kw:'成功关键词',fail_kw:'失败关键词',btn_text:'按钮文字',btn_emoji:'按钮表情',command:'发送指令',button_mode:'按钮处理模式',click_btn:'点击按钮',scheduled_at:'计划时间',history_first:'历史卡片优先',keywords:'触发关键词',action:'触发动作',reply_text:'回复内容',cooldown:'冷却时间（秒）',cooldown_unlimited:'不受冷却限制',success_window_seconds:'成功窗口（秒）',success_reply_enabled:'成功后回群',success_reply_text:'成功回群内容',success_reply_delay:'成功回群延迟（秒）',link_mode:'链接模式（0=随机，1=串行）',link_limit:'最多链接数',link_wait:'失效等待（秒）',existing_kw:'已有号关键词',announcement_kw:'公告关键词',announcement_button:'公告按钮',keep_window:'时间段开关',poem_box_wait:'盲盒额外等待（秒）',poem_guard_wait:'群验证额外等待（秒）',poem_delete_on_success:'成功后删诗词',chain_retry:'步骤重试次数'};
 function aiChatMap(){if(typeof aiChats==='undefined'||!(aiChats instanceof Map))aiChats=new Map();return aiChats}
 function aiChatKey(kind,id){return String(kind)+':'+String(id)}
 function aiChatMarkup(kind,id,token){

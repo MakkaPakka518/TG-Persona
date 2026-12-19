@@ -572,6 +572,35 @@ async function test(name,fn){
     await run("saveAuto('redpacket')");
     assert.strictEqual(request[0],'/api/autos');const body=JSON.parse(request[1].body);
     assert.strictEqual(body.type,'redpacket');assert.strictEqual(body.name,'红包1');assert.strictEqual(body.cooldown,6);
+    assert.strictEqual(body.keep_window,0);assert.strictEqual(body.win_start,'08:00');assert.strictEqual(body.win_end,'23:00');
+  });
+  await test('抢红包时间段可开启保存并校验倒置与相同时间',async()=>{
+    run("globalThis.getAutoGroups=()=>'';openAutoForm('redpacket')");
+    element('#rpName').value='定时红包';element('#rpTimeOn').checked=true;
+    element('#rpWinStart').value='08:00';element('#rpWinEnd').value='23:00';
+    let request;context.api=async(p,o)=>{if(p==='/api/autos'&&o.method==='POST'){request=[p,o];return {id:8}}return {autos:[]}};
+    await run("saveAuto('redpacket')");
+    let body=JSON.parse(request[1].body);
+    assert.strictEqual(body.keep_window,1);assert.strictEqual(body.win_start,'08:00');assert.strictEqual(body.win_end,'23:00');
+    element('#rpName').value='定时红包';element('#rpTimeOn').checked=true;element('#rpWinStart').value='09:00';element('#rpWinEnd').value='09:00';
+    let sent=0;context.api=async()=>{sent++;return {}};await run("saveAuto('redpacket')");assert.strictEqual(sent,0);
+    element('#rpName').value='定时红包';element('#rpTimeOn').checked=true;element('#rpWinStart').value='22:00';element('#rpWinEnd').value='02:00';
+    context.api=async(p,o)=>{if(p==='/api/autos'&&o.method==='POST'){request=[p,o];return {id:8}}return {autos:[]}};
+    await run("saveAuto('redpacket')");body=JSON.parse(request[1].body);
+    assert.strictEqual(body.win_start,'22:00');assert.strictEqual(body.win_end,'02:00');
+  });
+  await test('抢红包回填时间段并显示摘要与取消恢复',async()=>{
+    run('globalThis.setAutoGroups=()=>{};globalThis.getAutoGroups=()=>"";globalThis.toggleRedpacketTime=()=>{};globalThis.toggleRedpacketReply=()=>{};globalThis.toggleRedpacketFlock=()=>{}');
+    context.redpacketInput={id:9,type:'redpacket',name:'红包',groups:'',cooldown:5,keep_window:1,win_start:'22:00',win_end:'02:00',enabled:1};
+    run('autos=[redpacketInput];editAutoItem(9)');
+    assert.strictEqual(element('#rpTimeOn').checked,true);
+    assert.strictEqual(element('#rpWinStart').value,'22:00');assert.strictEqual(element('#rpWinEnd').value,'02:00');
+    assert(run('autoDesc(redpacketInput)').includes('时间段 22:00–02:00'));
+    context.redpacketInput.keep_window=0;
+    assert(run('autoDesc(redpacketInput)').includes('24 小时运行'));
+    run("cancelAutoEdit('redpacket')");
+    assert.strictEqual(element('#rpTimeOn').checked,false);
+    assert.strictEqual(element('#rpWinStart').value,'08:00');assert.strictEqual(element('#rpWinEnd').value,'23:00');
   });
   await test('新增及取消编辑恢复 1.6 秒和 2 秒默认值',async()=>{
     editSignin({command_delay:0,button_delay:0});run("closeAutoForm('signin');openAutoForm('signin')");

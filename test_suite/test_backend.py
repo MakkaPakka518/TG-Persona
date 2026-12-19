@@ -894,6 +894,20 @@ class BackendBase(unittest.IsolatedAsyncioTestCase):
                                get_buttons=AsyncMock(return_value=rows),
                                sender=SimpleNamespace(id=9, username='bot', first_name='红包机器人', last_name=''))
 
+    async def test_redpacket_window_skips_outside_and_clicks_inside(self):
+        self.b['_running']['paused'] = False
+        await self.create(type='redpacket', target='', groups='-100560', name='定时红包',
+                          keep_window=1, win_start='08:00', win_end='23:00', cooldown_unlimited=1)
+        self.b['now_local'] = lambda: datetime(2026, 12, 1, 7, 59, tzinfo=timezone.utc)
+        await self.b['on_auto_event'](self._redpacket_event(220, '-100560', '🧧恭喜，你领取到了'))
+        self.assertEqual(self.b['conn'].execute("SELECT COUNT(*) FROM hits WHERE action='redpacket'").fetchone()[0], 0)
+        self.assertEqual(self.b['get_runtime']().auto_last_ts, {})
+        self.b['now_local'] = lambda: datetime(2026, 12, 1, 8, 0, tzinfo=timezone.utc)
+        await self.b['on_auto_event'](self._redpacket_event(221, '-100560', '🧧恭喜，你领取到了'))
+        row = self.b['conn'].execute("SELECT ok FROM hits WHERE action='redpacket'").fetchone()
+        self.assertIsNotNone(row)
+        self.assertEqual(row[0], 1)
+
     async def test_redpacket_foreign_exclusive_popup_never_replies(self):
         self.b['_running']['paused'] = False
         await self.create(type='redpacket', target='', groups='-100557', name='红包',

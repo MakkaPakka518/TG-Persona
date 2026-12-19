@@ -56,8 +56,8 @@ INTEGER_LIMITS = {
 # Only effective fields are applied; custom windows/delays are NOT scheduled.
 SIGNIN_TYPES = {"signin", "signin_poem"}
 APPLICABILITY = {
-    "win_start": SIGNIN_TYPES | {"keepalive"}, "win_end": SIGNIN_TYPES | {"keepalive"},
-    "signin_captcha_source": SIGNIN_TYPES, "keep_window": {"keepalive"},
+    "win_start": SIGNIN_TYPES | {"keepalive", "redpacket"}, "win_end": SIGNIN_TYPES | {"keepalive", "redpacket"},
+    "signin_captcha_source": SIGNIN_TYPES, "keep_window": {"keepalive", "redpacket"},
     **{k: SIGNIN_TYPES for k in ("command_delay", "button_delay", "result_delay",
                                "refresh_buttons", "click_btn", "btn_text", "btn_emoji",
                                "click_times", "click_interval")},

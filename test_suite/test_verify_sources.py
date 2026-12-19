@@ -308,5 +308,33 @@ class KeepaliveWindowTests(unittest.IsolatedAsyncioTestCase):
                          poll_interval=3600, keep_window=1, win_start='09:00', win_end='11:00'))
 
 
+class RedpacketWindowTests(unittest.TestCase):
+    def setUp(self):
+        self.b = load_backend()
+
+    def test_window_allows_24h_by_default_and_handles_cross_midnight(self):
+        open_window = self.b['_redpacket_window_open']
+        def at(h, m):
+            return datetime(2026, 12, 1, h, m, tzinfo=timezone.utc)
+        self.assertTrue(open_window({'keep_window': 0, 'win_start': '', 'win_end': ''}, at(3, 0)))
+        self.assertTrue(open_window({'keep_window': 1, 'win_start': '08:00', 'win_end': '23:00'}, at(8, 0)))
+        self.assertFalse(open_window({'keep_window': 1, 'win_start': '08:00', 'win_end': '23:00'}, at(23, 0)))
+        self.assertTrue(open_window({'keep_window': 1, 'win_start': '22:00', 'win_end': '02:00'}, at(23, 30)))
+        self.assertTrue(open_window({'keep_window': 1, 'win_start': '22:00', 'win_end': '02:00'}, at(1, 59)))
+        self.assertFalse(open_window({'keep_window': 1, 'win_start': '22:00', 'win_end': '02:00'}, at(2, 0)))
+        self.assertFalse(open_window({'keep_window': 1, 'win_start': '22:00', 'win_end': '02:00'}, at(12, 0)))
+
+    def test_redpacket_validation_accepts_and_rejects_window(self):
+        AutoIn = self.b['AutoIn']; valid = self.b['_valid_auto']
+        base = dict(type='redpacket', name='红包', groups='-100560')
+        valid(AutoIn(**base))
+        valid(AutoIn(keep_window=1, win_start='08:00', win_end='23:00', **base))
+        valid(AutoIn(keep_window=1, win_start='22:00', win_end='02:00', **base))
+        with self.assertRaises(HTTPException):
+            valid(AutoIn(keep_window=1, win_start='09:00', win_end='09:00', **base))
+        with self.assertRaises(HTTPException):
+            valid(AutoIn(keep_window=1, win_start='25:00', win_end='23:00', **base))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -8465,6 +8465,9 @@ async def on_auto_event(event):
         elif chat not in watched:
             continue
 
+        if a["type"] == "redpacket" and not _redpacket_window_open(a):
+            continue
+
         # 红包只看按钮特征:纯图片消息没有文本,触发关键词已废弃
         if a["type"] == "grabcodes" and not match_keywords(a["keywords"], text):
             continue
@@ -12054,6 +12057,27 @@ def _forget_auto_schedule(aid):
     for key in list(get_runtime().auto_last_ts):
         if key[1] == aid:
             get_runtime().auto_last_ts.pop(key, None)
+
+
+def _redpacket_window_open(task, moment=None):
+    """抢红包任务是否处于每日时间段内；未开启时间段时默认 24 小时可执行。"""
+    try:
+        if not int(task["keep_window"] or 0):
+            return True
+    except (KeyError, IndexError, TypeError, ValueError):
+        return True
+    try:
+        start = _win_minutes(str(task["win_start"] or "").strip())
+        end = _win_minutes(str(task["win_end"] or "").strip())
+    except (KeyError, IndexError, TypeError, ValueError):
+        return True
+    if start is None or end is None or start == end:
+        return True
+    current = moment or now_local()
+    minutes = current.hour * 60 + current.minute
+    if start < end:
+        return start <= minutes < end
+    return minutes >= start or minutes < end
 
 
 def _keepalive_window_pick(base_ts, start, end):
@@ -16712,7 +16736,7 @@ class AutoIn(BaseModel):
     signin_image_prompt: str = Field(DEFAULT_SIGNIN_IMAGE_PROMPT, max_length=2000)
     signin_image_action: str = "reply" # signin image: reply | click
     signin_captcha_source: str = ""    # signin captcha: image | text，可写 image,text；空=图片（兼容旧任务）
-    keep_window: int = Field(0, ge=0, le=1)  # keepalive: 1=按 win_start/win_end 时间段随机发送
+    keep_window: int = Field(0, ge=0, le=1)  # keepalive: 1=按 win_start/win_end 随机发送; redpacket: 1=仅在该时间段领取
 
 
 def _valid_icon_url(value: str):
@@ -16842,6 +16866,15 @@ def _valid_auto(body: AutoIn):
                 raise HTTPException(400, "随机时间段须同日开始早于结束")
             if int(body.poll_interval or 0) < 86400:
                 raise HTTPException(400, "随机时间段需要按天设置间隔（至少 1 天）")
+    if body.type == "redpacket":
+        if body.keep_window not in (0, 1):
+            raise HTTPException(400, "抢红包时间段开关只能为 0 或 1")
+        if body.keep_window:
+            start, end = _win_minutes(body.win_start.strip()), _win_minutes(body.win_end.strip())
+            if start is None or end is None:
+                raise HTTPException(400, "抢红包时间段格式需为 hh:mm")
+            if start == end:
+                raise HTTPException(400, "抢红包时间段开始和结束不能相同")
     if body.type == "scheduled_register":
         if not all(value.strip() for value in (body.target, body.command, body.btn_text, body.keywords,
                                                 body.reply_text, body.success_kw)):

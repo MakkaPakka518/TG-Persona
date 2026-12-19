@@ -276,6 +276,7 @@
 
 - `groups`、`keywords` 控制监听范围；`button_mode` 控制按钮匹配方式。
 - `cooldown`、`cooldown_unlimited`、`success_window_seconds` 控制重复领取和成功窗口。
+- `keep_window=0`（默认）时全天 24 小时监听；`keep_window=1` 且配置 `win_start`/`win_end`（面板时区 HH:MM）时，只在每天该时间段内领取，支持跨午夜（如 22:00–08:00）。超出时间段不点击、不占冷却、不写日志。
 - `success_reply_enabled` / `success_reply_text` / `success_reply_delay` 控制成功后是否回群发言。
 - 结果通常来自按钮消失、弹窗文字或回复内容；不能只因为“点到了”就判定领取成功。
 - 回调按钮前缀不只 `red_envelope` / `red_packet` / `redpacket` / `hongbao`；部分机器人用 `celebrate:`，漏掉会表现为“未识别到红包按钮”。
@@ -518,7 +519,7 @@ AI 风格学习的记忆压缩/蒸馏和号主说话风格蒸馏默认不设输�
 - 诗词签到：`poem_box_wait`、`poem_guard_wait`、`poem_delete_on_success`。
 - 保号：`poll_interval`、`keep_window`、`win_start`、`win_end`、`cooldown`、`cooldown_unlimited`。
 - 定时抢注：`scheduled_at`、`history_first`、`poll_interval`。
-- 抢码/红包：`keywords`、`poll_interval`、`cooldown`、`cooldown_unlimited`、`success_window_seconds`、`success_reply_enabled`、`success_reply_text`、`success_reply_delay`。
+- 抢码/红包：`keywords`、`poll_interval`、`cooldown`、`cooldown_unlimited`、`success_window_seconds`、`success_reply_enabled`、`success_reply_text`、`success_reply_delay`；红包另有 `keep_window`、`win_start`、`win_end`（开启每日领取时间段）。
 - 链接/按钮/兑换码/白名单注册：`link_mode`、`link_limit`、`link_wait`、`existing_kw`、`success_reply_enabled`、`success_reply_text`、`success_reply_delay`、`announcement_kw`、`announcement_button`；白名单不需要 `link_credential`。
 - 自定义：`chain_retry`。
 

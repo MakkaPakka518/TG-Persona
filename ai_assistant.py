@@ -42,7 +42,8 @@ TYPE_SUGGESTIONS = {
                            'result_timeout','poll_interval'},
     'grabcodes': {'keywords','poll_interval','cooldown','cooldown_unlimited','action','reply_text'},
     'redpacket': {'keywords','cooldown','cooldown_unlimited','success_window_seconds',
-                  'success_reply_enabled','success_reply_text','success_reply_delay'},
+                  'success_reply_enabled','success_reply_text','success_reply_delay',
+                  'keep_window','win_start','win_end'},
     'custom': {'chain_retry'},
     'keepalive': {'poll_interval','win_start','win_end','keep_window','cooldown','cooldown_unlimited'},
     'link_register': {'link_mode','link_limit','link_wait','existing_kw','success_reply_enabled',
@@ -300,7 +301,7 @@ def build_ai_assistant_router(get_db, model_type, validate, values, columns, ai_
             'keepalive,custom,link_register,button_register,code_register,whitelist_register,cc_register。目标、群、时间、关键词必须来自用户描述，不猜测。'
             '类型要点：signin 普通签到要 target/command/win_start/win_end；signin_poem 诗词群签到要 target/command/win_start/win_end；'
             'signin_guard 防群验证要 target、groups（数字群 ID）、btn_text；scheduled_register 定时抢注要 target/scheduled_at/btn_text；'
-            'grabcodes 抢码要 target、keywords、reply_text；redpacket 抢红包要 target、keywords；keepalive 群保号要 target、reply_text；'
+            'grabcodes 抢码要 target、keywords、reply_text；redpacket 抢红包要 target、groups；redpacket 需要限制每天领取时间段时给 keep_window=1 和 win_start/win_end(hh:mm)，默认全时段不要给这三个字段；keepalive 群保号要 target、reply_text；'
             'custom 自定义步骤要 custom_trigger/custom_steps；link_register、button_register、code_register、whitelist_register 要 target、groups、btn_text、success_kw 等对应字段；'
             'cc_register 只生成非敏感骨架，用户名/邮箱/密码绝不代填，用户必须手动补。'
             '签到只有开始时刻时，结束默认开始后30分钟（不能跨日）；签到没说时间则08:00–12:00；群保号没提时间段就不要填 win_start/win_end。'
