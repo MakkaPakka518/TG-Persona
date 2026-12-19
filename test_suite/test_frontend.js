@@ -2430,6 +2430,9 @@ async function test(name,fn){
     assert(html.includes('id="dashNextMore"')&&js.includes('dashNextExpanded?upcoming:upcoming.slice(0,5)'),'总览接下来默认只显示五条');
     assert(html.includes("'/api/logs?n=30")&&html.includes('n=30&kind='),'日志首屏改为三十条');
     assert(html.includes('id="kaSchedMore"')&&js.includes('kaSchedLimit=20')&&js.includes('function loadMoreKaSchedule()'),'保活排期首屏二十条并可加载更多');
+    assert(js.includes('data-ka-probe="${a.id}"')&&js.includes('function probeKaStream('),'保活中心排期卡要有探测推流按钮');
+    assert(js.includes("'/probe-stream'")&&js.includes('function kaProbeHtml(')&&js.includes('不计入保号排期'),'探测推流要接只读接口并说明不影响排期');
+    assert(js.includes('kaProbeBusy.has(key)')&&js.includes('kaProbeBusy.add(key)'),'探测推流要进行并发去重并显示忙碌状态');
     ex('kaSchedLimit=20;loadMoreKaSchedule()');assert.strictEqual(ex('kaSchedLimit'),40);
     assert(html.includes('#tab-autos.m-auto-sub #mAutoSub .mauto-detail-head{margin-top:18px}'),'自动化分类返回行要增加上留白');
   });
@@ -4208,6 +4211,26 @@ async function test(name,fn){
     assert.strictEqual((html.match(/\.sort\(kaScheduleOrder\)/g)||[]).length,2,'刷新和渲染两处都要按同一顺序');
     assert(ex("kaScheduleOrder({id:2,next_run_at:'2000'},{id:1,next_run_at:'1000'})")>0,'后面的时间必须排在更远的位置');
     assert(ex("kaScheduleOrder({id:2,next_run_at:1000},{id:1,next_run_at:2000})")<0,'更近的时间必须排在前面');
+  });
+  await test('保活中心探测推流走只读接口并防重复',async()=>{
+    const oldApi=app.api,oldRender=app.renderKaLists,oldToast=app.toast;
+    try{
+      ex("kaProbeBusy=new Set();kaProbeResults={};__toasts=[];toast=(...a)=>__toasts.push(a);renderKaLists=()=>{}");
+      const requests=[];let finish;
+      app.api=(p,o)=>{requests.push([p,JSON.parse((o&&o.body)||'{}')]);return new Promise(r=>{finish=r})};
+      const first=ex('probeKaStream(5)'),second=ex('probeKaStream(5)');
+      assert.strictEqual(requests.length,1,'同一账号探测中重复点击不得再发请求');
+      assert.deepStrictEqual(requests[0],['/api/emby/accounts/5/probe-stream',{}]);
+      finish({ok:true,server_domain:'emby.example.com',push_domains:['push.example.com'],independent:true});
+      await first;await second;
+      assert.strictEqual(ex('kaProbeBusy.has("5")'),false,'完成后要恢复按钮状态');
+      const okHtml=ex('kaProbeHtml(5)');
+      assert(okHtml.includes('push.example.com')&&okHtml.includes('emby.example.com'),'成功结果要显示推流域名和服务器域名');
+      app.api=async()=>{throw new Error('该账号已有保号任务在排队或执行')};
+      await ex('probeKaStream(5)');
+      const failHtml=ex('kaProbeHtml(5)');
+      assert(failHtml.includes('推流探测失败')&&failHtml.includes('不计入保号排期'),'失败结果要显示原因并说明不影响排期');
+    }finally{app.api=oldApi;app.renderKaLists=oldRender;app.toast=oldToast}
   });
   await test('长任务提交后台 job 并轮询到完成结果',async()=>{
     ex("selectedAccount='bg-job';accountEpoch++");

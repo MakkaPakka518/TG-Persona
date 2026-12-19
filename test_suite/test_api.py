@@ -512,6 +512,15 @@ def probe():
             check(emby_diag.status_code==200 and emby_diag.json()['ok'], '观看保活有独立 AI 排障')
             check([x['field'] for x in emby_diag.json()['suggestions']]==['stream_cap_mb'], '观看保活排障拒绝换设备身份')
         check(guest.post('/api/emby/accounts/%s/diagnose' % emby_id).status_code==401, '观看保活排障同样要求鉴权')
+        with patch.object(main.emby_keepalive,'probe_stream_domains',new=AsyncMock(return_value={
+                'ok':True,'server_domain':'emby.example.com','push_domains':['push.example.com'],
+                'push_domain':'push.example.com','independent':True,'same_as_server':False})):
+            probe=https_client.post('/api/emby/accounts/%s/probe-stream' % emby_id)
+            check(probe.status_code==200 and probe.json()['push_domains']==['push.example.com'], '观看保活可只读探测推流域名')
+        with patch.object(main.emby_keepalive,'probe_stream_domains',new=AsyncMock(side_effect=ValueError('该账号已有保号任务在排队或执行，请稍后再探测'))):
+            busy=https_client.post('/api/emby/accounts/%s/probe-stream' % emby_id)
+            check(busy.status_code==400 and '已有保号任务' in busy.json().get('detail',''), '推流探测不抢占正在执行的保号任务')
+        check(guest.post('/api/emby/accounts/%s/probe-stream' % emby_id).status_code==401, '推流探测同样要求鉴权')
         check(https_client.post('/api/settings',json={'ai_base':'https://example.invalid/v1','ai_model':'fixture-model','ai_key':'fixture-secret-key'}).status_code==200, '可写入AI测试密钥')
         protected=https_client.get('/api/settings').json()
         check(protected.get('ai_key','')=='', '已保存AI密钥不返回浏览器')

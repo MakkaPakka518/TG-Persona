@@ -37,8 +37,11 @@ class FakeEmby:
                  play_session="ps-1", size=900 * 1024 * 1024, bitrate=8 * 1000 * 1000,
                  items=None, search_items=None, series_items=None,
                  media_sources=None, fail_sources=None, fail_items=None,
-                 history_items=None, content_bytes=12 * 1024 * 1024):
+                 history_items=None, content_bytes=12 * 1024 * 1024,
+                 stream_redirect_to=""):
         self.requests = []
+        self.request_urls = []
+        self.stream_redirect_to = stream_redirect_to
         self.request_headers = []
         self.bodies = []
         self.stream_status = stream_status
@@ -64,6 +67,7 @@ class FakeEmby:
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
+        self.request_urls.append(str(request.url))
         self.requests.append((request.method, path, request.url.query.decode()))
         self.request_headers.append(dict(request.headers))
         body = b""
@@ -129,8 +133,13 @@ class FakeEmby:
             return httpx.Response(200, json={
                 "PlaySessionId": self.play_session,
                 "MediaSources": self.media_sources})
+        if path == "/cdn/video.mp4":
+            return httpx.Response(206, content=self.content[:1024],
+                                  headers={"Content-Range": "bytes 0-1/999"})
         if ("/Videos/" in path or "/videos/" in path) and \
                 ("/original." in path or path.endswith("/stream")):
+            if self.stream_redirect_to:
+                return httpx.Response(302, headers={"Location": self.stream_redirect_to})
             match = re.search(r"/emby/(?:Videos|videos)/([^/]+)/", path, re.I)
             item_id = match.group(1) if match else ""
             source_id = request.url.params.get("MediaSourceId") or "ms1"
@@ -491,6 +500,80 @@ class ProbeScheduleTests(unittest.TestCase):
                    ka.get_config(db), None, probe=True)
         after = ka.get_account(db, before["id"])
         self._assert_unchanged(before, after)
+
+
+class StreamDomainProbeTests(unittest.IsolatedAsyncioTestCase):
+    def _fixed_account(self, **overrides):
+        db = make_db()
+        account = account_row(db, name="探测推流", **overrides)
+        future = int(time.time()) + 7 * 86400
+        db.execute("UPDATE emby_accounts SET next_run_at=?, retry_at=?, last_run_at=?, "
+                   "last_result='success', last_detail='原排期详情', fail_count=2, "
+                   "circuit_until=0 WHERE id=?",
+                   (future, 0, future - 3600, account["id"]))
+        db.commit()
+        return db, ka.get_account(db, account["id"])
+
+    def _snapshot(self, db, account_id):
+        row = dict(db.execute("SELECT * FROM emby_accounts WHERE id=?", (account_id,)).fetchone())
+        jobs = db.execute("SELECT COUNT(*) FROM emby_jobs WHERE account_id=?", (account_id,)).fetchone()[0]
+        runs = db.execute("SELECT COUNT(*) FROM emby_runs WHERE account_id=?", (account_id,)).fetchone()[0]
+        return row, jobs, runs
+
+    async def test_redirect_reports_push_domain_and_leaves_all_state_untouched(self):
+        db, before = self._fixed_account()
+        snap_before = self._snapshot(db, before["id"])
+        fake = FakeEmby(stream_redirect_to="https://push.example.com/cdn/video.mp4?token=secret")
+        with patch.object(ka.httpx, "AsyncClient", fake.factory):
+            result = await ka.probe_stream_domains(db, before)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["server_domain"], "emby.example.com")
+        self.assertEqual(result["push_domains"], ["push.example.com"])
+        self.assertTrue(result["independent"])
+        self.assertFalse(result["same_as_server"])
+        self.assertEqual(result["redirect_chain"], ["emby.example.com", "push.example.com"])
+        self.assertIn("push.example.com", fake.request_urls[0] + " " + " ".join(fake.request_urls))
+        self.assertNotIn("secret", json.dumps(result, ensure_ascii=False))
+        self.assertEqual(self._snapshot(db, before["id"]), snap_before)
+        paths = [p for _m, p, _q in fake.requests]
+        for forbidden in ("/emby/Sessions/Playing", "/emby/Sessions/Playing/Progress",
+                          "/emby/Sessions/Playing/Stopped"):
+            self.assertNotIn(forbidden, paths)
+        self.assertFalse(any("UserData" in p or "PlayedItems" in p for p in paths), paths)
+
+    async def test_no_redirect_reports_same_domain(self):
+        db, before = self._fixed_account()
+        snap_before = self._snapshot(db, before["id"])
+        fake = FakeEmby()
+        with patch.object(ka.httpx, "AsyncClient", fake.factory):
+            result = await ka.probe_stream_domains(db, before)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["push_domains"], ["emby.example.com"])
+        self.assertFalse(result["independent"])
+        self.assertTrue(result["same_as_server"])
+        self.assertEqual(self._snapshot(db, before["id"]), snap_before)
+
+    async def test_failure_leaves_schedule_and_history_untouched(self):
+        db, before = self._fixed_account()
+        snap_before = self._snapshot(db, before["id"])
+        fake = FakeEmby(fail_sources={"ms1"})
+        with patch.object(ka.httpx, "AsyncClient", fake.factory):
+            with self.assertRaises(ValueError) as ctx:
+                await ka.probe_stream_domains(db, before)
+        self.assertIn("推流探测失败", str(ctx.exception))
+        self.assertEqual(self._snapshot(db, before["id"]), snap_before)
+
+    async def test_busy_account_is_rejected_without_network_or_writes(self):
+        db, before = self._fixed_account()
+        ka.enqueue(db, before["id"], "auto")
+        snap_before = self._snapshot(db, before["id"])
+        fake = FakeEmby()
+        with patch.object(ka.httpx, "AsyncClient", fake.factory):
+            with self.assertRaises(ValueError) as ctx:
+                await ka.probe_stream_domains(db, before)
+        self.assertIn("已有保号任务", str(ctx.exception))
+        self.assertEqual(fake.requests, [])
+        self.assertEqual(self._snapshot(db, before["id"]), snap_before)
 
 
 class DurationTests(unittest.TestCase):

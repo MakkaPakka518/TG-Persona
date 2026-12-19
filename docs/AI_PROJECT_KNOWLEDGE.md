@@ -164,6 +164,7 @@
 - 观看保号的自动化账号卡片和保活中心都支持搜索；账号卡默认只显示图标、标题、状态和下次观看，展开后才渲染设备、参数、最近详情和操作按钮。保活中心队列/排期同样默认折叠，排期头保留状态和下次观看；排期按 `next_run_at` 由近到远排列。
 - 保活中心排期卡「立即执行」走 `POST /api/emby/accounts/{id}/immediate`：并发未满时以 `emby_jobs.priority=1` 入队并立即 `advance`；并发已满时先返回 `needs_confirm`，不写任何状态，前端复用 `pcConfirm` 自定义弹窗。确认后把账号 `next_run_at` 提前到当前时间、任务优先级提到等待队列最前；取消则数据库完全不变。任务结束会主动 `advance`，不用再等 20 秒调度。
 - 保活中心实时进度按执行编号保存；并发时主卡显示最早启动且仍在运行的任务，它结束后切到下一项，全部结束才显示空闲。手动指定影片执行后仍按结果更新自动观看排期。
+- 推流域名探测：保活中心排期卡「探测推流」调用 `POST /api/emby/accounts/{id}/probe-stream`，由 `probe_stream_domains()` 只读登录、选片、PlaybackInfo、打开取流地址并手动跟踪最多 6 次 302，拿到非服务器域名后立即断开拉流；不建立播放会话、不发 `Sessions/Playing` / `Progress` / `Stopped`、不碰 `UserData`，也不写 `emby_jobs` / `emby_runs` / `emby_accounts`，所以成功失败都不影响排期、失败次数、熔断和周期额度；该账号已有排队/执行中的保号任务时直接拒绝探测，不抢会话。
 - 面板时间控件约定：纯 `HH:MM` / `HH:MM:SS` 统一用 `#tpOverlay` 居中滚轮；带年月日的日期时间统一用 `<dt-picker>` 日历组件。自定义任务拆成「日期」`<dt-picker type="date">` 与「时:分:秒」两个控件；新增时间字段不要再使用原生 `input[type=time]` 或 `datetime-local`，否则 iOS 会撑开手机端布局。
 - 「只测连通」使用 `emby_jobs.kind='probe'`，只写 `emby_runs` 历史，不更新 `last_run_at`、`last_result`、`last_detail`、`next_run_at`、`retry_at`、`fail_count`、`circuit_until`，也不重掷下一次弱网/拉进度/结尾选项；探测成功和失败都不能改变原排期。
 

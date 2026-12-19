@@ -666,6 +666,12 @@ html[data-theme="light"] .ai-orb{color:var(--acc);background:radial-gradient(cir
 .ka-sched-head .grow{padding-top:0}
 .ka-sched-rel{color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ka-sched-head .ka-now-btn{padding:6px 12px;font-size:11px;min-height:32px;border-radius:9px;margin-left:4px}
+.ka-sched-actions{display:flex;align-items:center;gap:4px;flex:none}
+.ka-sched-actions .ka-now-btn{margin-left:0;padding:6px 9px}
+.ka-probe-result{margin:6px 0 2px;padding:7px 9px;border-radius:9px;font-size:11px;line-height:1.5;overflow-wrap:anywhere;border:1px solid var(--hair2);background:var(--panel2);color:var(--sub)}
+.ka-probe-result.ok{border-color:var(--acc-border);background:var(--acc-soft);color:var(--txt)}
+.ka-probe-result.fail{border-color:rgba(239,68,68,.4);background:rgba(239,68,68,.08);color:#ef4444}
+.ka-probe-result b{font-weight:700;color:inherit}
 .ka-sched-next{display:flex;align-items:center;gap:2px;min-width:0;max-width:100%;margin-top:2px}
 .ka-sched-next .tag{font-size:9px;padding:2px 5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ka-sched-arrow{flex:0 0 26px;align-self:stretch;display:flex;align-items:center;justify-content:center;margin-left:2px}
@@ -11055,6 +11061,7 @@ var embySearchAccountId=null,embySearchSeq=0,embySearchBusy=false,embySearchMode
 var kaIntro=null,kaIntroSeq=0,kaPreviewStep=-1,kaOutro=null,kaOutroSeq=0,kaSeenRun=null;
 var kaPendingAccount='',kaPendingAt=0;
 var kaQuery='',kaData=null,kaSchedExpanded=new Set(),kaQueueExpanded=new Set(),kaSchedRenderSig='',kaQueueRenderSig='',kaSchedLimit=20;
+var kaProbeBusy=new Set(),kaProbeResults={};
 var KA_INTRO_MS=10000,KA_OUTRO_MS=5000;
 function embyFmt(ts){return ts?fmt(ts):'—'}
 function kaScheduleOrder(a,b){
@@ -12196,6 +12203,31 @@ function loadMoreKaSchedule(){
   kaSchedLimit+=20;
   renderKaLists();
 }
+function kaProbeHtml(id){
+  const res=kaProbeResults[String(id)];if(!res)return '';
+  if(!res.ok)return `<div class="ka-probe-result fail" role="status">推流探测失败：${esc(res.error||'未知错误')}（不计入保号排期）</div>`;
+  const list=Array.isArray(res.push_domains)?res.push_domains:[res.push_domain].filter(Boolean);
+  const domains=list.length?list.join('、'):(res.server_domain||'未知');
+  const server=res.server_domain?` · 服务器域名：${esc(res.server_domain)}`:'';
+  return `<div class="ka-probe-result ok" role="status" data-ka-probe-result="${id}">推流域名：<b>${esc(domains)}</b>${res.independent?'':`（与服务器域名一致）`}${res.independent?server:''}</div>`;
+}
+async function probeKaStream(id){
+  const key=String(id);if(!key||kaProbeBusy.has(key))return;
+  kaProbeBusy.add(key);delete kaProbeResults[key];renderKaLists();
+  try{
+    const d=await api('/api/emby/accounts/'+encodeURIComponent(key)+'/probe-stream',{method:'POST',body:'{}'});
+    kaProbeResults[key]=Object.assign({ok:true},d||{});
+    const list=Array.isArray(d&&d.push_domains)?d.push_domains:[d&&d.push_domain].filter(Boolean);
+    toast('推流域名：'+(list.length?list.join('、'):(d.server_domain||'探测完成')));
+  }catch(e){
+    const msg=String(e&&e.message?e.message:'推流探测失败');
+    kaProbeResults[key]={ok:false,error:msg};
+    toast(msg,1);
+  }finally{
+    kaProbeBusy.delete(key);
+    if($('#kaCenter')&&$('#kaCenter').classList.contains('show'))renderKaLists();
+  }
+}
 function renderKaLists(){
   const d=kaData;if(!d)return;
   const q=d.queue||[],accounts=d.accounts||[],query=kaQuery;
@@ -12204,7 +12236,7 @@ function renderKaLists(){
   const sched=allSched.filter(a=>hit([a.name,a.base_url,embyState(a)[1]]));
   const schedVisible=sched.slice(0,kaSchedLimit);
   const queue=q.filter(j=>hit([j.account_name,j.target_item_name,j.kind,j.status]));
-  const schedSig=JSON.stringify([query,kaSchedLimit,sched.map(a=>[a.id,a.name,a.icon_url,a.enabled,a.next_run_at,a.last_result,a.retry_at,a.circuit_until,a.last_run_at,a.base_url,a.last_detail,a.weak_net_mode,a.next_weak_net,a.seek_mode,a.next_seek,a.ending_action,a.next_ending_action,kaSchedExpanded.has(String(a.id))])]);
+  const schedSig=JSON.stringify([query,kaSchedLimit,sched.map(a=>[a.id,a.name,a.icon_url,a.enabled,a.next_run_at,a.last_result,a.retry_at,a.circuit_until,a.last_run_at,a.base_url,a.last_detail,a.weak_net_mode,a.next_weak_net,a.seek_mode,a.next_seek,a.ending_action,a.next_ending_action,kaSchedExpanded.has(String(a.id)),kaProbeBusy.has(String(a.id)),kaProbeResults[String(a.id)]||null])]);
   const queueSig=JSON.stringify([query,queue.map(j=>[j.id,j.account_id,j.account_name,j.kind,j.status,j.target_item_name,j.started_at,kaQueueExpanded.has(String(j.id))])]);
   $('#kaScheduleCount').textContent=query?sched.length+'/'+allSched.length:allSched.length;
   if(schedSig!==kaSchedRenderSig){
@@ -12217,9 +12249,13 @@ function renderKaLists(){
         <div class="grow"><div class="auto-title">${esc(a.name)}</div>
           <div class="s ka-sched-rel" data-ka-sched-rel="${a.id}" style="font-size:10px">${embyRel(a.next_run_at)}</div>
           <div class="ka-sched-next"><span class="tag ${tone}">${esc(label)}</span></div></div>
-        <button type="button" class="ghost ka-now-btn" data-ka-run="${a.id}">立即执行</button>
+        <div class="ka-sched-actions">
+          <button type="button" class="ghost ka-now-btn" data-ka-probe="${a.id}" ${kaProbeBusy.has(key)?'disabled':''}>${kaProbeBusy.has(key)?'探测中…':'探测推流'}</button>
+          <button type="button" class="ghost ka-now-btn" data-ka-run="${a.id}">立即执行</button>
+        </div>
         <span class="ka-sched-arrow"><svg class="ka-fold-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></span>
       </div>
+      ${kaProbeHtml(a.id)}
       <div class="ka-fold-body"${open?'':' hidden'}>
         <div class="s">弱网 ${esc(embyFeatureState(a.weak_net_mode,a.next_weak_net))} · 拉进度 ${esc(embyFeatureState(a.seek_mode,a.next_seek))} · 结尾 ${esc(embyEndingState(a.ending_action,a.next_ending_action))}</div>
         <div class="s">${esc(a.base_url||'')}${a.last_detail?' · '+esc(a.last_detail):''}</div>
@@ -12265,10 +12301,10 @@ function renderKaLists(){
     const key=String(head.getAttribute(attr));if(set.has(key))set.delete(key);else set.add(key);
     renderKaLists();return false;
   };
-  $('#kaSchedule').onclick=e=>{const b=e.target.closest('[data-ka-run]');if(b){requestEmbyImmediate(Number(b.dataset.kaRun),b);return}toggle(e,'data-ka-sched-toggle',kaSchedExpanded)};
+  $('#kaSchedule').onclick=e=>{const p=e.target.closest('[data-ka-probe]');if(p){probeKaStream(Number(p.dataset.kaProbe));return}const b=e.target.closest('[data-ka-run]');if(b){requestEmbyImmediate(Number(b.dataset.kaRun),b);return}toggle(e,'data-ka-sched-toggle',kaSchedExpanded)};
   $('#kaQueue').onclick=e=>{const b=e.target.closest('[data-ka-cancel]');if(b){cancelKaJob(Number(b.dataset.kaCancel));return} toggle(e,'data-ka-queue-toggle',kaQueueExpanded)};
   const keyToggle=(e,attr,set)=>{
-    if(e.target.closest('[data-ka-run]'))return;
+    if(e.target.closest('button'))return;
     const head=e.target.closest('['+attr+']');
     if(head&&(e.key==='Enter'||e.key===' ')){e.preventDefault();const key=String(head.getAttribute(attr));if(set.has(key))set.delete(key);else set.add(key);renderKaLists();}
   };

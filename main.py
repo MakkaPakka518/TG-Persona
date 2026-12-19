@@ -17949,6 +17949,20 @@ async def emby_account_run(account_id: int, body: dict):
             "media_source_id": media_source_id}
 
 
+@app.post("/api/emby/accounts/{account_id}/probe-stream")
+async def emby_account_probe_stream(account_id: int):
+    """只读探测推流域名；不进入保号队列，也不改排期、失败次数或观看统计。"""
+    db = _emby_db()
+    account = emby_keepalive.get_account(db, account_id)
+    if not account:
+        raise HTTPException(404, "账号不存在")
+    try:
+        result = await emby_keepalive.probe_stream_domains(db, account)
+    except ValueError as error:
+        raise _emby_error(error)
+    return {"ok": True, **result}
+
+
 @app.post("/api/emby/accounts/{account_id}/immediate")
 async def emby_account_immediate(account_id: int, body: dict):
     """立即执行；并发已满时先预检，确认后以优先级 1 进入等待队列。"""

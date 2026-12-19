@@ -22,7 +22,7 @@ import time
 import uuid
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import quote, urlencode, urlparse
+from urllib.parse import quote, urlencode, urljoin, urlparse
 
 try:
     import httpx
@@ -4569,6 +4569,7 @@ async def _playback_info(client, base: str, headers: dict, token: str, user_id: 
                         "supports_direct_play": bool(raw.get("SupportsDirectPlay")),
                         "supports_direct_stream": bool(raw.get("SupportsDirectStream")),
                         "path": str(raw.get("Path") or ""),
+                        "transcoding_url": str(raw.get("TranscodingUrl") or ""),
                         "protocol": str(raw.get("Protocol") or ""),
                         "is_infinite_stream": bool(raw.get("IsInfiniteStream"))})
     source = sources[0] if sources else {}
@@ -4766,6 +4767,213 @@ async def _pull(client, base: str, headers: dict, token: str, item_id: str, ms_i
         except Exception:
             continue
     return 0, last_status, ""
+
+
+def _url_host(url: str) -> str:
+    """提取绝对 HTTP(S) URL 的域名；本地文件路径 / 相对路径返回空串。"""
+    try:
+        parsed = urlparse(str(url or "").strip())
+        if parsed.scheme.lower() in ("http", "https") and parsed.hostname:
+            return parsed.hostname.lower()
+    except Exception:
+        pass
+    return ""
+
+
+async def _probe_stream_redirects(client, url: str, headers: dict) -> dict:
+    """打开取流地址并手动跟踪 302，拿到推流域名后立刻断开，不读整段视频。"""
+    current = url
+    chain: List[str] = []
+    seen = set()
+    status = 0
+    last_error = ""
+    for _ in range(6):
+        if current in seen:
+            return {"ok": False, "status": status, "chain": chain,
+                    "final_host": _url_host(current), "error": "重定向循环"}
+        seen.add(current)
+        host = _url_host(current)
+        if host and host not in chain:
+            chain.append(host)
+        try:
+            async with client.stream("GET", current, headers=headers,
+                                     follow_redirects=False) as resp:
+                status = resp.status_code
+                if status in (301, 302, 303, 307, 308):
+                    location = str(resp.headers.get("location") or "").strip()
+                    if not location:
+                        return {"ok": False, "status": status, "chain": chain,
+                                "final_host": host, "error": "跳转缺少 Location"}
+                    current = urljoin(current, location)
+                    continue
+                if status in (200, 206):
+                    got = 0
+                    async for chunk in resp.aiter_bytes():
+                        if chunk:
+                            got += len(chunk)
+                            break
+                    if got > 0:
+                        return {"ok": True, "status": status, "chain": chain,
+                                "final_host": host, "error": ""}
+                    last_error = "未收到媒体数据"
+                    return {"ok": False, "status": status, "chain": chain,
+                            "final_host": host, "error": last_error}
+                last_error = "HTTP %s" % status
+                return {"ok": False, "status": status, "chain": chain,
+                        "final_host": host, "error": last_error}
+        except Exception as error:
+            last_error = type(error).__name__
+            return {"ok": False, "status": status, "chain": chain,
+                    "final_host": host, "error": last_error}
+    return {"ok": False, "status": status, "chain": chain,
+            "final_host": _url_host(current), "error": "重定向次数过多"}
+
+
+async def probe_stream_domains(db, account: dict) -> dict:
+    """只读探测推流域名：复用登录/选片/PlaybackInfo/取流，但绝不进入保号流程。
+
+    不写 emby_jobs / emby_runs / emby_accounts，不改排期、失败次数、熔断、额度，
+    不发送 Playing / Progress / Stopped，不碰 Emby UserData。成功和失败都只返回给按钮显示。
+    """
+    if httpx is None:
+        raise ValueError("缺少 httpx 依赖")
+    busy = db.execute(
+        "SELECT id FROM emby_jobs WHERE account_id=? AND status IN ('waiting','running') LIMIT 1",
+        (account["id"],)).fetchone()
+    if busy:
+        raise ValueError("该账号已有保号任务在排队或执行，请稍后再探测")
+    profile = profile_of(account)
+    base = str(account.get("base_url") or "").rstrip("/")
+    if not base:
+        raise ValueError("账号未配置站点地址")
+    server_domain = _url_host(base)
+    headers = build_headers(profile)
+    try:
+        proxy = watch_proxy_for(account)
+    except ValueError as error:
+        raise ValueError(str(error)) from None
+    client_kwargs = {"timeout": httpx.Timeout(10.0, read=30.0, write=20.0, pool=10.0),
+                     "follow_redirects": False, "trust_env": False}
+    if proxy:
+        client_kwargs["proxy"] = proxy
+    async with httpx.AsyncClient(**client_kwargs) as client:
+        try:
+            r = await client.get(base + "/emby/System/Info/Public", headers=headers)
+        except Exception as error:
+            raise ValueError("站点不可达: %s" % type(error).__name__) from None
+        if r.status_code != 200:
+            raise ValueError("站点不可达（HTTP %s）" % r.status_code)
+
+        # 探测只读账号配置；登录拿到的 token 只在本次内存里用，不写数据库。
+        token = str(account.get("api_key") or "").strip()
+        user_id = str(account.get("user_id") or "").strip()
+        if token:
+            headers = build_headers(profile, token, user_id)
+        if not token:
+            token = str(account.get("access_token") or "").strip()
+            if token:
+                headers = build_headers(profile, token, user_id)
+                try:
+                    verify_url = (base + "/emby/Users/" + quote(user_id, safe="")) if user_id \
+                        else (base + "/emby/Users/Me")
+                    r = await _json_call(client, "GET", _with_key(verify_url, token), headers)
+                    if r["status"] in (401, 403):
+                        token = ""
+                        headers = build_headers(profile)
+                    elif not user_id and r["status"] == 200 and isinstance(r["data"], dict):
+                        user_id = str(r["data"].get("Id") or "")
+                        if user_id:
+                            headers = build_headers(profile, token, user_id)
+                except Exception:
+                    token = ""
+                    headers = build_headers(profile)
+            if not token:
+                if not account.get("username"):
+                    raise ValueError("未配置 API Key 或账号密码")
+                token, user_id, login_ok, login_detail = await _login(
+                    client, base, headers, account)
+                if not login_ok:
+                    raise ValueError("账号登录失败：%s" % login_detail)
+                headers = build_headers(profile, token, user_id)
+
+        if not user_id:
+            try:
+                r = await _json_call(client, "GET", _with_key(base + "/emby/Users", token), headers)
+                items = r["data"] if isinstance(r["data"], list) else []
+                if items:
+                    user_id = str(items[0].get("Id") or "")
+            except Exception:
+                pass
+        if not user_id:
+            try:
+                r = await _json_call(client, "GET", _with_key(base + "/emby/Users/Me", token), headers)
+                if r["status"] == 200 and isinstance(r["data"], dict):
+                    user_id = str(r["data"].get("Id") or "")
+            except Exception:
+                pass
+        if not user_id:
+            raise ValueError("未能获取观看账号 UserId（权限不足或接口异常）")
+        if not token:
+            raise ValueError("账号登录失败：未拿到 Token")
+        headers = build_headers(profile, token, user_id)
+
+        item = await _pick_item(client, base, headers, token, user_id)
+        if not item:
+            raise ValueError("媒体库为空或无权访问")
+        item_id = str(item.get("Id") or "").strip()
+        item_name = str(item.get("Name") or item_id or "未命名条目")
+        info = await _playback_info(client, base, headers, token, user_id, item_id, profile)
+        if not info:
+            raise ValueError("无法获取播放链接（PlaybackInfo 失败）")
+        sources = info.get("sources") or [info]
+        source_domains: List[str] = []
+        for source in sources:
+            for key in ("path", "transcoding_url"):
+                host = _url_host(source.get(key) or "")
+                if host and host not in source_domains:
+                    source_domains.append(host)
+
+        if str(profile.get("client") or "").lower() == "senplayer":
+            stream_headers = build_stream_headers(profile, token, user_id)
+        else:
+            stream_headers = headers
+        play_session = str(info.get("play_session_id") or "")
+        device_id = str(profile.get("device_id") or "")
+        opened = None
+        attempts = []
+        for source in sources:
+            ms_id = str(source.get("media_source_id") or item_id)
+            container = source.get("container") or ""
+            for path in _stream_variants(item_id, container):
+                url = _stream_url(base, path, ms_id, item_id, play_session, device_id, token)
+                result = await _probe_stream_redirects(client, url, stream_headers)
+                if result.get("ok"):
+                    opened = {"source": source, "path": path, **result}
+                    break
+                attempts.append("%s（%s）" % (path, result.get("error") or result.get("status") or "失败"))
+            if opened:
+                break
+        if not opened:
+            detail = "、".join(attempts[:3]) or "没有可用取流路径"
+            raise ValueError("推流探测失败：%s" % detail)
+
+        observed: List[str] = list(source_domains)
+        for host in opened.get("chain") or []:
+            if host and host not in observed:
+                observed.append(host)
+        final_host = str(opened.get("final_host") or "")
+        if final_host and final_host not in observed:
+            observed.append(final_host)
+        independent = [host for host in observed if host and host != server_domain]
+        push_domains = independent or ([final_host] if final_host else [server_domain])
+        return {"ok": True, "server_domain": server_domain,
+                "push_domains": push_domains, "push_domain": push_domains[0] if push_domains else "",
+                "independent": bool(independent), "same_as_server": not bool(independent),
+                "redirect_chain": opened.get("chain") or [],
+                "item": item_name,
+                "media_source": str((opened.get("source") or {}).get("name") or ""),
+                "stream_path": opened.get("path") or "",
+                "status": _as_int(opened.get("status"))}
 
 
 def _job_cancelled(db, job_id: int) -> bool:
