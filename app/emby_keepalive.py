@@ -1075,6 +1075,19 @@ def unusual_source_kind(source: dict) -> str:
     return ""
 
 
+def stream_kind_summary(kinds: List[str]) -> str:
+    """把本任务命中的小流量来源类型翻成用户能看懂的完成说明。"""
+    labels: List[str] = []
+    for kind in kinds or []:
+        label = {"strm": "STRM 壳源", "hls": "HLS 分片源"}.get(str(kind or "").strip().lower())
+        if label and label not in labels:
+            labels.append(label)
+    if not labels:
+        return ""
+    prefix = labels[0] if len(labels) == 1 else "含 " + "、".join(labels)
+    return prefix + "，拉流只统计主连接（非整片流量）"
+
+
 def stream_threshold_ok(stream_bytes: int, min_bytes: int, kind: str = "") -> bool:
     """本次实际拉流够不够观看成功的门槛。
 
@@ -3461,6 +3474,7 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                 + min(play_sec, watched_steps * HEARTBEAT_SEC)
             return {"ok": True, "msg": "已看 %ss" % play_sec, "reason": "",
                     "play_sec": play_sec, "bytes": stream_bytes, "item": state["item"],
+                    "stream_kind": stream_kind,
                     "ended": bool(ended), "plan_ended": bool(plan_ended),
                     "selection": chosen}
 
@@ -3469,6 +3483,7 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
         total_play = 0
         total_bytes = 0
         done_items: List[str] = []
+        stream_kinds: List[str] = []
         used_ids: set = set()
         stop_reason = ""
         failed_attempts = 0
@@ -3515,6 +3530,8 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                 stop_reason = reason
                 break
             failed_attempts = 0
+            if one.get("stream_kind") and one["stream_kind"] not in stream_kinds:
+                stream_kinds.append(str(one["stream_kind"]))
             if watch_mode == "series" and one.get("ok"):
                 state["series_last_watched_id"] = str(state.get("item_id") or "")
                 state["series_last_watched_label"] = str(one.get("item") or "")
@@ -3581,6 +3598,9 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                 next_label = str(state["series_next_episode_label"])
         if state.get("series_finished"):
             msg += "；指定剧集已看完，任务已切回最新入库"
+        stream_note = stream_kind_summary(stream_kinds)
+        if stream_note:
+            msg += "；" + stream_note
         return {"ok": True, "msg": msg, "steps": steps, "reason": "",
                 "item": item_label, "play_sec": total_play, "bytes": total_bytes,
                 "series_finished": bool(state.get("series_finished")),

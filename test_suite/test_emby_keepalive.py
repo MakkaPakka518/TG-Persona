@@ -2128,6 +2128,7 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
                          "本次观看结束", "正在退出播放", "已清除观看记录"):
             self.assertIn(expected, names)
         self.assertGreater(result["bytes"], 0)
+        self.assertNotIn("非整片流量", result["msg"])
         paths = [p for _m, p, _q in self.fake.requests]
         self.assertEqual(paths.count("/emby/Sessions/Playing"), 1)
         self.assertGreaterEqual(paths.count("/emby/Sessions/Playing/Progress"), 1)
@@ -2181,6 +2182,39 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(end["ok"])
             self.assertIn(label, end["detail"])
             self.assertIn("不按", end["detail"])
+            expected = "STRM 壳源" if label == "STRM" else "HLS 分片源"
+            self.assertIn(expected, result["msg"])
+            self.assertIn("拉流只统计主连接（非整片流量）", result["msg"])
+
+    async def test_unusual_source_note_reaches_card_history_and_notify(self):
+        source = {"Id": "ms1", "Name": "HLS 源", "Container": "hls", "Size": 0,
+                  "Path": "https://cdn.example.com/live/index.m3u8",
+                  "IsInfiniteStream": True,
+                  "MediaStreams": [{"Type": "Video", "BitRate": 0}]}
+        self.fake = FakeEmby(media_sources=[source], content_bytes=64 * 1024,
+                             bitrate=0, size=0)
+        account = account_row(self.db, duration_mode="range",
+                              dur_min_sec=60, dur_max_sec=60)
+        result = await self._run(account)
+        self.assertTrue(result["ok"], result["msg"])
+        note = "HLS 分片源，拉流只统计主连接（非整片流量）"
+        self.assertIn(note, result["msg"])
+        sent = []
+        def notify(kind, title, detail=""):
+            sent.append((kind, title, detail))
+        account = ka.get_account(self.db, account["id"])
+        ka._finish(self.db, "test", account, 0, result, ka.get_config(self.db), notify)
+        row = ka.get_account(self.db, account["id"])
+        self.assertIn(note, row["last_detail"])
+        run_msg = self.db.execute(
+            "SELECT msg FROM emby_runs WHERE account_id=? ORDER BY id DESC LIMIT 1",
+            (account["id"],)).fetchone()["msg"]
+        self.assertIn(note, run_msg)
+        self.assertEqual(len(sent), 1)
+        self.assertIn(note, sent[0][2])
+        self.assertEqual(ka.stream_kind_summary(["hls", "strm"]),
+                         "含 HLS 分片源、STRM 壳源，拉流只统计主连接（非整片流量）")
+        self.assertEqual(ka.stream_kind_summary([]), "")
 
     async def test_unknown_source_still_checks_minimum_stream(self):
         """识别不出来的来源维持原规则；零字节任何来源都不算成功。"""
