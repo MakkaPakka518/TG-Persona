@@ -2748,6 +2748,18 @@ async function test(name,fn){
     q('#sTaskConcurrency').value='4';let posted;app.api=async(p,o)=>{if(o?.method==='POST'){posted=[p,o];return {ok:true}}return {task_concurrency:'4'}};
     await ex('saveSettings()');assert.strictEqual(posted[0],'/api/settings');assert.strictEqual(posted[1]._account.id,'settings-b');assert.strictEqual(JSON.parse(posted[1].body).task_concurrency,'4');assert(!('ai_key' in JSON.parse(posted[1].body)));
   });
+  await test('MiniApp失败通知受失败总开关控制且状态正确保存',async()=>{
+    ex(slice('function uivToggle(el){','let floodState=null;'));
+    ex(slice('async function loadSettings(){','// ---------- AI 与验证码测试 ----------'));
+    app.loadTz=app.loadSessions=app.loadDevices=app.loadProxy=app.loadProxyPro=app.loadProxySubs=app.loadCfEnv=app.loadAIProviders=app.loadWaterAIJobs=app.loadFlockActive=app.loadFlockSkill=app.loadKnowledge=app.loadAIUsage=app.loadAutoBackup=app.loadOwnerAISettings=()=>{};
+    app.api=async()=>({notify_on_fail:'0',notify_miniapp_fail:'1'});await ex('loadSettings()');
+    assert.strictEqual(q('#sMiniappFail').disabled,true);assert.strictEqual(q('#sMiniappFail').classList.contains('on'),true);
+    ex("uivToggle($('#sMiniappFail'))");assert.strictEqual(q('#sMiniappFail').classList.contains('on'),true,'禁用状态不可切换');
+    app.api=async()=>({notify_on_fail:'1',notify_miniapp_fail:'1'});await ex('loadSettings()');assert.strictEqual(q('#sMiniappFail').disabled,false);
+    let sent;app.api=async(p,o)=>{sent=[p,o];return {ok:true}};app.loadSettings=()=>{};q('#sTaskConcurrency').value='2';await ex('saveSettings()');
+    const payload=JSON.parse(sent[1].body);assert.strictEqual(payload.notify_miniapp_fail,'1');assert.strictEqual(payload.notify_on_fail,'1');
+    assert(html.includes('该类型任务失败概率较高；需要开启“失败时推送”'));
+  });
   const realWaterJobsLoader=app.loadWaterAIJobs,realSkillLoader=app.loadFlockSkill;
   await test('AI 水群改为多任务列表，名称转义并显示群、时段、API范围和安全边界',async()=>{
     const card=html.slice(html.indexOf('id="waterAiCard"'),html.indexOf('id="aCntSign"'));

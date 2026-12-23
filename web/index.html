@@ -1542,6 +1542,7 @@ html[data-palette="capsule"][data-theme="dark"]{--brand-tile:#ffbd66;--brand-ink
 .notify-test-row .ghost{min-height:30px;padding:5px 10px;font-size:12px}
 .notify-test-row .hint{margin:0;font-size:11px;line-height:1.35}
 .uiv-row{display:flex;align-items:center;gap:12px;padding:9px 11px;border:1px solid var(--hair2);border-radius:12px;background:var(--panel2)}
+.uiv-row.is-disabled{opacity:.48}
 .uiv-copy{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
 .uiv-copy b{font-size:13px;font-weight:650;color:var(--txt)}
 .uiv-copy small{font-size:10.5px;color:var(--dim);line-height:1.35}
@@ -1553,6 +1554,8 @@ html[data-palette="capsule"][data-theme="dark"]{--brand-tile:#ffbd66;--brand-ink
 .uiv-sw.on{background:var(--acc-soft);border-color:var(--acc-border,rgba(143,125,255,.4));box-shadow:inset 0 1px 3px rgba(0,0,0,.4),0 0 0 3px var(--acc-soft)}
 .uiv-sw.on::after{left:23px;background:linear-gradient(180deg,var(--acc),var(--acc))}
 .uiv-sw:active::after{width:22px}
+.uiv-sw:disabled{cursor:not-allowed}
+.uiv-sw:disabled:active::after{width:18px}
 
 /* ---------- 账号限流冷却条 ---------- */
 .fb-ico svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;animation:fbSpin 6s linear infinite}
@@ -5361,6 +5364,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <div class="uiv-switches">
             <div class="uiv-row"><div class="uiv-copy"><b>成功时推送</b><small>单条成功即时提醒</small></div><button type="button" class="uiv-sw" id="sNok" role="switch" aria-checked="false" onclick="uivToggle(this)"></button></div>
             <div class="uiv-row"><div class="uiv-copy"><b>失败时推送</b><small>失败立即提醒，不受汇总影响</small></div><button type="button" class="uiv-sw" id="sNof" role="switch" aria-checked="false" onclick="uivToggle(this)"></button></div>
+            <div class="uiv-row is-disabled" id="miniappNotifyRow"><div class="uiv-copy"><b>MiniApp失败允许通知</b><small>该类型任务失败概率较高；需要开启“失败时推送”</small></div><button type="button" class="uiv-sw" id="sMiniappFail" role="switch" aria-checked="false" aria-label="MiniApp失败允许通知" disabled onclick="uivToggle(this)"></button></div>
             <div class="uiv-row"><div class="uiv-copy"><b>每日汇总</b><small>成功只计数，到点汇总推一条</small></div><button type="button" class="uiv-sw" id="sDigest" role="switch" aria-checked="false" onclick="uivToggle(this)"></button></div>
             <div id="updateNotifySwitches">
               <div class="uiv-row"><div class="uiv-copy"><b>更新推送</b><small>发现新版本推 Bark / TG，同一版本只推一次</small></div><button type="button" class="uiv-sw" id="sUpdPush" role="switch" aria-checked="false" onclick="uivToggle(this)"></button></div>
@@ -16745,10 +16749,18 @@ for(const [suffix] of AI_FLOCK_LIMIT_SPECS)$('#waterAiJob'+suffix).addEventListe
 
 // ---------- 状态 ----------
 function uivToggle(el){
-  if(!el)return;
+  if(!el||el.disabled)return;
   const on=!el.classList.contains('on');
   el.classList.toggle('on',on);
   el.setAttribute('aria-checked',on?'true':'false');
+  if(el.id==='sNof')syncMiniappNotifySwitch();
+}
+function syncMiniappNotifySwitch(){
+  const master=$('#sNof'),child=$('#sMiniappFail'),row=$('#miniappNotifyRow');
+  if(!master||!child)return;
+  const disabled=!master.classList.contains('on');
+  child.disabled=disabled;
+  if(row)row.classList.toggle('is-disabled',disabled);
 }
 function uivSet(el,on){
   if(!el)return;
@@ -17066,6 +17078,8 @@ async function loadSettings(){
     $('#sBc').value=s.notify_bc||'';
     uivSet($('#sNok'),s.notify_on_success==='1');
     uivSet($('#sNof'),s.notify_on_fail==='1');
+    uivSet($('#sMiniappFail'),s.notify_miniapp_fail==='1');
+    syncMiniappNotifySwitch();
     uivSet($('#sDigest'),s.notify_digest==='1');
     uivSet($('#sUpdPush'),s.notify_update_push!=='0');
     uivSet($('#sUpdPopup'),s.notify_update_popup!=='0');
@@ -17102,6 +17116,7 @@ async function saveSettings(){
       notify_bc:$('#sBc').value.trim(),
       notify_on_success:$('#sNok').classList.contains('on')?'1':'0',
       notify_on_fail:$('#sNof').classList.contains('on')?'1':'0',
+      notify_miniapp_fail:$('#sMiniappFail').classList.contains('on')?'1':'0',
       notify_digest:$('#sDigest').classList.contains('on')?'1':'0',
       notify_digest_time:($('#sDigestTime').value||'22:00').slice(0,5),
       notify_update_push:$('#sUpdPush').classList.contains('on')?'1':'0',
