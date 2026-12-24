@@ -160,6 +160,7 @@
 - 观看保号还支持任务级出口：`emby_accounts.proxy_node` 空串=跟随「出口IP设置 → 观看保号使用的IP」，`direct`=本机直连，其它值是出口节点 id。`emby_watch_proxy(account)` 先读任务字段，再回落到全局观看保号出口；节点失效时抛 ValueError，任务以 `reason=proxy` 失败，不能回退直连。新增/编辑账号时 `POST/PUT /api/emby/accounts` 会校验节点是否存在（`_validate_emby_proxy_node`），任务表单字段 id 为 `eProxyNode`。
 - 「出口 IP 设置」测速（`/api/proxy/test`）对节点走 `proxy_exit_ip`：HTTP / SOCKS5 用 httpx + HTTPS 查 IP（CONNECT 443），避免 Squid 默认 ACL 拒绝 CONNECT 80；socks4 用 python-socks 建 443 隧道再 TLS 兜底。错误会区分 403 策略拒绝、407 认证失败、连接超时；不要把它当成节点不可用。
 - 每日汇总的成功/失败计数在 `add_hit()` 写入任务结果时记账，与 `/api/dashboard` 共用 `AUTO_RESULT_ACTIONS` 动作口径；关闭「成功时推送」「失败时推送」或处于静默时段时仍会计数。`notify_event()` 只负责即时推送，开启每日汇总后成功不再逐条推送，失败按「失败时推送」开关决定是否立即提醒。
+- MiniApp 签到失败推送另受 `notify_miniapp_fail`（默认关闭）控制，必须同时开启「失败时推送」和「MiniApp失败允许通知」；设置页在主失败推送关闭时置灰禁用该开关。普通执行失败和卡死超时兜底都走同一通知入口。
 - 活动中心「全部已读」放在卡片标题栏，点击时先 `stopPropagation()`，不能触发标题栏的折叠。
 - 观看保号的自动化账号卡片和保活中心都支持搜索；账号卡默认只显示图标、标题、状态和下次观看，展开后才渲染设备、参数、最近详情和操作按钮。保活中心队列/排期同样默认折叠，排期头保留状态和下次观看；排期按 `next_run_at` 由近到远排列。
 - 保活中心排期卡「立即执行」走 `POST /api/emby/accounts/{id}/immediate`：并发未满时以 `emby_jobs.priority=1` 入队并立即 `advance`；并发已满时先返回 `needs_confirm`，不写任何状态，前端复用 `pcConfirm` 自定义弹窗。确认后把账号 `next_run_at` 提前到当前时间、任务优先级提到等待队列最前；取消则数据库完全不变。任务结束会主动 `advance`，不用再等 20 秒调度。

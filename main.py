@@ -1314,6 +1314,19 @@ def notify_event(kind, name, detail="", force=False):
     send_notify(f"❌ {name}", detail)
 
 
+def _notify_miniapp_failure(name, detail):
+    """MiniApp 失败推送需同时开启总失败推送和 MiniApp 专属开关。"""
+    if (get_setting("notify_on_fail", "0") != "1"
+            or get_setting("notify_miniapp_fail", "0") != "1"):
+        return False
+    try:
+        notify_event("fail", "MiniApp 签到 · " + str(name or ""), str(detail or "")[:300])
+        return True
+    except Exception:  # noqa: BLE001
+        log.warning("MiniApp 失败通知发送失败", exc_info=True)
+        return False
+
+
 PROXY_TYPES = ("socks5", "socks4", "http")
 PROXY_MAX_NODES = 20
 
@@ -18978,6 +18991,8 @@ async def _cf_run_worker(target, dry, emit, runtime, job):
                                 "shots": shots, "url": str(job.get("url") or "")[:300],
                                 "diag_line": str((job.get("diag") or {}).get("line") or "")[:160],
                                 "reason": reason})
+                if not ok_flag:
+                    _notify_miniapp_failure(site, reason)
                 job["hit_written"] = True
             try:
                 if runtime is not None and not getattr(runtime, "closing", False):
@@ -19057,6 +19072,7 @@ def _cf_force_stop(reason, expected_job=None):
                                 "phase": phase, "forced": True, "elapsed": elapsed,
                                 "shots": shots, "url": str(job.get("url") or "")[:300],
                                 "reason": reason_text, "steps": job.get("steps", [])[-6:]})
+                _notify_miniapp_failure(site, reason_text)
                 job["hit_written"] = True
             try:
                 if runtime is not None and not getattr(runtime, "closing", False):
@@ -19568,7 +19584,7 @@ async def delete_rule(rid: int):
 # ---------- 设置 ----------
 SETTING_KEYS = ["tz", "log_keep_days", "cooldown", "delay", "ignore_bots", "api_id", "api_hash", "theme", "theme_color", "ui_component", "ui_dock", "avatar",
                 "tg_api_mode", "tg_api_id", "tg_api_hash",
-                "notify_bark", "notify_bt", "notify_bc", "notify_on_success", "notify_on_fail",
+                "notify_bark", "notify_bt", "notify_bc", "notify_on_success", "notify_on_fail", "notify_miniapp_fail",
                 "notify_update_push", "notify_update_popup",
                 "notify_digest", "notify_digest_time", "notify_quiet", "notify_quiet_start", "notify_quiet_end",
                 "proxy_nodes", "proxy_active", "proxy_cf_node",
@@ -19584,6 +19600,7 @@ SETTING_KEYS = ["tz", "log_keep_days", "cooldown", "delay", "ignore_bots", "api_
                 "auto_backup_caption_password", "auto_backup_last_run", "auto_backup_last_error",
                 "auto_backup_last_file"]
 DEFAULTS = {"cooldown": "20", "delay": "1.0 3.0", "ignore_bots": "1", "theme": "dark", "theme_color": "daynight", "ui_component": "pixel", "ui_dock": "float",
+            "notify_miniapp_fail": "0",
             "flock_count": "5", "flock_minutes": "5", "task_concurrency": "2", "ocr_enabled": "1", "log_keep_days": "30",
             "flock_debounce_seconds": "2.5", "flock_decision_enabled": "1", "flock_archive_days": "7",
             "flock_archive_retention_days": "21", "flock_mimic_enabled": "1",

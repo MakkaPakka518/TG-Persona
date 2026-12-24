@@ -298,6 +298,21 @@ class BackendBase(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.b['session_ok'](token))
         self.assertEqual(self.b['conn'].execute('SELECT COUNT(*) FROM panel_sessions').fetchone()[0], 0)
 
+    async def test_miniapp_failure_push_requires_both_switches(self):
+        values = {'notify_on_fail': '1', 'notify_miniapp_fail': '1'}
+        self.b['get_setting'] = lambda key, default=None: values.get(key, default)
+        notify = Mock()
+        self.b['notify_event'] = notify
+        self.assertTrue(self.b['_notify_miniapp_failure']('示例站', '签到超时'))
+        notify.assert_called_once_with('fail', 'MiniApp 签到 · 示例站', '签到超时')
+        values['notify_on_fail'] = '0'
+        notify.reset_mock()
+        self.assertFalse(self.b['_notify_miniapp_failure']('示例站', '签到超时'))
+        notify.assert_not_called()
+        values.update(notify_on_fail='1', notify_miniapp_fail='0')
+        self.assertFalse(self.b['_notify_miniapp_failure']('示例站', '签到超时'))
+        notify.assert_not_called()
+
     async def test_sessions_reject_null_and_future(self):
         db = self.b['conn']
         db.executemany('INSERT INTO panel_sessions(token,created) VALUES (?,?)', [('null', None), ('future', int(time.time())+1)])
