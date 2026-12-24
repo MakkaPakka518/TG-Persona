@@ -470,6 +470,183 @@ class AppStoreVersionTests(unittest.TestCase):
                             for item in ka.version_check_summary(db)["items"]))
 
 
+
+class VersionModeTests(unittest.TestCase):
+    def _fetcher(self, versions):
+        async def fetch(app_id):
+            return versions[app_id]
+        return fetch
+
+    def _versions(self, **overrides):
+        versions = {
+            "6443975850": "6.4.1",
+            "6747369377": "10.0.24",
+            "6801583759": "1.2",
+            "6502967807": "1.0.18",
+        }
+        for key, value in overrides.items():
+            versions[ka.APP_STORE_IOS_IDS[key]] = value
+        return versions
+
+    def test_replace_ua_version_preserves_client_format(self):
+        cases = [
+            ("senplayer", "SenPlayer/6.4.1", "6.5.0", "SenPlayer/6.5.0"),
+            ("eplayerx", "EPlayerX/10.0.24 (iPhone;iOS 27.3; Apple)", "10.1.0",
+             "EPlayerX/10.1.0 (iPhone;iOS 27.3; Apple)"),
+            ("rex", "Rex-Standard/1.2", "1.3", "Rex-Standard/1.3"),
+            ("lenna", "Lenna/1.0.18", "1.0.19", "Lenna/1.0.19"),
+        ]
+        for key, ua, version, expected in cases:
+            self.assertEqual(ka.template_ua_for_version(key, version, "iPhone", ua), expected)
+        self.assertEqual(ka.replace_ua_version("Forward-Standard/1.3.18", "1.4.0", "1.3.18"),
+                         "Forward-Standard/1.4.0")
+        self.assertEqual(ka.normalize_version_mode("follow"), "follow")
+        self.assertEqual(ka.normalize_version_mode("custom"), "custom")
+        self.assertEqual(ka.normalize_version_mode("weird", "follow"), "follow")
+
+    def test_new_template_account_defaults_follow_and_custom_override(self):
+        db = make_db()
+        follow = account_row(db)
+        self.assertEqual(follow["version_mode"], "follow")
+        self.assertEqual(follow["version"], "6.4.1")
+        self.assertEqual(follow["ua"], "SenPlayer/6.4.1")
+        custom = account_row(db, name="自定义版本", version_mode="custom", version="6.2.0")
+        self.assertEqual(custom["version_mode"], "custom")
+        self.assertEqual(custom["version"], "6.2.0")
+        self.assertEqual(custom["ua"], "SenPlayer/6.2.0")
+        self.assertEqual(custom["device_id"], custom["device_id"])
+        self.assertEqual({a["id"]: a["version_mode"] for a in ka.list_accounts(db)}[custom["id"]],
+                         "custom")
+
+    def test_old_database_migration_marks_existing_tasks_custom(self):
+        db = make_db()
+        old = account_row(db)
+        db.execute("ALTER TABLE emby_accounts DROP COLUMN version_mode")
+        db.commit()
+        ka.init_schema(db)
+        migrated = ka.get_account(db, old["id"])
+        self.assertEqual(migrated["version_mode"], "custom")
+        self.assertEqual(migrated["version"], "6.4.1")
+        fresh = account_row(db, name="迁移后新任务")
+        self.assertEqual(fresh["version_mode"], "follow")
+        self.assertEqual({a["id"]: a["version_mode"] for a in ka.list_accounts(db)}[old["id"]],
+                         "custom")
+
+    def test_follow_syncs_on_app_store_refresh_and_keeps_device_id(self):
+        db = make_db()
+        follow = account_row(db, name="追新任务", device_id="follow-device-0001")
+        custom = account_row(db, name="自定义任务", version_mode="custom",
+                             version="6.2.0", device_id="custom-device-0002")
+        eplayer = account_row(db, name="EPlayerX 追新", template_key="eplayerx",
+                              device_id="eplayer-device-0003")
+        self.assertEqual(eplayer["ua"], "EPlayerX/10.0.24 (iPhone;iOS 27.3; Apple)")
+        out = asyncio.run(ka.refresh_app_store_versions(
+            db, force=True, now=1_800_000_000,
+            fetcher=self._fetcher(self._versions(senplayer="6.5.0", eplayerx="10.1.0"))))
+        self.assertTrue(any(item["status"] == "updated" for item in out["results"]))
+        f = ka.get_account(db, follow["id"])
+        c = ka.get_account(db, custom["id"])
+        e = ka.get_account(db, eplayer["id"])
+        self.assertEqual((f["version"], f["ua"], f["device_id"]),
+                         ("6.5.0", "SenPlayer/6.5.0", "follow-device-0001"))
+        self.assertEqual((c["version"], c["ua"], c["device_id"]),
+                         ("6.2.0", "SenPlayer/6.2.0", "custom-device-0002"))
+        self.assertEqual((e["version"], e["ua"], e["device_id"]),
+                         ("10.1.0", "EPlayerX/10.1.0 (iPhone;iOS 27.3; Apple)",
+                          "eplayer-device-0003"))
+        # 商店回退版本或请求失败时，不降级追新任务，也不动自定义任务。
+        asyncio.run(ka.refresh_app_store_versions(
+            db, force=True, now=1_800_000_100,
+            fetcher=self._fetcher(self._versions(senplayer="6.3.0", eplayerx="9.9.9"))))
+        self.assertEqual(ka.get_account(db, follow["id"])["version"], "6.5.0")
+        self.assertEqual(ka.get_account(db, custom["id"])["version"], "6.2.0")
+
+    def test_save_and_delete_template_sync_follow_accounts_only(self):
+        db = make_db()
+        ka.save_template(db, {"key": "mysen", "name": "我的 Sen", "client": "SenPlayer",
+                              "version": "3.0.0", "device": "iPhone", "ua": "SenPlayer/3.0.0"})
+        follow = account_row(db, name="模板追新", template_key="mysen",
+                             device_id="tpl-follow-0001")
+        custom = account_row(db, name="模板自定义", template_key="mysen",
+                             version_mode="custom", version="3.0.0",
+                             device_id="tpl-custom-0002")
+        self.assertEqual(follow["version_mode"], "follow")
+        self.assertEqual(follow["version"], "3.0.0")
+        ka.save_template(db, {"key": "mysen", "name": "我的 Sen", "client": "SenPlayer",
+                              "version": "3.1.0", "device": "iPhone", "ua": "SenPlayer/3.1.0"})
+        f = ka.get_account(db, follow["id"])
+        c = ka.get_account(db, custom["id"])
+        self.assertEqual((f["version"], f["ua"], f["device_id"]),
+                         ("3.1.0", "SenPlayer/3.1.0", "tpl-follow-0001"))
+        self.assertEqual((c["version"], c["ua"], c["device_id"]),
+                         ("3.0.0", "SenPlayer/3.0.0", "tpl-custom-0002"))
+        ka.delete_template(db, "mysen")
+        f = ka.get_account(db, follow["id"])
+        c = ka.get_account(db, custom["id"])
+        self.assertEqual((f["template_key"], f["version_mode"], f["version"]),
+                         ("", "custom", "3.1.0"))
+        self.assertEqual((c["template_key"], c["version_mode"], c["version"]),
+                         ("", "custom", "3.0.0"))
+
+    def test_update_account_switches_version_mode_without_breaking_ua(self):
+        db = make_db()
+        acc = account_row(db, device_id="switch-device-0001")
+        acc = ka.update_account(db, acc["id"], {"version_mode": "custom", "version": "6.2.0"})
+        self.assertEqual((acc["version_mode"], acc["version"], acc["ua"]),
+                         ("custom", "6.2.0", "SenPlayer/6.2.0"))
+        acc = ka.update_account(db, acc["id"], {"version_mode": "follow"})
+        self.assertEqual((acc["version_mode"], acc["version"], acc["ua"]),
+                         ("follow", "6.4.1", "SenPlayer/6.4.1"))
+        self.assertEqual(acc["device_id"], "switch-device-0001")
+        acc = ka.update_account(db, acc["id"], {"template_key": "eplayerx", "version_mode": "custom",
+                                                "version": "10.0.30"})
+        self.assertEqual((acc["template_key"], acc["client"], acc["version"], acc["ua"]),
+                         ("eplayerx", "EPlayerX", "10.0.30",
+                          "EPlayerX/10.0.30 (iPhone;iOS 27.3; Apple)"))
+        acc = ka.update_account(db, acc["id"], {"template_key": "", "version_mode": "follow"})
+        self.assertEqual((acc["template_key"], acc["version_mode"]), ("", "custom"))
+
+    def test_no_template_account_is_forced_custom(self):
+        db = make_db()
+        acc = ka.create_account(db, {
+            "name": "无模板", "base_url": "https://emby.example.com",
+            "template_key": "", "version_mode": "follow",
+            "client": "SenPlayer", "version": "6.0.0", "device": "iPhone",
+            "ua": "SenPlayer/6.0.0", "device_id": "notpl-device-0001"})
+        self.assertEqual(acc["version_mode"], "custom")
+        acc = ka.update_account(db, acc["id"], {"version_mode": "follow"})
+        self.assertEqual(acc["version_mode"], "custom")
+        self.assertEqual(acc["version"], "6.0.0")
+
+    def test_custom_hills_template_key_uses_device_android_lock(self):
+        db = make_db()
+        ka.save_template(db, {"key": "myhills", "name": "我的 Hills", "client": "Hills",
+                              "version": "1.11.0", "device": "PD2608",
+                              "ua": "Hills/1.11.0 (android; 17)"})
+        acc = account_row(db, name="自定义 Hills", template_key="myhills", device="PD2217",
+                          device_id="myhills-device-0001")
+        self.assertEqual((acc["version_mode"], acc["ua"]),
+                         ("follow", "Hills/1.11.0 (android; 15)"))
+        ka.save_template(db, {"key": "myhills", "name": "我的 Hills", "client": "Hills",
+                              "version": "1.12.0", "device": "PD2608",
+                              "ua": "Hills/1.12.0 (android; 17)"})
+        synced = ka.get_account(db, acc["id"])
+        self.assertEqual(synced["ua"], "Hills/1.12.0 (android; 15)")
+
+    def test_hills_follow_sync_keeps_device_android_lock(self):
+        db = make_db()
+        acc = account_row(db, name="iQOO 10", template_key="hills", device="PD2217",
+                          device_id="hills-device-0001")
+        self.assertEqual(acc["ua"], "Hills/1.11.0 (android; 15)")
+        ka.save_template(db, {"key": "hills", "name": "Hills", "client": "Hills",
+                              "version": "1.12.0", "device": "PD2608",
+                              "ua": "Hills/1.12.0 (android; 17)"})
+        synced = ka.get_account(db, acc["id"])
+        self.assertEqual(synced["version"], "1.12.0")
+        self.assertEqual(synced["ua"], "Hills/1.12.0 (android; 15)")
+        self.assertEqual((synced["device"], synced["device_id"]), ("PD2217", "hills-device-0001"))
+
+
 class RhythmTests(unittest.TestCase):
     def test_play_seconds_map(self):
         self.assertEqual(ka.play_sec_by_runtime(15 * 60 * 10000000), 90)

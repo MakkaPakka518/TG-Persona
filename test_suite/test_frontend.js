@@ -4193,6 +4193,44 @@ async function test(name,fn){
     assert.strictEqual(q('#eVersion').value,'2.0.5');
     assert(seen.filter(p=>p==='/api/emby/templates').length>=2,'模板未加载时点套用要能补拉');
   });
+  await test('观看保号版本号支持追新与自定义两种来源',async()=>{
+    assert(html.includes('id="eVersionMode"')&&html.includes('value="follow">追新')&&html.includes('value="custom">自定义'),'身份模板下面要有追新/自定义版本号来源选择');
+    assert(html.includes('id="eVersionHint"'),'版本号来源要有说明文案');
+    assert(html.includes('function eVersionModeSync()'),'缺少版本号来源切换逻辑');
+    assert(html.includes('function syncEmbyUaVersion()')&&html.includes('function embyUaWithVersion('),'自定义版本号要只替换 UA 版本段');
+    assert(html.includes("version_mode:$('#eVersionMode')"),'保存任务时要提交 version_mode');
+    assert(html.includes("if(body.version_mode==='custom'&&!body.version)"),'自定义版本号不能为空');
+    assert(html.includes("if(!embyEditingId&&$('#eVersionMode'))$('#eVersionMode').value='follow'"),'新建任务套用模板时默认追新');
+    assert.strictEqual(ex("embyUaWithVersion('EPlayerX/10.0.24 (iPhone;iOS 27.3; Apple)','10.0.30')"),
+      'EPlayerX/10.0.30 (iPhone;iOS 27.3; Apple)','只替换 EPlayerX 的版本段，保留设备后缀');
+    assert.strictEqual(ex("embyUaWithVersion('Rex-Standard/1.2','1.3')"),'Rex-Standard/1.3','只替换 Rex 的版本段');
+    ex("embyEditingId=null;embyTemplates=[{key:'senplayer',name:'SenPlayer',client:'SenPlayer',version:'6.4.1',device:'iPhone',ua:'SenPlayer/6.4.1'},{key:'hills',name:'Hills',client:'Hills',version:'1.11.0',device:'PD2608',ua:'Hills/1.11.0 (android; 17)',device_form:'PD',device_options:[{name:'vivo X500 Pro',code:'PD2608',android:'17'},{name:'iQOO 10',code:'PD2217',android:'15'}]}]");
+    await ex("applyEmbyTemplate('senplayer')");
+    assert.strictEqual(q('#eVersionMode').value,'follow','新建任务套用模板默认追新');
+    assert.strictEqual(q('#eVersion').value,'6.4.1','追新显示模板当前版本');
+    assert.strictEqual(q('#eUa').value,'SenPlayer/6.4.1','追新使用模板 UA');
+    assert.strictEqual(q('#eVersion').readOnly,true,'追新时 Version 只读');
+    assert.strictEqual(q('#eUa').readOnly,true,'模板任务的 UA 只读');
+    q('#eVersionMode').value='custom';ex('eVersionModeSync()');
+    assert.strictEqual(q('#eVersion').readOnly,false,'自定义时 Version 可编辑');
+    q('#eVersion').value='6.2.0';ex('syncEmbyUaVersion()');
+    assert.strictEqual(q('#eUa').value,'SenPlayer/6.2.0','自定义版本按原格式更新 UA');
+    q('#eVersionMode').value='follow';ex('eVersionModeSync()');
+    assert.strictEqual(q('#eVersion').value,'6.4.1','切回追新立即恢复模板版本');
+    await ex("applyEmbyTemplate('hills')");
+    q('#eDevice').value='PD2217';ex("applyEmbyDevice('PD2217')");
+    assert.strictEqual(q('#eUa').value,'Hills/1.11.0 (android; 15)','Hills 追新仍按真机锁定 Android 版本');
+    q('#eVersionMode').value='custom';ex('eVersionModeSync()');
+    q('#eVersion').value='1.12.0';ex('syncEmbyUaVersion()');
+    assert.strictEqual(q('#eUa').value,'Hills/1.12.0 (android; 15)','Hills 自定义只替换版本且保留 Android 15');
+    ex("embyEditingId=null;embyAccounts=[{id:9,name:'旧任务',base_url:'https://emby.example',username:'u',template_key:'senplayer',version_mode:'custom',client:'SenPlayer',version:'6.2.0',device:'iPhone',device_id:'keep-custom-1',ua:'SenPlayer/6.2.0',watch_mode:'latest',interval_days:3,stream_cap_mb:400,duration:{},enabled:1}]");
+    await ex('openEmbyForm(9)');
+    assert.strictEqual(q('#eVersionMode').value,'custom','已有旧任务保持自定义模式');
+    assert.strictEqual(q('#eVersion').value,'6.2.0','已有旧任务保留自己的版本号');
+    assert.strictEqual(q('#eUa').value,'SenPlayer/6.2.0','已有旧任务保留自己的 UA');
+    assert.strictEqual(q('#eVersion').readOnly,false,'已有自定义任务 Version 可编辑');
+    ex("embyEditingId=null;embyAccounts=[];embyTemplates=[];embyTemplatesPromise=null");
+  });
   await test('观看保号可立即获取 iOS 模板版本并显示结果',async()=>{
     const card=cardOf('embyKaCard');
     assert(card.includes('id="embyVersionCheckBtn"')&&card.includes('id="embyVersionHint"'),'观看保号卡要有立即获取版本号按钮和状态提示');
@@ -4342,7 +4380,7 @@ async function test(name,fn){
   });
   await test('原生选择框全部接入自绘智能选择器',async()=>{
     const selects=(html.match(/<select\b/g)||[]).length;
-    assert.strictEqual(selects,66,'页面原生 select 应包含消息草稿、统一执行规则、MiniApp、网页签到环境预设、任务出口 IP 与时长累计方式，共 66 个');
+    assert.strictEqual(selects,67,'页面原生 select 应包含消息草稿、统一执行规则、MiniApp、网页签到环境预设、任务出口 IP、版本号来源与时长累计方式，共 67 个');
     assert(html.includes('<style id="cs-select-styles">'),'缺少自绘选择器样式');
     assert(html.includes('.cs-native{position:absolute!important'),'原生 select 必须视觉隐藏但保留表单值');
     assert(html.includes('var FORCE_SHEET=new Set(['),'动态数据类 select 必须强制走底部面板');

@@ -253,6 +253,7 @@ CREATE TABLE IF NOT EXISTS emby_accounts (
     client TEXT NOT NULL DEFAULT '', device TEXT NOT NULL DEFAULT '',
     version TEXT NOT NULL DEFAULT '', ua TEXT NOT NULL DEFAULT '',
     device_id TEXT NOT NULL DEFAULT '', template_key TEXT NOT NULL DEFAULT '',
+    version_mode TEXT NOT NULL DEFAULT 'custom',
     mode TEXT NOT NULL DEFAULT 'play', enabled INTEGER NOT NULL DEFAULT 1,
     interval_days REAL NOT NULL DEFAULT 3, stream_cap_mb INTEGER NOT NULL DEFAULT 400,
     clean_userdata INTEGER NOT NULL DEFAULT 0, notify_mode TEXT NOT NULL DEFAULT 'all',
@@ -533,6 +534,17 @@ _JOB_TARGET_COLS = (
 _JOB_QUEUE_COLS = (
     ("priority", "INTEGER NOT NULL DEFAULT 0"),
 )
+
+
+def _ensure_account_version_cols(db) -> None:
+    """老库补 version_mode：已有任务默认自定义，保持原来的版本号不被模板改走。"""
+    try:
+        have = {row[1] for row in db.execute("PRAGMA table_info(emby_accounts)").fetchall()}
+        if "version_mode" not in have:
+            db.execute("ALTER TABLE emby_accounts ADD COLUMN version_mode TEXT NOT NULL DEFAULT 'custom'")
+        db.commit()
+    except Exception:
+        log.warning("观看任务版本号模式字段迁移失败", exc_info=True)
 
 
 def _ensure_account_watch_cols(db) -> None:
@@ -850,6 +862,7 @@ async def refresh_app_store_versions(db, *, force: bool = False,
                     "UPDATE emby_templates SET version=?, ua=?, device_id='' "
                     "WHERE key=? AND builtin=1", (remote, new_ua, key)
                 )
+                _sync_follow_accounts(db, key)
             applied = remote
             template_version = remote
             status = "updated"
@@ -887,6 +900,7 @@ def init_schema(db) -> None:
     _ensure_account_duration_cols(db)
     _ensure_account_cap_cols(db)
     _ensure_account_task_option_cols(db)
+    _ensure_account_version_cols(db)
     _ensure_account_watch_cols(db)
     _ensure_account_icon_cols(db)
     _ensure_account_proxy_cols(db)
@@ -943,6 +957,10 @@ def init_schema(db) -> None:
                 db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('emby_notify_all_v1','1')")
     except sqlite3.Error:
         pass
+    try:
+        _sync_all_follow_accounts(db)
+    except Exception:
+        log.warning("追新任务模板同步失败", exc_info=True)
     db.commit()
 
 
@@ -1093,6 +1111,93 @@ def validate_profile(client: str, version: str, device: str, ua: str, device_id:
         return False, "Android 18 尚未发布，不能写入 UA"
 
     return True, ""
+
+
+VERSION_MODES = ("follow", "custom")
+
+
+def normalize_version_mode(value, default: str = "custom") -> str:
+    raw = str(value or "").strip().lower()
+    if raw in ("follow", "latest", "chase"):
+        return "follow"
+    if raw in ("custom", "manual", "fixed"):
+        return "custom"
+    return default if default in VERSION_MODES else "custom"
+
+
+def replace_ua_version(ua: str, version: str, old_version: str = "") -> str:
+    """只替换 UA 开头的客户端版本段，保留前后缀格式。"""
+    text = str(ua or "")
+    version = str(version or "").strip()
+    if not text or not version:
+        return text
+    match = re.match(r"^([^/\s]+)/([^\s;(]+)(.*)$", text, re.S)
+    if match:
+        return match.group(1) + "/" + version + match.group(3)
+    old_version = str(old_version or "").strip()
+    if old_version and old_version in text:
+        return text.replace(old_version, version, 1)
+    return text
+
+
+def template_ua_for_version(key: str, version: str, device: str,
+                            template_ua: str, template_version: str = "") -> str:
+    """按模板所属客户端的格式，把模板 UA 的版本号换成目标版本。"""
+    key = str(key or "").strip().lower()
+    version = str(version or "").strip()
+    if key in ("senplayer", "eplayerx", "rex", "lenna"):
+        return builtin_ua_for_version(key, version, template_ua)
+    if key == "hills" or str(template_ua or "").lstrip().lower().startswith("hills/"):
+        return hills_ua_for_device(version, device, template_ua)
+    return replace_ua_version(template_ua, version, template_version)
+
+
+def _sync_follow_accounts(db, template_key: str) -> int:
+    """把追新任务同步到当前模板版本；设备号、设备代号与登录状态保持不变。"""
+    key = str(template_key or "").strip()
+    if not key:
+        return 0
+    tpl_row = db.execute("SELECT * FROM emby_templates WHERE key=?", (key,)).fetchone()
+    if not tpl_row:
+        return 0
+    tpl = dict(tpl_row)
+    version = str(tpl.get("version") or "").strip()
+    client = str(tpl.get("client") or "").strip()
+    template_ua = str(tpl.get("ua") or "")
+    template_version = str(tpl.get("version") or "").strip()
+    if not version or not client:
+        return 0
+    rows = db.execute(
+        "SELECT * FROM emby_accounts WHERE template_key=? AND version_mode='follow'",
+        (key,)).fetchall()
+    changed = 0
+    for row in rows:
+        account = dict(row)
+        device = str(account.get("device") or "").strip()
+        new_ua = template_ua_for_version(key, version, device, template_ua, template_version)
+        ok, msg = validate_profile(client, version, device, new_ua,
+                                   str(account.get("device_id") or ""), template_key=key)
+        if not ok:
+            log.warning("追新任务 %s 无法同步模板 %s：%s", account.get("id"), key, msg)
+            continue
+        if (str(account.get("client") or "") == client
+                and str(account.get("version") or "") == version
+                and str(account.get("ua") or "") == new_ua):
+            continue
+        db.execute("UPDATE emby_accounts SET client=?, version=?, ua=? WHERE id=?",
+                   (client, version, new_ua, account["id"]))
+        changed += 1
+    return changed
+
+
+def _sync_all_follow_accounts(db) -> int:
+    rows = db.execute(
+        "SELECT DISTINCT template_key FROM emby_accounts "
+        "WHERE version_mode='follow' AND template_key!='' ORDER BY template_key").fetchall()
+    total = 0
+    for row in rows:
+        total += _sync_follow_accounts(db, str(row["template_key"]))
+    return total
 
 
 def build_headers(profile: dict, token: str = "", user_id: str = "") -> dict:
@@ -1959,6 +2064,7 @@ def save_template(db, payload: dict) -> dict:
                "name=excluded.name, client=excluded.client, version=excluded.version, "
                "device=excluded.device, ua=excluded.ua, device_id=excluded.device_id",
                (key, str(payload.get("name") or client)[:40], client, version, device, ua, device_id))
+    _sync_follow_accounts(db, key)
     db.commit()
     return dict(db.execute("SELECT * FROM emby_templates WHERE key=?", (key,)).fetchone())
 
@@ -1969,6 +2075,8 @@ def delete_template(db, key: str) -> None:
         raise ValueError("模板不存在")
     if row["builtin"]:
         raise ValueError("内置模板不可删除")
+    db.execute("UPDATE emby_accounts SET template_key='', version_mode='custom' "
+               "WHERE template_key=?", (key,))
     db.execute("DELETE FROM emby_templates WHERE key=?", (key,))
     db.commit()
 
@@ -2022,6 +2130,7 @@ def list_accounts(db) -> List[dict]:
     out = []
     for row in rows:
         data = public_account(row)
+        data["version_mode"] = normalize_version_mode(data.get("version_mode"), "custom")
         dur = account_duration(data)
         data["duration_mode"] = dur["mode"]
         data["duration"] = {"mode": dur["mode"], "min_sec": dur["dur_min_sec"],
@@ -2061,7 +2170,10 @@ def list_accounts(db) -> List[dict]:
 
 def get_account(db, account_id: int) -> Optional[dict]:
     row = db.execute("SELECT * FROM emby_accounts WHERE id=?", (account_id,)).fetchone()
-    return _row_dict(row)
+    data = _row_dict(row)
+    if data is not None:
+        data["version_mode"] = normalize_version_mode(data.get("version_mode"), "custom")
+    return data
 
 
 def _cap_payload(value) -> int:
@@ -2107,7 +2219,9 @@ def create_account(db, payload: dict) -> dict:
     base = _normalize_base(payload.get("base_url"))
     mode = payload.get("mode") if payload.get("mode") in ("play", "probe") else "play"
     template_key = str(payload.get("template_key") or "").strip()
-    profile = _profile_from_payload(db, payload, template_key)
+    version_mode = normalize_version_mode(payload.get("version_mode"), "follow") \
+        if template_key else "custom"
+    profile = _profile_from_payload(db, payload, template_key, version_mode=version_mode)
     interval = max(0.1, min(60, _as_float(payload.get("interval_days"), 3)))
     cap_mb = _cap_payload(payload.get("stream_cap_mb"))
     dur = duration_columns(payload)
@@ -2134,17 +2248,17 @@ def create_account(db, payload: dict) -> dict:
     enabled = payload.get("enabled") not in (0, False, "0")
     cur = db.execute(
         "INSERT INTO emby_accounts(name,icon_url,base_url,username,password,api_key,user_id,access_token,"
-        "client,device,version,ua,device_id,template_key,mode,enabled,interval_days,stream_cap_mb,"
+        "client,device,version,ua,device_id,template_key,version_mode,mode,enabled,interval_days,stream_cap_mb,"
         "clean_userdata,notify_mode,duration_mode,dur_min_sec,dur_max_sec,quota_days,quota_minutes,"
         "quota_mode,"
         "cap_windows,weak_net_mode,seek_mode,ending_action,proxy_node,watch_mode,watch_series_id,watch_series_name,"
         "next_run_at,created_at) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (name, icon_url, base, str(payload.get("username") or "").strip()[:120],
          str(payload.get("password") or ""), str(payload.get("api_key") or "").strip()[:400],
          str(payload.get("user_id") or "").strip()[:120], "",
          profile["client"], profile["device"], profile["version"], profile["ua"], profile["device_id"],
-         template_key, mode, 1 if enabled else 0,
+         template_key, version_mode, mode, 1 if enabled else 0,
          interval, cap_mb, 0 if ending in ("mark", "keep") else 1,
          payload.get("notify_mode") if payload.get("notify_mode") in ("all", "fail", "off") else "all",
          dur["duration_mode"], dur["dur_min_sec"], dur["dur_max_sec"],
@@ -2161,19 +2275,31 @@ def create_account(db, payload: dict) -> dict:
     return public_account(db.execute("SELECT * FROM emby_accounts WHERE id=?", (cur.lastrowid,)).fetchone())
 
 
-def _profile_from_payload(db, payload: dict, template_key: str, existing: dict = None) -> dict:
+def _profile_from_payload(db, payload: dict, template_key: str, existing: dict = None,
+                           version_mode: str = "custom") -> dict:
     existing = existing or {}
     if template_key:
         row = db.execute("SELECT * FROM emby_templates WHERE key=?", (template_key,)).fetchone()
         if not row:
             raise ValueError("身份模板不存在: %s" % template_key)
-        client, version = row["client"], row["version"]
-        # 模板锁 Client/Version/UA，Device 允许在模板内单独选；
-        # Hills 的 Android 版本必须跟着具体机型走，不能沿用模板默认值。
+        client = row["client"]
+        # 模板锁 Client；Device 允许在模板内单独选，Hills 的 Android 版本
+        # 必须跟着具体机型走。版本号按任务选择追新或自定义，自定义时只替换
+        # UA 的版本段，保持各客户端原有格式。
         device = str(payload.get("device") or "").strip() or row["device"]
-        ua = row["ua"]
-        if str(template_key).strip().lower() == "hills":
-            ua = hills_ua_for_device(version, device, ua)
+        mode = normalize_version_mode(version_mode, "custom")
+        if mode == "follow":
+            version = row["version"]
+        else:
+            version = str(payload.get("version") or "").strip()
+            if not version:
+                if (str(existing.get("template_key") or "").strip() == template_key
+                        and existing.get("version")):
+                    version = str(existing.get("version")).strip()
+                else:
+                    version = row["version"]
+        ua = template_ua_for_version(template_key, version, device,
+                                     str(row["ua"] or ""), str(row["version"] or ""))
         # 设备号属于账号，不属于模板：优先显式提交值，其次保留当前账号，
         # 再退到模板值/随机值。避免每次编辑 Sen 模板都把 DeviceId 换掉。
         device_id = (str(payload.get("device_id") or "").strip()
@@ -2278,22 +2404,39 @@ def update_account(db, account_id: int, payload: dict) -> dict:
         changes["ending_action"] = "keep"
         changes["clean_userdata"] = 0
 
-    profile_fields = ("client", "version", "device", "ua", "device_id", "template_key")
-    if payload.get("template_key"):
-        profile = _profile_from_payload(db, payload, str(payload["template_key"]), dict(row))
-        changes.update(profile)
-        changes["template_key"] = str(payload["template_key"])
-    elif any(field in payload for field in ("client", "version", "device", "ua", "device_id")):
-        client = str(payload.get("client") or row["client"]).strip()
-        version = str(payload.get("version") or row["version"]).strip()
-        device = str(payload.get("device") or row["device"]).strip()
-        ua = str(payload.get("ua") or row["ua"]).strip()
-        device_id = str(payload.get("device_id") or row["device_id"]).strip()
-        ok, msg = validate_profile(client, version, device, ua, device_id)
-        if not ok:
-            raise ValueError(msg)
-        changes.update({"client": client, "version": version, "device": device, "ua": ua,
-                        "device_id": device_id, "template_key": ""})
+    identity_fields = ("client", "version", "device", "ua", "device_id")
+    has_identity = bool(
+        "template_key" in payload or "version_mode" in payload
+        or any(field in payload for field in identity_fields))
+    if has_identity:
+        if "template_key" in payload:
+            template_key = str(payload.get("template_key") or "").strip()
+        else:
+            template_key = str(row["template_key"] or "").strip()
+        current_mode = normalize_version_mode(row["version_mode"], "custom")
+        if "version_mode" in payload:
+            version_mode = normalize_version_mode(payload.get("version_mode"), current_mode)
+        else:
+            version_mode = current_mode
+        if not template_key:
+            version_mode = "custom"
+        if template_key:
+            profile = _profile_from_payload(db, payload, template_key, dict(row),
+                                            version_mode=version_mode)
+            changes.update(profile)
+            changes["template_key"] = template_key
+            changes["version_mode"] = version_mode
+        else:
+            client = str(payload.get("client") or row["client"]).strip()
+            version = str(payload.get("version") or row["version"]).strip()
+            device = str(payload.get("device") or row["device"]).strip()
+            ua = str(payload.get("ua") or row["ua"]).strip()
+            device_id = str(payload.get("device_id") or row["device_id"]).strip()
+            ok, msg = validate_profile(client, version, device, ua, device_id)
+            if not ok:
+                raise ValueError(msg)
+            changes.update({"client": client, "version": version, "device": device, "ua": ua,
+                            "device_id": device_id, "template_key": "", "version_mode": "custom"})
     if not changes:
         return public_account(row)
     keys = list(changes)

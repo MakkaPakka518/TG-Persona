@@ -4545,10 +4545,16 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             </div>
             <label for="eApiKey">API Key（可选，优先于账号密码）</label><input type="text" id="eApiKey" maxlength="400" autocomplete="off" placeholder="留空则用上面的账号密码登录">
             <label for="eTpl">身份模板</label><select id="eTpl" onchange="applyEmbyTemplate(this.value)"><option value="">自定义 / 使用全局默认</option></select>
-            <div class="hint" id="eTplBehavior">模板会锁定 Client / Version / User-Agent；Device 可在下方单独选择。</div>
+            <div class="hint" id="eTplBehavior">模板会锁定 Client / User-Agent；版本号可选追新或自定义；Device 可在下方单独选择。</div>
+            <label for="eVersionMode">版本号来源</label>
+            <select id="eVersionMode" onchange="eVersionModeSync()">
+              <option value="follow">追新</option>
+              <option value="custom">自定义</option>
+            </select>
+            <div class="hint" id="eVersionHint">追新：Version 和 User-Agent 跟随身份模板，模板会定时从 App Store 同步；自定义：手动填写 Version，保留客户端原有 UA 格式。</div>
             <div class="flex">
               <div style="flex:1"><label for="eClient">Client</label><input type="text" id="eClient" maxlength="40"></div>
-              <div style="flex:1"><label for="eVersion">Version</label><input type="text" id="eVersion" maxlength="40"></div>
+              <div style="flex:1"><label for="eVersion">Version</label><input type="text" id="eVersion" maxlength="40" oninput="syncEmbyUaVersion()"></div>
             </div>
             <label for="eDevicePick">设备预设</label><select id="eDevicePick" onchange="applyEmbyDevice(this.value)"><option value="">自定义 / 当前设备</option></select>
             <div class="flex">
@@ -11140,6 +11146,7 @@ async function refreshEmbyVersions(){
     if(Array.isArray(d.templates))embyTemplates=d.templates;
     if(d.summary)embyVersionSummary=d.summary;
     fillEmbyTemplateSelect();
+    if($('#embyForm')&&$('#embyForm').classList.contains('show')){updateEmbyTemplateBehavior();eVersionModeSync()}
     const text=embyVersionResultText(d);
     renderEmbyVersionHint('检查完成：'+text);
     toast(text);
@@ -11176,7 +11183,7 @@ function renderEmbyDevicePicker(templateKey, currentDevice, keepCurrent){
 function updateEmbyTemplateBehavior(){
   const t=currentEmbyTemplate();
   const box=$('#eTplBehavior');
-  if(box)box.textContent=t?(t.behavior||'模板已锁定 Client / Version / User-Agent；Device 可单独选择。')
+  if(box)box.textContent=t?'模板已锁定 Client / User-Agent；版本号可选追新或自定义；Device 可单独选择。'
     :'自定义身份不锁定模板；Device 需与 UA 平台一致，保存时前后端都会校验。';
   const hint=$('#eDeviceHint');
   if(hint)hint.textContent=t
@@ -11227,6 +11234,45 @@ function embyDeviceError(t, device, ua){
     if(!lock[d]&&['16','17'].indexOf(ver)<0)return 'Hills 的 Android 版本只允许 16/17；X500 只能 17，iQOO 10 只能 15';
   }
   return '';
+}
+function embyUaWithVersion(ua,version){
+  const text=String(ua||''),v=String(version||'').trim();
+  if(!text||!v)return text;
+  const m=text.match(/^([^/\s]+)\/[^\s;(]+([\s\S]*)$/);
+  return m?(m[1]+'/'+v+m[2]):text;
+}
+function syncEmbyUaVersion(){
+  const t=currentEmbyTemplate();if(!t)return;
+  const ver=String(($('#eVersion')&&$('#eVersion').value)||'').trim();
+  const ua=$('#eUa');if(!ua||!ver)return;
+  ua.value=embyUaWithVersion(ua.value||t.ua||'',ver);
+  if(t.key==='hills')syncEmbyHillsUa();
+}
+function eVersionModeSync(){
+  const sel=$('#eVersionMode');if(!sel)return;
+  const t=currentEmbyTemplate();
+  const followOpt=sel.querySelector?sel.querySelector('option[value="follow"]'):null;
+  if(followOpt)followOpt.disabled=!t;
+  if(!t&&sel.value==='follow')sel.value='custom';
+  const follow=!!t&&sel.value==='follow';
+  const ver=$('#eVersion'),ua=$('#eUa'),client=$('#eClient');
+  if(ver)ver.readOnly=follow;
+  if(ua)ua.readOnly=!!t;
+  if(client)client.readOnly=!!t;
+  if(t){
+    if(follow&&ver)ver.value=t.version||'';
+    if(ua){
+      if(follow)ua.value=t.ua||'';
+      else if(ver)syncEmbyUaVersion();
+    }
+    if(t.key==='hills')syncEmbyHillsUa();
+  }
+  const hint=$('#eVersionHint');
+  if(hint)hint.textContent=!t
+    ?'自定义身份没有模板可跟随，Version 和 User-Agent 需手动填写。'
+    :(follow
+      ?'追新：Version 和 User-Agent 跟随当前身份模板，模板会定时从 App Store 同步；设备号和 Device 保持不变。'
+      :'自定义：Version 可手动填写，User-Agent 会按当前模板格式只替换版本号。');
 }
 async function loadEmbyAccounts(){
   const c=accountContext();
@@ -11476,6 +11522,7 @@ async function openEmbyForm(id){
   $('#ePass').value='';
   $('#eApiKey').value=a?(a.api_key||''):'';
   $('#eTpl').value=a&&a.template_key?a.template_key:'';
+  $('#eVersionMode').value=a?(a.version_mode==='follow'?'follow':'custom'):'follow';
   $('#eClient').value=a?(a.client||''):'';
   $('#eVersion').value=a?(a.version||''):'';
   $('#eDevice').value=a?(a.device||''):'';
@@ -11484,6 +11531,7 @@ async function openEmbyForm(id){
   renderEmbyDevicePicker(a&&a.template_key?a.template_key:'', a?(a.device||''):'', true);
   syncEmbyHillsUa();
   updateEmbyTemplateBehavior();
+  eVersionModeSync();
   $('#eWatchMode').value=a?(a.watch_mode||'latest'):'latest';
   $('#eSeriesId').value=a?(a.watch_series_id||''):'';
   $('#eSeriesName').value=a?(a.watch_series_name||''):'';
@@ -11583,11 +11631,12 @@ function eDurModeSync(){
   if(m==='quota')eQuotaModeSync(); else updateDurHint();
 }
 async function applyEmbyTemplate(key){
-  if(!key)return;
+  if(!key){eVersionModeSync();updateEmbyTemplateBehavior();return}
   if(!embyTemplates.length)await loadEmbyTemplates();
   const t=embyTemplates.find(x=>x.key===key);
   if(!t){toast('身份模板加载失败，请重试',1);return}
   const sel=$('#eTpl');if(sel)sel.value=key;
+  if(!embyEditingId&&$('#eVersionMode'))$('#eVersionMode').value='follow';
   $('#eClient').value=t.client||'';
   $('#eVersion').value=t.version||'';
   $('#eDevice').value=t.device||'';
@@ -11595,6 +11644,7 @@ async function applyEmbyTemplate(key){
   renderEmbyDevicePicker(key, t.device||'', true);
   syncEmbyHillsUa();
   updateEmbyTemplateBehavior();
+  eVersionModeSync();
   if(!$('#eDeviceId').value.trim())randomEmbyDeviceId();
 }
 function randomEmbyDeviceId(){
@@ -11609,6 +11659,7 @@ async function saveEmbyAccount(){
     username:$('#eUser').value.trim(),password:$('#ePass').value,
     api_key:$('#eApiKey').value.trim(),
     template_key:$('#eTpl').value,
+    version_mode:$('#eVersionMode')?($('#eVersionMode').value||'custom'):'custom',
     interval_days:Number($('#eInterval').value)||3,
     stream_cap_mb:Number($('#eCap').value)||400,
     proxy_node:$('#eProxyNode')?($('#eProxyNode').value||''):'',
@@ -11636,7 +11687,10 @@ async function saveEmbyAccount(){
   if(body.template_key){
     body.device=device;
     body.device_id=$('#eDeviceId').value.trim();
+    body.version=$('#eVersion').value.trim();
+    if(body.version_mode==='custom'&&!body.version){toast('自定义 Version 不能为空',1);return}
   }else{
+    body.version_mode='custom';
     body.client=$('#eClient').value.trim();body.version=$('#eVersion').value.trim();
     body.device=device;body.ua=ua;
     body.device_id=$('#eDeviceId').value.trim();
