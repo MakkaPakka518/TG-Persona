@@ -319,6 +319,157 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(merged["device_id"], "keep-device-2")
 
 
+class AppStoreVersionTests(unittest.TestCase):
+    def _versions(self):
+        return {
+            "6443975850": "6.4.1",
+            "6747369377": "10.0.24",
+            "6801583759": "1.2",
+            "6502967807": "1.0.18",
+        }
+
+    def _fetcher(self, versions, calls=None, errors=None):
+        async def fetch(app_id):
+            if calls is not None:
+                calls.append(app_id)
+            if errors and app_id in errors:
+                raise RuntimeError(errors[app_id])
+            return versions[app_id]
+        return fetch
+
+    def test_ua_formatters_only_change_version(self):
+        cases = {
+            "senplayer": ("6.4.2", "SenPlayer/6.4.2"),
+            "eplayerx": ("10.0.25", "EPlayerX/10.0.25 (iPhone;iOS 27.3; Apple)"),
+            "rex": ("1.3", "Rex-Standard/1.3"),
+            "lenna": ("1.0.19", "Lenna/1.0.19"),
+        }
+        for key, (version, expected) in cases.items():
+            self.assertEqual(ka.builtin_ua_for_version(key, version, "fallback"), expected)
+        self.assertEqual(ka.builtin_ua_for_version("forward", "2.0", "Forward-Standard/1.3.18"),
+                         "Forward-Standard/1.3.18")
+
+    def test_parse_app_store_version_matches_track_id(self):
+        payload = {"resultCount": 1, "results": [{"trackId": 6443975850, "version": "6.3.5"}]}
+        self.assertEqual(ka.parse_app_store_version(payload, "6443975850"), "6.3.5")
+        with self.assertRaises(ValueError):
+            ka.parse_app_store_version(payload, "1")
+        with self.assertRaises(ValueError):
+            ka.parse_app_store_version(
+                {"results": [{"trackId": 6443975850, "version": "6.4 beta"}]}, "6443975850")
+
+    def test_refresh_updates_only_newer_and_preserves_ua_format(self):
+        db = make_db()
+        now = 1_800_000_000
+        versions = self._versions()
+        versions.update({
+            "6443975850": "6.3.5",
+            "6747369377": "10.0.25",
+            "6801583759": "1.3",
+            "6502967807": "1.0.17",
+        })
+        out = asyncio.run(ka.refresh_app_store_versions(
+            db, now=now, fetcher=self._fetcher(versions)))
+        results = {item["key"]: item for item in out["results"]}
+        self.assertEqual(results["senplayer"]["status"], "behind")
+        self.assertEqual(results["eplayerx"]["status"], "updated")
+        self.assertEqual(results["rex"]["status"], "updated")
+        self.assertEqual(results["lenna"]["status"], "behind")
+        templates = {item["key"]: item for item in ka.list_templates(db)}
+        self.assertEqual((templates["senplayer"]["version"], templates["senplayer"]["ua"]),
+                         ("6.4.1", "SenPlayer/6.4.1"))
+        self.assertEqual((templates["eplayerx"]["version"], templates["eplayerx"]["ua"]),
+                         ("10.0.25", "EPlayerX/10.0.25 (iPhone;iOS 27.3; Apple)"))
+        self.assertEqual((templates["rex"]["version"], templates["rex"]["ua"]),
+                         ("1.3", "Rex-Standard/1.3"))
+        self.assertEqual((templates["lenna"]["version"], templates["lenna"]["ua"]),
+                         ("1.0.18", "Lenna/1.0.18"))
+        self.assertEqual(templates["eplayerx"]["device_id"], "")
+        self.assertEqual(templates["eplayerx"]["version_check"]["status"], "updated")
+        self.assertEqual(templates["senplayer"]["version_check"]["status"], "behind")
+        self.assertNotIn("version_check", templates["forward"])
+        # 重启后不能把自动升级过的版本退回硬编码基线。
+        ka.init_schema(db)
+        templates = {item["key"]: item for item in ka.list_templates(db)}
+        self.assertEqual(templates["eplayerx"]["version"], "10.0.25")
+        self.assertEqual(templates["rex"]["version"], "1.3")
+        # 商店后来返回更低版本时既不能降级模板，也不能在重启后降回基线。
+        versions["6747369377"] = "10.0.24"
+        asyncio.run(ka.refresh_app_store_versions(
+            db, force=True, now=now + 100, fetcher=self._fetcher(versions)))
+        ka.init_schema(db)
+        templates = {item["key"]: item for item in ka.list_templates(db)}
+        self.assertEqual(templates["eplayerx"]["version"], "10.0.25")
+        self.assertEqual(templates["eplayerx"]["ua"], "EPlayerX/10.0.25 (iPhone;iOS 27.3; Apple)")
+
+    def test_refresh_cadence_failure_retry_and_force(self):
+        db = make_db()
+        now = 1_800_000_000
+        versions = self._versions()
+        calls = []
+        asyncio.run(ka.refresh_app_store_versions(
+            db, now=now, fetcher=self._fetcher(versions, calls)))
+        self.assertEqual(len(calls), 4)
+        calls.clear()
+        asyncio.run(ka.refresh_app_store_versions(
+            db, now=now + 14 * 86400, fetcher=self._fetcher(versions, calls)))
+        self.assertEqual(calls, [])
+        asyncio.run(ka.refresh_app_store_versions(
+            db, now=now + 15 * 86400, fetcher=self._fetcher(versions, calls)))
+        self.assertEqual(len(calls), 4)
+        calls.clear()
+        rex_id = ka.APP_STORE_IOS_IDS["rex"]
+        asyncio.run(ka.refresh_app_store_versions(
+            db, now=now + 30 * 86400,
+            fetcher=self._fetcher(versions, calls, {rex_id: "App Store 超时"})))
+        self.assertEqual(len(calls), 4)
+        rex = {item["key"]: item for item in ka.list_templates(db)}["rex"]
+        self.assertEqual(rex["version"], "1.2")
+        self.assertEqual(rex["version_check"]["status"], "error")
+        self.assertIn("App Store 超时", rex["version_check"]["error"])
+        self.assertEqual(rex["version_check"]["success_at"], now + 15 * 86400)
+        calls.clear()
+        asyncio.run(ka.refresh_app_store_versions(
+            db, now=now + 30 * 86400 + 3600, fetcher=self._fetcher(versions, calls)))
+        self.assertEqual(calls, [])
+        asyncio.run(ka.refresh_app_store_versions(
+            db, now=now + 30 * 86400 + 6 * 3600, fetcher=self._fetcher(versions, calls)))
+        self.assertEqual(calls, [rex_id])
+        self.assertEqual({item["key"]: item for item in ka.list_templates(db)}["rex"]
+                         ["version_check"]["status"], "latest")
+        calls.clear()
+        asyncio.run(ka.refresh_app_store_versions(
+            db, force=True, now=now + 30 * 86400 + 6 * 3600 + 1,
+            fetcher=self._fetcher(versions, calls)))
+        self.assertEqual(len(calls), 4)
+
+    def test_refresh_rethrows_cancellation_inside_exception_group(self):
+        async def scenario():
+            db = make_db()
+            started = asyncio.Event()
+
+            async def fetch(_app_id):
+                started.set()
+                try:
+                    await asyncio.sleep(5)
+                except asyncio.CancelledError:
+                    # 模拟 httpx/anyio 把取消后的失败包成 ExceptionGroup。
+                    raise ExceptionGroup(
+                        "unhandled errors in a TaskGroup", [AssertionError("NO NETWORK")])
+
+            task = asyncio.create_task(
+                ka.refresh_app_store_versions(db, force=True, fetcher=fetch))
+            await started.wait()
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+            return db
+
+        db = asyncio.run(scenario())
+        self.assertTrue(all(item["checked_at"] == 0
+                            for item in ka.version_check_summary(db)["items"]))
+
+
 class RhythmTests(unittest.TestCase):
     def test_play_seconds_map(self):
         self.assertEqual(ka.play_sec_by_runtime(15 * 60 * 10000000), 90)

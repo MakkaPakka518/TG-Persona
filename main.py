@@ -13948,6 +13948,7 @@ async def emby_keepalive_loop():
             try:
                 await emby_keepalive.tick(runtime.db, key, _emby_ka_notify)
                 await emby_keepalive.tick_capability_pings(runtime.db, key, _emby_ka_notify)
+                await emby_keepalive.refresh_app_store_versions(runtime.db)
             except Exception as e:
                 log.warning("观看保号循环异常: %s", e)
             await asyncio.sleep(emby_keepalive.TICK_SEC)
@@ -17880,7 +17881,19 @@ def _emby_error(error: Exception):
 
 @app.get("/api/emby/templates")
 async def emby_templates():
-    return {"templates": emby_keepalive.list_templates(_emby_db())}
+    db = _emby_db()
+    return {"templates": emby_keepalive.list_templates(db),
+            "version_check": emby_keepalive.version_check_summary(db)}
+
+
+@app.post("/api/emby/templates/refresh-versions")
+async def emby_templates_refresh_versions():
+    db = _emby_db()
+    out = await emby_keepalive.refresh_app_store_versions(db, force=True)
+    return {"ok": True, "checked_at": out.get("checked_at", 0),
+            "results": out.get("results", []),
+            "summary": out.get("summary") or emby_keepalive.version_check_summary(db),
+            "templates": emby_keepalive.list_templates(db)}
 
 
 @app.post("/api/emby/templates")

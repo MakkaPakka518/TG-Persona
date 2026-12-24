@@ -4193,6 +4193,53 @@ async function test(name,fn){
     assert.strictEqual(q('#eVersion').value,'2.0.5');
     assert(seen.filter(p=>p==='/api/emby/templates').length>=2,'模板未加载时点套用要能补拉');
   });
+  await test('观看保号可立即获取 iOS 模板版本并显示结果',async()=>{
+    const card=cardOf('embyKaCard');
+    assert(card.includes('id="embyVersionCheckBtn"')&&card.includes('id="embyVersionHint"'),'观看保号卡要有立即获取版本号按钮和状态提示');
+    assert(html.includes("api('/api/emby/templates/refresh-versions',{method:'POST'})"),'手动检查要调用刷新接口');
+    const oldApi=app.api,oldToast=app.toast,oldTpl=copy(app.embyTemplates),oldSummary=copy(app.embyVersionSummary);
+    try{
+      app.api=async p=>{
+        assert.strictEqual(p,'/api/emby/templates');
+        return {templates:[{key:'eplayerx',name:'EPlayerX',client:'EPlayerX',version:'10.0.24'}],version_check:{interval_days:15,last_success_at:1766550000}};
+      };
+      ex("embyTemplatesPromise=null;embyVersionSummary=null");
+      await ex('loadEmbyTemplates()');
+      const btn=q('#embyVersionCheckBtn'),hint=q('#embyVersionHint');
+      assert(hint.textContent.includes('上次检查'),'加载模板时要显示上次检查时间');
+      const requests=[];let finish;
+      app.api=(p,o)=>{requests.push([p,o]);return new Promise(r=>{finish=r})};
+      ex("__toasts=[];toast=(...a)=>__toasts.push(a);embyVersionBusy=false");
+      const first=ex('refreshEmbyVersions()'),second=ex('refreshEmbyVersions()');
+      assert.strictEqual(requests.length,1,'检查中重复点击不得再发请求');
+      assert.strictEqual(requests[0][0],'/api/emby/templates/refresh-versions');
+      assert.strictEqual(requests[0][1].method,'POST');
+      assert.strictEqual(btn.disabled,true);
+      assert(btn.textContent.includes('检查中'));
+      finish({ok:true,checked_at:1766550100,results:[
+        {key:'eplayerx',name:'EPlayerX',ok:true,status:'updated',store_version:'10.0.25',template_version:'10.0.25'},
+        {key:'senplayer',name:'SenPlayer',ok:true,status:'behind',store_version:'6.3.5',template_version:'6.4.1'},
+        {key:'rex',name:'Rex',ok:true,status:'latest',store_version:'1.2',template_version:'1.2'}
+      ],summary:{interval_days:15,last_success_at:1766550100},templates:[
+        {key:'eplayerx',name:'EPlayerX',client:'EPlayerX',version:'10.0.25'}
+      ]});
+      await first;await second;
+      assert.strictEqual(requests.length,1);
+      assert.strictEqual(btn.disabled,false);
+      assert.strictEqual(btn.textContent,'立即获取版本号');
+      assert(hint.textContent.includes('EPlayerX 10.0.25')&&hint.textContent.includes('1 个商店版本低于当前模板'),hint.textContent);
+      assert(ex('__toasts').some(x=>String(x[0]).includes('已更新')),'检查完成要提示更新结果');
+      assert(q('#eTpl').innerHTML.includes('10.0.25'),'刷新后模板下拉要显示新版本');
+      app.api=async()=>{throw new Error('网络失败')};
+      await ex('refreshEmbyVersions()');
+      assert(hint.textContent.includes('检查失败')&&hint.textContent.includes('网络失败'));
+      assert.strictEqual(btn.disabled,false,'失败后按钮要恢复可点');
+    }finally{
+      app.api=oldApi;app.toast=oldToast;
+      ex('embyTemplatesPromise=null;embyVersionBusy=false');
+      app.embyTemplates=oldTpl;app.embyVersionSummary=oldSummary;
+    }
+  });
   await test('观看保号设备预设按模板显示真机名并校验 Hills 版本',async()=>{
     assert(html.includes('id="eDevicePick"')&&html.includes('id="eTplBehavior"')&&html.includes('id="eDeviceHint"'),'身份模板下面要有只读说明和设备预设');
     assert(html.includes('function renderEmbyDevicePicker(')&&html.includes('function applyEmbyDevice('),'缺少设备预设渲染和写入函数');

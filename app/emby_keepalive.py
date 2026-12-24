@@ -78,6 +78,18 @@ BUILTIN_TEMPLATES = [
     ("lenna", "Lenna", "Lenna", "1.0.18", "iPhone", "Lenna/1.0.18"),
 ]
 
+# 只自动检测 App Store 仍公开可查的 iOS 客户端；Forward 已下架，保持固定。
+APP_STORE_IOS_TEMPLATES = (
+    ("senplayer", "6443975850"),
+    ("eplayerx", "6747369377"),
+    ("rex", "6801583759"),
+    ("lenna", "6502967807"),
+)
+APP_STORE_IOS_IDS = dict(APP_STORE_IOS_TEMPLATES)
+APP_STORE_VERSION_INTERVAL_SEC = 15 * 86400
+APP_STORE_VERSION_RETRY_SEC = 6 * 3600
+APP_STORE_LOOKUP_URL = "https://itunes.apple.com/lookup?id=%s&country=cn"
+
 # 真机名与各客户端自己的设备代号。模板只展示真机名，写入请求时再按当前软件换代号。
 ANDROID_DEVICE_MODELS = (
     {"name": "vivo X500 Pro", "android": "17", "hills": "PD2608",
@@ -221,6 +233,15 @@ CREATE TABLE IF NOT EXISTS emby_templates (
     client TEXT NOT NULL DEFAULT '', version TEXT NOT NULL DEFAULT '',
     device TEXT NOT NULL DEFAULT '', ua TEXT NOT NULL DEFAULT '',
     device_id TEXT NOT NULL DEFAULT '', builtin INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS emby_template_version_checks (
+    key TEXT PRIMARY KEY,
+    store_version TEXT NOT NULL DEFAULT '',
+    applied_version TEXT NOT NULL DEFAULT '',
+    checked_at INTEGER NOT NULL DEFAULT 0,
+    success_at INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS emby_accounts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -642,6 +663,224 @@ def new_device_id() -> str:
     return str(uuid.uuid4())
 
 
+# ---------------------------------------------------------------- App Store 版本检测
+_APP_VERSION_RE = re.compile(r"^\d+(?:\.\d+){0,3}$")
+
+
+def version_sort_key(value: str) -> tuple:
+    text = str(value or "").strip()
+    if not _APP_VERSION_RE.match(text):
+        raise ValueError("版本号格式无效")
+    parts = [int(piece) for piece in text.split(".")]
+    while len(parts) < 4:
+        parts.append(0)
+    return tuple(parts[:4])
+
+
+def compare_versions(left: str, right: str) -> int:
+    a, b = version_sort_key(left), version_sort_key(right)
+    return (a > b) - (a < b)
+
+
+def builtin_ua_for_version(key: str, version: str, fallback_ua: str = "") -> str:
+    """按每个客户端自己的 UA 格式只替换版本号，其它字符原样保留。"""
+    version = str(version or "").strip()
+    patterns = {
+        "senplayer": "SenPlayer/%s",
+        "eplayerx": "EPlayerX/%s (iPhone;iOS 27.3; Apple)",
+        "rex": "Rex-Standard/%s",
+        "lenna": "Lenna/%s",
+    }
+    pattern = patterns.get(str(key or "").strip())
+    if not pattern or not version:
+        return str(fallback_ua or "")
+    return pattern % version
+
+
+def _app_store_state(db, key: str) -> dict:
+    row = db.execute("SELECT * FROM emby_template_version_checks WHERE key=?", (key,)).fetchone()
+    if not row:
+        return {"key": key, "store_version": "", "applied_version": "",
+                "checked_at": 0, "success_at": 0, "status": "", "error": ""}
+    return dict(row)
+
+
+def _app_store_state_map(db) -> dict:
+    try:
+        rows = db.execute("SELECT * FROM emby_template_version_checks").fetchall()
+    except sqlite3.Error:
+        return {}
+    return {str(row["key"]): dict(row) for row in rows}
+
+
+def parse_app_store_version(payload, expected_id) -> str:
+    if not isinstance(payload, dict):
+        raise ValueError("App Store 返回格式异常")
+    for item in payload.get("results") or []:
+        if not isinstance(item, dict):
+            continue
+        if str(item.get("trackId") or "") != str(expected_id):
+            continue
+        version = str(item.get("version") or "").strip()
+        version_sort_key(version)
+        return version
+    raise ValueError("App Store 未返回匹配的版本号")
+
+
+def is_cancellation_error(error) -> bool:
+    """识别任务取消：httpx/anyio 的取消可能被包进 ExceptionGroup。"""
+    if isinstance(error, asyncio.CancelledError):
+        return True
+    nested = getattr(error, "exceptions", None)
+    if isinstance(nested, tuple) and any(is_cancellation_error(item) for item in nested):
+        return True
+    try:
+        task = asyncio.current_task()
+    except RuntimeError:
+        task = None
+    return bool(task is not None and task.cancelling())
+
+
+async def fetch_app_store_version(app_id: str) -> str:
+    if httpx is None:
+        raise RuntimeError("缺少 httpx 依赖")
+    url = APP_STORE_LOOKUP_URL % str(app_id)
+    async with httpx.AsyncClient(
+            timeout=httpx.Timeout(10.0), follow_redirects=True,
+            headers={"User-Agent": "TG-Persona-AppStoreVersion/1"}) as client:
+        response = await client.get(url)
+        response.raise_for_status()
+        return parse_app_store_version(response.json(), app_id)
+
+
+def version_check_summary(db) -> dict:
+    states = _app_store_state_map(db)
+    items = []
+    last_checked_at = 0
+    last_success_at = 0
+    for key, app_id in APP_STORE_IOS_TEMPLATES:
+        state = states.get(key) or {}
+        checked_at = _as_int(state.get("checked_at"))
+        success_at = _as_int(state.get("success_at"))
+        last_checked_at = max(last_checked_at, checked_at)
+        last_success_at = max(last_success_at, success_at)
+        items.append({
+            "key": key,
+            "app_store_id": app_id,
+            "store_version": str(state.get("store_version") or ""),
+            "applied_version": str(state.get("applied_version") or ""),
+            "checked_at": checked_at,
+            "success_at": success_at,
+            "status": str(state.get("status") or ""),
+            "error": str(state.get("error") or ""),
+        })
+    return {
+        "interval_days": APP_STORE_VERSION_INTERVAL_SEC // 86400,
+        "last_checked_at": last_checked_at,
+        "last_success_at": last_success_at,
+        "items": items,
+    }
+
+
+async def refresh_app_store_versions(db, *, force: bool = False,
+                                     now: Optional[int] = None, fetcher=None) -> dict:
+    """检查 iOS 内置模板的 App Store 当前版本；只升不降，失败不覆盖模板。"""
+    now = int(now if now is not None else _now())
+    fetch = fetcher or fetch_app_store_version
+    results = []
+    for key, app_id in APP_STORE_IOS_TEMPLATES:
+        state = _app_store_state(db, key)
+        checked_at = _as_int(state.get("checked_at"))
+        success_at = _as_int(state.get("success_at"))
+        due = bool(force) or (
+            (not success_at or now - success_at >= APP_STORE_VERSION_INTERVAL_SEC)
+            and (not checked_at or now - checked_at >= APP_STORE_VERSION_RETRY_SEC)
+        )
+        if not due:
+            continue
+        try:
+            remote = str(await fetch(app_id) or "").strip()
+            version_sort_key(remote)
+        except Exception as error:
+            if is_cancellation_error(error):
+                raise asyncio.CancelledError from None
+            message = (str(error) or error.__class__.__name__)[:300]
+            db.execute(
+                "INSERT INTO emby_template_version_checks"
+                "(key,store_version,applied_version,checked_at,success_at,status,error) "
+                "VALUES(?,?,?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET "
+                "store_version=excluded.store_version, applied_version=excluded.applied_version, "
+                "checked_at=excluded.checked_at, success_at=excluded.success_at, "
+                "status=excluded.status, error=excluded.error",
+                (key, str(state.get("store_version") or ""),
+                 str(state.get("applied_version") or ""), now, success_at, "error", message),
+            )
+            db.commit()
+            row = db.execute(
+                "SELECT name, version FROM emby_templates WHERE key=? AND builtin=1", (key,)
+            ).fetchone()
+            results.append({
+                "key": key,
+                "name": str(row["name"]) if row else key,
+                "ok": False,
+                "status": "error",
+                "store_version": str(state.get("store_version") or ""),
+                "template_version": str(row["version"]) if row else "",
+                "error": message,
+            })
+            continue
+
+        tpl = db.execute(
+            "SELECT name, version, ua FROM emby_templates WHERE key=? AND builtin=1", (key,)
+        ).fetchone()
+        baseline = next((item for item in BUILTIN_TEMPLATES if item[0] == key), None)
+        current = str(tpl["version"]) if tpl else (baseline[3] if baseline else "")
+        try:
+            cmp = compare_versions(remote, current)
+        except ValueError:
+            current = baseline[3] if baseline else current
+            cmp = compare_versions(remote, current)
+
+        applied = str(state.get("applied_version") or "")
+        template_version = current
+        if cmp > 0:
+            new_ua = builtin_ua_for_version(key, remote, str(tpl["ua"]) if tpl else "")
+            if tpl:
+                db.execute(
+                    "UPDATE emby_templates SET version=?, ua=?, device_id='' "
+                    "WHERE key=? AND builtin=1", (remote, new_ua, key)
+                )
+            applied = remote
+            template_version = remote
+            status = "updated"
+            log.info("内置模板版本已更新：%s %s -> %s", key, current, remote)
+        elif cmp == 0:
+            status = "latest"
+        else:
+            status = "behind"
+
+        db.execute(
+            "INSERT INTO emby_template_version_checks"
+            "(key,store_version,applied_version,checked_at,success_at,status,error) "
+            "VALUES(?,?,?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET "
+            "store_version=excluded.store_version, applied_version=excluded.applied_version, "
+            "checked_at=excluded.checked_at, success_at=excluded.success_at, "
+            "status=excluded.status, error=excluded.error",
+            (key, remote, applied, now, now, status, ""),
+        )
+        db.commit()
+        results.append({
+            "key": key,
+            "name": str(tpl["name"]) if tpl else key,
+            "ok": True,
+            "status": status,
+            "store_version": remote,
+            "template_version": template_version,
+            "error": "",
+        })
+    return {"checked_at": now, "results": results, "summary": version_check_summary(db)}
+
+
 def init_schema(db) -> None:
     """建表 + 播种内置身份模板（幂等，不覆盖用户改过的自定义模板）"""
     db.executescript(SCHEMA_SQL)
@@ -654,14 +893,26 @@ def init_schema(db) -> None:
     _ensure_job_target_cols(db)
     _ensure_job_queue_cols(db)
     _migrate_per_task_config(db)
-    for key, name, client, version, device, ua in BUILTIN_TEMPLATES:
+    for key, name, client, base_version, device, base_ua in BUILTIN_TEMPLATES:
+        version, ua = base_version, base_ua
+        try:
+            check = db.execute(
+                "SELECT applied_version FROM emby_template_version_checks WHERE key=?", (key,)
+            ).fetchone()
+            applied = str(check["applied_version"] or "") if check else ""
+            if applied and compare_versions(applied, base_version) > 0:
+                version = applied
+                ua = builtin_ua_for_version(key, version, base_ua)
+        except (sqlite3.Error, ValueError):
+            version, ua = base_version, base_ua
         db.execute(
             "INSERT OR IGNORE INTO emby_templates(key,name,client,version,device,ua,device_id,builtin) "
             "VALUES(?,?,?,?,?,?,?,1)",
             (key, name, client, version, device, ua, ""),
         )
-        # 老库里的内置模板也要跟上客户端版本；DeviceId 不写死在模板里，
-        # 每次套用/新建账号时再生成，避免所有账号共用同一个设备号。
+        # 老库里的内置模板也要跟上客户端版本；已自动升级的版本取基线/检测值中的
+        # 较高者，避免重启被硬编码基线降级。DeviceId 不写死在模板里，每次套用/
+        # 新建账号时再生成，避免所有账号共用同一个设备号。
         db.execute(
             "UPDATE emby_templates SET name=?, client=?, version=?, device=?, ua=?, device_id='' "
             "WHERE key=? AND builtin=1",
@@ -1670,10 +1921,23 @@ def save_config(db, patch: dict) -> dict:
 # ---------------------------------------------------------------- 模板
 def list_templates(db) -> List[dict]:
     rows = db.execute("SELECT * FROM emby_templates ORDER BY builtin DESC, name").fetchall()
+    states = _app_store_state_map(db)
     out = []
     for row in rows:
         item = dict(row)
         item.update(template_public_meta(item.get("key", "")))
+        state = states.get(str(item.get("key") or ""))
+        if state is not None:
+            item["version_check"] = {
+                "source": "app_store",
+                "source_id": APP_STORE_IOS_IDS.get(str(item.get("key") or ""), ""),
+                "store_version": str(state.get("store_version") or ""),
+                "applied_version": str(state.get("applied_version") or ""),
+                "checked_at": _as_int(state.get("checked_at")),
+                "success_at": _as_int(state.get("success_at")),
+                "status": str(state.get("status") or ""),
+                "error": str(state.get("error") or ""),
+            }
         out.append(item)
     return out
 

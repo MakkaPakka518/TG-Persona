@@ -4517,6 +4517,10 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <button class="btn addtask" type="button" onclick="openEmbyForm()">＋ 添加保号账号</button>
           <button class="ghost" type="button" onclick="openKaCenter()">保活中心</button>
         </div>
+        <div class="flex" style="gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+          <button class="ghost" type="button" id="embyVersionCheckBtn" onclick="refreshEmbyVersions()">立即获取版本号</button>
+          <span class="hint" id="embyVersionHint" style="margin:0">iOS 模板每 15 天自动检查一次</span>
+        </div>
         <div class="search" style="margin:0 0 10px">
           <input type="search" id="embyKaSearch" placeholder="搜索账号名 / 站点地址 / 设备备注" autocomplete="off" enterkeyhint="search" oninput="onEmbyKaSearch(this.value)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
@@ -11031,7 +11035,7 @@ async function installCfEnv(target){
   }catch(e){toast(e.message||'安装失败',1)}
 }
 // ---------- 观看保号 ----------
-var embyAccounts=[],embyTemplates=[],embyTemplatesPromise=null,embyEditingId=null,embyFormSeq=0,kaCenterTimer=null,embyAiCache={},embyAiSuggestions={},embySeriesDoneShown=false;
+var embyAccounts=[],embyTemplates=[],embyTemplatesPromise=null,embyVersionSummary=null,embyVersionBusy=false,embyEditingId=null,embyFormSeq=0,kaCenterTimer=null,embyAiCache={},embyAiSuggestions={},embySeriesDoneShown=false;
 var embyKaQuery='',embyKaExpanded=new Set(),embyKaAccount='';
 var EMBY_CAP_DEFAULT_WINDOWS=[{start:'12:00',end:'14:00'},{start:'18:00',end:'22:00'}];
 var capWindowSeq=0,kaCapWindowsDirty=false,kaCapWindowsSig='',kaSettingsDirty=false,kaRefreshSeq=0,kaSettingsSaving=false;
@@ -11088,16 +11092,65 @@ function embyRel(ts){
   const d=diff/1440;
   return d>=1?'约 '+d.toFixed(1)+' 天后':'约 '+Math.round(diff/60)+' 小时后';
 }
+function fillEmbyTemplateSelect(){
+  const sel=$('#eTpl');if(!sel)return;
+  const keep=sel.value;
+  sel.innerHTML='<option value="">自定义 / 使用全局默认</option>'+embyTemplates.map(t=>`<option value="${esc(t.key)}">${esc(t.name)} · ${esc(t.client)}/${esc(t.version)}</option>`).join('');
+  if(keep)sel.value=keep;
+}
+function renderEmbyVersionHint(message){
+  const box=$('#embyVersionHint');if(!box)return;
+  const msg=String(message||'').trim();
+  if(msg){box.textContent=msg;return}
+  const summary=embyVersionSummary||{};
+  const ts=Number(summary.last_success_at||summary.last_checked_at||0)||0;
+  const days=Number(summary.interval_days||15)||15;
+  box.textContent=ts?('上次检查：'+fmt(ts)+' · iOS 模板每 '+days+' 天自动检查'):('iOS 模板每 '+days+' 天自动检查一次');
+}
 function loadEmbyTemplates(){
   if(embyTemplatesPromise)return embyTemplatesPromise;
   embyTemplatesPromise=(async()=>{
-    try{const d=await api('/api/emby/templates');embyTemplates=d.templates||[]}catch(e){embyTemplates=[]}
-    const sel=$('#eTpl');if(!sel)return;
-    const keep=sel.value;
-    sel.innerHTML='<option value="">自定义 / 使用全局默认</option>'+embyTemplates.map(t=>`<option value="${esc(t.key)}">${esc(t.name)} · ${esc(t.client)}/${esc(t.version)}</option>`).join('');
-    if(keep)sel.value=keep;
+    try{const d=await api('/api/emby/templates');embyTemplates=d.templates||[];embyVersionSummary=d.version_check||null}catch(e){embyTemplates=[];embyVersionSummary=null}
+    fillEmbyTemplateSelect();
+    renderEmbyVersionHint();
   })().finally(()=>{embyTemplatesPromise=null});
   return embyTemplatesPromise;
+}
+function embyVersionResultText(d){
+  const items=(d&&d.results)||[];
+  if(!items.length)return '没有需要检查的 iOS 模板';
+  const updated=items.filter(x=>x.status==='updated');
+  const behind=items.filter(x=>x.status==='behind');
+  const failed=items.filter(x=>x.status==='error');
+  const parts=[];
+  if(updated.length)parts.push('已更新 '+updated.map(x=>(x.name||x.key)+' '+(x.template_version||'')).join('、'));
+  if(behind.length)parts.push(behind.length+' 个商店版本低于当前模板，未覆盖');
+  if(failed.length)parts.push(failed.length+' 个查询失败');
+  if(!updated.length&&!behind.length&&!failed.length)parts.push('全部已是最新');
+  return parts.join('；');
+}
+async function refreshEmbyVersions(){
+  if(embyVersionBusy)return;
+  embyVersionBusy=true;
+  const btn=$('#embyVersionCheckBtn'),hint=$('#embyVersionHint');
+  if(btn){btn.disabled=true;btn.textContent='检查中…'}
+  if(hint)hint.textContent='正在从 App Store 获取当前版本…';
+  try{
+    const d=await api('/api/emby/templates/refresh-versions',{method:'POST'});
+    if(Array.isArray(d.templates))embyTemplates=d.templates;
+    if(d.summary)embyVersionSummary=d.summary;
+    fillEmbyTemplateSelect();
+    const text=embyVersionResultText(d);
+    renderEmbyVersionHint('检查完成：'+text);
+    toast(text);
+  }catch(e){
+    const message=(e&&e.message)||'请稍后重试';
+    renderEmbyVersionHint('检查失败：'+message);
+    toast('版本检查失败：'+message,1);
+  }finally{
+    embyVersionBusy=false;
+    if(btn){btn.disabled=false;btn.textContent='立即获取版本号'}
+  }
 }
 function currentEmbyTemplate(){
   const key=$('#eTpl')?$('#eTpl').value:'';
