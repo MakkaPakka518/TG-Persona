@@ -2,6 +2,7 @@
 
 ### 新增
 - 观看保号内置 iOS 身份模板支持自动检查 App Store 当前版本：覆盖 SenPlayer、EPlayerX、Rex、Lenna，每 15 天检查一次，失败后 6 小时重试；面板新增「立即获取版本号」按钮，显示上次检查时间以及更新、跳过和失败结果。
+- 观看保号内置 Android 身份模板同步支持自动检查 Google Play 当前版本：覆盖 Hills (`com.mountains.hills`)、Yamby (`com.hush.yamby`)、CapyPlayer (`com.feifeiduck.capyplayer`)，与 iOS 共用每 15 天检查、失败 6 小时后重试和「立即获取版本号」入口；`Yamby/2.0.5.5(Android)`、`Hills/1.13.0 (android; 17)`、`CapyPlayer/1.2.1` 这类格式只替换版本段，追新任务自动跟随，商店版本低于当前模板时只记录不降级。
 - 版本更新严格按客户端自己的 UA 格式只替换版本段，例如 `EPlayerX/10.0.25 (iPhone;iOS 27.3; Apple)`、`Rex-Standard/1.3`；内置模板只升不降，Forward 已下架继续保持固定，自定义任务的版本 / UA / DeviceId 不会被自动改动。
 - 观看保号任务版本号新增「追新 / 自定义」两种来源：新任务套用身份模板时默认追新，Version 与 UA 跟随模板，模板从 App Store 更新或手动保存后自动同步到追新任务，同步只改 Client / Version / UA，保留 Device 与 DeviceId；自定义模式可手动填写 Version，按对应客户端原 UA 格式只替换版本段。已有任务迁移为自定义，保持原版本号不变。
 

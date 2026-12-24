@@ -524,7 +524,7 @@ def probe():
         tpl_meta=https_client.get('/api/emby/templates')
         check(tpl_meta.status_code==200 and 'version_check' in tpl_meta.json(), '模板接口返回版本检查状态')
         fake_versions={'checked_at':int(time.time()),'results':[{'key':'eplayerx','name':'EPlayerX','ok':True,'status':'updated','store_version':'10.0.25','template_version':'10.0.25','error':''}],'summary':{'interval_days':15,'last_checked_at':int(time.time()),'last_success_at':int(time.time()),'items':[]}}
-        with patch.object(main.emby_keepalive,'refresh_app_store_versions',new=AsyncMock(return_value=fake_versions)) as refresh_versions:
+        with patch.object(main.emby_keepalive,'refresh_store_versions',new=AsyncMock(return_value=fake_versions)) as refresh_versions:
             refreshed=https_client.post('/api/emby/templates/refresh-versions')
             check(refreshed.status_code==200 and refreshed.json()['results'][0]['status']=='updated', '手动检查模板版本走刷新接口')
             check(refresh_versions.await_args.kwargs.get('force') is True, '手动检查强制立即获取')

@@ -471,6 +471,161 @@ class AppStoreVersionTests(unittest.TestCase):
 
 
 
+class GooglePlayVersionTests(unittest.TestCase):
+    def _fetcher(self, versions, calls=None, errors=None):
+        async def fetch(package_id):
+            if calls is not None:
+                calls.append(package_id)
+            if errors and package_id in errors:
+                raise RuntimeError(errors[package_id])
+            return versions[package_id]
+        return fetch
+
+    def test_android_ua_formatters_only_change_version(self):
+        self.assertEqual(
+            ka.builtin_ua_for_version("hills", "1.13.0", "Hills/1.11.0 (android; 17)"),
+            "Hills/1.13.0 (android; 17)")
+        self.assertEqual(
+            ka.builtin_ua_for_version("yamby", "2.0.5.5", "Yamby/2.1.0.11(Android)"),
+            "Yamby/2.0.5.5(Android)")
+        self.assertEqual(
+            ka.builtin_ua_for_version("capyplayer", "1.2.1", "CapyPlayer/1.1.8"),
+            "CapyPlayer/1.2.1")
+
+    def test_parse_google_play_version_from_meta_or_sdk_payload(self):
+        meta_html = ('<html><meta itemprop="softwareVersion" content="1.2.1">'
+                     '<span>com.feifeiduck.capyplayer</span></html>')
+        self.assertEqual(ka.parse_google_play_version(meta_html, "com.feifeiduck.capyplayer"),
+                         "1.2.1")
+        sdk_html = ('<html>com.mountains.hills<script>AF_initDataCallback([null,'
+                    '[[["1.13.0"]],[[[45]]],["com.mountains.hills"]]])</script></html>')
+        self.assertEqual(ka.parse_google_play_version(sdk_html, "com.mountains.hills"), "1.13.0")
+        with self.assertRaises(ValueError):
+            ka.parse_google_play_version("", "com.mountains.hills")
+        with self.assertRaises(ValueError):
+            ka.parse_google_play_version(sdk_html, "com.hush.yamby")
+        with self.assertRaises(ValueError):
+            ka.parse_google_play_version("<html>没有版本</html>", "com.hush.yamby")
+
+    def test_google_play_refresh_updates_templates_syncs_follow_and_never_downgrades(self):
+        db = make_db()
+        now = 1_800_000_000
+        hills_follow = account_row(db, name="Hills 追新", template_key="hills",
+                                   device="PD2217", device_id="hills-follow-0001")
+        hills_custom = account_row(db, name="Hills 自定义", template_key="hills",
+                                   version_mode="custom", version="1.10.0",
+                                   device="PD2217", device_id="hills-custom-0002")
+        capy_follow = account_row(db, name="Capy 追新", template_key="capyplayer",
+                                  device_id="capy-follow-0003")
+        yamby_follow = account_row(db, name="Yamby 追新", template_key="yamby",
+                                   device_id="yamby-follow-0004")
+        self.assertEqual((hills_follow["version"], hills_follow["ua"]),
+                         ("1.11.0", "Hills/1.11.0 (android; 15)"))
+        self.assertEqual(yamby_follow["ua"], "Yamby/2.1.0.11(Android)")
+        versions = {
+            "com.mountains.hills": "1.13.0",
+            "com.hush.yamby": "2.0.5.5",
+            "com.feifeiduck.capyplayer": "1.2.1",
+        }
+        out = asyncio.run(ka.refresh_google_play_versions(
+            db, force=True, now=now, fetcher=self._fetcher(versions)))
+        results = {item["key"]: item for item in out["results"]}
+        self.assertEqual(results["hills"]["status"], "updated")
+        self.assertEqual(results["capyplayer"]["status"], "updated")
+        self.assertEqual(results["yamby"]["status"], "behind")
+        self.assertTrue(all(item["source"] == "google_play" for item in out["results"]))
+        templates = {item["key"]: item for item in ka.list_templates(db)}
+        self.assertEqual((templates["hills"]["version"], templates["hills"]["ua"]),
+                         ("1.13.0", "Hills/1.13.0 (android; 17)"))
+        self.assertEqual((templates["capyplayer"]["version"], templates["capyplayer"]["ua"]),
+                         ("1.2.1", "CapyPlayer/1.2.1"))
+        self.assertEqual((templates["yamby"]["version"], templates["yamby"]["ua"]),
+                         ("2.1.0.11", "Yamby/2.1.0.11(Android)"))
+        self.assertEqual(templates["hills"]["version_check"]["source"], "google_play")
+        self.assertEqual(templates["hills"]["version_check"]["source_id"], "com.mountains.hills")
+        hills_follow = ka.get_account(db, hills_follow["id"])
+        hills_custom = ka.get_account(db, hills_custom["id"])
+        capy_follow = ka.get_account(db, capy_follow["id"])
+        self.assertEqual((hills_follow["version"], hills_follow["ua"], hills_follow["device_id"]),
+                         ("1.13.0", "Hills/1.13.0 (android; 15)", "hills-follow-0001"))
+        self.assertEqual((hills_custom["version"], hills_custom["ua"], hills_custom["device_id"]),
+                         ("1.10.0", "Hills/1.10.0 (android; 15)", "hills-custom-0002"))
+        self.assertEqual((capy_follow["version"], capy_follow["ua"], capy_follow["device_id"]),
+                         ("1.2.1", "CapyPlayer/1.2.1", "capy-follow-0003"))
+        # 重启不能把自动升级过的安卓模板降回硬编码基线。
+        ka.init_schema(db)
+        templates = {item["key"]: item for item in ka.list_templates(db)}
+        self.assertEqual((templates["hills"]["version"], templates["hills"]["ua"]),
+                         ("1.13.0", "Hills/1.13.0 (android; 17)"))
+        self.assertEqual((templates["capyplayer"]["version"], templates["capyplayer"]["ua"]),
+                         ("1.2.1", "CapyPlayer/1.2.1"))
+        # Yamby 商店以后更高时再更新，保留其无空格 (Android) 格式。
+        versions["com.hush.yamby"] = "2.2.0.0"
+        asyncio.run(ka.refresh_google_play_versions(
+            db, force=True, now=now + 100, fetcher=self._fetcher(versions)))
+        templates = {item["key"]: item for item in ka.list_templates(db)}
+        self.assertEqual((templates["yamby"]["version"], templates["yamby"]["ua"]),
+                         ("2.2.0.0", "Yamby/2.2.0.0(Android)"))
+        yamby_follow = ka.get_account(db, yamby_follow["id"])
+        self.assertEqual((yamby_follow["version"], yamby_follow["ua"], yamby_follow["device_id"]),
+                         ("2.2.0.0", "Yamby/2.2.0.0(Android)", "yamby-follow-0004"))
+        # 商店回退时只记录 behind，不降级模板和追新任务。
+        versions["com.hush.yamby"] = "2.1.0.1"
+        asyncio.run(ka.refresh_google_play_versions(
+            db, force=True, now=now + 200, fetcher=self._fetcher(versions)))
+        self.assertEqual({item["key"]: item for item in ka.list_templates(db)}["yamby"]["version"],
+                         "2.2.0.0")
+
+    def test_google_play_failure_keeps_template_and_records_error(self):
+        db = make_db()
+        now = 1_800_000_000
+        versions = {"com.mountains.hills": "1.13.0", "com.hush.yamby": "2.0.5.5",
+                    "com.feifeiduck.capyplayer": "1.2.1"}
+        asyncio.run(ka.refresh_google_play_versions(
+            db, force=True, now=now,
+            fetcher=self._fetcher(versions, errors={"com.mountains.hills": "Google Play 超时"})))
+        hills = {item["key"]: item for item in ka.list_templates(db)}["hills"]
+        self.assertEqual(hills["version"], "1.11.0")
+        self.assertEqual(hills["version_check"]["status"], "error")
+        self.assertIn("Google Play 超时", hills["version_check"]["error"])
+        summary = ka.version_check_summary(db)
+        self.assertEqual(len(summary["items"]), 7)
+        android = {item["key"]: item for item in summary["items"]}
+        self.assertEqual(android["hills"]["source"], "google_play")
+        self.assertEqual(android["hills"]["package_id"], "com.mountains.hills")
+        self.assertEqual(android["capyplayer"]["status"], "updated")
+
+    def test_refresh_store_versions_combines_ios_and_android(self):
+        db = make_db()
+        now = 1_800_000_000
+        ios_calls, gp_calls = [], []
+
+        async def ios_fetch(app_id):
+            ios_calls.append(app_id)
+            return {"6443975850": "6.4.1", "6747369377": "10.0.25",
+                    "6801583759": "1.2", "6502967807": "1.0.18"}[app_id]
+
+        async def gp_fetch(package_id):
+            gp_calls.append(package_id)
+            return {"com.mountains.hills": "1.13.0", "com.hush.yamby": "2.0.5.5",
+                    "com.feifeiduck.capyplayer": "1.2.1"}[package_id]
+
+        out = asyncio.run(ka.refresh_store_versions(
+            db, force=True, now=now, app_store_fetcher=ios_fetch,
+            google_play_fetcher=gp_fetch))
+        results = {item["key"]: item for item in out["results"]}
+        self.assertEqual(len(ios_calls), 4)
+        self.assertEqual(len(gp_calls), 3)
+        self.assertEqual(results["eplayerx"]["source"], "app_store")
+        self.assertEqual(results["hills"]["source"], "google_play")
+        self.assertEqual(results["eplayerx"]["status"], "updated")
+        self.assertEqual(results["hills"]["status"], "updated")
+        self.assertEqual(results["yamby"]["status"], "behind")
+        self.assertEqual(results["capyplayer"]["status"], "updated")
+        self.assertEqual(out["summary"]["interval_days"], 15)
+        self.assertEqual(len(out["summary"]["items"]), 7)
+
+
 class VersionModeTests(unittest.TestCase):
     def _fetcher(self, versions):
         async def fetch(app_id):

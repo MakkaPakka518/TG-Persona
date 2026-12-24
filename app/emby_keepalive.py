@@ -86,9 +86,21 @@ APP_STORE_IOS_TEMPLATES = (
     ("lenna", "6502967807"),
 )
 APP_STORE_IOS_IDS = dict(APP_STORE_IOS_TEMPLATES)
+# Android 内置模板按 Google Play 包名查当前版本，同样只升不降。
+GOOGLE_PLAY_ANDROID_TEMPLATES = (
+    ("hills", "com.mountains.hills"),
+    ("yamby", "com.hush.yamby"),
+    ("capyplayer", "com.feifeiduck.capyplayer"),
+)
+GOOGLE_PLAY_ANDROID_IDS = dict(GOOGLE_PLAY_ANDROID_TEMPLATES)
 APP_STORE_VERSION_INTERVAL_SEC = 15 * 86400
 APP_STORE_VERSION_RETRY_SEC = 6 * 3600
 APP_STORE_LOOKUP_URL = "https://itunes.apple.com/lookup?id=%s&country=cn"
+GOOGLE_PLAY_LOOKUP_URL = "https://play.google.com/store/apps/details?id=%s&hl=en_US&gl=US"
+GOOGLE_PLAY_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
 
 # 真机名与各客户端自己的设备代号。模板只展示真机名，写入请求时再按当前软件换代号。
 ANDROID_DEVICE_MODELS = (
@@ -675,8 +687,13 @@ def new_device_id() -> str:
     return str(uuid.uuid4())
 
 
-# ---------------------------------------------------------------- App Store 版本检测
+# ---------------------------------------------------------------- 应用商店版本检测
 _APP_VERSION_RE = re.compile(r"^\d+(?:\.\d+){0,3}$")
+_GOOGLE_PLAY_META_PATTERNS = (
+    re.compile(r'<meta[^>]+itemprop=["\']softwareVersion["\'][^>]+content=["\']([^"\']+)["\']', re.I),
+    re.compile(r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+itemprop=["\']softwareVersion["\']', re.I),
+)
+_GOOGLE_PLAY_SDK_VERSION_RE = re.compile(r'\[\[\["([0-9][0-9A-Za-z._-]{1,30})"\]\],\[\[\[\d+\]\]')
 
 
 def version_sort_key(value: str) -> tuple:
@@ -696,15 +713,25 @@ def compare_versions(left: str, right: str) -> int:
 
 def builtin_ua_for_version(key: str, version: str, fallback_ua: str = "") -> str:
     """按每个客户端自己的 UA 格式只替换版本号，其它字符原样保留。"""
+    key = str(key or "").strip().lower()
     version = str(version or "").strip()
+    if not version:
+        return str(fallback_ua or "")
     patterns = {
         "senplayer": "SenPlayer/%s",
         "eplayerx": "EPlayerX/%s (iPhone;iOS 27.3; Apple)",
         "rex": "Rex-Standard/%s",
         "lenna": "Lenna/%s",
+        "hills": "Hills/%s (android; 17)",
+        "yamby": "Yamby/%s(Android)",
+        "capyplayer": "CapyPlayer/%s",
     }
-    pattern = patterns.get(str(key or "").strip())
-    if not pattern or not version:
+    if key in ("hills", "yamby", "capyplayer") and fallback_ua:
+        updated = replace_ua_version(str(fallback_ua), version)
+        if updated and updated != str(fallback_ua):
+            return updated
+    pattern = patterns.get(key)
+    if not pattern:
         return str(fallback_ua or "")
     return pattern % version
 
@@ -725,6 +752,15 @@ def _app_store_state_map(db) -> dict:
     return {str(row["key"]): dict(row) for row in rows}
 
 
+def _store_source_for(key: str) -> tuple:
+    key = str(key or "").strip()
+    if key in GOOGLE_PLAY_ANDROID_IDS:
+        return "google_play", GOOGLE_PLAY_ANDROID_IDS[key]
+    if key in APP_STORE_IOS_IDS:
+        return "app_store", APP_STORE_IOS_IDS[key]
+    return "", ""
+
+
 def parse_app_store_version(payload, expected_id) -> str:
     if not isinstance(payload, dict):
         raise ValueError("App Store 返回格式异常")
@@ -737,6 +773,31 @@ def parse_app_store_version(payload, expected_id) -> str:
         version_sort_key(version)
         return version
     raise ValueError("App Store 未返回匹配的版本号")
+
+
+def parse_google_play_version(html, expected_package: str = "") -> str:
+    """从 Google Play 应用详情页提取当前版本号。"""
+    text = str(html or "")
+    if not text.strip():
+        raise ValueError("Google Play 返回为空")
+    candidates = []
+    for pattern in _GOOGLE_PLAY_META_PATTERNS:
+        match = pattern.search(text)
+        if match:
+            candidates.append(match.group(1))
+    match = _GOOGLE_PLAY_SDK_VERSION_RE.search(text)
+    if match:
+        candidates.append(match.group(1))
+    for candidate in candidates:
+        version = str(candidate or "").strip()
+        try:
+            version_sort_key(version)
+        except ValueError:
+            continue
+        if expected_package and expected_package not in text:
+            raise ValueError("Google Play 返回的应用不匹配")
+        return version
+    raise ValueError("Google Play 未返回匹配的版本号")
 
 
 def is_cancellation_error(error) -> bool:
@@ -765,12 +826,32 @@ async def fetch_app_store_version(app_id: str) -> str:
         return parse_app_store_version(response.json(), app_id)
 
 
+async def fetch_google_play_version(package_id: str) -> str:
+    if httpx is None:
+        raise RuntimeError("缺少 httpx 依赖")
+    url = GOOGLE_PLAY_LOOKUP_URL % quote(str(package_id), safe=".")
+    headers = {
+        "User-Agent": GOOGLE_PLAY_USER_AGENT,
+        "Accept-Language": "en-US,en;q=0.9",
+    }
+    async with httpx.AsyncClient(
+            timeout=httpx.Timeout(15.0), follow_redirects=True,
+            headers=headers) as client:
+        response = await client.get(url)
+        response.raise_for_status()
+        return parse_google_play_version(response.text, str(package_id))
+
+
 def version_check_summary(db) -> dict:
     states = _app_store_state_map(db)
     items = []
     last_checked_at = 0
     last_success_at = 0
-    for key, app_id in APP_STORE_IOS_TEMPLATES:
+    entries = [(key, "app_store", app_id, "app_store_id")
+               for key, app_id in APP_STORE_IOS_TEMPLATES]
+    entries += [(key, "google_play", package_id, "package_id")
+                for key, package_id in GOOGLE_PLAY_ANDROID_TEMPLATES]
+    for key, source, source_id, id_field in entries:
         state = states.get(key) or {}
         checked_at = _as_int(state.get("checked_at"))
         success_at = _as_int(state.get("success_at"))
@@ -778,7 +859,9 @@ def version_check_summary(db) -> dict:
         last_success_at = max(last_success_at, success_at)
         items.append({
             "key": key,
-            "app_store_id": app_id,
+            "source": source,
+            "source_id": source_id,
+            id_field: source_id,
             "store_version": str(state.get("store_version") or ""),
             "applied_version": str(state.get("applied_version") or ""),
             "checked_at": checked_at,
@@ -794,13 +877,11 @@ def version_check_summary(db) -> dict:
     }
 
 
-async def refresh_app_store_versions(db, *, force: bool = False,
-                                     now: Optional[int] = None, fetcher=None) -> dict:
-    """检查 iOS 内置模板的 App Store 当前版本；只升不降，失败不覆盖模板。"""
-    now = int(now if now is not None else _now())
-    fetch = fetcher or fetch_app_store_version
+async def _refresh_store_templates(db, templates, *, source: str, store_name: str,
+                                   force: bool, now: int, fetcher) -> list:
+    """对一组内置模板检查商店版本：只升不降，请求失败不覆盖模板。"""
     results = []
-    for key, app_id in APP_STORE_IOS_TEMPLATES:
+    for key, app_id in templates:
         state = _app_store_state(db, key)
         checked_at = _as_int(state.get("checked_at"))
         success_at = _as_int(state.get("success_at"))
@@ -811,7 +892,7 @@ async def refresh_app_store_versions(db, *, force: bool = False,
         if not due:
             continue
         try:
-            remote = str(await fetch(app_id) or "").strip()
+            remote = str(await fetcher(app_id) or "").strip()
             version_sort_key(remote)
         except Exception as error:
             if is_cancellation_error(error):
@@ -834,6 +915,7 @@ async def refresh_app_store_versions(db, *, force: bool = False,
             results.append({
                 "key": key,
                 "name": str(row["name"]) if row else key,
+                "source": source,
                 "ok": False,
                 "status": "error",
                 "store_version": str(state.get("store_version") or ""),
@@ -866,7 +948,7 @@ async def refresh_app_store_versions(db, *, force: bool = False,
             applied = remote
             template_version = remote
             status = "updated"
-            log.info("内置模板版本已更新：%s %s -> %s", key, current, remote)
+            log.info("%s 内置模板版本已更新：%s %s -> %s", store_name, key, current, remote)
         elif cmp == 0:
             status = "latest"
         else:
@@ -885,13 +967,48 @@ async def refresh_app_store_versions(db, *, force: bool = False,
         results.append({
             "key": key,
             "name": str(tpl["name"]) if tpl else key,
+            "source": source,
             "ok": True,
             "status": status,
             "store_version": remote,
             "template_version": template_version,
             "error": "",
         })
+    return results
+
+
+async def refresh_app_store_versions(db, *, force: bool = False,
+                                     now: Optional[int] = None, fetcher=None) -> dict:
+    """检查 iOS 内置模板的 App Store 当前版本；只升不降，失败不覆盖模板。"""
+    now = int(now if now is not None else _now())
+    results = await _refresh_store_templates(
+        db, APP_STORE_IOS_TEMPLATES, source="app_store", store_name="App Store",
+        force=force, now=now, fetcher=fetcher or fetch_app_store_version)
     return {"checked_at": now, "results": results, "summary": version_check_summary(db)}
+
+
+async def refresh_google_play_versions(db, *, force: bool = False,
+                                       now: Optional[int] = None, fetcher=None) -> dict:
+    """检查 Android 内置模板的 Google Play 当前版本；只升不降，失败不覆盖模板。"""
+    now = int(now if now is not None else _now())
+    results = await _refresh_store_templates(
+        db, GOOGLE_PLAY_ANDROID_TEMPLATES, source="google_play", store_name="Google Play",
+        force=force, now=now, fetcher=fetcher or fetch_google_play_version)
+    return {"checked_at": now, "results": results, "summary": version_check_summary(db)}
+
+
+async def refresh_store_versions(db, *, force: bool = False, now: Optional[int] = None,
+                                 app_store_fetcher=None, google_play_fetcher=None) -> dict:
+    """同时检查 iOS App Store 与 Android Google Play 的内置模板版本。"""
+    now = int(now if now is not None else _now())
+    ios, android = await asyncio.gather(
+        refresh_app_store_versions(db, force=force, now=now, fetcher=app_store_fetcher),
+        refresh_google_play_versions(db, force=force, now=now, fetcher=google_play_fetcher))
+    return {
+        "checked_at": now,
+        "results": list(ios.get("results") or []) + list(android.get("results") or []),
+        "summary": version_check_summary(db),
+    }
 
 
 def init_schema(db) -> None:
@@ -2033,9 +2150,10 @@ def list_templates(db) -> List[dict]:
         item.update(template_public_meta(item.get("key", "")))
         state = states.get(str(item.get("key") or ""))
         if state is not None:
+            source, source_id = _store_source_for(str(item.get("key") or ""))
             item["version_check"] = {
-                "source": "app_store",
-                "source_id": APP_STORE_IOS_IDS.get(str(item.get("key") or ""), ""),
+                "source": source or "app_store",
+                "source_id": source_id,
                 "store_version": str(state.get("store_version") or ""),
                 "applied_version": str(state.get("applied_version") or ""),
                 "checked_at": _as_int(state.get("checked_at")),

@@ -4519,7 +4519,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         </div>
         <div class="flex" style="gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
           <button class="ghost" type="button" id="embyVersionCheckBtn" onclick="refreshEmbyVersions()">立即获取版本号</button>
-          <span class="hint" id="embyVersionHint" style="margin:0">iOS 模板每 15 天自动检查一次</span>
+          <span class="hint" id="embyVersionHint" style="margin:0">iOS / Android 模板每 15 天自动检查一次</span>
         </div>
         <div class="search" style="margin:0 0 10px">
           <input type="search" id="embyKaSearch" placeholder="搜索账号名 / 站点地址 / 设备备注" autocomplete="off" enterkeyhint="search" oninput="onEmbyKaSearch(this.value)">
@@ -4551,7 +4551,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
               <option value="follow">追新</option>
               <option value="custom">自定义</option>
             </select>
-            <div class="hint" id="eVersionHint">追新：Version 和 User-Agent 跟随身份模板，模板会定时从 App Store 同步；自定义：手动填写 Version，保留客户端原有 UA 格式。</div>
+            <div class="hint" id="eVersionHint">追新：Version 和 User-Agent 跟随身份模板，模板会定时从 App Store / Google Play 同步；自定义：手动填写 Version，保留客户端原有 UA 格式。</div>
             <div class="flex">
               <div style="flex:1"><label for="eClient">Client</label><input type="text" id="eClient" maxlength="40"></div>
               <div style="flex:1"><label for="eVersion">Version</label><input type="text" id="eVersion" maxlength="40" oninput="syncEmbyUaVersion()"></div>
@@ -11111,7 +11111,7 @@ function renderEmbyVersionHint(message){
   const summary=embyVersionSummary||{};
   const ts=Number(summary.last_success_at||summary.last_checked_at||0)||0;
   const days=Number(summary.interval_days||15)||15;
-  box.textContent=ts?('上次检查：'+fmt(ts)+' · iOS 模板每 '+days+' 天自动检查'):('iOS 模板每 '+days+' 天自动检查一次');
+  box.textContent=ts?('上次检查：'+fmt(ts)+' · iOS / Android 模板每 '+days+' 天自动检查'):('iOS / Android 模板每 '+days+' 天自动检查一次');
 }
 function loadEmbyTemplates(){
   if(embyTemplatesPromise)return embyTemplatesPromise;
@@ -11124,7 +11124,7 @@ function loadEmbyTemplates(){
 }
 function embyVersionResultText(d){
   const items=(d&&d.results)||[];
-  if(!items.length)return '没有需要检查的 iOS 模板';
+  if(!items.length)return '没有需要检查的应用商店模板';
   const updated=items.filter(x=>x.status==='updated');
   const behind=items.filter(x=>x.status==='behind');
   const failed=items.filter(x=>x.status==='error');
@@ -11140,7 +11140,7 @@ async function refreshEmbyVersions(){
   embyVersionBusy=true;
   const btn=$('#embyVersionCheckBtn'),hint=$('#embyVersionHint');
   if(btn){btn.disabled=true;btn.textContent='检查中…'}
-  if(hint)hint.textContent='正在从 App Store 获取当前版本…';
+  if(hint)hint.textContent='正在从 App Store / Google Play 获取当前版本…';
   try{
     const d=await api('/api/emby/templates/refresh-versions',{method:'POST'});
     if(Array.isArray(d.templates))embyTemplates=d.templates;
@@ -11271,7 +11271,7 @@ function eVersionModeSync(){
   if(hint)hint.textContent=!t
     ?'自定义身份没有模板可跟随，Version 和 User-Agent 需手动填写。'
     :(follow
-      ?'追新：Version 和 User-Agent 跟随当前身份模板，模板会定时从 App Store 同步；设备号和 Device 保持不变。'
+      ?'追新：Version 和 User-Agent 跟随当前身份模板，模板会定时从 App Store / Google Play 同步；设备号和 Device 保持不变。'
       :'自定义：Version 可手动填写，User-Agent 会按当前模板格式只替换版本号。');
 }
 async function loadEmbyAccounts(){
