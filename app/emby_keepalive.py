@@ -266,6 +266,7 @@ CREATE TABLE IF NOT EXISTS emby_accounts (
     version TEXT NOT NULL DEFAULT '', ua TEXT NOT NULL DEFAULT '',
     device_id TEXT NOT NULL DEFAULT '', template_key TEXT NOT NULL DEFAULT '',
     version_mode TEXT NOT NULL DEFAULT 'custom',
+    protocol TEXT NOT NULL DEFAULT 'emby',
     mode TEXT NOT NULL DEFAULT 'play', enabled INTEGER NOT NULL DEFAULT 1,
     interval_days REAL NOT NULL DEFAULT 3, stream_cap_mb INTEGER NOT NULL DEFAULT 400,
     clean_userdata INTEGER NOT NULL DEFAULT 0, notify_mode TEXT NOT NULL DEFAULT 'all',
@@ -557,6 +558,17 @@ def _ensure_account_version_cols(db) -> None:
         db.commit()
     except Exception:
         log.warning("观看任务版本号模式字段迁移失败", exc_info=True)
+
+
+def _ensure_account_protocol_cols(db) -> None:
+    """老库补 protocol：已有任务全部按 Emby 处理，保持原行为不变。"""
+    try:
+        have = {row[1] for row in db.execute("PRAGMA table_info(emby_accounts)").fetchall()}
+        if "protocol" not in have:
+            db.execute("ALTER TABLE emby_accounts ADD COLUMN protocol TEXT NOT NULL DEFAULT 'emby'")
+        db.commit()
+    except Exception:
+        log.warning("观看任务协议字段迁移失败", exc_info=True)
 
 
 def _ensure_account_watch_cols(db) -> None:
@@ -1018,6 +1030,7 @@ def init_schema(db) -> None:
     _ensure_account_cap_cols(db)
     _ensure_account_task_option_cols(db)
     _ensure_account_version_cols(db)
+    _ensure_account_protocol_cols(db)
     _ensure_account_watch_cols(db)
     _ensure_account_icon_cols(db)
     _ensure_account_proxy_cols(db)
@@ -1320,9 +1333,30 @@ def _sync_all_follow_accounts(db) -> int:
 def build_headers(profile: dict, token: str = "", user_id: str = "") -> dict:
     """所有 API 请求（登录/取片/播放/心跳/停止/清记录）统一走这里。
 
-    登录后按真实客户端补 X-Emby-Token，并把 Token / Emby UserId 放进
-    X-Emby-Authorization；不再发送 x-emby-client/device 这类自定义头。
+    Emby 沿用 X-Emby-Authorization / X-Emby-Token；Jellyfin 使用标准
+    Authorization: MediaBrowser，不再发送 Emby 专属的 UserId/旧头。
     """
+    protocol = normalize_protocol((profile or {}).get("protocol"))
+    if protocol == "jellyfin":
+        client = profile["client"]
+        version = profile["version"]
+        device = profile["device"]
+        device_id = profile["device_id"]
+        auth = []
+        if token:
+            auth.append('Token="%s"' % token)
+        auth.extend([
+            'Client="%s"' % client,
+            'Device="%s"' % device,
+            'DeviceId="%s"' % device_id,
+            'Version="%s"' % version,
+        ])
+        return {
+            "Authorization": "MediaBrowser " + ", ".join(auth),
+            "User-Agent": profile["ua"],
+            "Accept": "*/*",
+            "Accept-Language": "zh-CN,zh-Hans;q=0.9",
+        }
     client = profile["client"]
     version = profile["version"]
     device = profile["device"]
@@ -1350,7 +1384,12 @@ def build_headers(profile: dict, token: str = "", user_id: str = "") -> dict:
 
 
 def build_stream_headers(profile: dict, token: str = "", user_id: str = "") -> dict:
-    """真实 SenPlayer 取流头：UserId + Token，带 Icy-MetaData，不带 Accept-Language。"""
+    """真实 SenPlayer 取流头：UserId + Token，带 Icy-MetaData，不带 Accept-Language。
+
+    Jellyfin 取流复用标准 Authorization 头，不套用 Emby 的 UserId / X-Emby-Authorization。
+    """
+    if normalize_protocol((profile or {}).get("protocol")) == "jellyfin":
+        return build_headers(profile, token, user_id)
     client = profile["client"]
     version = profile["version"]
     device = profile["device"]
@@ -1384,6 +1423,7 @@ def profile_of(account: dict) -> dict:
         "device": account.get("device") or BUILTIN_PROFILE["device"],
         "device_id": account.get("device_id") or BUILTIN_PROFILE["device_id"],
         "ua": account.get("ua") or BUILTIN_PROFILE["ua"],
+        "protocol": protocol_of(account),
     }
 
 
@@ -2209,12 +2249,57 @@ def _normalize_base(url: str) -> str:
     return base
 
 
+ACCOUNT_PROTOCOLS = ("emby", "jellyfin")
+
+
+def normalize_protocol(value, strict: bool = False) -> str:
+    """观看协议：缺省/旧任务归一到 emby；明确传错时可由 strict 拒绝。"""
+    raw = str(value or "").strip().lower()
+    if raw in ("", "emby"):
+        return "emby"
+    if raw in ("jellyfin", "jf"):
+        return "jellyfin"
+    if strict:
+        raise ValueError("协议仅支持 Emby 或 Jellyfin")
+    return "emby"
+
+
+def protocol_of(account) -> str:
+    if account is None:
+        return "emby"
+    try:
+        value = account.get("protocol")
+    except AttributeError:
+        value = account["protocol"] if "protocol" in account.keys() else ""
+    return normalize_protocol(value)
+
+
+def protocol_label(protocol) -> str:
+    return "Jellyfin" if normalize_protocol(protocol) == "jellyfin" else "Emby"
+
+
+def _account_base(account) -> str:
+    """Jellyfin 的 API 在根路径；用户误填的尾部 /emby 只在请求时去掉，不改库。"""
+    raw = account.get("base_url") if hasattr(account, "get") else account["base_url"]
+    base = str(raw or "").strip().rstrip("/")
+    if protocol_of(account) == "jellyfin":
+        base = re.sub(r"/emby$", "", base, flags=re.I)
+    return base
+
+
+def api_path(protocol, path: str) -> str:
+    """Emby 沿用 /emby 前缀；Jellyfin 根路径。"""
+    raw = "/" + str(path or "").lstrip("/")
+    return raw if normalize_protocol(protocol) == "jellyfin" else "/emby" + raw
+
+
 def public_account(row) -> dict:
     data = _row_dict(row) or {}
     for secret in ("password", "access_token"):
         data.pop(secret, None)
     data["has_password"] = bool(row["password"]) if row is not None else False
     data["has_api_key"] = bool(row["api_key"]) if row is not None else False
+    data["protocol"] = normalize_protocol(data.get("protocol"))
     return data
 
 
@@ -2291,6 +2376,7 @@ def get_account(db, account_id: int) -> Optional[dict]:
     data = _row_dict(row)
     if data is not None:
         data["version_mode"] = normalize_version_mode(data.get("version_mode"), "custom")
+        data["protocol"] = normalize_protocol(data.get("protocol"))
     return data
 
 
@@ -2339,6 +2425,7 @@ def create_account(db, payload: dict) -> dict:
     template_key = str(payload.get("template_key") or "").strip()
     version_mode = normalize_version_mode(payload.get("version_mode"), "follow") \
         if template_key else "custom"
+    protocol = normalize_protocol(payload.get("protocol"), strict=True)
     profile = _profile_from_payload(db, payload, template_key, version_mode=version_mode)
     interval = max(0.1, min(60, _as_float(payload.get("interval_days"), 3)))
     cap_mb = _cap_payload(payload.get("stream_cap_mb"))
@@ -2366,17 +2453,17 @@ def create_account(db, payload: dict) -> dict:
     enabled = payload.get("enabled") not in (0, False, "0")
     cur = db.execute(
         "INSERT INTO emby_accounts(name,icon_url,base_url,username,password,api_key,user_id,access_token,"
-        "client,device,version,ua,device_id,template_key,version_mode,mode,enabled,interval_days,stream_cap_mb,"
+        "client,device,version,ua,device_id,template_key,version_mode,protocol,mode,enabled,interval_days,stream_cap_mb,"
         "clean_userdata,notify_mode,duration_mode,dur_min_sec,dur_max_sec,quota_days,quota_minutes,"
         "quota_mode,"
         "cap_windows,weak_net_mode,seek_mode,ending_action,proxy_node,watch_mode,watch_series_id,watch_series_name,"
         "next_run_at,created_at) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (name, icon_url, base, str(payload.get("username") or "").strip()[:120],
          str(payload.get("password") or ""), str(payload.get("api_key") or "").strip()[:400],
          str(payload.get("user_id") or "").strip()[:120], "",
          profile["client"], profile["device"], profile["version"], profile["ua"], profile["device_id"],
-         template_key, version_mode, mode, 1 if enabled else 0,
+         template_key, version_mode, protocol, mode, 1 if enabled else 0,
          interval, cap_mb, 0 if ending in ("mark", "keep") else 1,
          payload.get("notify_mode") if payload.get("notify_mode") in ("all", "fail", "off") else "all",
          dur["duration_mode"], dur["dur_min_sec"], dur["dur_max_sec"],
@@ -2468,6 +2555,14 @@ def update_account(db, account_id: int, payload: dict) -> dict:
         changes["name"] = name
     if "base_url" in payload:
         changes["base_url"] = _normalize_base(payload.get("base_url"))
+    if "protocol" in payload:
+        new_protocol = normalize_protocol(payload.get("protocol"), strict=True)
+        old_protocol = normalize_protocol(row["protocol"] if "protocol" in row.keys() else "")
+        changes["protocol"] = new_protocol
+        if new_protocol != old_protocol:
+            # 跨协议旧 token / 用户 ID 不通用，下一次执行重新登录/解析
+            changes["access_token"] = ""
+            changes["user_id"] = ""
     for field in ("username", "api_key", "user_id"):
         if field in payload:
             changes[field] = str(payload.get(field) or "").strip()[:400]
@@ -2843,7 +2938,8 @@ async def _report_capabilities_once(db, account: dict) -> Tuple[bool, str]:
     """独立“打开 App”请求：只登录/复用 token 后发 Capabilities，不碰播放链路。"""
     if httpx is None:
         return False, "缺少 httpx 依赖"
-    base = str(account.get("base_url") or "").rstrip("/")
+    protocol = protocol_of(account)
+    base = _account_base(account)
     if not base:
         return False, "未配置站点地址"
     profile = profile_of(account)
@@ -2872,7 +2968,7 @@ async def _report_capabilities_once(db, account: dict) -> Tuple[bool, str]:
                            (token, user_id, account["id"]))
                 db.commit()
                 headers = build_headers(profile, token, user_id)
-            ok = await _report_capabilities(client, base, headers, token)
+            ok = await _report_capabilities(client, base, headers, token, protocol=protocol)
             if ok:
                 return True, ""
             # token 失效时用账号密码补一次；API Key 用户不重复登录。
@@ -2884,7 +2980,7 @@ async def _report_capabilities_once(db, account: dict) -> Tuple[bool, str]:
                            (token, user_id, account["id"]))
                 db.commit()
                 headers = build_headers(profile, token, user_id)
-                ok = await _report_capabilities(client, base, headers, token)
+                ok = await _report_capabilities(client, base, headers, token, protocol=protocol)
             return (True, "") if ok else (False, "Capabilities 请求失败")
     except Exception as error:
         return False, type(error).__name__
@@ -3280,7 +3376,8 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
         return {"ok": False, "msg": "缺少 httpx 依赖", "steps": steps, "reason": "exception"}
 
     profile = profile_of(account)
-    base = str(account["base_url"]).rstrip("/")
+    protocol = protocol_of(account)
+    base = _account_base(account)
     headers = build_headers(profile)
     cfg = get_config(db)
     timeout = httpx.Timeout(connect=10.0, read=60.0, write=20.0, pool=10.0)
@@ -3298,8 +3395,9 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
     async with httpx.AsyncClient(**client_kwargs) as client:
         # 1) 连通性
         try:
-            r = await client.get(base + "/emby/System/Info/Public", headers=headers)
-            step("正在打开媒体库", r.status_code == 200, "GET /emby/System/Info/Public → %s" % r.status_code)
+            info_path = api_path(protocol, "/System/Info/Public")
+            r = await client.get(base + info_path, headers=headers)
+            step("正在打开媒体库", r.status_code == 200, "GET %s → %s" % (info_path, r.status_code))
             if r.status_code != 200:
                 return {"ok": False, "msg": "站点不可达（%s）" % r.status_code, "steps": steps,
                         "reason": "unreachable"}
@@ -3320,9 +3418,8 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                 # X-Emby-Authorization 会退化成无 Token/UserId 的假客户端头。
                 headers = build_headers(profile, token, user_id)
                 try:
-                    verify_url = (base + "/emby/Users/" + quote(user_id, safe="")) if user_id \
-                        else (base + "/emby/Users/Me")
-                    r = await _json_call(client, "GET", _with_key(verify_url, token), headers)
+                    verify_url = _users_verify_url(protocol, base, user_id)
+                    r = await _json_call(client, "GET", _with_key(verify_url, token, protocol), headers)
                     if r["status"] in (401, 403):
                         token = ""
                         headers = build_headers(profile)
@@ -3349,9 +3446,19 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
 
         if not user_id:
             try:
-                r = await _json_call(client, "GET", _with_key(base + "/emby/Users", token), headers)
+                r = await _json_call(
+                    client, "GET", _with_key(_user_url(protocol, base, "/Users"), token, protocol), headers)
                 items = r["data"] if isinstance(r["data"], list) else []
-                if items:
+                if not items and protocol == "jellyfin":
+                    # Jellyfin API Key 可能没有用户上下文；/Users 不可用时再用 /Users/Me 兜底。
+                    r = await _json_call(
+                        client, "GET", _with_key(_user_url(protocol, base, "/Users/Me"), token, protocol),
+                        headers)
+                    if r.get("status") == 200 and isinstance(r.get("data"), dict):
+                        user_id = str((r.get("data") or {}).get("Id") or "")
+                        if user_id:
+                            items = [r["data"]]
+                if items and not user_id:
                     user_id = str(items[0].get("Id") or "")
                     db.execute("UPDATE emby_accounts SET user_id=? WHERE id=?", (user_id, account["id"]))
                     db.commit()
@@ -3429,10 +3536,8 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
         series_episode_cache = {}
 
         async def fetch_user_items(params: dict) -> list:
-            """统一走 Emby 官方 GET /Users/{UserId}/Items，保留 UserData 供续播判断。"""
-            endpoint = (base + "/emby/Users/%s/Items" % quote(user_id, safe="")) \
-                if user_id else (base + "/emby/Items")
-            url = _with_key(endpoint + "?" + urlencode(params), token)
+            """Emby 走 /Users/{UserId}/Items；Jellyfin 走 /Items?userId=...，保留 UserData 供续播判断。"""
+            url = _items_url(protocol, base, user_id, token, params)
             r = await _json_call(client, "GET", url, headers)
             if r.get("status") != 200:
                 return []
@@ -3458,8 +3563,10 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                     "MediaTypes": "Video",
                     "Limit": "24",
                     "StartIndex": str(start),
-                    "Fields": "RunTimeTicks,SeriesId,SeriesName,ParentIndexNumber,IndexNumber,"
-                              "Overview,DateCreated,UserData,ProductionYear",
+                    "Fields": ("Overview,Path,MediaSources,MediaStreams,PrimaryImageAspectRatio"
+                               if protocol == "jellyfin" else
+                               "RunTimeTicks,SeriesId,SeriesName,ParentIndexNumber,IndexNumber,"
+                               "Overview,DateCreated,UserData,ProductionYear"),
                     "SortBy": "ParentIndexNumber,IndexNumber",
                     "SortOrder": "Ascending,Ascending",
                     "EnableUserData": "true",
@@ -3487,8 +3594,10 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                 "Limit": str(CONTINUE_HISTORY_LIMIT),
                 # UserDataLastPlayedDate 必须显式要：不写的话不少 Emby 只在
                 # 明确请求时才返回 UserData.LastPlayedDate，合并排序就没依据了。
-                "Fields": "RunTimeTicks,SeriesId,SeriesName,ParentIndexNumber,IndexNumber,"
-                          "Overview,DateCreated,UserData,UserDataLastPlayedDate,ProductionYear",
+                "Fields": ("Overview,Path,MediaSources,MediaStreams,PrimaryImageAspectRatio"
+                           if protocol == "jellyfin" else
+                           "RunTimeTicks,SeriesId,SeriesName,ParentIndexNumber,IndexNumber,"
+                           "Overview,DateCreated,UserData,UserDataLastPlayedDate,ProductionYear"),
                 "SortBy": "DatePlayed",
                 "SortOrder": "Descending",
                 "EnableUserData": "true",
@@ -3622,7 +3731,8 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
 
         async def select_candidate(seq: int) -> Optional[dict]:
             if target_id and seq == 0:
-                item = await _get_item(client, base, headers, token, user_id, target_id)
+                item = await _get_item(client, base, headers, token, user_id, target_id,
+                                       protocol=protocol)
                 if item:
                     if not item.get("Name"):
                         item["Name"] = target_name or target_id
@@ -3654,12 +3764,14 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                     state["continue_queue"].pop(0)
                 if state.get("continue_queue"):
                     return state["continue_queue"][0]
-                item = await _pick_item(client, base, headers, token, user_id, exclude=used_ids)
+                item = await _pick_item(client, base, headers, token, user_id, exclude=used_ids,
+                                        protocol=protocol)
                 if item:
                     return candidate(item, "随机观看：%s" % (item.get("Name") or item.get("Id")),
                                      fresh_start=True)
                 return None
-            item = await _pick_item(client, base, headers, token, user_id, exclude=used_ids)
+            item = await _pick_item(client, base, headers, token, user_id, exclude=used_ids,
+                                    protocol=protocol)
             return candidate(item, "最新入库：%s" % (item.get("Name") or item.get("Id"))) if item else None
 
         async def watch_one(seq: int, budget_sec, used_ids, chosen: dict) -> dict:
@@ -3801,7 +3913,7 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                         client, base, headers, token, state["item_id"],
                         ms_id or state["item_id"], max(0, size_bytes - tail_size), tail_size,
                         container, gate_path, play_session_id=play_session,
-                        device_id=profile["device_id"])
+                        device_id=profile["device_id"], protocol=protocol)
                 except Exception:
                     pass
             stream_rate = gate_rate or stream_rate_bytes(size_bytes, bit_rate, runtime_sec)
@@ -3841,7 +3953,8 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
             start_ok = False
             try:
                 r = await _json_call(client, "POST",
-                                     session_url(base, "/emby/Sessions/Playing", profile, token, user_id),
+                                     session_url(base, api_path(protocol, "/Sessions/Playing"),
+                                                 profile, token, user_id),
                                      dict(headers, **{"Content-Type": "application/json"}), body)
                 start_ok = r["status"] in (200, 204)
                 step("开始观看", start_ok, "《%s》 · 从 %s 起播" % (
@@ -3926,7 +4039,7 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                 else:
                     try:
                         r = await _json_call(client, "POST",
-                                             session_url(base, "/emby/Sessions/Playing/Progress",
+                                             session_url(base, api_path(protocol, "/Sessions/Playing/Progress"),
                                                          profile, token, user_id),
                                              dict(headers, **{"Content-Type": "application/json"}),
                                              _session_body(state, user_id, profile, beat_pos))
@@ -4151,7 +4264,9 @@ def _hills_session_query(profile: dict, token: str, user_id: str) -> str:
 
 
 def session_url(base: str, path: str, profile: dict, token: str = "", user_id: str = "") -> str:
-    """真实客户端的三件套 query 各自不同，不能统一成 SenPlayer。"""
+    """真实客户端的三件套 query 各自不同，不能统一成 SenPlayer；Jellyfin 不带 Emby 特化 query。"""
+    if normalize_protocol((profile or {}).get("protocol")) == "jellyfin":
+        return base + path
     client = str(profile.get("client") or "").strip().lower()
     if client == "senplayer":
         query = SESSION_PLAYING_QUERY
@@ -4164,6 +4279,25 @@ def session_url(base: str, path: str, profile: dict, token: str = "", user_id: s
 
 
 def _session_body(state: dict, user_id: str, profile: dict, pos_ticks: int) -> dict:
+    if normalize_protocol((profile or {}).get("protocol")) == "jellyfin":
+        # Jellyfin 的 PlaybackStartInfo / Progress / StopInfo 以 Authorization 里的
+        # DeviceId 认会话，不携带 Emby 专属字段；多出来的字段会被服务端忽略，
+        # 这里仍按 Jellyfin DTO 只发送有效字段，避免版本升级后校验变严。
+        return {
+            "ItemId": state["item_id"],
+            "MediaSourceId": state["media_source_id"] or state["item_id"],
+            "PlaySessionId": state["play_session_id"],
+            "PlayMethod": state.get("play_method") or "DirectPlay",
+            "CanSeek": True,
+            "IsPaused": False,
+            "PositionTicks": pos_ticks,
+            "PlaybackStartTimeTicks": _as_int(state.get("start_ticks")),
+            "AudioStreamIndex": _as_int(state.get("audio_stream_index"), -1),
+            "SubtitleStreamIndex": _as_int(state.get("subtitle_stream_index"), -1),
+            "VolumeLevel": 100,
+            "IsMuted": False,
+            "RepeatMode": "RepeatNone",
+        }
     return {
         "ItemId": state["item_id"],
         "MediaSourceId": state["media_source_id"] or state["item_id"],
@@ -4196,6 +4330,7 @@ async def _stop(client, base: str, headers: dict, token: str, state: dict, user_
     不在这里另拼请求头。真实 SenPlayer 先发 Stopped，连接还会停留一小会儿再断。
     """
     ending = normalize_ending_action(ending)
+    protocol = normalize_protocol((profile or {}).get("protocol"))
     if ending == "random":
         ending = random.choice(ending_choices(state.get("watch_mode")))
     if state.get("watch_mode") == "series" and ending == "clean":
@@ -4203,7 +4338,7 @@ async def _stop(client, base: str, headers: dict, token: str, state: dict, user_
         step("指定剧集不清理进度", True, "已按保留进度处理，下一次才能接着看")
     try:
         r = await _json_call(client, "POST",
-                             session_url(base, "/emby/Sessions/Playing/Stopped",
+                             session_url(base, api_path(protocol, "/Sessions/Playing/Stopped"),
                                          profile, token, user_id),
                              dict(headers, **{"Content-Type": "application/json"}),
                              _session_body(state, user_id, profile, state["end_ticks"]))
@@ -4224,10 +4359,10 @@ async def _stop(client, base: str, headers: dict, token: str, state: dict, user_
         try:
             r = await _json_call(
                 client, "POST",
-                _with_key(base + "/emby/Users/%s/PlayedItems/%s" % (user_id, state["item_id"]), token),
+                _played_items_url(protocol, base, user_id, state["item_id"], token),
                 dict(headers, **{"Content-Type": "application/json"}))
             step("已标记看完", r["status"] in (200, 204),
-                 "PlayedItems → %s（Emby 官方标记已看接口）" % r["status"])
+                 "PlayedItems → %s（%s 官方标记已看接口）" % (r["status"], protocol_label(protocol)))
         except Exception as error:
             step("已标记看完", False, type(error).__name__)
         return
@@ -4235,8 +4370,7 @@ async def _stop(client, base: str, headers: dict, token: str, state: dict, user_
     await asyncio.sleep(CLEAN_DELAY_SEC)
     try:
         r = await _json_call(client, "POST",
-                             _with_key(base + "/emby/Users/%s/Items/%s/UserData"
-                                      % (user_id, state["item_id"]), token),
+                             _userdata_url(protocol, base, user_id, state["item_id"], token),
                              dict(headers, **{"Content-Type": "application/json"}),
                              {"Played": False, "PlayCount": 0, "ResumePositionTicks": 0,
                               "PlaybackPositionTicks": 0, "PlayedPercentage": 0})
@@ -4252,7 +4386,8 @@ async def _abort_job(db, job_row, note: str) -> None:
     if not account:
         return
     profile = profile_of(account)
-    base = account["base_url"].rstrip("/")
+    protocol = protocol_of(account)
+    base = _account_base(account)
     headers = build_headers(profile)
     token = str(account.get("api_key") or account.get("access_token") or "")
     if token:
@@ -4276,7 +4411,7 @@ async def _abort_job(db, job_row, note: str) -> None:
                     return
                 headers = build_headers(profile, token, str(account.get("user_id") or ""))
             await _json_call(client, "POST",
-                             session_url(base, "/emby/Sessions/Playing/Stopped",
+                             session_url(base, api_path(protocol, "/Sessions/Playing/Stopped"),
                                          profile, token, str(account.get("user_id") or "")),
                              dict(headers, **{"Content-Type": "application/json"}), body)
             # 自愈只补 Stopped；保留进度 / 标记看完不在异常恢复里擅自改 UserData
@@ -4285,8 +4420,8 @@ async def _abort_job(db, job_row, note: str) -> None:
                     and account.get("user_id"):
                 await asyncio.sleep(1.2)
                 await _json_call(client, "POST",
-                                 _with_key(base + "/emby/Users/%s/Items/%s/UserData"
-                                          % (account["user_id"], job_row["item_id"]), token),
+                                 _userdata_url(protocol, base, str(account["user_id"]),
+                                               str(job_row["item_id"]), token),
                                  dict(headers, **{"Content-Type": "application/json"}),
                                  {"Played": False, "PlayCount": 0, "ResumePositionTicks": 0,
                                   "PlaybackPositionTicks": 0, "PlayedPercentage": 0})
@@ -4347,16 +4482,84 @@ async def startup_recover(db, key: str, notify=None) -> int:
 
 
 # ---------------------------------------------------------------- HTTP 细节
-def _with_key(url: str, token: str) -> str:
-    """把真实客户端会带的两种 token 形态都补到查询串。
+def _with_key(url: str, token: str, protocol: str = "emby") -> str:
+    """补查询串 token：Emby 沿用 api_key + X-Emby-Token；Jellyfin 只带 api_key。
 
-    Rex / SenPlayer 的取流和 API 请求里同时出现 api_key 与 X-Emby-Token；
-    请求头仍由 build_headers() 负责，不再靠 query 单独认证。
+    请求头仍由 build_headers() 负责，查询串只作为兼容兜底。
     """
     if not token:
         return url
     sep = "&" if "?" in url else "?"
-    return url + sep + "api_key=" + quote(token, safe="") + "&X-Emby-Token=" + quote(token, safe="")
+    query = "api_key=" + quote(token, safe="")
+    if normalize_protocol(protocol) != "jellyfin":
+        query += "&X-Emby-Token=" + quote(token, safe="")
+    return url + sep + query
+
+
+def _user_url(protocol: str, base: str, suffix: str) -> str:
+    return base + api_path(protocol, suffix)
+
+
+def _users_verify_url(protocol: str, base: str, user_id: str) -> str:
+    if user_id:
+        return _user_url(protocol, base, "/Users/" + quote(user_id, safe=""))
+    return _user_url(protocol, base, "/Users/Me")
+
+
+def _items_url(protocol: str, base: str, user_id: str, token: str,
+               params: Optional[dict] = None) -> str:
+    """用户媒体库条目查询：Emby 走 /emby/Users/{id}/Items，Jellyfin 走 /Items?userId=...。"""
+    query = dict(params or {})
+    if normalize_protocol(protocol) == "jellyfin":
+        if user_id and "userId" not in query:
+            query["userId"] = user_id
+        endpoint = base + "/Items"
+    else:
+        endpoint = (base + "/emby/Users/%s/Items" % quote(user_id, safe="")) \
+            if user_id else (base + "/emby/Items")
+    qs = urlencode(query)
+    return _with_key(endpoint + (("?" + qs) if qs else ""), token, protocol)
+
+
+def _played_items_url(protocol: str, base: str, user_id: str, item_id: str, token: str) -> str:
+    if normalize_protocol(protocol) == "jellyfin":
+        url = base + "/UserPlayedItems/%s?%s" % (
+            quote(item_id, safe=""), urlencode({"userId": user_id}))
+        return _with_key(url, token, protocol)
+    return _with_key(base + "/emby/Users/%s/PlayedItems/%s" % (user_id, item_id), token, protocol)
+
+
+def _userdata_url(protocol: str, base: str, user_id: str, item_id: str, token: str) -> str:
+    if normalize_protocol(protocol) == "jellyfin":
+        url = base + "/UserItems/%s/UserData?%s" % (
+            quote(item_id, safe=""), urlencode({"userId": user_id}))
+        return _with_key(url, token, protocol)
+    return _with_key(base + "/emby/Users/%s/Items/%s/UserData" % (user_id, item_id), token, protocol)
+
+
+def _item_detail_urls(protocol: str, base: str, user_id: str, item_id: str,
+                      token: str = "", fields: str = "") -> list:
+    """单个条目详情 URL：Jellyfin 走 /Items/{id}?userId=...，Emby 保持用户路径优先。"""
+    protocol = normalize_protocol(protocol)
+    item_path = quote(str(item_id or ""), safe="")
+    urls = []
+    if protocol == "jellyfin":
+        query = {}
+        if user_id:
+            query["userId"] = user_id
+        if fields:
+            query["Fields"] = fields
+        url = base + "/Items/" + item_path + (("?" + urlencode(query)) if query else "")
+        urls.append(_with_key(url, token, protocol))
+        return urls
+    query = {"Fields": fields} if fields else {}
+    qs = ("?" + urlencode(query)) if query else ""
+    if user_id:
+        urls.append(_with_key(
+            base + "/emby/Users/%s/Items/%s" % (quote(user_id, safe=""), item_path) + qs,
+            token, protocol))
+    urls.append(_with_key(base + "/emby/Items/%s" % item_path + qs, token, protocol))
+    return urls
 
 
 async def _json_call(client, method: str, url: str, headers: dict, payload=None) -> dict:
@@ -4374,7 +4577,9 @@ async def _json_call(client, method: str, url: str, headers: dict, payload=None)
 
 async def _login(client, base: str, headers: dict, account: dict) -> Tuple[str, str, bool, str]:
     try:
-        r = await _json_call(client, "POST", base + "/emby/Users/AuthenticateByName",
+        protocol = protocol_of(account)
+        r = await _json_call(client, "POST",
+                             base + api_path(protocol, "/Users/AuthenticateByName"),
                              dict(headers, **{"Content-Type": "application/json"}),
                              {"Username": account.get("username") or "",
                               "Pw": account.get("password") or ""})
@@ -4400,7 +4605,8 @@ CAPABILITIES_COMMANDS = (
 )
 
 
-async def _report_capabilities(client, base: str, headers: dict, token: str) -> bool:
+async def _report_capabilities(client, base: str, headers: dict, token: str,
+                               protocol: str = "emby") -> bool:
     """按真实播放器上报可播放类型和遥控命令；失败不阻断观看。"""
     if not token:
         return False
@@ -4414,7 +4620,7 @@ async def _report_capabilities(client, base: str, headers: dict, token: str) -> 
     }
     try:
         r = await _json_call(
-            client, "POST", base + "/emby/Sessions/Capabilities/Full",
+            client, "POST", base + api_path(protocol, "/Sessions/Capabilities/Full"),
             dict(headers, **{"Content-Type": "application/json"}), body)
         return r["status"] in (200, 204)
     except Exception:
@@ -4438,7 +4644,8 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
         raise ValueError("缺少 httpx 依赖")
     limit = max(1, min(120, _as_int(limit, 20)))
     profile = profile_of(account)
-    base = str(account.get("base_url") or "").rstrip("/")
+    protocol = protocol_of(account)
+    base = _account_base(account)
     if not base:
         raise ValueError("账号未配置站点地址")
     headers = build_headers(profile)
@@ -4460,9 +4667,8 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
             if token:
                 headers = build_headers(profile, token, user_id)
                 try:
-                    verify_url = (base + "/emby/Users/" + quote(user_id, safe="")) if user_id \
-                        else (base + "/emby/Users/Me")
-                    r = await _json_call(client, "GET", _with_key(verify_url, token), headers)
+                    verify_url = _users_verify_url(protocol, base, user_id)
+                    r = await _json_call(client, "GET", _with_key(verify_url, token, protocol), headers)
                     if r["status"] in (401, 403):
                         token = ""
                         headers = build_headers(profile)
@@ -4486,9 +4692,16 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
                 headers = build_headers(profile, token, user_id)
         if not user_id:
             try:
-                r = await _json_call(client, "GET", _with_key(base + "/emby/Users", token), headers)
+                r = await _json_call(
+                    client, "GET", _with_key(_user_url(protocol, base, "/Users"), token, protocol), headers)
                 items = r["data"] if isinstance(r["data"], list) else []
-                if items:
+                if not items and protocol == "jellyfin":
+                    r = await _json_call(
+                        client, "GET", _with_key(_user_url(protocol, base, "/Users/Me"), token, protocol),
+                        headers)
+                    if r.get("status") == 200 and isinstance(r.get("data"), dict):
+                        items = [r["data"]]
+                if items and not user_id:
                     user_id = str(items[0].get("Id") or "")
                     db.execute("UPDATE emby_accounts SET user_id=? WHERE id=?",
                                (user_id, account["id"]))
@@ -4498,9 +4711,7 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
                 pass
 
         def make_url(params: dict, token: str) -> str:
-            endpoint = (base + "/emby/Users/%s/Items" % quote(user_id, safe="")) \
-                if user_id else (base + "/emby/Items")
-            return _with_key(endpoint + "?" + urlencode(params), token)
+            return _items_url(protocol, base, user_id, token, params)
 
         async def fetch(params: dict, token: str) -> dict:
             url = make_url(params, token)
@@ -4659,7 +4870,9 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
             "IncludeItemTypes": "Movie,Episode",
             "MediaTypes": "Video",
             "Limit": str(limit),
-            "Fields": "RunTimeTicks,ProductionYear,Overview,PrimaryImageAspectRatio,ProviderIds,Path,MediaSources,AlternateMediaSources",
+            "Fields": ("Overview,ProviderIds,Path,MediaSources,MediaStreams,PrimaryImageAspectRatio"
+                       if protocol == "jellyfin" else
+                       "RunTimeTicks,ProductionYear,Overview,PrimaryImageAspectRatio,ProviderIds,Path,MediaSources,AlternateMediaSources"),
             "SortBy": "SortName",
             "SortOrder": "Ascending",
             "EnableUserData": "true",
@@ -4701,7 +4914,9 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
                 "Recursive": "true",
                 "IncludeItemTypes": "Series",
                 "Limit": str(min(3, max(1, limit))),
-                "Fields": "RunTimeTicks,ProductionYear,Overview,PrimaryImageAspectRatio,ProviderIds,Path,MediaSources,AlternateMediaSources",
+                "Fields": ("Overview,ProviderIds,Path,MediaSources,MediaStreams,PrimaryImageAspectRatio"
+                           if protocol == "jellyfin" else
+                           "RunTimeTicks,ProductionYear,Overview,PrimaryImageAspectRatio,ProviderIds,Path,MediaSources,AlternateMediaSources"),
                 "SortBy": "SortName",
                 "SortOrder": "Ascending",
                 "EnableUserData": "true",
@@ -4734,7 +4949,9 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
                     "MediaTypes": "Video",
                     "Limit": str(want),
                     "StartIndex": str(start),
-                    "Fields": "RunTimeTicks,ProductionYear,Overview,PrimaryImageAspectRatio,ProviderIds,Path,MediaSources,AlternateMediaSources",
+                    "Fields": ("Overview,ProviderIds,Path,MediaSources,MediaStreams,PrimaryImageAspectRatio"
+                               if protocol == "jellyfin" else
+                               "RunTimeTicks,ProductionYear,Overview,PrimaryImageAspectRatio,ProviderIds,Path,MediaSources,AlternateMediaSources"),
                     "SortBy": "ParentIndexNumber,IndexNumber",
                     "SortOrder": "Ascending,Ascending",
                     "EnableUserData": "true",
@@ -4774,14 +4991,9 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
         async def series_meta(series_id: str, count: int) -> dict:
             """按 SeriesId 取剧集海报与状态；图片仍由 Emby 的 Images/Primary 提供。"""
             data = {}
-            paths = []
-            if user_id:
-                paths.append("/emby/Users/%s/Items/%s" % (
-                    quote(user_id, safe=""), quote(series_id, safe="")))
-            paths.append("/emby/Items/%s" % quote(series_id, safe=""))
-            for path in paths:
+            for url in _item_detail_urls(protocol, base, user_id, series_id, token):
                 try:
-                    r = await _json_call(client, "GET", _with_key(base + path, token), headers)
+                    r = await _json_call(client, "GET", url, headers)
                     if r.get("status") == 200 and isinstance(r.get("data"), dict):
                         data = r["data"]
                         break
@@ -4792,12 +5004,14 @@ async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
             image_tag = str(tags.get("Primary") or data.get("PrimaryImageTag") or "").strip()
             poster = ""
             if data:
-                image_url = base + "/emby/Items/%s/Images/Primary?maxHeight=240" % quote(
-                    series_id, safe="")
+                image_url = base + api_path(
+                    protocol, "/Items/%s/Images/Primary" % quote(series_id, safe="")) \
+                    + "?maxHeight=240"
                 if image_tag:
                     image_url += "&tag=" + quote(image_tag, safe="")
                 try:
-                    response = await client.get(_with_key(image_url, token), headers=headers)
+                    response = await client.get(
+                        _with_key(image_url, token, protocol), headers=headers)
                     if response.status_code == 200 and response.content:
                         mime = (response.headers.get("content-type") or "image/jpeg").split(";")[0]
                         poster = "data:%s;base64,%s" % (
@@ -4846,7 +5060,8 @@ async def refresh_next_episode_label(db, account: dict) -> dict:
     if httpx is None:
         raise ValueError("缺少 httpx 依赖")
     profile = profile_of(account)
-    base = str(account.get("base_url") or "").rstrip("/")
+    protocol = protocol_of(account)
+    base = _account_base(account)
     if not base:
         raise ValueError("账号未配置站点地址")
     headers = build_headers(profile)
@@ -4876,25 +5091,32 @@ async def refresh_next_episode_label(db, account: dict) -> dict:
                 db.commit()
                 headers = build_headers(profile, token, user_id)
         if not user_id:
-            r = await _json_call(client, "GET", _with_key(base + "/emby/Users", token), headers)
+            r = await _json_call(
+                client, "GET", _with_key(_user_url(protocol, base, "/Users"), token, protocol), headers)
             users = r["data"] if isinstance(r["data"], list) else []
+            if not users and protocol == "jellyfin":
+                r = await _json_call(
+                    client, "GET", _with_key(_user_url(protocol, base, "/Users/Me"), token, protocol),
+                    headers)
+                if r.get("status") == 200 and isinstance(r.get("data"), dict):
+                    users = [r["data"]]
             if users:
                 user_id = str(users[0].get("Id") or "")
                 db.execute("UPDATE emby_accounts SET user_id=? WHERE id=?",
                            (user_id, account["id"]))
                 db.commit()
                 headers = build_headers(profile, token, user_id)
-        endpoint = (base + "/emby/Users/%s/Items" % quote(user_id, safe="")) \
-            if user_id else (base + "/emby/Items")
         rows, start = [], 0
         while start < 3000:
             params = {"ParentId": series_id, "Recursive": "true",
                       "IncludeItemTypes": "Episode", "EnableUserData": "true",
-                      "Fields": "RunTimeTicks,ParentIndexNumber,IndexNumber,SeriesId,SeriesName",
+                      "Fields": ("Overview,Path,MediaSources,MediaStreams"
+                                 if protocol == "jellyfin" else
+                                 "RunTimeTicks,ParentIndexNumber,IndexNumber,SeriesId,SeriesName"),
                       "SortBy": "ParentIndexNumber,IndexNumber,SortName",
                       "SortOrder": "Ascending", "StartIndex": start, "Limit": 24}
-            r = await _json_call(client, "GET", _with_key(endpoint + "?" + urlencode(params), token),
-                                 headers)
+            r = await _json_call(
+                client, "GET", _items_url(protocol, base, user_id, token, params), headers)
             if r["status"] != 200 or not isinstance(r["data"], dict):
                 raise ValueError("读取剧集失败（HTTP %s）" % r["status"])
             items = r["data"].get("Items") or []
@@ -4933,20 +5155,16 @@ async def refresh_next_episode_label(db, account: dict) -> dict:
 
 
 async def _get_item(client, base: str, headers: dict, token: str,
-                    user_id: str, item_id: str) -> Optional[dict]:
+                    user_id: str, item_id: str, protocol: str = "emby") -> Optional[dict]:
     """按 Id 取单个条目详情，供手动指定影片使用；优先用户视角接口。"""
     item_id = str(item_id or "").strip()
     if not item_id:
         return None
-    paths = []
-    if user_id:
-        paths.append("/emby/Users/%s/Items/%s" % (quote(user_id, safe=""), quote(item_id, safe="")))
-    paths.append("/emby/Items/%s" % quote(item_id, safe=""))
-    for path in paths:
+    protocol = normalize_protocol(protocol)
+    fields = "" if protocol == "jellyfin" else "RunTimeTicks,ProductionYear"
+    for url in _item_detail_urls(protocol, base, user_id, item_id, token, fields=fields):
         try:
-            r = await _json_call(client, "GET",
-                                 _with_key(base + path + "?Fields=RunTimeTicks,ProductionYear", token),
-                                 headers)
+            r = await _json_call(client, "GET", url, headers)
             data = r.get("data")
             if r["status"] == 200 and isinstance(data, dict):
                 if isinstance(data.get("Items"), list) and data["Items"]:
@@ -4959,10 +5177,17 @@ async def _get_item(client, base: str, headers: dict, token: str,
 
 
 async def _pick_item(client, base: str, headers: dict, token: str, user_id: str,
-                      exclude=None) -> Optional[dict]:
+                      exclude=None, protocol: str = "emby") -> Optional[dict]:
     exclude = {str(x) for x in (exclude or set()) if x}
-    url = _with_key(base + "/emby/Items?Recursive=true&IncludeItemTypes=Movie,Episode"
-                          "&Limit=12&SortBy=DateCreated&SortOrder=Descending&Fields=RunTimeTicks", token)
+    protocol = normalize_protocol(protocol)
+    if protocol == "jellyfin":
+        url = _items_url(protocol, base, user_id, token, {
+            "Recursive": "true", "IncludeItemTypes": "Movie,Episode", "MediaTypes": "Video",
+            "Limit": "12", "SortBy": "DateCreated", "SortOrder": "Descending",
+        })
+    else:
+        url = _with_key(base + "/emby/Items?Recursive=true&IncludeItemTypes=Movie,Episode"
+                              "&Limit=12&SortBy=DateCreated&SortOrder=Descending&Fields=RunTimeTicks", token)
     try:
         r = await _json_call(client, "GET", url, headers)
         data = r["data"] or {}
@@ -4973,8 +5198,13 @@ async def _pick_item(client, base: str, headers: dict, token: str, user_id: str,
     except Exception:
         pass
     try:
-        r = await _json_call(client, "GET", _with_key(
-            base + "/emby/Users/%s/Items/Recents?Limit=1&Fields=RunTimeTicks" % user_id, token), headers)
+        if protocol == "jellyfin":
+            url = _with_key(base + "/UserItems/Resume?" + urlencode(
+                {"userId": user_id, "Limit": "1"}), token, protocol)
+        else:
+            url = _with_key(
+                base + "/emby/Users/%s/Items/Recents?Limit=1&Fields=RunTimeTicks" % user_id, token)
+        r = await _json_call(client, "GET", url, headers)
         data = r["data"] or {}
         items = data.get("Items") if isinstance(data, dict) else []
         return items[0] if items else None
@@ -5041,45 +5271,54 @@ async def _playback_info(client, base: str, headers: dict, token: str, user_id: 
                          item_id: str, profile: dict,
                          media_source_id: str = "",
                          is_playback: bool = False) -> Optional[dict]:
-    payload = {"UserId": user_id, "DeviceId": profile["device_id"], "MediaSources": [],
+    protocol = normalize_protocol((profile or {}).get("protocol"))
+    payload = {"UserId": user_id,
                "AutoOpenLiveStream": False, "IsPlayback": bool(is_playback),
                "MaxStreamingBitrate": 500000000, "StartTimeTicks": 0,
                "DeviceProfile": _device_profile(profile),
                "EnableDirectPlay": True, "EnableDirectStream": True,
                "EnableTranscoding": True}
+    if protocol != "jellyfin":
+        payload.update({"DeviceId": profile["device_id"], "MediaSources": []})
     if media_source_id:
         payload["MediaSourceId"] = media_source_id
-    # 真实 SenPlayer 的 PlaybackInfo query 只有这四个参数；认证走 header，
-    # 不在这里重复带 token，也不带 DeviceId / 码率 / StartTimeTicks / reqformat。
-    params = {
-        "UserId": user_id,
-        "IsPlayback": "true" if is_playback else "false",
-        "AutoOpenLiveStream": "false",
-    }
+    # Emby 真实 SenPlayer 的 PlaybackInfo query 只有四个参数；Jellyfin 用标准小写
+    # userId / autoOpenLiveStream / mediaSourceId，不套用 Emby 的 IsPlayback 等参数。
+    if protocol == "jellyfin":
+        params = {"userId": user_id, "autoOpenLiveStream": "false"}
+    else:
+        params = {
+            "UserId": user_id,
+            "IsPlayback": "true" if is_playback else "false",
+            "AutoOpenLiveStream": "false",
+        }
     if media_source_id:
-        params["MediaSourceId"] = media_source_id
+        params["MediaSourceId" if protocol != "jellyfin" else "mediaSourceId"] = media_source_id
+    playback_path = base + api_path(protocol, "/Items/%s/PlaybackInfo" % item_id)
     data = None
     try:
         r = await _json_call(
-            client, "POST",
-            base + "/emby/Items/%s/PlaybackInfo?%s" % (item_id, urlencode(params)),
+            client, "POST", playback_path + "?" + urlencode(params),
             dict(headers, **{"Content-Type": "application/json"}), payload)
         data = r.get("data")
     except Exception:
         data = None
     if not data or not (data.get("MediaSources") or data.get("PlaySessionId")):
         try:
-            query = {
-                "UserId": user_id,
-                "IsPlayback": "true" if is_playback else "false",
-                "AutoOpenLiveStream": "false",
-            }
-            if media_source_id:
-                query["MediaSourceId"] = media_source_id
+            if protocol == "jellyfin":
+                query = {"userId": user_id}
+                if media_source_id:
+                    query["mediaSourceId"] = media_source_id
+            else:
+                query = {
+                    "UserId": user_id,
+                    "IsPlayback": "true" if is_playback else "false",
+                    "AutoOpenLiveStream": "false",
+                }
+                if media_source_id:
+                    query["MediaSourceId"] = media_source_id
             r = await _json_call(
-                client, "GET",
-                base + "/emby/Items/%s/PlaybackInfo?%s" % (item_id, urlencode(query)),
-                headers)
+                client, "GET", playback_path + "?" + urlencode(query), headers)
             data = r.get("data")
         except Exception:
             data = None
@@ -5144,15 +5383,14 @@ def _container_exts(container: str) -> list:
     return ordered or ["mp4", "mkv"]
 
 
-def _stream_variants(item_id: str, container: str = "") -> list:
-    """候选取流路径：真实客户端优先 original.{ext}，再退回官方 Static 直连。
-
-    Emby 官方取流区分 Static=true（原文件直连）与 Static=false（转码）。
-    真实 Rex / SenPlayer 用的是 /emby/videos/{id}/original.{ext}，这里优先复刻；
-    只有反代不放行 original 时，才退回 /Videos/{id}/stream.{ext}?Static=true，
-    不再先请求 Static=false 触发一次 ffmpeg 500。
-    """
+def _stream_variants(item_id: str, container: str = "", protocol: str = "emby") -> list:
+    """候选取流路径：Emby 优先 original.{ext} 再退回 Static 直连；Jellyfin 走官方 stream。"""
     exts = _container_exts(container)
+    if normalize_protocol(protocol) == "jellyfin":
+        # Jellyfin 没有 /original.{ext} 路由；静态原文件走 /Videos/{id}/stream.{ext}?Static=true。
+        paths = ["/Videos/%s/stream.%s" % (item_id, ext) for ext in exts]
+        paths.append("/Videos/%s/stream" % item_id)
+        return paths
     paths = ["/emby/videos/%s/original.%s" % (item_id, ext) for ext in exts]
     for ext in exts:
         paths.append("/emby/Videos/%s/stream.%s" % (item_id, ext))
@@ -5162,7 +5400,7 @@ def _stream_variants(item_id: str, container: str = "") -> list:
 
 def _stream_url(base: str, path: str, ms_id: str, item_id: str,
                 play_session_id: str = "", device_id: str = "",
-                token: str = "") -> str:
+                token: str = "", protocol: str = "emby") -> str:
     params = {}
     if device_id:
         params["DeviceId"] = device_id
@@ -5173,7 +5411,8 @@ def _stream_url(base: str, path: str, ms_id: str, item_id: str,
         params["Static"] = "true"
     if token:
         params["api_key"] = token
-        params["X-Emby-Token"] = token
+        if normalize_protocol(protocol) != "jellyfin":
+            params["X-Emby-Token"] = token
     return base + path + "?" + urlencode(params)
 
 
@@ -5252,11 +5491,12 @@ async def _open_live_stream(client, base: str, token: str, user_id: str, profile
                             play_session_id: str = "", prefer: str = "",
                             limit: int = 0, rate: float = 0.0):
     """按候选路径打开一条持续取流连接；返回 (_LiveStream, 状态码, 命中路径)。"""
-    variants = _stream_variants(item_id, container)
+    protocol = normalize_protocol((profile or {}).get("protocol"))
+    variants = _stream_variants(item_id, container, protocol)
     if prefer in variants:
         variants.remove(prefer)
         variants.insert(0, prefer)
-    if str(profile.get("client") or "").lower() == "senplayer":
+    if protocol != "jellyfin" and str(profile.get("client") or "").lower() == "senplayer":
         headers = build_stream_headers(profile, token, user_id)
     else:
         # 其它客户端沿用原来的 API 头，避免把 SenPlayer 的 header 形态套过去。
@@ -5264,7 +5504,7 @@ async def _open_live_stream(client, base: str, token: str, user_id: str, profile
     last_status = 0
     for path in variants:
         url = _stream_url(base, path, ms_id, item_id, play_session_id,
-                          profile.get("device_id") or "", token)
+                          profile.get("device_id") or "", token, protocol)
         stream = _LiveStream(client, url, headers, path, limit, rate)
         stream.start()
         if await stream.wait_ready(min_bytes=min(1048576, max(1, limit)), timeout=20.0):
@@ -5276,7 +5516,8 @@ async def _open_live_stream(client, base: str, token: str, user_id: str, profile
 
 async def _pull(client, base: str, headers: dict, token: str, item_id: str, ms_id: str,
                 offset: int, size: int, container: str = "", prefer: str = "",
-                play_session_id: str = "", device_id: str = "") -> Tuple[int, int, str]:
+                play_session_id: str = "", device_id: str = "",
+                protocol: str = "emby") -> Tuple[int, int, str]:
     """拉一段流（开放式 Range），读到量即断；返回 (字节数, 状态码, 命中的路径)
 
     真实客户端使用 Range: bytes=N- 的开放式请求；这里不再发 bytes=N-M 的有界区间。
@@ -5284,14 +5525,14 @@ async def _pull(client, base: str, headers: dict, token: str, item_id: str, ms_i
     """
     if size <= 0:
         return 0, 0, ""
-    variants = _stream_variants(item_id, container)
+    variants = _stream_variants(item_id, container, protocol)
     if prefer in variants:
         variants.remove(prefer)
         variants.insert(0, prefer)
     last_status = 0
     for path in variants:
         url = _stream_url(base, path, ms_id, item_id, play_session_id,
-                          device_id, token)
+                          device_id, token, protocol)
         try:
             req_headers = dict(headers, **{
                 "Range": "bytes=%d-" % offset,
@@ -5388,7 +5629,8 @@ async def probe_stream_domains(db, account: dict) -> dict:
     if busy:
         raise ValueError("该账号已有保号任务在排队或执行，请稍后再探测")
     profile = profile_of(account)
-    base = str(account.get("base_url") or "").rstrip("/")
+    protocol = protocol_of(account)
+    base = _account_base(account)
     if not base:
         raise ValueError("账号未配置站点地址")
     server_domain = _url_host(base)
@@ -5403,7 +5645,7 @@ async def probe_stream_domains(db, account: dict) -> dict:
         client_kwargs["proxy"] = proxy
     async with httpx.AsyncClient(**client_kwargs) as client:
         try:
-            r = await client.get(base + "/emby/System/Info/Public", headers=headers)
+            r = await client.get(base + api_path(protocol, "/System/Info/Public"), headers=headers)
         except Exception as error:
             raise ValueError("站点不可达: %s" % type(error).__name__) from None
         if r.status_code != 200:
@@ -5419,9 +5661,8 @@ async def probe_stream_domains(db, account: dict) -> dict:
             if token:
                 headers = build_headers(profile, token, user_id)
                 try:
-                    verify_url = (base + "/emby/Users/" + quote(user_id, safe="")) if user_id \
-                        else (base + "/emby/Users/Me")
-                    r = await _json_call(client, "GET", _with_key(verify_url, token), headers)
+                    verify_url = _users_verify_url(protocol, base, user_id)
+                    r = await _json_call(client, "GET", _with_key(verify_url, token, protocol), headers)
                     if r["status"] in (401, 403):
                         token = ""
                         headers = build_headers(profile)
@@ -5443,7 +5684,8 @@ async def probe_stream_domains(db, account: dict) -> dict:
 
         if not user_id:
             try:
-                r = await _json_call(client, "GET", _with_key(base + "/emby/Users", token), headers)
+                r = await _json_call(
+                    client, "GET", _with_key(_user_url(protocol, base, "/Users"), token, protocol), headers)
                 items = r["data"] if isinstance(r["data"], list) else []
                 if items:
                     user_id = str(items[0].get("Id") or "")
@@ -5451,7 +5693,8 @@ async def probe_stream_domains(db, account: dict) -> dict:
                 pass
         if not user_id:
             try:
-                r = await _json_call(client, "GET", _with_key(base + "/emby/Users/Me", token), headers)
+                r = await _json_call(
+                    client, "GET", _with_key(_user_url(protocol, base, "/Users/Me"), token, protocol), headers)
                 if r["status"] == 200 and isinstance(r["data"], dict):
                     user_id = str(r["data"].get("Id") or "")
             except Exception:
@@ -5462,7 +5705,7 @@ async def probe_stream_domains(db, account: dict) -> dict:
             raise ValueError("账号登录失败：未拿到 Token")
         headers = build_headers(profile, token, user_id)
 
-        item = await _pick_item(client, base, headers, token, user_id)
+        item = await _pick_item(client, base, headers, token, user_id, protocol=protocol)
         if not item:
             raise ValueError("媒体库为空或无权访问")
         item_id = str(item.get("Id") or "").strip()
@@ -5478,7 +5721,7 @@ async def probe_stream_domains(db, account: dict) -> dict:
                 if host and host not in source_domains:
                     source_domains.append(host)
 
-        if str(profile.get("client") or "").lower() == "senplayer":
+        if protocol != "jellyfin" and str(profile.get("client") or "").lower() == "senplayer":
             stream_headers = build_stream_headers(profile, token, user_id)
         else:
             stream_headers = headers
@@ -5489,8 +5732,8 @@ async def probe_stream_domains(db, account: dict) -> dict:
         for source in sources:
             ms_id = str(source.get("media_source_id") or item_id)
             container = source.get("container") or ""
-            for path in _stream_variants(item_id, container):
-                url = _stream_url(base, path, ms_id, item_id, play_session, device_id, token)
+            for path in _stream_variants(item_id, container, protocol):
+                url = _stream_url(base, path, ms_id, item_id, play_session, device_id, token, protocol)
                 result = await _probe_stream_redirects(client, url, stream_headers)
                 if result.get("ok"):
                     opened = {"source": source, "path": path, **result}

@@ -1,3 +1,10 @@
+## 2.9.48 · 2026-12-25
+
+### 新增
+- 观看保号新增 Jellyfin 协议兼容：新建/编辑任务可在「协议」中选择 Emby（默认）或 Jellyfin；旧任务自动迁移为 Emby，保持原有行为不变。
+- Jellyfin 模式按现代 Jellyfin（10.9+ / 12）根路径 API 请求：标准 `Authorization: MediaBrowser` 鉴权、`/Items?userId=...` 用户库、`/UserPlayedItems/{id}` 标记看完、`/UserItems/{id}/UserData` 清理进度、`/Videos/{id}/stream.{ext}` / `stream` 取流；搜索、续播、指定剧集下一集、推流探测与独立 Capabilities 请求同步适配。
+- 协议切换会清空旧协议的缓存 token 与用户 ID，下一次执行自动重新登录；Jellyfin 站点地址误填末尾 `/emby` 时请求层自动去掉，不改数据库中的地址。
+
 ## 2.9.47 · 2026-12-24
 
 ### 新增

@@ -9,7 +9,7 @@
   <sub>一个页面让你了解 TG Persona</sub>
 </p>
 
-![version](https://img.shields.io/badge/version-v2.9.47-blue) ![python](https://img.shields.io/badge/python-3.11-blue) ![docker](https://img.shields.io/badge/docker-supported-blue) ![license](https://img.shields.io/badge/license-AGPL--3.0-blue)
+![version](https://img.shields.io/badge/version-v2.9.48-blue) ![python](https://img.shields.io/badge/python-3.11-blue) ![docker](https://img.shields.io/badge/docker-supported-blue) ![license](https://img.shields.io/badge/license-AGPL--3.0-blue)
 
 [一键部署](#deploy) · [使用流程](#usage) · [常见问题](#faq) · [许可证](#license) · [更新日志](CHANGELOG.md)
 
@@ -39,7 +39,7 @@
 - **抢注与红包**：抢注监控、定时抢注、群按钮开注、群链接 / 群兑换码 / 群白名单抢注、CC 网页抢注；群里出现红包自动领取。
 - **自定义工作流与 AI 操作**：手动 / 定时 / 群消息触发，步骤覆盖发送、等待、按钮、回复判断、正则、验证码和 MiniApp；按钮支持脚本 / AI / AI 兜底；任务卡提供只读试运行、AI 排障、全局体检和批量改配置。
 - **AI 水群与学习**：多任务、人格、API 轮询、上下文和记忆预算；支持从众水群、水群测试、主人 / 群友学习、记忆查看与引用追踪、号主纠正和群总结、主人发言后暂停、每日 Token 限额。
-- **观看保号**：Emby 多账号；最新入库 / 继续观看 / 指定剧集；弱网、拉进度和结尾动作可随机；指定剧完结提醒、全局观看时间窗、手动搜索观看和独立出口。
+- **观看保号**：Emby / Jellyfin 多账号（旧任务默认 Emby，可按任务切换协议）；最新入库 / 继续观看 / 指定剧集；弱网、拉进度和结尾动作可随机；指定剧完结提醒、全局观看时间窗、手动搜索观看和独立出口。
 - **群保号**：按分钟 / 小时 / 天在指定群发送内容，支持多条随机、占位符和发送后自动删除，也可立即执行一次。
 - **通知与出口**：签到、抢注、自定义任务结果可推送到 Bark / Telegram Bot；成功、失败、每日汇总和静默时段分别控制；出口 IP 覆盖 TG、CF 和通知，观看保号与 AI API 可独立设置。
 - **数据与外观**：加密整机迁移、时区设置、亮暗主题、日志保留与搜索、会话守护、在线更新、服务器管理和运行面板。

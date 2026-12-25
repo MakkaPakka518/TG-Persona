@@ -4193,6 +4193,13 @@ async function test(name,fn){
     assert.strictEqual(q('#eVersion').value,'2.0.5');
     assert(seen.filter(p=>p==='/api/emby/templates').length>=2,'模板未加载时点套用要能补拉');
   });
+  await test('观看保号支持 Emby 与 Jellyfin 协议且默认 Emby',async()=>{
+    assert(html.includes('id="eProtocol"')&&html.includes('value="emby">Emby（默认）')&&html.includes('value="jellyfin">Jellyfin'),'观看保号表单要提供 Emby 和 Jellyfin 协议选择，Emby 默认');
+    assert(html.includes('id="eProtocolHint"')&&html.includes('function eProtocolSync()'),'协议选择要有区分说明和切换逻辑');
+    assert(html.includes("protocol:$('#eProtocol')?($('#eProtocol').value||'emby'):'emby'"),'保存任务时要提交 protocol 且缺省回退 emby');
+    assert(js.includes("a.protocol==='jellyfin'?'jellyfin':'emby'"),'编辑旧任务未配置 protocol 时必须回填 emby');
+    assert(js.includes("jellyfin.example.com")&&js.includes('Jellyfin 10.9+ / 12'),'Jellyfin 协议要提示根地址与版本适用范围');
+  });
   await test('观看保号版本号支持追新与自定义两种来源',async()=>{
     assert(html.includes('id="eVersionMode"')&&html.includes('value="follow">追新')&&html.includes('value="custom">自定义'),'身份模板下面要有追新/自定义版本号来源选择');
     assert(html.includes('id="eVersionHint"'),'版本号来源要有说明文案');
@@ -4383,7 +4390,7 @@ async function test(name,fn){
   });
   await test('原生选择框全部接入自绘智能选择器',async()=>{
     const selects=(html.match(/<select\b/g)||[]).length;
-    assert.strictEqual(selects,67,'页面原生 select 应包含消息草稿、统一执行规则、MiniApp、网页签到环境预设、任务出口 IP、版本号来源与时长累计方式，共 67 个');
+    assert.strictEqual(selects,68,'页面原生 select 应包含消息草稿、统一执行规则、MiniApp、网页签到环境预设、任务出口 IP、观看保号协议、版本号来源与时长累计方式，共 68 个');
     assert(html.includes('<style id="cs-select-styles">'),'缺少自绘选择器样式');
     assert(html.includes('.cs-native{position:absolute!important'),'原生 select 必须视觉隐藏但保留表单值');
     assert(html.includes('var FORCE_SHEET=new Set(['),'动态数据类 select 必须强制走底部面板');

@@ -3146,3 +3146,271 @@ class EmbyAiSuggestionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FakeJellyfin(FakeEmby):
+    """现代 Jellyfin（10.9+/12）假站点：根路径、Bearer 风格鉴权、无 /emby 前缀。"""
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        self.request_urls.append(str(request.url))
+        self.requests.append((request.method, path, request.url.query.decode()))
+        self.request_headers.append(dict(request.headers))
+        if request.content:
+            self.bodies.append((path, request.content.decode(errors="replace")))
+        if path.startswith("/emby"):
+            return httpx.Response(404, json={"path": path})
+        if path == "/System/Info/Public":
+            return httpx.Response(200, json={"ProductName": "Jellyfin", "Version": "10.11.0"})
+        if path in ("/Users",):
+            return httpx.Response(200, json=[{"Id": "u1", "Name": "test"}])
+        if path in ("/Users/Me", "/Users/u1"):
+            return httpx.Response(200, json={"Id": "u1", "Name": "test"}) \
+                if self.cached_token_valid else httpx.Response(401)
+        if path == "/Users/AuthenticateByName":
+            if not self.login_ok:
+                return httpx.Response(401, json={"error": "bad"})
+            return httpx.Response(200, json={"AccessToken": "tok-new", "User": {"Id": "u1"}})
+        if path == "/Items":
+            params = request.url.params
+            if params.get("SearchTerm") is not None:
+                term = params.get("SearchTerm") or ""
+                found = [x for x in list(self.search_items) + list(self.series_items)
+                         if term.lower() in str(x.get("Name") or "").lower()]
+                return httpx.Response(200, json={"Items": found, "TotalRecordCount": len(found)})
+            if params.get("Filters"):
+                filter_name = params.get("Filters") or ""
+                rows = self.history_items or list(self.items) + list(self.series_items)
+                found = []
+                for item in rows:
+                    user_data = item.get("UserData") or {}
+                    played = bool(user_data.get("Played"))
+                    position = int(user_data.get("PlaybackPositionTicks") or 0)
+                    if filter_name == "IsPlayed" and played:
+                        found.append(item)
+                    elif filter_name == "IsResumable" and not played and position > 0:
+                        found.append(item)
+                found.sort(key=lambda item: str((item.get("UserData") or {}).get("LastPlayedDate") or ""),
+                           reverse=True)
+                return httpx.Response(200, json={"Items": found, "TotalRecordCount": len(found)})
+            if params.get("ParentId"):
+                parent = params.get("ParentId") or ""
+                found = [x for x in self.series_items
+                         if str(x.get("SeriesId") or "") == parent]
+                try:
+                    start = max(0, int(params.get("StartIndex") or 0))
+                    limit = max(1, int(params.get("Limit") or len(found) or 1))
+                except (TypeError, ValueError):
+                    start, limit = 0, len(found) or 1
+                return httpx.Response(200, json={"Items": found[start:start + limit],
+                                                 "TotalRecordCount": len(found)})
+            return httpx.Response(200, json={"Items": self.items,
+                                             "TotalRecordCount": len(self.items)})
+        if path.endswith("/PlaybackInfo"):
+            return httpx.Response(200, json={
+                "PlaySessionId": self.play_session,
+                "MediaSources": self.media_sources})
+        if "/Images/Primary" in path:
+            return httpx.Response(200, content=b"\xff\xd8\xff\xe0fake",
+                                  headers={"Content-Type": "image/jpeg"})
+        if re.match(r"^/Videos/[^/]+/stream(?:\.[^/]+)?$", path):
+            if self.stream_status not in (200, 206):
+                return httpx.Response(self.stream_status)
+            return httpx.Response(206, content=self.content,
+                                  headers={"Content-Range": "bytes 0-1/999"})
+        if path in ("/Sessions/Playing", "/Sessions/Playing/Progress", "/Sessions/Playing/Stopped",
+                    "/Sessions/Capabilities/Full"):
+            return httpx.Response(204)
+        match = re.match(r"^/Items/([^/]+)$", path)
+        if match:
+            item_id = match.group(1)
+            for item in list(self.items) + list(self.search_items) + list(self.series_items):
+                if str(item.get("Id") or "") == item_id:
+                    return httpx.Response(200, json=item)
+            return httpx.Response(404, json={"path": path})
+        if re.match(r"^/UserPlayedItems/[^/]+$", path):
+            return httpx.Response(204)
+        if re.match(r"^/UserItems/[^/]+/UserData$", path):
+            return httpx.Response(204)
+        return httpx.Response(404, json={"path": path})
+
+
+class JellyfinProtocolTests(unittest.TestCase):
+    def test_default_emby_and_protocol_round_trip(self):
+        db = make_db()
+        legacy = account_row(db)
+        self.assertEqual(legacy["protocol"], "emby")
+        jf = account_row(db, name="Jellyfin", protocol="jellyfin")
+        self.assertEqual(jf["protocol"], "jellyfin")
+        updated = ka.update_account(db, jf["id"], {"protocol": "emby"})
+        self.assertEqual(updated["protocol"], "emby")
+        jf2 = ka.update_account(db, jf["id"], {"protocol": "jellyfin"})
+        self.assertEqual(jf2["protocol"], "jellyfin")
+
+    def test_legacy_table_gets_protocol_column(self):
+        db = make_db()
+        account = account_row(db)
+        db.execute("ALTER TABLE emby_accounts DROP COLUMN protocol")
+        db.commit()
+        ka.init_schema(db)
+        cols = [row[1] for row in db.execute("PRAGMA table_info(emby_accounts)")]
+        self.assertIn("protocol", cols)
+        self.assertEqual(ka.get_account(db, account["id"])["protocol"], "emby")
+
+    def test_jellyfin_request_contract(self):
+        profile = {"client": "SenPlayer", "version": "6.4.1", "device": "iPhone",
+                   "device_id": "abc12345", "ua": "SenPlayer/6.4.1", "protocol": "jellyfin"}
+        headers = ka.build_headers(profile, "tok-1", "u1")
+        self.assertEqual(headers["Authorization"],
+                         'MediaBrowser Token="tok-1", Client="SenPlayer", Device="iPhone", DeviceId="abc12345", Version="6.4.1"')
+        for forbidden in ("X-Emby-Authorization", "X-Emby-Token", "Emby UserId"):
+            self.assertNotIn(forbidden, headers)
+        url = ka._with_key("https://jf.example.com/Items?userId=u1", "tok-1", "jellyfin")
+        self.assertEqual(url, "https://jf.example.com/Items?userId=u1&api_key=tok-1")
+        self.assertNotIn("X-Emby-Token", url)
+        self.assertEqual(ka._items_url("jellyfin", "https://jf.example.com", "u1", "tok-1"),
+                         "https://jf.example.com/Items?userId=u1&api_key=tok-1")
+        self.assertEqual(ka._played_items_url("jellyfin", "https://jf.example.com", "u1", "i1", "tok-1"),
+                         "https://jf.example.com/UserPlayedItems/i1?userId=u1&api_key=tok-1")
+        self.assertEqual(ka._userdata_url("jellyfin", "https://jf.example.com", "u1", "i1", "tok-1"),
+                         "https://jf.example.com/UserItems/i1/UserData?userId=u1&api_key=tok-1")
+        self.assertEqual(ka.session_url(
+            "https://jf.example.com", "/Sessions/Playing", profile, "tok-1", "u1"),
+            "https://jf.example.com/Sessions/Playing")
+        variants = ka._stream_variants("i1", "mp4", "jellyfin")
+        self.assertEqual(variants, ["/Videos/i1/stream.mp4", "/Videos/i1/stream"])
+        self.assertFalse(any("original" in x for x in variants))
+
+
+class JellyfinRunTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.db = make_db()
+        self.fake = FakeJellyfin()
+
+    async def _run(self, account, **kwargs):
+        kwargs.setdefault("probe", False)
+        with patch.object(ka.httpx, "AsyncClient", self.fake.factory), \
+             patch.object(ka, "HEARTBEAT_SEC", 0.01), \
+             patch.object(ka, "STOP_DISCONNECT_DELAY_SEC", 0), \
+             patch.object(ka, "CLEAN_DELAY_SEC", 0), \
+             patch.object(ka, "SEGMENT_MB", 1), \
+             patch.object(ka, "STALL_RANGE", (0, 0)):
+            return await ka.run_keepalive(self.db, account, key="test", **kwargs)
+
+    async def test_clean_watch_uses_root_jellyfin_endpoints(self):
+        account = account_row(self.db, protocol="jellyfin", ending_action="clean")
+        result = await self._run(account)
+        self.assertTrue(result["ok"], result)
+        self.assertIn("已清除观看记录", [s["name"] for s in result["steps"]])
+        paths = [p for _m, p, _q in self.fake.requests]
+        self.assertFalse(any(p.startswith("/emby") for p in paths), paths)
+        self.assertIn("/System/Info/Public", paths)
+        self.assertIn("/Users/AuthenticateByName", paths)
+        self.assertTrue(any(p == "/Items" for p in paths), paths)
+        self.assertIn("/Items/i1/PlaybackInfo", paths)
+        self.assertTrue(any(re.match(r"^/Videos/i1/stream(?:\.[^/]+)?$", p) for p in paths), paths)
+        self.assertIn("/Sessions/Playing", paths)
+        self.assertTrue(any(p == "/Sessions/Playing/Progress" for p in paths), paths)
+        self.assertIn("/Sessions/Playing/Stopped", paths)
+        self.assertIn("/UserItems/i1/UserData", paths)
+
+        items_queries = [q for _m, p, q in self.fake.requests if p == "/Items" and "Filters=" not in q
+                         and "ParentId=" not in q and "SearchTerm=" not in q]
+        self.assertTrue(items_queries)
+        for query in items_queries:
+            self.assertIn("userId=u1", query)
+            self.assertIn("api_key=tok-new", query)
+            self.assertNotIn("X-Emby-Token", query)
+            self.assertNotIn("RunTimeTicks", query)
+            self.assertNotIn("UserDataLastPlayedDate", query)
+            self.assertNotIn("SeriesId", query)
+
+        auth_headers = [h.get("authorization", "") for h in self.fake.request_headers]
+        self.assertTrue(any(x.startswith('MediaBrowser Token="tok-new"') for x in auth_headers))
+        for headers in self.fake.request_headers:
+            self.assertNotIn("x-emby-authorization", headers)
+            self.assertNotIn("x-emby-token", headers)
+
+        session_requests = [(m, p, q) for m, p, q in self.fake.requests
+                            if p in ("/Sessions/Playing", "/Sessions/Playing/Progress",
+                                     "/Sessions/Playing/Stopped")]
+        self.assertTrue(session_requests)
+        for _m, _p, query in session_requests:
+            self.assertEqual(query, "")
+        session_bodies = [json.loads(body) for path, body in self.fake.bodies
+                          if path.startswith("/Sessions/Playing")]
+        self.assertTrue(session_bodies)
+        for body in session_bodies:
+            self.assertNotIn("UserId", body)
+            self.assertNotIn("DeviceId", body)
+            self.assertNotIn("QueueableMediaTypes", body)
+        playback_bodies = [json.loads(body) for path, body in self.fake.bodies
+                           if path.endswith("/PlaybackInfo")]
+        self.assertTrue(playback_bodies)
+        for body in playback_bodies:
+            self.assertNotIn("DeviceId", body)
+            self.assertNotIn("MediaSources", body)
+
+    async def test_jellyfin_mark_played_endpoint(self):
+        account = account_row(self.db, protocol="jellyfin", ending_action="mark")
+        result = await self._run(account)
+        self.assertTrue(result["ok"], result)
+        self.assertIn("已标记看完", [s["name"] for s in result["steps"]])
+        paths = [p for _m, p, _q in self.fake.requests]
+        self.assertIn("/UserPlayedItems/i1", paths)
+        self.assertNotIn("/UserItems/i1/UserData", paths)
+        self.assertFalse(any(p.startswith("/emby") for p in paths), paths)
+        played_requests = [(m, p, q) for m, p, q in self.fake.requests
+                           if p == "/UserPlayedItems/i1"]
+        self.assertTrue(played_requests)
+        self.assertIn("userId=u1", played_requests[0][2])
+        self.assertIn("api_key=tok-new", played_requests[0][2])
+        self.assertNotIn("X-Emby-Token", played_requests[0][2])
+
+    async def test_jellyfin_search_and_next_episode(self):
+        self.fake = FakeJellyfin(search_items=[], series_items=[
+            {"Id": "s1", "Name": "示例长剧", "Type": "Series"},
+            {"Id": "e1", "Name": "第一集", "Type": "Episode", "SeriesId": "s1",
+             "SeriesName": "示例长剧", "ParentIndexNumber": 1, "IndexNumber": 1,
+             "RunTimeTicks": 40 * 60 * 10000000, "ProductionYear": 2025,
+             "UserData": {"Played": False}},
+        ])
+        account = account_row(self.db, protocol="jellyfin", watch_mode="series",
+                              watch_series_id="s1", watch_series_name="示例长剧")
+        with patch.object(ka.httpx, "AsyncClient", self.fake.factory):
+            data = await ka.search_items(self.db, account, "示例长剧")
+            nxt = await ka.refresh_next_episode_label(self.db, account)
+        self.assertEqual([x["id"] for x in data["items"]], ["e1"])
+        self.assertTrue(nxt["ok"], nxt)
+        self.assertEqual(nxt["episode_id"], "e1")
+        paths = [p for _m, p, _q in self.fake.requests]
+        self.assertFalse(any(p.startswith("/emby") for p in paths), paths)
+        search_queries = [q for m, p, q in self.fake.requests
+                          if p == "/Items" and "SearchTerm=" in q]
+        self.assertTrue(search_queries)
+        self.assertIn("userId=u1", search_queries[0])
+        self.assertNotIn("UserDataLastPlayedDate", search_queries[0])
+
+    async def test_jellyfin_probe_stream_is_read_only(self):
+        account = account_row(self.db, protocol="jellyfin")
+        future = int(time.time()) + 7 * 86400
+        self.db.execute("UPDATE emby_accounts SET next_run_at=?, retry_at=?, last_run_at=?, "
+                        "last_result='success', last_detail='原排期详情', fail_count=2, "
+                        "circuit_until=0 WHERE id=?",
+                        (future, 0, future - 3600, account["id"]))
+        self.db.commit()
+        account = ka.get_account(self.db, account["id"])
+        before = dict(self.db.execute("SELECT * FROM emby_accounts WHERE id=?", (account["id"],)).fetchone())
+        jobs = self.db.execute("SELECT COUNT(*) FROM emby_jobs WHERE account_id=?", (account["id"],)).fetchone()[0]
+        runs = self.db.execute("SELECT COUNT(*) FROM emby_runs WHERE account_id=?", (account["id"],)).fetchone()[0]
+        with patch.object(ka.httpx, "AsyncClient", self.fake.factory):
+            result = await ka.probe_stream_domains(self.db, account)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["server_domain"], "emby.example.com")
+        after = dict(self.db.execute("SELECT * FROM emby_accounts WHERE id=?", (account["id"],)).fetchone())
+        self.assertEqual(after, before)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM emby_jobs WHERE account_id=?", (account["id"],)).fetchone()[0], jobs)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM emby_runs WHERE account_id=?", (account["id"],)).fetchone()[0], runs)
+        paths = [p for _m, p, _q in self.fake.requests]
+        self.assertFalse(any(p.startswith("/emby") for p in paths), paths)
+        self.assertFalse(any("UserData" in p or "PlayedItems" in p for p in paths), paths)
