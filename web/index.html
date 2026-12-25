@@ -8310,7 +8310,7 @@ function openSettingsDetail(btn){
   if(ids.includes('acctHubCard'))loadAccounts();
   if(ids.includes('apiHubCard')){loadAIProviders();loadProxy()}
   if(ids.includes('appearanceCard')){renderThemeColor();renderComponentChoice()}
-  if(ids.includes('systemUpdateCard')){loadUpd(false);loadDockerRepair();loadLegacyCleanup()}
+  if(ids.includes('systemUpdateCard')){loadUpd(false);loadUpdateHistory();loadGithubToken();loadDockerRepair();loadLegacyCleanup()}
   if(ids.includes('serverConsoleCard')&&typeof loadServerConsole==='function')loadServerConsole();
   if(ids.includes('instanceCard'))loadInstances();
   if(ids.includes('iconLibraryCard'))loadIconLibraries();

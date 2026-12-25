@@ -3207,6 +3207,7 @@ async function test(name,fn){
   await test('移动详情移动真实节点并按占位原位恢复',async()=>{
     const fn=slice('function openSettingsDetail','function closeSettingsDetail');
     assert(fn.includes('document.createComment')&&fn.includes('insertBefore')&&fn.includes('mset-detail-target'));
+    assert(fn.includes("if(ids.includes('systemUpdateCard')){loadUpd(false);loadUpdateHistory();loadGithubToken();loadDockerRepair();loadLegacyCleanup()}"),'手机端进入系统与更新详情也要加载历史版本与令牌状态');
     const back=slice('function closeSettingsDetail','let reorderState=null');
     assert(back.includes('item.ph.parentNode.insertBefore(item.el,item.ph)'));
     assert(back.includes('replaceChildren()'));
