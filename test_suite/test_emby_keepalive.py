@@ -3151,6 +3151,17 @@ if __name__ == "__main__":
 class FakeJellyfin(FakeEmby):
     """现代 Jellyfin（10.9+/12）假站点：根路径、Bearer 风格鉴权、无 /emby 前缀。"""
 
+    def __init__(self, *args, unplayable_items=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        # 真实 Jellyfin 片库里可能有没有 MediaSources 的孤立条目：PlaybackInfo 返回
+        # MediaSources=[] + ErrorCode，取流端点拿不到媒体源时抛异常 → HTTP 400。
+        self.unplayable_items = set(unplayable_items or ())
+
+    def _playback_source_ids(self, item_id: str):
+        if item_id in self.unplayable_items:
+            return set()
+        return {str(x.get("Id") or "") for x in self.media_sources if x.get("Id")}
+
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
         self.request_urls.append(str(request.url))
@@ -3207,13 +3218,26 @@ class FakeJellyfin(FakeEmby):
             return httpx.Response(200, json={"Items": self.items,
                                              "TotalRecordCount": len(self.items)})
         if path.endswith("/PlaybackInfo"):
+            m_item = re.match(r"^/Items/([^/]+)/PlaybackInfo$", path)
+            item_id = m_item.group(1) if m_item else ""
+            if item_id in self.unplayable_items:
+                return httpx.Response(200, json={
+                    "MediaSources": [], "ErrorCode": "NoCompatibleStream"})
             return httpx.Response(200, json={
                 "PlaySessionId": self.play_session,
                 "MediaSources": self.media_sources})
         if "/Images/Primary" in path:
             return httpx.Response(200, content=b"\xff\xd8\xff\xe0fake",
                                   headers={"Content-Type": "image/jpeg"})
-        if re.match(r"^/Videos/[^/]+/stream(?:\.[^/]+)?$", path):
+        m_stream = re.match(r"^/Videos/([^/]+)/stream(?:\.[^/]+)?$", path)
+        if m_stream:
+            stream_item = m_stream.group(1)
+            ms_param = request.url.params.get("MediaSourceId") or ""
+            valid_ids = self._playback_source_ids(stream_item)
+            # 对齐真实 Jellyfin StreamingHelpers：MediaSourceId 不匹配任何媒体源，
+            # 或条目本身没有媒体源时，端点不会返回视频，而是 400。
+            if not valid_ids or ms_param not in valid_ids:
+                return httpx.Response(400, json={"Message": "mediaSource not found"})
             if self.stream_status not in (200, 206):
                 return httpx.Response(self.stream_status)
             return httpx.Response(206, content=self.content,
@@ -3414,3 +3438,34 @@ class JellyfinRunTests(unittest.IsolatedAsyncioTestCase):
         paths = [p for _m, p, _q in self.fake.requests]
         self.assertFalse(any(p.startswith("/emby") for p in paths), paths)
         self.assertFalse(any("UserData" in p or "PlayedItems" in p for p in paths), paths)
+
+    async def test_jellyfin_probe_skips_item_without_media_sources(self):
+        self.fake = FakeJellyfin(
+            items=[{"Id": "bad", "Name": "无源条目", "RunTimeTicks": 1000},
+                   {"Id": "good", "Name": "可播影片", "RunTimeTicks": 1000}],
+            media_sources=[{"Id": "ms1", "Name": "1080p", "Container": "mp4",
+                            "Size": 10 * 1024 * 1024,
+                            "MediaStreams": [{"Type": "Video", "BitRate": 2000000}]}],
+            unplayable_items={"bad"})
+        account = account_row(self.db, protocol="jellyfin")
+        with patch.object(ka.httpx, "AsyncClient", self.fake.factory):
+            result = await ka.probe_stream_domains(self.db, account)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["item"], "可播影片")
+        self.assertEqual(result["stream_path"], "/Videos/good/stream.mp4")
+        stream_queries = [q for _m, p, q in self.fake.requests
+                          if p.startswith("/Videos/")]
+        self.assertTrue(stream_queries)
+        self.assertTrue(all("MediaSourceId=ms1" in q for q in stream_queries), stream_queries)
+
+    async def test_jellyfin_probe_reports_empty_media_sources(self):
+        self.fake = FakeJellyfin(items=[{"Id": "bad", "Name": "无源条目"}],
+                                 unplayable_items={"bad"})
+        account = account_row(self.db, protocol="jellyfin")
+        with patch.object(ka.httpx, "AsyncClient", self.fake.factory):
+            with self.assertRaises(ValueError) as ctx:
+                await ka.probe_stream_domains(self.db, account)
+        msg = str(ctx.exception)
+        self.assertIn("无可用媒体源", msg)
+        self.assertIn("NoCompatibleStream", msg)
+        self.assertFalse(any(p.startswith("/Videos/") for _m, p, _q in self.fake.requests))

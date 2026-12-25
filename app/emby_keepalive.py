@@ -5176,9 +5176,9 @@ async def _get_item(client, base: str, headers: dict, token: str,
     return None
 
 
-async def _pick_item(client, base: str, headers: dict, token: str, user_id: str,
-                      exclude=None, protocol: str = "emby") -> Optional[dict]:
-    exclude = {str(x) for x in (exclude or set()) if x}
+async def _candidate_items(client, base: str, headers: dict, token: str, user_id: str,
+                           protocol: str = "emby") -> list:
+    """按「最新入库」取一批候选影片；主列表为空时退回最近观看列表。"""
     protocol = normalize_protocol(protocol)
     if protocol == "jellyfin":
         url = _items_url(protocol, base, user_id, token, {
@@ -5192,9 +5192,9 @@ async def _pick_item(client, base: str, headers: dict, token: str, user_id: str,
         r = await _json_call(client, "GET", url, headers)
         data = r["data"] or {}
         items = data.get("Items") if isinstance(data, dict) else (data if isinstance(data, list) else [])
-        items = [x for x in (items or []) if str(x.get("Id") or "") not in exclude]
+        items = [x for x in (items or []) if isinstance(x, dict) and str(x.get("Id") or "").strip()]
         if items:
-            return items[0] if len(items) == 1 else random.choice(items[:8])
+            return items
     except Exception:
         pass
     try:
@@ -5207,9 +5207,19 @@ async def _pick_item(client, base: str, headers: dict, token: str, user_id: str,
         r = await _json_call(client, "GET", url, headers)
         data = r["data"] or {}
         items = data.get("Items") if isinstance(data, dict) else []
-        return items[0] if items else None
+        return [x for x in (items or []) if isinstance(x, dict) and str(x.get("Id") or "").strip()]
     except Exception:
+        return []
+
+
+async def _pick_item(client, base: str, headers: dict, token: str, user_id: str,
+                      exclude=None, protocol: str = "emby") -> Optional[dict]:
+    exclude = {str(x) for x in (exclude or set()) if x}
+    items = [x for x in await _candidate_items(client, base, headers, token, user_id, protocol)
+             if str(x.get("Id") or "") not in exclude]
+    if not items:
         return None
+    return items[0] if len(items) == 1 else random.choice(items[:8])
 
 
 def _device_profile(profile: dict) -> dict:
@@ -5358,6 +5368,7 @@ async def _playback_info(client, base: str, headers: dict, token: str, user_id: 
                         "is_infinite_stream": bool(raw.get("IsInfiniteStream"))})
     source = sources[0] if sources else {}
     result = {"play_session_id": str(data.get("PlaySessionId") or ""),
+              "error_code": str(data.get("ErrorCode") or ""),
               "sources": sources}
     result.update(source)
     return result
@@ -5705,46 +5716,61 @@ async def probe_stream_domains(db, account: dict) -> dict:
             raise ValueError("账号登录失败：未拿到 Token")
         headers = build_headers(profile, token, user_id)
 
-        item = await _pick_item(client, base, headers, token, user_id, protocol=protocol)
-        if not item:
+        candidates = await _candidate_items(client, base, headers, token, user_id, protocol)
+        if not candidates:
             raise ValueError("媒体库为空或无权访问")
-        item_id = str(item.get("Id") or "").strip()
-        item_name = str(item.get("Name") or item_id or "未命名条目")
-        info = await _playback_info(client, base, headers, token, user_id, item_id, profile)
-        if not info:
-            raise ValueError("无法获取播放链接（PlaybackInfo 失败）")
-        sources = info.get("sources") or [info]
-        source_domains: List[str] = []
-        for source in sources:
-            for key in ("path", "transcoding_url"):
-                host = _url_host(source.get(key) or "")
-                if host and host not in source_domains:
-                    source_domains.append(host)
-
         if protocol != "jellyfin" and str(profile.get("client") or "").lower() == "senplayer":
             stream_headers = build_stream_headers(profile, token, user_id)
         else:
             stream_headers = headers
-        play_session = str(info.get("play_session_id") or "")
         device_id = str(profile.get("device_id") or "")
         opened = None
         attempts = []
-        for source in sources:
-            ms_id = str(source.get("media_source_id") or item_id)
-            container = source.get("container") or ""
-            for path in _stream_variants(item_id, container, protocol):
-                url = _stream_url(base, path, ms_id, item_id, play_session, device_id, token, protocol)
-                result = await _probe_stream_redirects(client, url, stream_headers)
-                if result.get("ok"):
-                    opened = {"source": source, "path": path, **result}
+        item = None
+        item_id = ""
+        item_name = ""
+        info = None
+        # Jellyfin 的片库里可能夹着没有媒体源的孤立条目（PlaybackInfo 返回
+        # MediaSources=[] + ErrorCode=NoCompatibleStream）；探测遇到这种条目
+        # 不能拿空 source 拼三条假地址去撞 400，而是跳过它继续测下一部。
+        for candidate in candidates[:6]:
+            cid = str(candidate.get("Id") or "").strip()
+            cname = str(candidate.get("Name") or cid or "未命名条目")
+            cinfo = await _playback_info(client, base, headers, token, user_id, cid, profile)
+            if not cinfo:
+                attempts.append("《%s》PlaybackInfo 失败" % cname)
+                continue
+            sources = cinfo.get("sources") or []
+            if not sources:
+                code = str(cinfo.get("error_code") or "").strip()
+                attempts.append("《%s》无可用媒体源%s" % (cname, "（%s）" % code if code else ""))
+                continue
+            play_session = str(cinfo.get("play_session_id") or "")
+            for source in sources:
+                ms_id = str(source.get("media_source_id") or cid)
+                container = source.get("container") or ""
+                for path in _stream_variants(cid, container, protocol):
+                    url = _stream_url(base, path, ms_id, cid, play_session, device_id, token, protocol)
+                    result = await _probe_stream_redirects(client, url, stream_headers)
+                    if result.get("ok"):
+                        opened = {"source": source, "path": path, **result}
+                        break
+                    attempts.append("%s（%s）" % (path, result.get("error") or result.get("status") or "失败"))
+                if opened:
                     break
-                attempts.append("%s（%s）" % (path, result.get("error") or result.get("status") or "失败"))
             if opened:
+                item, item_id, item_name, info = candidate, cid, cname, cinfo
                 break
         if not opened:
             detail = "、".join(attempts[:3]) or "没有可用取流路径"
             raise ValueError("推流探测失败：%s" % detail)
 
+        source_domains: List[str] = []
+        for source in (info or {}).get("sources") or []:
+            for key in ("path", "transcoding_url"):
+                host = _url_host(source.get(key) or "")
+                if host and host not in source_domains:
+                    source_domains.append(host)
         observed: List[str] = list(source_domains)
         for host in opened.get("chain") or []:
             if host and host not in observed:
