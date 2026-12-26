@@ -4276,7 +4276,9 @@ async function test(name,fn){
       assert.strictEqual(requests.length,1);
       assert.strictEqual(btn.disabled,false);
       assert.strictEqual(btn.textContent,'立即获取版本号');
-      assert(hint.textContent.includes('EPlayerX 10.0.25')&&hint.textContent.includes('Hills 1.13.0')&&hint.textContent.includes('1 个商店版本低于当前模板'),hint.textContent);
+      assert.strictEqual(hint.textContent,'检查完成：已更新 EPlayerX 10.0.25、Hills 1.13.0；1 个商店版本低于当前模板，已保留模板不降级：SenPlayer 6.3.5 < 模板 6.4.1；1 个已是最新',hint.textContent);
+      assert.strictEqual(ex("embyVersionResultText({results:[{name:'Rex',status:'latest'},{name:'Lenna',status:'latest'}]})"),'全部已是最新');
+      assert.strictEqual(ex("embyVersionResultText({results:[{name:'Lenna',status:'error'},{name:'Yamby',status:'error'}]})"),'2 个查询失败：Lenna、Yamby');
       assert(ex('__toasts').some(x=>String(x[0]).includes('已更新')),'检查完成要提示更新结果');
       assert(q('#eTpl').innerHTML.includes('10.0.25'),'刷新后模板下拉要显示新版本');
       app.api=async()=>{throw new Error('网络失败')};

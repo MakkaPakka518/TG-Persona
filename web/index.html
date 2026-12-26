@@ -11132,13 +11132,15 @@ function embyVersionResultText(d){
   const items=(d&&d.results)||[];
   if(!items.length)return '没有需要检查的应用商店模板';
   const updated=items.filter(x=>x.status==='updated');
+  const latest=items.filter(x=>x.status==='latest');
   const behind=items.filter(x=>x.status==='behind');
   const failed=items.filter(x=>x.status==='error');
   const parts=[];
   if(updated.length)parts.push('已更新 '+updated.map(x=>(x.name||x.key)+' '+(x.template_version||'')).join('、'));
-  if(behind.length)parts.push(behind.length+' 个商店版本低于当前模板，未覆盖');
-  if(failed.length)parts.push(failed.length+' 个查询失败');
-  if(!updated.length&&!behind.length&&!failed.length)parts.push('全部已是最新');
+  if(behind.length)parts.push(behind.length+' 个商店版本低于当前模板，已保留模板不降级：'+behind.map(x=>(x.name||x.key)+' '+(x.store_version||'?')+' < 模板 '+(x.template_version||'?')).join('、'));
+  if(latest.length)parts.push(updated.length||behind.length||failed.length?latest.length+' 个已是最新':'全部已是最新');
+  if(failed.length)parts.push(failed.length+' 个查询失败：'+failed.map(x=>x.name||x.key).join('、'));
+  if(!parts.length)parts.push('全部已是最新');
   return parts.join('；');
 }
 async function refreshEmbyVersions(){
