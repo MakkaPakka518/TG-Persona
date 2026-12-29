@@ -1135,9 +1135,30 @@ def parse_ldd_missing(text):
     return sorted(set(missing))
 
 
+def _chrome_runtime_binary(path=""):
+    """尽量检查启动器对应的真实 ELF，不猜测无关安装位置的 Chrome。"""
+    selected = str(path or chrome_path())
+    launcher = Path(selected)
+    candidates = []
+    if launcher.name in ("google-chrome", "google-chrome-stable"):
+        candidates.append(launcher.with_name("chrome"))
+        # 只有系统标准入口才与 /opt 下的官方 deb 布局建立已知对应关系。
+        # 用户指定的自定义/持久目录启动器只检查同目录 ELF，不能误报另一份 Chrome。
+        if selected in CHROME_CANDIDATES:
+            candidates.append(Path("/opt/google/chrome/chrome"))
+    candidates.append(launcher)
+    for candidate in candidates:
+        try:
+            if candidate.is_file() and os.access(str(candidate), os.X_OK):
+                return str(candidate)
+        except OSError:
+            continue
+    return str(launcher)
+
+
 def chrome_missing_libs(path=""):
-    """检查官方 Chrome 还缺哪些系统库；没有 ldd 时返回空列表。"""
-    binary = path or chrome_path()
+    """检查官方 Chrome 真实二进制还缺哪些系统库；没有 ldd 时返回空列表。"""
+    binary = _chrome_runtime_binary(path)
     if not binary or not shutil.which("ldd"):
         return []
     try:
