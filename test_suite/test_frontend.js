@@ -1951,9 +1951,9 @@ async function test(name,fn){
     q('#signinGlobalStart').value='00:05';q('#signinGlobalEnd').value='00:41';await ex('saveSigninGlobal()');assert.strictEqual(sent,1);assert(!q('#signinGlobalSave').disabled);assert(q('#signinGlobalResult').textContent.includes('<script>mock save failure'));
     const save=slice('async function saveSigninGlobal(){','function followsGlobalWindow');assert(!/\/run|\/toggle|\/api\/tg|\/api\/ai/.test(save));
   });
-  await test('BOT签到搜索框位于统一执行时间上方并过滤任务字段',async()=>{
-    const searchPos=html.indexOf('id="signinSearchWrap"'),globalPos=html.indexOf('id="signinGlobalCard"');
-    assert(searchPos>0&&searchPos<globalPos,'BOT签到搜索框要放在统一执行时间上方');
+  await test('BOT签到搜索框位于批量操作下方并过滤任务字段',async()=>{
+    const searchPos=html.indexOf('id="signinSearchWrap"'),batchPos=html.indexOf('id="batchOpsCard"'),listPos=html.indexOf('id="aListSign"');
+    assert(searchPos>batchPos&&searchPos<listPos,'BOT签到搜索框要放在批量操作下方、任务列表上方');
     ex("autos=[{id:1,type:'signin',name:'纸片人签到',target:'@paper_bot',command:'/start',btn_kw:'签到',success_kw:'完成'},{id:2,type:'signin',name:'404签到',target:'@four_bot',command:'/go',btn_kw:'签到',success_kw:'成功'}];renderAutoList('signin')");
     let markup=q('#aListSign').innerHTML;assert(markup.includes('纸片人签到')&&markup.includes('404签到'));
     ex("onSigninSearch('paper')");

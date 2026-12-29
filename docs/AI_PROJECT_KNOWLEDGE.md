@@ -467,7 +467,7 @@
 - `cf_stages` 是模块化的人机验证时机，取值为 `open`（打开站点后）、`login`（登录时）、`checkin`（签到时），顺序固定、去重、忽略未知值；可多选。只有 `cf_stages`、没有显式 `steps` 的任务也会进入浏览器流程。
 - `steps` 为空且 `cf_stages` 为空：继续走原叶子 emby 纯 HTTP 流程（`POST /api/auth/login` → `GET /api/auth/me/checkin/captcha` → `POST /api/auth/me/checkin`），只把 UA 换成任务配置的网页 UA，保证旧任务不变。
 - 有 `steps` 或 `cf_stages`：`web_signin_browser.run()` 启动 Playwright。打开站点后先跑旧配置开头的 `wait_cf` 步骤；`open` 阶段在首页等 CF；`login` 阶段打开 `login_url`（默认站点根）等 CF，再回站点同源页发 API 登录；`checkin` 阶段在 `browser_url`（默认站点根）等 CF 后执行点击/等结果步骤。
-- 登录阶段在 API 登录失败时退回真实登录表单：按 `login_user_selector` / `login_pass_selector` / `login_submit_selector` 填表，留空则自动找常见账号、密码和提交控件；提交前、提交后都按需等 CF，CF 通过后只补点一次提交。表单登录结果必须通过站点鉴权接口确认；若站点未提供可用的鉴权接口且没有可读 token，则至少要求同源跳离登录页并确认登录表单消失，不能只凭密码框隐藏判成功。
+- 登录阶段在 API 登录失败时退回真实登录表单：按 `login_user_selector` / `login_pass_selector` / `login_submit_selector` 填表，留空则自动找常见账号、密码和提交控件；提交前、提交后都按需等 CF，CF 通过后只补点一次提交。表单登录结果优先由站点鉴权接口确认：200 直接成功，401/403/404 视为明确未通过；5xx、网络或驱动异常视为无法判断，禁止降级确认。只有当探测接口明确返回未通过且没有可读 token 时，才允许同源兜底：要求登录表单已消失，且最终地址已离开常见登录路径（即便回到与配置相同的受保护 dashboard 地址也可确认）。
 - 登录页和签到页必须与站点地址严格同源；表单、API、Token 注入前再次检查浏览器实际页面源，任何跨源跳转都停止，不向其它域发送凭据或登录状态。
 - 浏览器内 API 请求返回 `{status, data}` 对象，服务端必须按对象字段分别读取；若 API 登录后页面仍显示账号密码表单，自动回退到真实网页登录，让站点前端自行建立会话，不依赖站点专属 storage key。`token_storage_key` 仍可用于需要直接注入 token 的站点。打开 SPA 签到页后先执行步骤开头的 `wait_cf`（如有），再按实际点击文案等待按钮/结果区渲染，随后执行点击步骤，不要仅凭固定短延时判定按钮不存在。
 - 播放会话判定：Emby / Jellyfin 的播放操作接受全部 2xx。若 `Sessions/Playing` 成功但所有 Progress 心跳失败，必须报告“会话已建立、观看记录未确认”，带首次失败 HTTP 状态和运行秒数，不能归类成“会话未建立”。

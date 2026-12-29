@@ -3965,10 +3965,6 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         <div class="fold sub-fold" id="botSigninCard">
           <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl">BOT 签到</span><span class="cnt" id="aCntSign">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
           <div class="fold-b">
-        <div class="search" id="signinSearchWrap" style="margin:8px 0 10px">
-          <input type="search" id="signinSearch" placeholder="搜索任务名称 / Bot / 指令 / 关键词" autocomplete="off" enterkeyhint="search" oninput="onSigninSearch(this.value)">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
-        </div>
         <div class="card signin-global-panel" id="signinGlobalCard" style="margin-bottom:12px">
           <div class="flex" style="gap:10px;align-items:center">
             <label style="display:flex;align-items:center;gap:8px;margin:0"><input type="checkbox" id="signinGlobalEnabled" style="width:auto" onchange="markSigninGlobalDirty()"> 统一执行时间（所有账号）</label>
@@ -4018,6 +4014,10 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           </div>
           <pre id="batchResult" class="hint" style="white-space:pre-wrap" role="status" aria-live="polite"></pre>
         </div>
+        </div>
+        <div class="search" id="signinSearchWrap" style="margin:10px 0 8px">
+          <input type="search" id="signinSearch" placeholder="搜索任务名称 / Bot / 指令 / 关键词" autocomplete="off" enterkeyhint="search" oninput="onSigninSearch(this.value)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
         </div>
         <div class="flex ui-actions ui-single" style="gap:8px;margin-top:8px;flex-wrap:wrap">
           <button class="btn addtask" type="button" onclick="openAutoForm('signin')">＋ 添加签到任务</button>
