@@ -1136,12 +1136,16 @@ def parse_ldd_missing(text):
 
 
 def _chrome_runtime_binary(path=""):
-    """解压安装的 google-chrome 是启动脚本；依赖检查要落到同目录的真实 chrome ELF。"""
-    launcher = Path(path or chrome_path())
+    """尽量检查启动器对应的真实 ELF，不猜测无关安装位置的 Chrome。"""
+    selected = str(path or chrome_path())
+    launcher = Path(selected)
     candidates = []
     if launcher.name in ("google-chrome", "google-chrome-stable"):
         candidates.append(launcher.with_name("chrome"))
-        candidates.append(Path("/opt/google/chrome/chrome"))
+        # 只有系统标准入口才与 /opt 下的官方 deb 布局建立已知对应关系。
+        # 用户指定的自定义/持久目录启动器只检查同目录 ELF，不能误报另一份 Chrome。
+        if selected in CHROME_CANDIDATES:
+            candidates.append(Path("/opt/google/chrome/chrome"))
     candidates.append(launcher)
     for candidate in candidates:
         try:

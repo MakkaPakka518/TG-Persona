@@ -678,6 +678,25 @@ class CfEnvProgressTests(unittest.TestCase):
                 self.assertEqual(cf_signin.chrome_missing_libs(str(launcher)), ["libnspr4.so"])
             self.assertEqual(run.call_args.args[0], ["ldd", str(binary)])
 
+    def test_custom_chrome_launcher_does_not_fall_back_to_unrelated_system_binary(self):
+        with tempfile.TemporaryDirectory() as directory:
+            launcher = Path(directory) / "google-chrome"
+            launcher.write_text("#!/bin/sh\n", encoding="utf-8")
+            launcher.chmod(0o755)
+            original_is_file = Path.is_file
+
+            def is_file(candidate):
+                return (str(candidate) in (str(launcher), "/opt/google/chrome/chrome")
+                        or original_is_file(candidate))
+
+            proc = SimpleNamespace(stdout="libexample.so => not found\n", stderr="")
+            with patch.object(Path, "is_file", is_file), \
+                 patch.object(cf_signin.os, "access", return_value=True), \
+                 patch.object(cf_signin.shutil, "which", return_value="/usr/bin/ldd"), \
+                 patch.object(cf_signin.subprocess, "run", return_value=proc) as run:
+                self.assertEqual(cf_signin.chrome_missing_libs(str(launcher)), ["libexample.so"])
+            self.assertEqual(run.call_args.args[0], ["ldd", str(launcher)])
+
     def test_chrome_stderr_tail_filters_and_redacts(self):
         path = Path(tempfile.mkdtemp()) / "chrome.err"
         path.write_text(
