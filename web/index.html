@@ -9973,7 +9973,7 @@ async function retryFailedSignins(){
 // ---------- 网页签到 ----------
 var webSignins=[],editingWebId=null,webRunBusy=new Set();
 var webBrowserPresets=[],webStepData=[];
-var WEB_STEP_NAMES={wait_cf:'等人机验证',click:'点击按钮',wait_result:'等签到结果'};
+var WEB_STEP_NAMES={wait_cf:'等人机验证',click:'点击按钮',solve_arithmetic:'解算并提交算术验证码',wait_result:'等签到结果'};
 var WEB_CF_STAGE_NAMES={open:'打开站点后',login:'登录时',checkin:'签到时'};
 var WEB_UA_FALLBACK=[
   {key:'web_default',label:'默认（桌面 Chrome）',ua:''},
@@ -10024,6 +10024,7 @@ function webStepsOf(w){
     if(!s||typeof s!=='object')continue;
     const type=String(s.type||'');
     if(type==='click'){const text=String(s.text||'').trim();if(text)out.push({type:'click',text})}
+    else if(type==='solve_arithmetic')out.push({type:'solve_arithmetic',text:String(s.text||'签到').trim()||'签到'});
     else if(type==='wait_cf'||type==='wait_result')out.push({type:type,text:''});
   }
   return out;
@@ -10044,7 +10045,7 @@ function renderWebSteps(){
     const head=document.createElement('div');head.className='cf-step-head';
     const no=document.createElement('b');no.className='cf-step-no';no.textContent=String(i+1);
     const sel=document.createElement('select');
-    ['wait_cf','click','wait_result'].forEach(key=>{
+    ['wait_cf','click','solve_arithmetic','wait_result'].forEach(key=>{
       const op=document.createElement('option');op.value=key;op.textContent=WEB_STEP_NAMES[key];if(key===step.type)op.selected=true;sel.appendChild(op);
     });
     sel.addEventListener('change',()=>{step.type=sel.value;renderWebSteps()});
@@ -10052,10 +10053,11 @@ function renderWebSteps(){
     x.textContent='×';
     x.addEventListener('click',()=>{webStepData=webStepData.filter(item=>item!==step);renderWebSteps()});
     head.appendChild(no);head.appendChild(sel);head.appendChild(x);
-    const field=document.createElement('label');field.className='cf-step-field'+(step.type==='click'?'':' off');
+    const needsText=step.type==='click'||step.type==='solve_arithmetic';
+    const field=document.createElement('label');field.className='cf-step-field'+(needsText?'':' off');
     field.textContent='T';
     const txt=document.createElement('input');txt.type='text';txt.className='cf-step-txt';
-    txt.maxLength=40;txt.placeholder='填这个按钮上的字';txt.value=step.text||'';
+    txt.maxLength=40;txt.placeholder=step.type==='solve_arithmetic'?'填写题目提交按钮文字，默认“签到”':'填这个按钮上的字';txt.value=step.text||'';
     txt.addEventListener('input',()=>{step.text=txt.value});
     field.appendChild(txt);
     body.appendChild(head);body.appendChild(field);
@@ -10068,7 +10070,7 @@ function webStepAddMenu(){
   if(old){old.remove();return}
   if(webStepData.length>=8){toast('最多 8 个步骤',1);return}
   const menu=document.createElement('div');menu.id='wAddMenu';menu.className='cf-addmenu';
-  [['wait_cf','等人机验证'],['click','点击按钮'],['wait_result','等签到结果']].forEach(([type,label])=>{
+  [['wait_cf','等人机验证'],['click','点击按钮'],['solve_arithmetic','解算并提交算术验证码'],['wait_result','等签到结果']].forEach(([type,label])=>{
     const b=document.createElement('button');b.type='button';b.className='ghost';b.textContent=label;
     b.addEventListener('click',()=>{webStepData.push({type:type,text:''});menu.remove();renderWebSteps()});
     menu.appendChild(b);
@@ -10119,7 +10121,7 @@ function webFlowText(w){
   const stages=webCfStagesOf(w),steps=webStepsOf(w);
   const parts=[];
   if(stages.length)parts.push('人机验证：'+stages.map(key=>WEB_CF_STAGE_NAMES[key]).join(' / '));
-  if(steps.length)parts.push(steps.map(s=>s.type==='click'?('点「'+(s.text||'签到')+'」'):WEB_STEP_NAMES[s.type]).join(' → '));
+  if(steps.length)parts.push(steps.map(s=>s.type==='click'?('点「'+(s.text||'签到')+'」'):s.type==='solve_arithmetic'?('解算算术题并点「'+(s.text||'签到')+'」'):WEB_STEP_NAMES[s.type]).join(' → '));
   return parts.join(' · ');
 }
 async function loadWebSignins(){
@@ -10601,7 +10603,7 @@ function fillCfPreset(index){
 }
 // ---------- CF 签到流程步骤（长按手柄拖动排序，手感和自动化卡片一致） ----------
 var cfStepData=[];
-var CF_STEP_NAMES={wait_cf:'等人机验证',click:'点击按钮',wait_result:'等签到结果',follow_return_url:'回机器人'};
+var CF_STEP_NAMES={wait_cf:'等人机验证',click:'点击按钮',solve_arithmetic:'解算算术验证码',wait_result:'等签到结果',follow_return_url:'回机器人'};
 function cfStepsOf(t){
   t=t||{};
   const list=Array.isArray(t.steps)?t.steps:[];
@@ -10610,6 +10612,7 @@ function cfStepsOf(t){
     if(!s||typeof s!=='object')continue;
     const type=String(s.type||'');
     if(type==='click'){const text=String(s.text||'').trim();if(text)out.push({type:'click',text})}
+    else if(type==='solve_arithmetic')out.push({type:'solve_arithmetic',text:String(s.text||'签到').trim()||'签到'});
     else if(type==='wait_cf'||type==='wait_result'||type==='follow_return_url')out.push({type:type,text:''});
   }
   if(out.length)return out;
@@ -10622,9 +10625,11 @@ function cfStepsOf(t){
       const arg=cut<0?'':seg.slice(cut+1).trim();
       const map={wait_cf:'wait_cf',wait:'wait_cf',cf:'wait_cf',verify:'wait_cf','等人机验证':'wait_cf','验证':'wait_cf',
                  click:'click','点':'click','点击':'click',wait_result:'wait_result',result:'wait_result','等签到结果':'wait_result','等结果':'wait_result',
+                 solve_arithmetic:'solve_arithmetic','算术验证码':'solve_arithmetic','解算算术验证码':'solve_arithmetic',
                  follow_return_url:'follow_return_url','follow_return':'follow_return_url',return_url:'follow_return_url','回机器人':'follow_return_url','返回机器人':'follow_return_url'};
       const type=map[head];
       if(type==='click'){const text=arg||String(t.confirm||'');if(text)out.push({type:'click',text:text})}
+      else if(type==='solve_arithmetic')out.push({type:type,text:arg||'签到'});
       else if(type)out.push({type:type,text:''});
     }
   }
@@ -10648,7 +10653,7 @@ function renderCfSteps(){
     const head=document.createElement('div');head.className='cf-step-head';
     const no=document.createElement('b');no.className='cf-step-no';no.textContent=String(i+1);
     const sel=document.createElement('select');
-    ['wait_cf','click','wait_result','follow_return_url'].forEach(key=>{
+    ['wait_cf','click','solve_arithmetic','wait_result','follow_return_url'].forEach(key=>{
       const op=document.createElement('option');op.value=key;op.textContent=CF_STEP_NAMES[key];if(key===step.type)op.selected=true;sel.appendChild(op);
     });
     sel.addEventListener('change',()=>{step.type=sel.value;renderCfSteps()});
@@ -10656,10 +10661,11 @@ function renderCfSteps(){
     x.innerHTML='<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
     x.addEventListener('click',()=>{cfStepData=cfStepData.filter(item=>item!==step);renderCfSteps()});
     head.appendChild(no);head.appendChild(sel);head.appendChild(x);
-    const field=document.createElement('label');field.className='cf-step-field'+(step.type==='click'?'':' off');
+    const needsText=step.type==='click'||step.type==='solve_arithmetic';
+    const field=document.createElement('label');field.className='cf-step-field'+(needsText?'':' off');
     field.innerHTML='<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M5 6h14M12 6v12M9 18h6"/></svg>';
     const txt=document.createElement('input');txt.type='text';txt.className='cf-step-txt';
-    txt.maxLength=40;txt.placeholder='填这个按钮上的字';txt.value=step.text||'';
+    txt.maxLength=40;txt.placeholder=step.type==='solve_arithmetic'?'填写题目提交按钮文字，默认“签到”':'填这个按钮上的字';txt.value=step.text||'';
     txt.addEventListener('input',()=>{step.text=txt.value});
     field.appendChild(txt);
     body.appendChild(head);body.appendChild(field);
@@ -10672,7 +10678,7 @@ function cfStepAddMenu(){
   if(old){old.remove();return}
   if(cfStepData.length>=8){toast('最多 8 个步骤',1);return}
   const menu=document.createElement('div');menu.id='cfAddMenu';menu.className='cf-addmenu';
-  [['wait_cf','等人机验证'],['click','点击按钮'],['wait_result','等签到结果'],['follow_return_url','回机器人']].forEach(([type,label])=>{
+  [['wait_cf','等人机验证'],['click','点击按钮'],['solve_arithmetic','解算算术验证码'],['wait_result','等签到结果'],['follow_return_url','回机器人']].forEach(([type,label])=>{
     const b=document.createElement('button');b.type='button';b.className='ghost';b.textContent=label;
     b.addEventListener('click',()=>{cfStepData.push({type:type,text:''});menu.remove();renderCfSteps()});
     menu.appendChild(b);

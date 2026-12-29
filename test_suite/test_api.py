@@ -96,6 +96,26 @@ def probe():
         check('ab12' not in (response.text or ''), '登录响应不回显验证码')
         check('secure' not in response.headers['set-cookie'].lower(), '不可信XFP不能伪造HTTPS')
         check(client.get('/api/settings').status_code == 200, '有效会话可访问API')
+        web_signin = {
+            'name': '隔离网页签到', 'site': 'https://signin.example.test',
+            'username': 'tester', 'password': 'test-only', 'run_at': '08:30',
+            'steps': [{'type': 'click', 'text': '签到'}, {'type': 'wait_result'}],
+            'cf_stages': ['open', 'login', 'checkin'],
+            'login_url': 'https://signin.example.test/login',
+            'browser_url': 'https://signin.example.test/checkin'}
+        created_web = client.post('/api/web-signins', json=web_signin)
+        check(created_web.status_code == 200, '网页签到验证配置可保存: ' + created_web.text)
+        web_id = created_web.json()['id']
+        rows = client.get('/api/web-signins').json().get('items', [])
+        saved_web = next(row for row in rows if row['id'] == web_id)
+        check(saved_web['cf_stages'] == '["open", "login", "checkin"]', '网页签到人机验证阶段可回读')
+        check('wait_result' in saved_web['steps'], '网页签到浏览器步骤可回读')
+        cross_origin_web = dict(web_signin, login_url='https://other.example.test/login')
+        check(client.post('/api/web-signins', json=cross_origin_web).status_code == 400,
+              '网页签到拒绝跨源登录页，防止提交凭据到其它站点')
+        cross_origin_web = dict(web_signin, browser_url='https://other.example.test/checkin')
+        check(client.post('/api/web-signins', json=cross_origin_web).status_code == 400,
+              '网页签到拒绝跨源签到页，防止在其它站点注入登录状态')
         legacy_before = client.get('/api/system/legacy-files')
         check(legacy_before.status_code == 200 and legacy_before.json().get('ready') == 0,
               '隔离目录没有旧版残留')
