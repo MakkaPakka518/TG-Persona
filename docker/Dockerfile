@@ -11,11 +11,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     TG_SUPERVISOR_PROGRAM=tg-persona
 
 # supervisor 负责容器内的进程守护和面板更新后的重启。
-# tesseract 是主程序已有的 OCR 兜底；Chrome/Xvfb/字体/Python 可选包由用户在面板安装。
+# 浏览器主体仍按需安装到持久卷；Playwright Node 驱动和解压安装的 Chrome 所需系统库必须留在镜像里，避免重建容器后丢失。
+# 预装 Noto CJK，确保容器内 Chrome 截图可以正确显示中文；Xvfb/Python 可选包仍由用户在面板安装。
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates curl supervisor tzdata dpkg \
-        tesseract-ocr tesseract-ocr-chi-sim \
+        libatomic1 libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libatspi2.0-0 \
+        libcups2 libdrm2 libgbm1 libxkbcommon0 libxcomposite1 libxdamage1 \
+        libxfixes3 libxrandr2 libpango-1.0-0 libcairo2 libasound2 libx11-xcb1 libxcb1 \
+        tesseract-ocr tesseract-ocr-chi-sim fonts-noto-cjk \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
