@@ -3964,6 +3964,10 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         <div class="fold sub-fold" id="botSigninCard">
           <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl">BOT 签到</span><span class="cnt" id="aCntSign">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
           <div class="fold-b">
+        <div class="search" id="signinSearchWrap" style="margin:8px 0 10px">
+          <input type="search" id="signinSearch" placeholder="搜索任务名称 / Bot / 指令 / 关键词" autocomplete="off" enterkeyhint="search" oninput="onSigninSearch(this.value)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
+        </div>
         <div class="card signin-global-panel" id="signinGlobalCard" style="margin-bottom:12px">
           <div class="flex" style="gap:10px;align-items:center">
             <label style="display:flex;align-items:center;gap:8px;margin:0"><input type="checkbox" id="signinGlobalEnabled" style="width:auto" onchange="markSigninGlobalDirty()"> 统一执行时间（所有账号）</label>
@@ -7355,7 +7359,7 @@ async function loadAccounts(){
 function resetAccountCaches(){
   resetPersonaCenter();
   state={tg:{},logged_in:false,running:false,stats:{watched_groups:0,rules:0,hits:0}};
-  autos=[];openedAutoIds.clear();persistAutoExpanded();autoStopBusy.clear();autoTestBusy.clear();autoReplayBusy.clear();autoReplayResults.clear();autoStopAllBusy=false;syncStopAllButton();closeIconPicker();signinGlobalDirty=false;signinGlobalBusy=false;$('#signinGlobalSave').disabled=false;$('#signinGlobalResult').textContent='';renderSigninGlobal();
+  autos=[];signinQuery='';if($('#signinSearch'))$('#signinSearch').value='';openedAutoIds.clear();persistAutoExpanded();autoStopBusy.clear();autoTestBusy.clear();autoReplayBusy.clear();autoReplayResults.clear();autoStopAllBusy=false;syncStopAllButton();closeIconPicker();signinGlobalDirty=false;signinGlobalBusy=false;$('#signinGlobalSave').disabled=false;$('#signinGlobalResult').textContent='';renderSigninGlobal();
   allGroups=[];allRules=[];watchedGroups=[];ruleGroupSel.clear();groupView='all';groupBatch=false;groupSelected.clear();groupBusy=false;groupShown=15;
   Object.values(autoGroupSel).forEach(sel=>sel.clear());selectedAutoIds.clear();
   editingRule=null;editAuto=null;editAutoAccount=null;ruleEditAccount=null;tgPhase='idle';window._prevLoggedIn=null;if(typeof resetAIAssistant==='function')resetAIAssistant();
@@ -9476,6 +9480,7 @@ try{const saved=JSON.parse(sessionStorage.getItem('tgp_open_autos')||'null');if(
 function persistAutoExpanded(){try{sessionStorage.setItem('tgp_open_autos',JSON.stringify({account:selectedAccount,ids:[...openedAutoIds]}))}catch(e){}}
 function toggleAutoExpanded(id){if(!autos.some(a=>a.id===id))return;openedAutoIds.has(id)?openedAutoIds.delete(id):openedAutoIds.add(id);persistAutoExpanded();const a=autos.find(x=>x.id===id);renderAutoList(a.type)}
 let autos=[], editAuto=null, editAutoAccount=null;
+let signinQuery='';
 let autoStopBusy=new Set(), autoTestBusy=new Set(), autoReplayBusy=new Set(), autoReplayResults=new Map(), autoStopAllBusy=false;
 function hasActiveAutos(){return autos.some(a=>a.type==='signin'&&(a.running===true||a.queued===true))}
 function syncStopAllButton(){const btn=$('#autoStopAll');if(btn)btn.disabled=autoStopAllBusy||!hasActiveAutos()}
@@ -12506,10 +12511,22 @@ async function loadKaHistory(){
       <div class="s" style="font-size:10px">${embyFmt(r.finished_at)}${r.play_sec?' · 观看 '+r.play_sec+'s':''}${r.bytes?' · 拉流 '+(r.bytes/1048576).toFixed(1)+'MB':''}</div></div></div></div>`).join(''):'<div class="hint">还没有执行记录</div>';
   }catch(e){$('#kaHistory').innerHTML='<div class="hint">读取失败</div>'}
 }
+function onSigninSearch(value){
+  signinQuery=String(value||'').trim().toLowerCase();
+  renderAutoList('signin');
+}
 function renderAutoList(type){
   const pageY=window.scrollY;
-  const [suffix]=AUTO_MAP[type],list=autos.filter(a=>a.type===type&&Number.isSafeInteger(a.id)),box=$('#aList'+suffix),c=accountContext();
-  $('#aCnt'+suffix).textContent=list.length;$('#aEmpty'+suffix).style.display=list.length?'none':'block';
+  const [suffix]=AUTO_MAP[type],allList=autos.filter(a=>a.type===type&&Number.isSafeInteger(a.id)),
+    query=type==='signin'?signinQuery:'',
+    hit=(a)=>!query||[a.name,a.target,a.command,a.btn_kw,a.success_kw].some(v=>String(v||'').toLowerCase().includes(query)),
+    list=query?allList.filter(hit):allList,
+    box=$('#aList'+suffix),c=accountContext();
+  $('#aCnt'+suffix).textContent=allList.length;$('#aEmpty'+suffix).style.display=list.length?'none':'block';
+  if(type==='signin'){
+    const empty=$('#aEmpty'+suffix);
+    if(empty)empty.textContent=query&&allList.length?'没有匹配的 BOT 签到任务':'暂无签到任务，点上面按钮添加';
+  }
   const label=accounts.find(a=>a.id===c.id)?.label||c.id;
   box.innerHTML=list.map(a=>{
     const selBox=a.type==='signin'?`<input type="checkbox" style="width:auto;flex:none" aria-label="选择任务 ${esc(a.name)}" data-auto-action="select" data-auto-id="${a.id}" ${selectedAutoIds.has(a.id)?'checked':''}>`:'';
