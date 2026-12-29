@@ -18218,6 +18218,10 @@ def _web_signin_validate(body: WebSigninIn):
         raise HTTPException(400, "站点地址需以 http:// 或 https:// 开头")
     if not body.username.strip() or not body.password.strip():
         raise HTTPException(400, "用户名和密码不能为空")
+    try:
+        web_signin_browser.steps_of({"steps": body.steps, "btn_kw": body.btn_kw}, strict=True)
+    except ValueError as error:
+        raise HTTPException(400, str(error))
     if not re.fullmatch(r"\d{1,2}:\d{2}", body.run_at.strip()):
         raise HTTPException(400, "签到时间格式应为 HH:MM")
     raw_end = body.run_end.strip()

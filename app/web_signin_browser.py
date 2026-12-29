@@ -55,7 +55,7 @@ WEB_BROWSER_PRESETS = [
 WEB_BROWSER_PRESET_MAP = {item["key"]: item for item in WEB_BROWSER_PRESETS}
 
 # 网页签到只开放浏览器内动作；「回机器人」不属于网页签到。
-WEB_STEP_TYPES = ("wait_cf", "click", "solve_arithmetic", "wait_result")
+WEB_STEP_TYPES = ("wait_cf", "click", "solve_arithmetic", "wait_result", "wait_element_text")
 
 # 人机验证出现的位置。旧任务没有该字段时为空，只按 steps / 纯 HTTP 老流程跑。
 WEB_CF_STAGE_OPTIONS = [
@@ -121,7 +121,7 @@ def http_ua(row):
     return web_browser_profile(row)["ua"] or DEFAULT_WEB_UA
 
 
-def steps_of(row):
+def steps_of(row, strict=False):
     row = row or {}
     raw = row.get("steps")
     if isinstance(raw, str):
@@ -136,9 +136,11 @@ def steps_of(row):
             out.append({"type": "solve_arithmetic",
                         "text": str(item.get("text") or "签到").strip()[:40] or "签到"})
             continue
-        for step in cf_signin.normalize_steps([item], fallback):
+        for step in cf_signin.normalize_steps([item], fallback, strict=strict):
             if step.get("type") in WEB_STEP_TYPES:
                 out.append(step)
+    if strict and sum(step.get("type") == "wait_element_text" for step in out) > 1:
+        raise ValueError("每条流程最多配置一个元素文本检查步骤")
     return out[:8]
 
 
@@ -343,6 +345,13 @@ def _same_origin(left, right):
                 (a.scheme.lower(), a.netloc.lower()) == (b.scheme.lower(), b.netloc.lower()))
 
 
+async def _goto_same_origin(page, url, site, timeout=45000, settle_ms=1600):
+    await page.goto(url, wait_until="domcontentloaded", timeout=timeout)
+    await page.wait_for_timeout(settle_ms)
+    if not _same_origin(page.url, site):
+        raise RuntimeError("签到页跳转到不同源地址，已停止后续操作")
+
+
 async def _api(page, site, method, path, payload=None, token=""):
     if not _same_origin(page.url, site):
         raise RuntimeError("浏览器当前页面与站点不同源，已拒绝发送账号或 Token")
@@ -402,6 +411,14 @@ def _target(row, steps):
     }
 
 
+async def _result_matches(page, text, target, element_step=None):
+    if element_step:
+        return await cf_signin._element_text_matches(
+            page, element_step.get("selector"), element_step.get("text"),
+            element_step.get("match", "exact"))
+    return cf_signin._hit_success(text, target)
+
+
 async def run(row, log=print, timezone_name="Asia/Shanghai"):
     """登录接口 -> 浏览器过 CF/按步骤点击 -> 返回签到结果。"""
     from playwright.async_api import async_playwright
@@ -410,7 +427,7 @@ async def run(row, log=print, timezone_name="Asia/Shanghai"):
     site = str(row.get("site") or "").strip().rstrip("/")
     username = str(row.get("username") or "").strip()
     password = str(row.get("password") or "")
-    steps = steps_of(row)
+    steps = steps_of(row, strict=True)
     stages = cf_stages_of(row)
     result = {"site": site, "username": username, "question": "", "answer": None,
               "points": 0, "balance": 0, "message": "", "ok": False, "already": False,
@@ -440,6 +457,7 @@ async def run(row, log=print, timezone_name="Asia/Shanghai"):
     display = cf_signin.ensure_display(xs, ys)
     headless = not bool(display)
     target = _target(row, steps)
+    element_step = next((step for step in steps if step.get("type") == "wait_element_text"), None)
     browser_url = str(row.get("browser_url") or "").strip() or site
     token_key = str(row.get("token_storage_key") or "accessToken").strip()
     log("网页浏览器流程：%s；窗口 %d×%d；viewport %s；时区 %s；UA %s"
@@ -537,20 +555,22 @@ async def run(row, log=print, timezone_name="Asia/Shanghai"):
                     token = token or ""
                     log("登录表单失败：%s: %s" % (type(error).__name__, error))
             if not token and not form_login_ok and not api_ok and not any(
-                    step.get("type") in ("click", "solve_arithmetic", "wait_result") for step in steps):
+                    step.get("type") in ("click", "solve_arithmetic", "wait_result", "wait_element_text")
+                    for step in steps):
                 result["message"] = _message(data) or ("登录失败(HTTP %s)" % status)
                 return result
             page_steps = [step for step in steps
-                          if step.get("type") in ("click", "solve_arithmetic", "wait_result")]
+                          if step.get("type") in ("click", "solve_arithmetic", "wait_result",
+                                                   "wait_element_text")]
             leading_cf = 0
             if page_steps or "checkin" in stages:
                 result["stage"] = "browser"
                 if token:
                     await _inject_token(page, token_key, token)
-                await page.goto(browser_url, wait_until="domcontentloaded", timeout=45000)
-                await page.wait_for_timeout(1600)
-                if not _same_origin(page.url, site):
-                    result["message"] = "签到页跳转到不同源地址，已停止浏览器签到"
+                try:
+                    await _goto_same_origin(page, browser_url, site)
+                except RuntimeError as error:
+                    result["message"] = str(error)
                     return result
                 if page_steps:
                     # 有些站点的 API 登录虽返回 token，但前端不接受外部注入的通用
@@ -559,14 +579,13 @@ async def run(row, log=print, timezone_name="Asia/Shanghai"):
                     if await _login_form_visible(page, row):
                         log("签到页仍显示登录表单，回退到浏览器表单登录")
                         fallback_token = await _form_login(page, row, stages, log)
-                        form_login_ok = bool(fallback_token) or not await _login_form_visible(
-                            page, row)
+                        form_login_ok = await _form_login_confirmed(
+                            page, site, login_url, row, fallback_token)
                         if not form_login_ok:
                             raise RuntimeError("API 登录后仍停在登录表单，浏览器表单登录也未成功")
                         if fallback_token:
                             await _inject_token(page, token_key, fallback_token)
-                        await page.goto(browser_url, wait_until="domcontentloaded", timeout=45000)
-                        await page.wait_for_timeout(1600)
+                        await _goto_same_origin(page, browser_url, site)
                     # 先执行步骤开头的 wait_cf，不能让人机验证页面干等签到按钮。
                     for step in steps:
                         if step.get("type") != "wait_cf":
@@ -582,7 +601,13 @@ async def run(row, log=print, timezone_name="Asia/Shanghai"):
                     if click_texts:
                         # SPA 的签到面板可能晚于首屏 DOM 才渲染；按实际要点的
                         # 按钮文案等待签到区，避免页面还在空白加载时误报找不到按钮。
-                        ready_text = await cf_signin._wait_for_sign_area(page, wait_target, log)
+                        async def element_ready():
+                            return await cf_signin._element_text_matches(
+                                page, element_step.get("selector"), element_step.get("text"),
+                                element_step.get("match", "exact")) if element_step else False
+                        ready_text = await cf_signin._wait_for_sign_area(
+                            page, wait_target, log,
+                            success_check=element_ready if element_step else None)
                     # 登录表单也可能由 SPA 延迟渲染；等待页面稳定后再做一次回退判断。
                     if await _login_form_visible(page, row):
                         log("页面加载后仍显示登录表单，回退到浏览器表单登录")
@@ -602,8 +627,9 @@ async def run(row, log=print, timezone_name="Asia/Shanghai"):
                         ready_text = await cf_signin._page_text(page)
                         if click_texts:
                             ready_text = await cf_signin._wait_for_sign_area(
-                                page, wait_target, log)
-                    if cf_signin._hit_success(ready_text, target):
+                                page, wait_target, log,
+                                success_check=element_ready if element_step else None)
+                    if await _result_matches(page, ready_text, target, element_step):
                         result["ok"] = True
                         result["message"] = "签到成功"
                         return result
@@ -625,10 +651,15 @@ async def run(row, log=print, timezone_name="Asia/Shanghai"):
                         elif kind == "solve_arithmetic":
                             text = await _solve_arithmetic_step(page, target, arg, log)
                         elif kind == "wait_result":
-                            text = await cf_signin._step_wait_result(page, target, log)
-                        if cf_signin._hit_success(text, target):
+                            if element_step:
+                                text = await cf_signin._step_wait_element_text(page, element_step, log)
+                            else:
+                                text = await cf_signin._step_wait_result(page, target, log)
+                        elif kind == "wait_element_text":
+                            text = await cf_signin._step_wait_element_text(page, step, log)
+                        if await _result_matches(page, text, target, element_step):
                             break
-                    if cf_signin._hit_success(text, target):
+                    if await _result_matches(page, text, target, element_step):
                         result["ok"] = True
                         result["message"] = "签到成功"
                     else:

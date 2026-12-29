@@ -3754,7 +3754,13 @@ async function test(name,fn){
   await test('MiniApp 签到可显式配置算术验证码步骤',async()=>{
     assert(js.includes("solve_arithmetic:'解算算术验证码'"),'MiniApp 流程提供算术验证码步骤');
     assert(js.includes("type==='solve_arithmetic'"),'MiniApp 步骤回填提交按钮文字');
-    assert(js.includes("['wait_cf','click','solve_arithmetic','wait_result','follow_return_url']"),'MiniApp 步骤选择器包含算术验证码');
+    assert(js.includes("['wait_cf','click','solve_arithmetic','wait_element_text','wait_result','follow_return_url']"),'MiniApp 步骤选择器包含算术与元素文本步骤');
+  });
+  await test('网页与 MiniApp 均可配置精确元素文本并保留关键词回落',async()=>{
+    assert(js.includes("wait_element_text:'检查指定元素文本'"),'两种编辑器提供指定元素文本步骤');
+    assert(js.includes("s.type==='wait_element_text'"),'编辑时保留元素选择器、文本与匹配模式');
+    assert(html.includes('没配置该步骤时仍自动使用成功关键词作为回落'),'未配置元素时保留网页关键词回落');
+    assert(html.includes('未配置元素检查时使用的回落判断'),'MiniApp 说明也包含关键词回落');
   });
   await test('MiniApp 签到支持独立 AI 操控模式',async()=>{
     assert(html.includes('id="cfAiMode"'),'表单要有 AI 操控模式开关');

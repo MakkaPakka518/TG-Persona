@@ -64,7 +64,7 @@
 - 代码布局：业务模块放在 `app/`；根目录只保留 `main.py`、`updater.py`、`custom_workflow.py`、`diagnostics.py` 等入口和兼容文件。旧版本升级后可能残留根目录同名模块，设置 →「系统与更新」→「旧版残留清理」只按固定白名单移动到 `data/legacy-cleanup/`，不会删除其他文件，可恢复上次清理。
 - 任务配置校验：`app/task_management.py` 的 `AutoIn`、`_check_fields`、`APPLICABILITY`、`INTEGER_LIMITS` 是字段白名单和范围来源。
 - 自定义工作流：`custom_workflow.py` 负责触发条件、步骤规范化、变量校验、嵌套限制和浏览器步骤连续性校验。
-- MiniApp / Cloudflare 网页签到原理：见第 6 节。成功判定不可仅靠签到日历常驻“已签到 / 补签 / 漏签”图例，重复操作必须命中明确结果文案。MiniApp 接口日志只记状态与响应长度，不记录响应正文或一次性回机器人 URL。
+- MiniApp / Cloudflare 网页流程原理：见第 6 节。成功状态优先使用流程中配置的唯一可见元素文本检查；未配置时继续使用站点成功关键词回落，并只排除紧邻匹配词的日历图例，不因页面别处出现图例而抹掉真实结果。MiniApp 接口日志只记状态与响应长度，不记录响应正文或一次性回机器人 URL。
 - 网页/小程序签到：`app/cf_signin.py` 负责取 MiniApp 地址、启动 Chrome/Playwright、等 CF、点按钮、判断结果、截图和日志。
 - 观看保号：`app/emby_keepalive.py` 负责 Emby / Jellyfin 账号观看任务；与 Telegram 任务卡不同，但同属面板自动化能力。
 - 指定影片手动观看：账号卡「搜索观看」调用 `GET /api/emby/accounts/{id}/search?q=...`，后端使用 Emby 官方 `GET /Users/{UserId}/Items`，参数 `SearchTerm`、`Recursive=true`、`IncludeItemTypes=Movie,Episode`、`MediaTypes=Video`、`Limit`、`Fields=RunTimeTicks,ProductionYear,Overview,ProviderIds,Path,MediaSources,AlternateMediaSources`。直接搜索未命中单集时，会再用 `IncludeItemTypes=Series` 找剧，并按 `ParentId` 分页展开完整选集；混合搜索的 `Limit` 只限制第一轮结果，不限制单部剧的集数（24 集/页，单剧分页上限 3000 集）；搜索结果按 Emby 元数据聚合：单集按 Emby 的 `SeriesId` 聚合成剧集卡（没有 `SeriesId` 就不聚合，不按剧名猜），前端用 4 列「第N集」网格选择，集号支持三位数；剧集海报从 Emby `Items/{SeriesId}/Images/Primary` 取，状态和总集数取 `Status` / `RecursiveItemCount`，随 `series_meta` 返回；单集行使用 `episode_code` / `episode_title`，避免 `Name` 已包含剧名和 SxxExx 时重复拼接；电影按 `ProviderIds`（`movie_key`）聚合成电影卡；电影和单集的版本都来自 `MediaSources` + `AlternateMediaSources`（非管理员批量接口只返回默认源），每行带画质、大小、码率、编码、容器；画质只取 `MediaStream.Height`，`MediaSource.Name` 只是源名称；STRM 源（Container / Path / Name 可识别）直接过滤，其他没有视频流高度的源显示「未知」。选中版本时 `target_media_source_id` 随队列落库，PlaybackInfo 请求按官方 `MediaSourceId` 指定版本并锁定对应 MediaSource。没有 ProviderIds 时不按片名猜同一部电影。搜索与后续 API 请求统一复用 `build_headers(profile, token, user_id)`；SenPlayer 取流单独走 `build_stream_headers()`。
@@ -469,7 +469,7 @@
 - 登录页和签到页必须与站点地址严格同源；表单、API、Token 注入前再次检查浏览器实际页面源，任何跨源跳转都停止，不向其它域发送凭据或登录状态。
 - 浏览器内 API 请求返回 `{status, data}` 对象，服务端必须按对象字段分别读取；若 API 登录后页面仍显示账号密码表单，自动回退到真实网页登录，让站点前端自行建立会话，不依赖站点专属 storage key。`token_storage_key` 仍可用于需要直接注入 token 的站点。打开 SPA 签到页后先执行步骤开头的 `wait_cf`（如有），再按实际点击文案等待按钮/结果区渲染，随后执行点击步骤，不要仅凭固定短延时判定按钮不存在。
 - 播放会话判定：Emby / Jellyfin 的播放操作接受全部 2xx。若 `Sessions/Playing` 成功但所有 Progress 心跳失败，必须报告“会话已建立、观看记录未确认”，带首次失败 HTTP 状态和运行秒数，不能归类成“会话未建立”。
-- 网页与 MiniApp 步骤支持 `wait_cf`、`click`、`solve_arithmetic`、`wait_result`（MiniApp 另支持回机器人）；`solve_arithmetic` 只在显式配置时识别页面中的简单算术题、填写可见答案输入框并通过同一套按钮点击逻辑提交。`follow_return_url`（回机器人）会被过滤，前端也不提供这个选项。
+- 网页与 MiniApp 步骤支持 `wait_cf`、`click`、`solve_arithmetic`、`wait_element_text`、`wait_result`（MiniApp 另支持回机器人）。`wait_element_text` 用唯一可见元素的 CSS 选择器、期望文本与完全相同/包含模式作为精确成功条件；配置后不再以整页关键词代替该条件。未配置时 `wait_result` 自动保留现有关键词匹配回落。`solve_arithmetic` 只在显式配置时识别页面中的简单算术题、填写可见答案输入框并通过同一套按钮点击逻辑提交。`follow_return_url`（回机器人）会被过滤，前端也不提供这个选项。
 - Web UA 预设是 `web_default`、`web_windows`、`web_mac`、`web_android`、`web_iphone`、`custom`；全部是真实浏览器网页 UA，不复用 MiniApp 的 Telegram WebView UA。默认使用官方 Chrome Linux 146；自定义 UA 按 Android/iPhone/Windows/Mac 自动匹配窗口、触摸和 DPR。
 - 登录、验证码、签到接口路径目前仍固定为叶子 emby 的路径；`browser_url` 只改浏览器打开的签到页，`login_url` 只改登录页，不改接口。不同站点的接口路径适配仍属于后续工作。
 - 网页签到没有 `follow_return` 回调、没有 AI 操控模式，也不做「回机器人」；定时与手动执行都走 `_web_signin_run_core()`，步骤非空时直接 await 浏览器流程，避免香港机 Python 3.8 不支持 `asyncio.to_thread`。
