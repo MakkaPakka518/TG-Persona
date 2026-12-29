@@ -1135,9 +1135,26 @@ def parse_ldd_missing(text):
     return sorted(set(missing))
 
 
+def _chrome_runtime_binary(path=""):
+    """解压安装的 google-chrome 是启动脚本；依赖检查要落到同目录的真实 chrome ELF。"""
+    launcher = Path(path or chrome_path())
+    candidates = []
+    if launcher.name in ("google-chrome", "google-chrome-stable"):
+        candidates.append(launcher.with_name("chrome"))
+        candidates.append(Path("/opt/google/chrome/chrome"))
+    candidates.append(launcher)
+    for candidate in candidates:
+        try:
+            if candidate.is_file() and os.access(str(candidate), os.X_OK):
+                return str(candidate)
+        except OSError:
+            continue
+    return str(launcher)
+
+
 def chrome_missing_libs(path=""):
-    """检查官方 Chrome 还缺哪些系统库；没有 ldd 时返回空列表。"""
-    binary = path or chrome_path()
+    """检查官方 Chrome 真实二进制还缺哪些系统库；没有 ldd 时返回空列表。"""
+    binary = _chrome_runtime_binary(path)
     if not binary or not shutil.which("ldd"):
         return []
     try:

@@ -663,6 +663,21 @@ class CfEnvProgressTests(unittest.TestCase):
         self.assertFalse(detail["ready"])
         self.assertTrue(any("Chrome 缺系统库" in item for item in detail["problems"]))
 
+    def test_chrome_missing_libs_checks_binary_next_to_unpacked_launcher(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            launcher = root / "google-chrome"
+            binary = root / "chrome"
+            launcher.write_text("#!/bin/sh\n", encoding="utf-8")
+            binary.write_bytes(b"test binary")
+            launcher.chmod(0o755)
+            binary.chmod(0o755)
+            proc = SimpleNamespace(stdout="libnspr4.so => not found\n", stderr="")
+            with patch.object(cf_signin.shutil, "which", return_value="/usr/bin/ldd"), \
+                 patch.object(cf_signin.subprocess, "run", return_value=proc) as run:
+                self.assertEqual(cf_signin.chrome_missing_libs(str(launcher)), ["libnspr4.so"])
+            self.assertEqual(run.call_args.args[0], ["ldd", str(binary)])
+
     def test_chrome_stderr_tail_filters_and_redacts(self):
         path = Path(tempfile.mkdtemp()) / "chrome.err"
         path.write_text(
