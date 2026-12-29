@@ -12996,12 +12996,16 @@ def _web_signin_record(wsid, result):
                 str(result.get("message") or "")[:300], int(result.get("points") or 0),
                 now_local().strftime("%Y-%m-%d %H:%M:%S"), failures, wsid))
     db.commit()
-    add_hit("web_signin", completed, content=row["name"] or result.get("site", ""),
-            reply=str(result.get("message") or "")[:300],
-            detail={"site": result.get("site"), "user": result.get("username"),
+    message = str(result.get("message") or "")[:300]
+    site_name = row["name"] or result.get("site", "")
+    add_hit("web_signin", completed, content=site_name,
+            reply=message,
+            detail={"name": site_name, "site": result.get("site"), "user": result.get("username"),
                     "question": result.get("question"), "answer": result.get("answer"),
                     "stage": result.get("stage"), "points": result.get("points"),
                     "balance": result.get("balance"), "already": bool(result.get("already"))})
+    notify_event("success" if completed else "fail", "Web签到 · " + str(site_name or "未命名"),
+                 message or ("签到成功" if completed else "网页签到失败"))
 
 
 async def _web_signin_execute(wsid):
@@ -22530,6 +22534,8 @@ def _log_counts():
     alias = {name: group for group, names in _LOG_GROUPS.items() for name in names}
     for r in get_account_db().execute("SELECT action, COUNT(*) c FROM hits GROUP BY action").fetchall():
         k = "reply" if r["action"] in ("reply", "react", "both") else alias.get(r["action"], r["action"])
+        if r["action"] == "web_signin":
+            k = "signin"
         if k in counts:
             counts[k] += r["c"]
     try:
@@ -22577,7 +22583,10 @@ async def get_logs(n: int = 60, kind: str = "", q: str = "", before: int = 0):
         names = list(_LOG_GROUPS[kind])
         where, params = "action IN (%s)" % ",".join("?" * len(names)), names
     elif kind in ("signin", "redpacket", "custom", "keepalive", "ai_flock"):
-        where, params = "action=?", [kind]
+        if kind == "signin":
+            where, params = "action IN (?,?)", ["signin", "web_signin"]
+        else:
+            where, params = "action=?", [kind]
     else:
         where, params = "1=1", []
     if q.strip():

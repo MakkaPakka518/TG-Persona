@@ -18742,6 +18742,7 @@ function logRow(h){
   const ok=pending?'pending':okv===1?'ok':(okv===0?'no':'old');
   let title='';
   if(h.action==='signin') title=(d.task||'签到')+(d.bot?(' · '+d.bot):'');
+  else if(h.action==='web_signin') title='Web签到 · '+(d.name||h.content||'未命名');
   else if(h.action==='scheduled_register') title=(d.task||'定时抢注')+(d.bot?('（'+d.bot+'）'):'');
   else if(['link_register','button_register','code_register','whitelist_register'].includes(h.action)) title=(d.task||LOG_KINDS[h.action])+(d.bot?('（'+d.bot+'）'):'');
   else if(h.action==='custom') title=(d.task||'自定义任务');
@@ -18753,7 +18754,12 @@ function logRow(h){
   const steps=[];
   const add=(k,v)=>{if(v)steps.push({k:k,v:v})};
   const addRaw=html=>{steps.push({raw:html})};
-  if(h.action==='signin'){
+  if(h.action==='web_signin'){
+    add('时间',new Date(h.ts*1000).toLocaleString('zh-CN'));
+    add('站点',d.name||d.site||h.content);
+    add('状态',h.ok?'成功':'失败');
+    if(!h.ok)add('失败原因',h.reply||'网页流程失败');
+  }else if(h.action==='signin'){
     add('时间',new Date(h.ts*1000).toLocaleString('zh-CN'));
     add('目标',d.bot||h.chat_id);
     add('指令',d.command||h.content);
