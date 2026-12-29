@@ -2535,6 +2535,27 @@ class WebSigninBrowserTests(unittest.TestCase):
                 else:
                     password.press.assert_not_awaited()
 
+    def test_form_login_does_not_confirm_when_auth_probe_is_unavailable(self):
+        page = SimpleNamespace(url='https://example.com/dashboard')
+        with patch.object(web_signin_browser, '_authenticated_session', new=AsyncMock(return_value=None)), \
+                patch.object(web_signin_browser, '_login_form_visible', new=AsyncMock(return_value=False)):
+            self.assertFalse(asyncio.run(web_signin_browser._form_login_confirmed(
+                page, 'https://example.com', 'https://example.com/dashboard', {})))
+
+    def test_form_login_accepts_same_dashboard_url_after_login_redirect(self):
+        page = SimpleNamespace(url='https://example.com/dashboard')
+        with patch.object(web_signin_browser, '_authenticated_session', new=AsyncMock(return_value=False)), \
+                patch.object(web_signin_browser, '_login_form_visible', new=AsyncMock(return_value=False)):
+            self.assertTrue(asyncio.run(web_signin_browser._form_login_confirmed(
+                page, 'https://example.com', 'https://example.com/dashboard', {})))
+
+    def test_form_login_rejects_same_origin_auth_path_without_auth_probe(self):
+        page = SimpleNamespace(url='https://example.com/auth')
+        with patch.object(web_signin_browser, '_authenticated_session', new=AsyncMock(return_value=False)), \
+                patch.object(web_signin_browser, '_login_form_visible', new=AsyncMock(return_value=False)):
+            self.assertFalse(asyncio.run(web_signin_browser._form_login_confirmed(
+                page, 'https://example.com', 'https://example.com/auth', {})))
+
     def test_form_login_token_alone_does_not_confirm_fallback(self):
         page = SimpleNamespace(url='https://example.com/checkin')
         with patch.object(web_signin_browser, '_authenticated_session', new=AsyncMock(return_value=False)), \

@@ -387,25 +387,44 @@ async def _api(page, site, method, path, payload=None, token=""):
 
 
 async def _authenticated_session(page, site, token=""):
-    """登录接口返回 200 不等于登录完成；用站点自己的鉴权接口确认 Token/Cookie。"""
+    """登录接口返回 200 不等于登录完成；区分明确拒绝与探测服务故障。"""
     try:
         status, _data = await _api(page, site, "GET", "/api/auth/me/checkin/captcha", token=token)
-        return status == 200
+        if status == 200:
+            return True
+        if status in (401, 403, 404):
+            # 401/403 是明确未授权；404 兼容没有该探测路由的站点。
+            return False
+        # 5xx/其它状态不能证明登录失败或成功，禁止降级确认。
+        return None
     except Exception:
-        return False
+        # 网络/驱动异常不能当成站点明确拒绝。
+        return None
 
 
 async def _form_login_confirmed(page, site, login_url, row, token=""):
-    """表单登录必须由鉴权接口或同源离开登录页确认，不能只看输入框消失。"""
+    """确认表单登录：优先鉴权接口，否则确认同源页面已离开登录态。"""
     if not _same_origin(page.url, site):
         return False
-    if await _authenticated_session(page, site, token):
+    probe = await _authenticated_session(page, site, token)
+    if probe is True:
         return True
+    if probe is None:
+        return False
     if token:
         return False
-    moved = ((urlsplit(page.url).path, urlsplit(page.url).query) !=
-             (urlsplit(login_url).path, urlsplit(login_url).query))
-    return moved and not await _login_form_visible(page, row)
+    if await _login_form_visible(page, row):
+        return False
+    current = urlsplit(page.url)
+    configured = urlsplit(login_url)
+    moved = (current.path, current.query) != (configured.path, configured.query)
+    # 部分站点把登录页配置为受保护的 dashboard：未登录时先重定向到
+    # /login?redirect=...，登录成功后又回到原 dashboard，因此最终地址
+    # 可能与 login_url 完全相同。只要当前已离开常见登录路径且表单消失，
+    # 这是同源站点自身的登录态确认，不能再要求 URL 必须变化。
+    login_like = re.search(r"/(?:login|signin|sign-in|auth)(?:/|$)",
+                           (current.path or "").lower()) is not None
+    return moved or not login_like
 
 
 async def _inject_token(page, key, token):
