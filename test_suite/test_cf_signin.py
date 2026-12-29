@@ -2465,6 +2465,42 @@ class WebSigninBrowserTests(unittest.TestCase):
                 page, 'https://example.com', 'https://example.com/login', {}, 'token')))
         probe.assert_not_awaited()
 
+    def test_form_login_does_not_even_read_or_fill_fields_on_cross_origin_page(self):
+        page = SimpleNamespace(url='https://attacker.example/login')
+        fields = AsyncMock()
+        with patch.object(web_signin_browser, '_first_visible', new=fields):
+            with self.assertRaisesRegex(RuntimeError, '拒绝填写账号密码'):
+                asyncio.run(web_signin_browser._form_login(
+                    page, {'username': 'secret', 'password': 'secret'}, [],
+                    lambda _message: None, site='https://example.com'))
+        fields.assert_not_awaited()
+
+    def test_form_login_stops_if_cf_wait_redirects_away_before_submit(self):
+        for with_submit in (True, False):
+            with self.subTest(with_submit=with_submit):
+                page = SimpleNamespace(url='https://example.com/login',
+                                       wait_for_timeout=AsyncMock())
+                user = SimpleNamespace(fill=AsyncMock())
+                password = SimpleNamespace(fill=AsyncMock(), press=AsyncMock())
+                submit = SimpleNamespace(click=AsyncMock(), is_visible=AsyncMock(return_value=True)) \
+                    if with_submit else None
+                fields = AsyncMock(side_effect=[user, password, submit])
+
+                async def redirect_during_cf(*_args):
+                    page.url = 'https://attacker.example/login'
+
+                with patch.object(web_signin_browser, '_first_visible', new=fields), \
+                     patch.object(web_signin_browser, '_wait_cf_stage', new=AsyncMock(
+                         side_effect=redirect_during_cf)):
+                    with self.assertRaisesRegex(RuntimeError, '验证期间跳转到不同源'):
+                        asyncio.run(web_signin_browser._form_login(
+                            page, {'username': 'user', 'password': 'pass'}, ['login'],
+                            lambda _message: None, site='https://example.com'))
+                if submit is not None:
+                    submit.click.assert_not_awaited()
+                else:
+                    password.press.assert_not_awaited()
+
     def test_form_login_token_alone_does_not_confirm_fallback(self):
         page = SimpleNamespace(url='https://example.com/checkin')
         with patch.object(web_signin_browser, '_authenticated_session', new=AsyncMock(return_value=False)), \

@@ -239,17 +239,25 @@ async def _read_token(page, key):
     }""", {"keys": keys})
 
 
-async def _form_login(page, row, stages, log):
+async def _form_login(page, row, stages, log, site=""):
     """登录页表单登录：填账号密码，必要时在提交前后过 CF。返回 token（可能为空）。"""
+    if site and not _same_origin(page.url, site):
+        raise RuntimeError("登录页跳转到不同源地址，已拒绝填写账号密码")
     user = await _first_visible(page, _selectors(row, "login_user_selector", LOGIN_USER_SELECTORS))
     password = await _first_visible(page, _selectors(row, "login_pass_selector", LOGIN_PASS_SELECTORS))
     submit = await _first_visible(page, _selectors(row, "login_submit_selector", LOGIN_SUBMIT_SELECTORS))
     if user is None or password is None:
         raise RuntimeError("登录页没找到账号/密码输入框")
+    if site and not _same_origin(page.url, site):
+        raise RuntimeError("登录页跳转到不同源地址，已拒绝填写账号密码")
     await user.fill(str(row.get("username") or ""))
     await password.fill(str(row.get("password") or ""))
+    if site and not _same_origin(page.url, site):
+        raise RuntimeError("登录页跳转到不同源地址，已拒绝提交账号密码")
     if "login" in stages:
         await _wait_cf_stage(page, _target(row, []), log)
+    if site and not _same_origin(page.url, site):
+        raise RuntimeError("登录验证期间跳转到不同源地址，已停止提交账号密码")
     if submit is not None:
         await submit.click()
     else:
@@ -258,18 +266,28 @@ async def _form_login(page, row, stages, log):
     await page.wait_for_timeout(1500)
     if "login" in stages:
         await _wait_cf_stage(page, _target(row, []), log)
+    if site and not _same_origin(page.url, site):
+        raise RuntimeError("登录提交后跳转到不同源地址，已停止后续操作")
     token = await _read_token(page, str(row.get("token_storage_key") or "accessToken"))
     if token:
         return token
     # CF 通过后有些站还要再点一次提交；只补一次，避免连点。
     if submit is not None:
+        if site and not _same_origin(page.url, site):
+            raise RuntimeError("登录验证期间跳转到不同源地址，已停止补交账号密码")
         try:
             if await submit.is_visible():
+                if site and not _same_origin(page.url, site):
+                    raise RuntimeError("登录验证期间跳转到不同源地址，已停止补交账号密码")
                 await submit.click()
                 await page.wait_for_timeout(1500)
                 if "login" in stages:
                     await _wait_cf_stage(page, _target(row, []), log)
+                if site and not _same_origin(page.url, site):
+                    raise RuntimeError("登录提交后跳转到不同源地址，已停止后续操作")
                 token = await _read_token(page, str(row.get("token_storage_key") or "accessToken"))
+        except RuntimeError:
+            raise
         except Exception:
             pass
     return token
@@ -542,9 +560,8 @@ async def run(row, log=print, timezone_name="Asia/Shanghai"):
                 result["stage"] = "login_form"
                 log("API 登录未通过，尝试登录表单")
                 try:
-                    await page.goto(login_url, wait_until="domcontentloaded", timeout=45000)
-                    await page.wait_for_timeout(1000)
-                    token = await _form_login(page, row, stages, log)
+                    await _goto_same_origin(page, login_url, site, settle_ms=1000)
+                    token = await _form_login(page, row, stages, log, site=site)
                     form_login_ok = await _form_login_confirmed(
                         page, site, login_url, row, token)
                     if form_login_ok:
@@ -578,7 +595,7 @@ async def run(row, log=print, timezone_name="Asia/Shanghai"):
                     # 让站点自己的前端建立会话；不绑定任何特定站点或 storage key。
                     if await _login_form_visible(page, row):
                         log("签到页仍显示登录表单，回退到浏览器表单登录")
-                        fallback_token = await _form_login(page, row, stages, log)
+                        fallback_token = await _form_login(page, row, stages, log, site=site)
                         form_login_ok = await _form_login_confirmed(
                             page, site, login_url, row, fallback_token)
                         if not form_login_ok:
@@ -611,7 +628,7 @@ async def run(row, log=print, timezone_name="Asia/Shanghai"):
                     # 登录表单也可能由 SPA 延迟渲染；等待页面稳定后再做一次回退判断。
                     if await _login_form_visible(page, row):
                         log("页面加载后仍显示登录表单，回退到浏览器表单登录")
-                        fallback_token = await _form_login(page, row, stages, log)
+                        fallback_token = await _form_login(page, row, stages, log, site=site)
                         form_login_ok = await _form_login_confirmed(
                             page, site, login_url, row, fallback_token)
                         if not form_login_ok:
