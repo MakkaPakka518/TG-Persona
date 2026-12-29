@@ -3719,6 +3719,8 @@ async function test(name,fn){
     assert(html.includes('id="wUA"'),'网页签到要有可编辑 UA');
     assert(html.includes('id="wSuccess"'),'网页签到要能改成功关键词');
     assert(html.includes('id="wSteps"'),'网页签到要有步骤容器');
+    assert(js.includes("solve_arithmetic:'解算并提交算术验证码'"),'网页签到要提供算术验证码步骤');
+    assert(js.includes("type==='solve_arithmetic'"),'算术验证码步骤要保留提交按钮文字');
     assert(html.includes('id="wBrowserUrl"'),'网页签到要能改签到页地址');
     assert(html.includes('id="wTokenKey"'),'网页签到要能改 token 存储键');
     assert(html.includes('id="wCfOpen"')&&html.includes('id="wCfLogin"')&&html.includes('id="wCfCheckin"'),'网页签到要能选人机验证阶段');
@@ -3728,6 +3730,11 @@ async function test(name,fn){
       assert(save.includes(key),'网页签到保存要带 '+key);
     }
     assert(!save.includes('follow_return_url'),'网页签到保存不包含回机器人');
+    const browser=fs.readFileSync(path.join(__dirname,'../app/web_signin_browser.py'),'utf8');
+    const main=fs.readFileSync(path.join(__dirname,'../main.py'),'utf8');
+    assert(browser.includes('def _same_origin')&&browser.includes('浏览器当前页面与站点不同源'),'浏览器执行必须校验同源');
+    assert(browser.includes('async def _authenticated_session')&&browser.includes('未能确认站点认证成功'),'登录结果必须经过站点鉴权验证');
+    assert(main.includes('必须与站点地址同源，避免跨站发送凭据'),'API 必须拒绝跨源登录和签到地址');
     run(js.slice(js.indexOf('// ---------- 网页签到 ----------'),js.indexOf('async function loadWebSignins')));
     run("webBrowserPresets=[{key:'web_default',label:'默认（桌面 Chrome）',ua:''},{key:'web_android',label:'Android Chrome（网页）',ua:'Mozilla/5.0 (Linux; Android 15; Pixel 8) Chrome/146.0.0.0 Mobile Safari/537.36'}]");
     run('renderWebUaOptions()');
@@ -3735,14 +3742,25 @@ async function test(name,fn){
     run("$('#wUaPreset').value='web_android';applyWebUaPreset('web_android')");
     assert(element('#wUA').value.includes('Android 15'),'选网页 UA 要回填真实浏览器 UA');
     assert(!/Telegram|WebView/i.test(element('#wUA').value),'网页 UA 不能是 Telegram WebView');
-    run("webStepData=webStepsOf({steps:[{type:'wait_cf'},{type:'click',text:'签到'},{type:'follow_return_url'}]});renderWebSteps()");
-    assert.strictEqual(element('#wSteps').children.length,2,'网页签到过滤回机器人步骤');
+    run("webStepData=webStepsOf({steps:[{type:'wait_cf'},{type:'click',text:'签到'},{type:'solve_arithmetic',text:'签到'},{type:'follow_return_url'}]});renderWebSteps()");
+    assert.strictEqual(element('#wSteps').children.length,3,'网页签到保留算术步骤并过滤回机器人步骤');
     const clickRow=element('#wSteps').children[1];
     const clickSel=clickRow&&clickRow.children[1]&&clickRow.children[1].children[0]&&clickRow.children[1].children[0].children[1];
     assert(clickSel&&clickSel.children.some(o=>String(o.textContent).includes('点击按钮')),'点击步骤要显示按钮类型');
     assert.strictEqual(run("webStepsOf({steps:[{type:'click',text:'签到'},{type:'follow_return_url'}]}).length"),1,'解析时丢弃回机器人');
     assert.strictEqual(run("webCfStagesOf({cf_stages:'[\\\"checkin\\\",\\\"open\\\",\\\"checkin\\\",\\\"x\\\"]'}).join(',')"),'open,checkin','解析人机验证阶段并去重');
     assert(run("webFlowText({cf_stages:'[\\\"login\\\"]'})").includes('登录时'),'任务卡摘要要显示人机验证阶段');
+  });
+  await test('MiniApp 签到可显式配置算术验证码步骤',async()=>{
+    assert(js.includes("solve_arithmetic:'解算算术验证码'"),'MiniApp 流程提供算术验证码步骤');
+    assert(js.includes("type==='solve_arithmetic'"),'MiniApp 步骤回填提交按钮文字');
+    assert(js.includes("['wait_cf','click','solve_arithmetic','wait_element_text','wait_result','follow_return_url']"),'MiniApp 步骤选择器包含算术与元素文本步骤');
+  });
+  await test('网页与 MiniApp 均可配置精确元素文本并保留关键词回落',async()=>{
+    assert(js.includes("wait_element_text:'检查指定元素文本'"),'两种编辑器提供指定元素文本步骤');
+    assert(js.includes("s.type==='wait_element_text'"),'编辑时保留元素选择器、文本与匹配模式');
+    assert(html.includes('没配置该步骤时仍自动使用成功关键词作为回落'),'未配置元素时保留网页关键词回落');
+    assert(html.includes('未配置元素检查时使用的回落判断'),'MiniApp 说明也包含关键词回落');
   });
   await test('MiniApp 签到支持独立 AI 操控模式',async()=>{
     assert(html.includes('id="cfAiMode"'),'表单要有 AI 操控模式开关');

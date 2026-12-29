@@ -18182,8 +18182,7 @@ class WebSigninIn(BaseModel):
 
 
 def _web_signin_payload(body: WebSigninIn):
-    steps = cf_signin.normalize_steps(body.steps, body.btn_kw.strip() or "签到")
-    steps = [step for step in steps if step.get("type") in web_signin_browser.WEB_STEP_TYPES][:8]
+    steps = web_signin_browser.steps_of({"steps": body.steps, "btn_kw": body.btn_kw})
     wanted = {str(item or "").strip().lower() for item in (body.cf_stages or [])}
     cf_stages = [key for key in web_signin_browser.WEB_CF_STAGES if key in wanted]
     preset = str(body.ua_preset or "web_default").strip()
@@ -18219,6 +18218,10 @@ def _web_signin_validate(body: WebSigninIn):
         raise HTTPException(400, "站点地址需以 http:// 或 https:// 开头")
     if not body.username.strip() or not body.password.strip():
         raise HTTPException(400, "用户名和密码不能为空")
+    try:
+        web_signin_browser.steps_of({"steps": body.steps, "btn_kw": body.btn_kw}, strict=True)
+    except ValueError as error:
+        raise HTTPException(400, str(error))
     if not re.fullmatch(r"\d{1,2}:\d{2}", body.run_at.strip()):
         raise HTTPException(400, "签到时间格式应为 HH:MM")
     raw_end = body.run_end.strip()
@@ -18229,12 +18232,22 @@ def _web_signin_validate(body: WebSigninIn):
         end = _web_signin_minutes(raw_end, 0)
         if start >= end:
             raise HTTPException(400, "随机窗口的结束时间要晚于开始时间")
+    from urllib.parse import urlsplit
+    site_parts = urlsplit(site)
+    if not site_parts.netloc:
+        raise HTTPException(400, "站点地址格式无效")
+    site_origin = (site_parts.scheme.lower(), site_parts.netloc.lower())
     browser_url = body.browser_url.strip()
-    if browser_url and not browser_url.startswith(("http://", "https://")):
-        raise HTTPException(400, "签到页地址需以 http:// 或 https:// 开头")
     login_url = body.login_url.strip()
-    if login_url and not login_url.startswith(("http://", "https://")):
-        raise HTTPException(400, "登录页地址需以 http:// 或 https:// 开头")
+    for label, target_url in (("签到页", browser_url), ("登录页", login_url)):
+        if not target_url:
+            continue
+        parts = urlsplit(target_url)
+        if (parts.scheme not in ("http", "https") or not parts.netloc or
+                parts.username is not None or parts.password is not None or "\\" in target_url):
+            raise HTTPException(400, label + "地址格式无效")
+        if (parts.scheme.lower(), parts.netloc.lower()) != site_origin:
+            raise HTTPException(400, label + "必须与站点地址同源，避免跨站发送凭据")
 
 
 class GameTaskIn(BaseModel):
@@ -19001,7 +19014,7 @@ async def _cf_run_worker(target, dry, emit, runtime, job):
                                 "cf": True, "account": getattr(runtime, "id", "") if runtime else "",
                                 "phase": str(job.get("phase") or ""), "forced": bool(forced),
                                 "elapsed": int(time.time() - int(job.get("started") or time.time())),
-                                "shots": shots, "url": str(job.get("url") or "")[:300],
+                                "shots": shots, "signed": bool(job.get("signed")),
                                 "diag_line": str((job.get("diag") or {}).get("line") or "")[:160],
                                 "reason": reason})
                 if not ok_flag:

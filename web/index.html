@@ -4279,7 +4279,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <label>流程步骤（从上到下依次执行，长按左侧手柄拖动排序）</label>
           <div id="cfSteps" class="cf-steps"></div>
           <div class="flex ui-actions" style="gap:8px;margin-top:8px"><button class="ghost" type="button" onclick="cfStepAddMenu()">＋ 添加步骤</button></div>
-          <div class="hint" id="cfStepHint">等人机验证=等 Turnstile 过；点击按钮=点页面上的那个按钮；等签到结果=盯页面上的成功关键词；回机器人=等验证接口返回 t.me 链接后，用当前账号给机器人发 /start 并等回执。不需要验证的站，把「等人机验证」删掉即可；月饼这类验证完自己签到的站，把「点击按钮」删掉即可。</div>
+          <div class="hint" id="cfStepHint">等人机验证=等 Turnstile 过；点击按钮=点页面上的那个按钮；检查指定元素文本=只匹配唯一可见元素的文本；等成功关键词=未配置元素检查时使用的回落判断；回机器人=按站点返回地址交给 Bot 处理。不需要验证的站，把「等人机验证」删掉即可；月饼这类验证完自己签到的站，把「点击按钮」删掉即可。</div>
           <details class="cf-env-box" id="cfEnvBox">
             <summary><span>浏览器环境（UA / 窗口 / viewport）</span><span class="s" id="cfEnvSummary">默认</span></summary>
             <div class="cf-env-body">
@@ -4377,7 +4377,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <label>流程步骤（不添加 = 继续按叶子接口签到）</label>
           <div id="wSteps" class="cf-steps"></div>
           <div class="flex ui-actions" style="gap:8px;margin-top:8px"><button class="ghost" type="button" onclick="webStepAddMenu()">＋ 添加步骤</button></div>
-          <div class="hint">添加步骤后改走浏览器流程：登录接口拿 token → 浏览器按步骤过 CF / 点按钮 / 等结果。网页签到没有「回机器人」；不需要验证就删掉「等人机验证」，接口自己签到就保持不添加步骤。</div>
+          <div class="hint">添加步骤后改走浏览器流程：登录接口拿 token → 浏览器按步骤过验证 / 点按钮 / 判结果。可用「检查指定元素文本」精确判断某个元素；没配置该步骤时仍自动使用成功关键词作为回落。接口自己处理就保持不添加步骤。</div>
           <label for="wRunAt">执行窗口 · 开始（HH:MM）</label><input type="text" id="wRunAt" maxlength="5" value="08:30" required>
           <label for="wRunEnd">执行窗口 · 结束（HH:MM，留空 = 开始后 30 分钟）</label><input type="text" id="wRunEnd" maxlength="5" placeholder="08:30">
           <div class="hint">每天在窗口内随机一个时刻执行（同一天固定，重启不漂移），跟 BOT 签到一样不踩固定的整点。当天签成功后不再重复；失败自动重试一次。账号密码仅存在本地数据库，不会外传。</div><div class="hint"><b>不添加步骤时仍按叶子 emby 接口签到</b>（账号密码 + 算术验证码）；登录/签到接口路径不同的站，目前需先把接口适配到同样路径，浏览器步骤只负责过 CF 和点页面按钮。</div>
@@ -9973,7 +9973,7 @@ async function retryFailedSignins(){
 // ---------- 网页签到 ----------
 var webSignins=[],editingWebId=null,webRunBusy=new Set();
 var webBrowserPresets=[],webStepData=[];
-var WEB_STEP_NAMES={wait_cf:'等人机验证',click:'点击按钮',wait_result:'等签到结果'};
+var WEB_STEP_NAMES={wait_cf:'等人机验证',click:'点击按钮',solve_arithmetic:'解算并提交算术验证码',wait_result:'等成功关键词',wait_element_text:'检查指定元素文本'};
 var WEB_CF_STAGE_NAMES={open:'打开站点后',login:'登录时',checkin:'签到时'};
 var WEB_UA_FALLBACK=[
   {key:'web_default',label:'默认（桌面 Chrome）',ua:''},
@@ -10024,6 +10024,8 @@ function webStepsOf(w){
     if(!s||typeof s!=='object')continue;
     const type=String(s.type||'');
     if(type==='click'){const text=String(s.text||'').trim();if(text)out.push({type:'click',text})}
+    else if(type==='solve_arithmetic')out.push({type:'solve_arithmetic',text:String(s.text||'签到').trim()||'签到'});
+    else if(type==='wait_element_text')out.push({type:type,selector:String(s.selector||''),text:String(s.text||''),match:s.match==='contains'?'contains':'exact'});
     else if(type==='wait_cf'||type==='wait_result')out.push({type:type,text:''});
   }
   return out;
@@ -10044,21 +10046,33 @@ function renderWebSteps(){
     const head=document.createElement('div');head.className='cf-step-head';
     const no=document.createElement('b');no.className='cf-step-no';no.textContent=String(i+1);
     const sel=document.createElement('select');
-    ['wait_cf','click','wait_result'].forEach(key=>{
+    ['wait_cf','click','solve_arithmetic','wait_element_text','wait_result'].forEach(key=>{
       const op=document.createElement('option');op.value=key;op.textContent=WEB_STEP_NAMES[key];if(key===step.type)op.selected=true;sel.appendChild(op);
     });
-    sel.addEventListener('change',()=>{step.type=sel.value;renderWebSteps()});
+    sel.addEventListener('change',()=>{step.type=sel.value;if(step.type==='wait_element_text'&&!step.match)step.match='exact';renderWebSteps()});
     const x=document.createElement('button');x.type='button';x.className='cf-step-x';x.setAttribute('aria-label','删除这一步');
     x.textContent='×';
     x.addEventListener('click',()=>{webStepData=webStepData.filter(item=>item!==step);renderWebSteps()});
     head.appendChild(no);head.appendChild(sel);head.appendChild(x);
-    const field=document.createElement('label');field.className='cf-step-field'+(step.type==='click'?'':' off');
-    field.textContent='T';
-    const txt=document.createElement('input');txt.type='text';txt.className='cf-step-txt';
-    txt.maxLength=40;txt.placeholder='填这个按钮上的字';txt.value=step.text||'';
-    txt.addEventListener('input',()=>{step.text=txt.value});
-    field.appendChild(txt);
-    body.appendChild(head);body.appendChild(field);
+    body.appendChild(head);
+    const addField=(labelText,value,placeholder,maxLength,onInput)=>{
+      const field=document.createElement('label');field.className='cf-step-field';
+      const label=document.createElement('span');label.textContent=labelText;label.style.whiteSpace='nowrap';
+      const input=document.createElement('input');input.type='text';input.className='cf-step-txt';
+      input.maxLength=maxLength;input.placeholder=placeholder;input.value=value||'';
+      input.addEventListener('input',()=>onInput(input.value));field.appendChild(label);field.appendChild(input);body.appendChild(field);
+    };
+    if(step.type==='click'||step.type==='solve_arithmetic')addField('按钮',step.text,step.type==='solve_arithmetic'?'题目提交按钮，默认“签到”':'填写按钮文字',40,value=>{step.text=value});
+    if(step.type==='wait_element_text'){
+      addField('CSS',step.selector,'如 .checkin-status 或 #result',300,value=>{step.selector=value});
+      addField('文本',step.text,'填写元素应显示的内容',200,value=>{step.text=value});
+      const field=document.createElement('label');field.className='cf-step-field';
+      const label=document.createElement('span');label.textContent='匹配';
+      const mode=document.createElement('select');
+      [['exact','完全相同'],['contains','包含']].forEach(([value,text])=>{const op=document.createElement('option');op.value=value;op.textContent=text;mode.appendChild(op)});
+      mode.value=step.match==='contains'?'contains':'exact';mode.addEventListener('change',()=>{step.match=mode.value});
+      field.appendChild(label);field.appendChild(mode);body.appendChild(field);
+    }
     row.appendChild(grab);row.appendChild(body);
     box.appendChild(row);
   });
@@ -10068,9 +10082,9 @@ function webStepAddMenu(){
   if(old){old.remove();return}
   if(webStepData.length>=8){toast('最多 8 个步骤',1);return}
   const menu=document.createElement('div');menu.id='wAddMenu';menu.className='cf-addmenu';
-  [['wait_cf','等人机验证'],['click','点击按钮'],['wait_result','等签到结果']].forEach(([type,label])=>{
+  [['wait_cf','等人机验证'],['click','点击按钮'],['solve_arithmetic','解算并提交算术验证码'],['wait_element_text','检查指定元素文本'],['wait_result','等成功关键词']].forEach(([type,label])=>{
     const b=document.createElement('button');b.type='button';b.className='ghost';b.textContent=label;
-    b.addEventListener('click',()=>{webStepData.push({type:type,text:''});menu.remove();renderWebSteps()});
+    b.addEventListener('click',()=>{webStepData.push(type==='wait_element_text'?{type:type,selector:'',text:'',match:'exact'}:{type:type,text:''});menu.remove();renderWebSteps()});
     menu.appendChild(b);
   });
   const box=$('#wSteps');box.parentNode.insertBefore(menu,box.nextSibling);
@@ -10119,7 +10133,7 @@ function webFlowText(w){
   const stages=webCfStagesOf(w),steps=webStepsOf(w);
   const parts=[];
   if(stages.length)parts.push('人机验证：'+stages.map(key=>WEB_CF_STAGE_NAMES[key]).join(' / '));
-  if(steps.length)parts.push(steps.map(s=>s.type==='click'?('点「'+(s.text||'签到')+'」'):WEB_STEP_NAMES[s.type]).join(' → '));
+  if(steps.length)parts.push(steps.map(s=>s.type==='click'?('点「'+(s.text||'签到')+'」'):s.type==='solve_arithmetic'?('解算算术题并点「'+(s.text||'签到')+'」'):s.type==='wait_element_text'?('等元素「'+(s.selector||'未填选择器')+'」文本'):WEB_STEP_NAMES[s.type]).join(' → '));
   return parts.join(' · ');
 }
 async function loadWebSignins(){
@@ -10601,7 +10615,7 @@ function fillCfPreset(index){
 }
 // ---------- CF 签到流程步骤（长按手柄拖动排序，手感和自动化卡片一致） ----------
 var cfStepData=[];
-var CF_STEP_NAMES={wait_cf:'等人机验证',click:'点击按钮',wait_result:'等签到结果',follow_return_url:'回机器人'};
+var CF_STEP_NAMES={wait_cf:'等人机验证',click:'点击按钮',solve_arithmetic:'解算算术验证码',wait_element_text:'检查指定元素文本',wait_result:'等成功关键词',follow_return_url:'回机器人'};
 function cfStepsOf(t){
   t=t||{};
   const list=Array.isArray(t.steps)?t.steps:[];
@@ -10610,6 +10624,8 @@ function cfStepsOf(t){
     if(!s||typeof s!=='object')continue;
     const type=String(s.type||'');
     if(type==='click'){const text=String(s.text||'').trim();if(text)out.push({type:'click',text})}
+    else if(type==='solve_arithmetic')out.push({type:'solve_arithmetic',text:String(s.text||'签到').trim()||'签到'});
+    else if(type==='wait_element_text')out.push({type:type,selector:String(s.selector||''),text:String(s.text||''),match:s.match==='contains'?'contains':'exact'});
     else if(type==='wait_cf'||type==='wait_result'||type==='follow_return_url')out.push({type:type,text:''});
   }
   if(out.length)return out;
@@ -10622,9 +10638,11 @@ function cfStepsOf(t){
       const arg=cut<0?'':seg.slice(cut+1).trim();
       const map={wait_cf:'wait_cf',wait:'wait_cf',cf:'wait_cf',verify:'wait_cf','等人机验证':'wait_cf','验证':'wait_cf',
                  click:'click','点':'click','点击':'click',wait_result:'wait_result',result:'wait_result','等签到结果':'wait_result','等结果':'wait_result',
+                 solve_arithmetic:'solve_arithmetic','算术验证码':'solve_arithmetic','解算算术验证码':'solve_arithmetic',
                  follow_return_url:'follow_return_url','follow_return':'follow_return_url',return_url:'follow_return_url','回机器人':'follow_return_url','返回机器人':'follow_return_url'};
       const type=map[head];
       if(type==='click'){const text=arg||String(t.confirm||'');if(text)out.push({type:'click',text:text})}
+      else if(type==='solve_arithmetic')out.push({type:type,text:arg||'签到'});
       else if(type)out.push({type:type,text:''});
     }
   }
@@ -10648,21 +10666,33 @@ function renderCfSteps(){
     const head=document.createElement('div');head.className='cf-step-head';
     const no=document.createElement('b');no.className='cf-step-no';no.textContent=String(i+1);
     const sel=document.createElement('select');
-    ['wait_cf','click','wait_result','follow_return_url'].forEach(key=>{
+    ['wait_cf','click','solve_arithmetic','wait_element_text','wait_result','follow_return_url'].forEach(key=>{
       const op=document.createElement('option');op.value=key;op.textContent=CF_STEP_NAMES[key];if(key===step.type)op.selected=true;sel.appendChild(op);
     });
-    sel.addEventListener('change',()=>{step.type=sel.value;renderCfSteps()});
+    sel.addEventListener('change',()=>{step.type=sel.value;if(step.type==='wait_element_text'&&!step.match)step.match='exact';renderCfSteps()});
     const x=document.createElement('button');x.type='button';x.className='cf-step-x';x.setAttribute('aria-label','删除这一步');
     x.innerHTML='<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
     x.addEventListener('click',()=>{cfStepData=cfStepData.filter(item=>item!==step);renderCfSteps()});
     head.appendChild(no);head.appendChild(sel);head.appendChild(x);
-    const field=document.createElement('label');field.className='cf-step-field'+(step.type==='click'?'':' off');
-    field.innerHTML='<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M5 6h14M12 6v12M9 18h6"/></svg>';
-    const txt=document.createElement('input');txt.type='text';txt.className='cf-step-txt';
-    txt.maxLength=40;txt.placeholder='填这个按钮上的字';txt.value=step.text||'';
-    txt.addEventListener('input',()=>{step.text=txt.value});
-    field.appendChild(txt);
-    body.appendChild(head);body.appendChild(field);
+    body.appendChild(head);
+    const addField=(labelText,value,placeholder,maxLength,onInput)=>{
+      const field=document.createElement('label');field.className='cf-step-field';
+      const label=document.createElement('span');label.textContent=labelText;label.style.whiteSpace='nowrap';
+      const input=document.createElement('input');input.type='text';input.className='cf-step-txt';
+      input.maxLength=maxLength;input.placeholder=placeholder;input.value=value||'';
+      input.addEventListener('input',()=>onInput(input.value));field.appendChild(label);field.appendChild(input);body.appendChild(field);
+    };
+    if(step.type==='click'||step.type==='solve_arithmetic')addField('按钮',step.text,step.type==='solve_arithmetic'?'题目提交按钮，默认“签到”':'填写按钮文字',40,value=>{step.text=value});
+    if(step.type==='wait_element_text'){
+      addField('CSS',step.selector,'如 .checkin-status 或 #result',300,value=>{step.selector=value});
+      addField('文本',step.text,'填写元素应显示的内容',200,value=>{step.text=value});
+      const field=document.createElement('label');field.className='cf-step-field';
+      const label=document.createElement('span');label.textContent='匹配';
+      const mode=document.createElement('select');
+      [['exact','完全相同'],['contains','包含']].forEach(([value,text])=>{const op=document.createElement('option');op.value=value;op.textContent=text;mode.appendChild(op)});
+      mode.value=step.match==='contains'?'contains':'exact';mode.addEventListener('change',()=>{step.match=mode.value});
+      field.appendChild(label);field.appendChild(mode);body.appendChild(field);
+    }
     row.appendChild(grab);row.appendChild(body);
     box.appendChild(row);
   });
@@ -10672,9 +10702,9 @@ function cfStepAddMenu(){
   if(old){old.remove();return}
   if(cfStepData.length>=8){toast('最多 8 个步骤',1);return}
   const menu=document.createElement('div');menu.id='cfAddMenu';menu.className='cf-addmenu';
-  [['wait_cf','等人机验证'],['click','点击按钮'],['wait_result','等签到结果'],['follow_return_url','回机器人']].forEach(([type,label])=>{
+  [['wait_cf','等人机验证'],['click','点击按钮'],['solve_arithmetic','解算算术验证码'],['wait_element_text','检查指定元素文本'],['wait_result','等成功关键词'],['follow_return_url','回机器人']].forEach(([type,label])=>{
     const b=document.createElement('button');b.type='button';b.className='ghost';b.textContent=label;
-    b.addEventListener('click',()=>{cfStepData.push({type:type,text:''});menu.remove();renderCfSteps()});
+    b.addEventListener('click',()=>{cfStepData.push(type==='wait_element_text'?{type:type,selector:'',text:'',match:'exact'}:{type:type,text:''});menu.remove();renderCfSteps()});
     menu.appendChild(b);
   });
   const box=$('#cfSteps');box.parentNode.insertBefore(menu,box.nextSibling);
@@ -10756,7 +10786,8 @@ async function saveCfTarget(){
   const wasEditing=!!cfEditingId;
   if(!body.steps.length){toast('至少加一个步骤',1);return}
   if(body.steps.some(s=>s.type==='click'&&!String(s.text||'').trim())){toast('「点击按钮」这一步要填按钮文字',1);return}
-  if(!body.steps.some(s=>s.type==='wait_result'||s.type==='follow_return_url')){toast('流程里缺「等签到结果」或「回机器人」，加上才能判断成功',1);return}
+  if(body.steps.some(s=>s.type==='wait_element_text'&&(!String(s.selector||'').trim()||!String(s.text||'').trim()))){toast('「检查指定元素文本」需要填写 CSS 选择器和期望内容',1);return}
+  if(!body.steps.some(s=>s.type==='wait_result'||s.type==='wait_element_text'||s.type==='follow_return_url')){toast('流程里缺结果检查步骤，添加「检查指定元素文本」或「等成功关键词」',1);return}
   try{
     await api('/api/cf/targets',{method:'POST',body:JSON.stringify(body)});
     closeCfForm();toast(wasEditing?'已更新':'已添加');await loadCf();

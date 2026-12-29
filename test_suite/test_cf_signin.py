@@ -366,6 +366,30 @@ class CfProbeTests(unittest.IsolatedAsyncioTestCase):
         prune.assert_not_called()
         hit.assert_not_called()
 
+    async def test_saved_signin_history_does_not_keep_one_time_launch_url(self):
+        b = load_backend()
+        self.addCleanup(b['conn'].close)
+        runtime = b['get_runtime']()
+        target = cf_signin.normalize_target({'bot': '@example_bot'}, 't1')
+        hit = Mock()
+        b.update(use_runtime=use_runtime, add_hit=hit,
+                 cf_proxy_for_run=Mock(return_value=(None, 'test出口')),
+                 _cf_prune_shots=Mock())
+        signed_url = 'https://mini.example/start?tgWebAppData=one-time-secret'
+        with patch.dict(b), \
+                patch.object(cf_signin, 'prepare', new=AsyncMock(
+                    return_value={'url': signed_url, 'signed': True, 'button': {}})), \
+                patch.object(cf_signin, 'run_browser', new=AsyncMock(
+                    return_value={'ok': True, 'text': '签到成功', 'shots': []})), \
+                use_runtime(runtime):
+            job = b['_cf_start'](target, False, runtime)
+            await job['task']
+        hit.assert_called_once()
+        detail = hit.call_args.kwargs['detail']
+        self.assertTrue(detail['signed'])
+        self.assertNotIn('url', detail)
+        self.assertNotIn('one-time-secret', json.dumps(detail, ensure_ascii=False))
+
     async def test_polling_keeps_the_original_run_and_filters_other_accounts(self):
         b = load_backend()
         self.addCleanup(b['conn'].close)
@@ -953,6 +977,14 @@ class SuccessWordTests(unittest.TestCase):
     def test_turnstile_hint_is_not_success(self):
         text = '每日签到 点击按钮完成签到 ，获取币子奖励！ 请先完成人机验证'
         self.assertFalse(cf_signin._hit_success(text, {'success_kw': '签到成功,今日已签到'}))
+
+    def test_calendar_legend_does_not_hide_a_separate_real_status(self):
+        text = '✓ 已签到 74 天连续；日历图例：已签到 补签 漏签'
+        self.assertTrue(cf_signin._hit_success(text, {'success_kw': '已签到'}))
+
+    def test_calendar_legend_only_remains_not_success(self):
+        self.assertFalse(cf_signin._hit_success(
+            '日历图例 已签到 补签 漏签', {'success_kw': '已签到'}))
 
 
 class CfWindowTests(unittest.TestCase):
@@ -1957,9 +1989,99 @@ class AutoSignTests(unittest.TestCase):
 class FlowTests(unittest.TestCase):
     """每个站按钮顺序不同：流程必须是可组合的步骤，不是同一套模板。"""
 
+    def test_calendar_legend_does_not_count_as_checkin_success(self):
+        text = "签到日历 已签到 补签 漏签"
+        self.assertFalse(cf_signin._hit_success(text, {"success_kw": "已领取,已签到"}))
+        self.assertTrue(cf_signin._hit_success("今日已领取", {"success_kw": "已领取"}))
+        self.assertTrue(cf_signin._hit_success("提示：今日已签到", {"success_kw": "已领取"}))
+
+    def test_element_text_step_round_trips_without_changing_keyword_fallback(self):
+        target = cf_signin.normalize_target({
+            'bot': '@Levildebot',
+            'steps': [
+                {'type': 'click', 'text': '登录/注册'},
+                {'type': 'wait_element_text', 'selector': '#checkin-status',
+                 'text': '✓ 已签到', 'match': 'contains'},
+            ],
+        })
+        self.assertEqual(target['steps'][1], {
+            'type': 'wait_element_text', 'selector': '#checkin-status',
+            'text': '✓ 已签到', 'match': 'contains'})
+        name, config = cf_signin.parse_flow(target)[1]
+        self.assertEqual(name, 'wait_element_text')
+        self.assertEqual(config['selector'], '#checkin-status')
+        self.assertIn('wait_element_text:', target['flow'])
+        self.assertIn('关键词', cf_signin.flow_text({'bot': '@Levildebot'}))
+
+    def test_element_text_step_requires_complete_unique_configuration(self):
+        with self.assertRaisesRegex(ValueError, '选择器和期望文本'):
+            cf_signin.normalize_target({
+                'bot': '@Levildebot',
+                'steps': [{'type': 'wait_element_text', 'selector': '#result'}],
+            })
+        with self.assertRaisesRegex(ValueError, '最多配置一个'):
+            cf_signin.normalize_steps([
+                {'type': 'wait_element_text', 'selector': '#a', 'text': 'A'},
+                {'type': 'wait_element_text', 'selector': '#b', 'text': 'B'},
+            ], strict=True)
+
+    def test_element_text_match_requires_one_visible_element(self):
+        class Locator:
+            def __init__(self, count=1, visible=True, text='✓ 已签到'):
+                self._count, self._visible, self._text = count, visible, text
+            async def count(self): return self._count
+            def nth(self, _index): return self
+            async def is_visible(self): return self._visible
+            async def inner_text(self): return self._text
+
+        async def check(locator, selector='#status', expected='已签到', match='contains'):
+            page = SimpleNamespace(locator=lambda _selector: locator)
+            return await cf_signin._element_text_matches(page, selector, expected, match)
+
+        self.assertTrue(asyncio.run(check(Locator())))
+        self.assertTrue(asyncio.run(check(Locator(text='✓ 已签到'), expected='✓ 已签到', match='exact')))
+        self.assertFalse(asyncio.run(check(Locator(text='✓ 已签到'), expected='已签到', match='exact')))
+        self.assertFalse(asyncio.run(check(Locator(count=2))))
+        self.assertFalse(asyncio.run(check(Locator(visible=False))))
+
+    def test_arithmetic_solution_is_restricted_to_simple_four_function_math(self):
+        self.assertEqual(cf_signin.solve_arithmetic("7 + 4 = ?"), 11)
+        self.assertEqual(cf_signin.solve_arithmetic("12 × 3 = ?"), 36)
+        self.assertIsNone(cf_signin.solve_arithmetic("__import__('os').system('id')"))
+
+    def test_solve_arithmetic_step_fills_input_then_uses_source_click(self):
+        answer_input = SimpleNamespace(count=AsyncMock(return_value=1),
+                                       is_visible=AsyncMock(return_value=True),
+                                       fill=AsyncMock())
+        page = SimpleNamespace(locator=lambda _selector: SimpleNamespace(first=answer_input))
+        click = AsyncMock(return_value="签到成功")
+        with patch.object(cf_signin, "_page_text", new=AsyncMock(return_value="7 + 4 = ?")), \
+                patch.object(cf_signin, "_step_click", new=click):
+            result = asyncio.run(cf_signin._step_solve_arithmetic(
+                page, {"confirm": "签到"}, "签到", lambda _message: None))
+        answer_input.fill.assert_awaited_once_with("11")
+        click.assert_awaited_once()
+        self.assertEqual(result, "签到成功")
+
+    def test_solve_arithmetic_step_refuses_missing_question(self):
+        click = AsyncMock(return_value="")
+        with patch.object(cf_signin, "_page_text", new=AsyncMock(return_value="签到日历")), \
+                patch.object(cf_signin, "_step_click", new=click):
+            with self.assertRaisesRegex(RuntimeError, "未找到"):
+                asyncio.run(cf_signin._step_solve_arithmetic(
+                    object(), {}, "签到", lambda _message: None))
+        click.assert_not_awaited()
+
+    def test_one_time_api_response_body_is_never_logged(self):
+        secret = "accessToken: very-secret-value"
+        summary = cf_signin._response_summary(secret)
+        self.assertNotIn("very-secret-value", summary)
+        self.assertIn("正文已隐藏", summary)
+
     def test_levilde_waits_then_clicks(self):
-        steps = cf_signin.parse_flow({'flow': 'wait_cf|click:立即签到|wait_result'})
-        self.assertEqual(steps, [('wait_cf', ''), ('click', '立即签到'), ('wait_result', '')])
+        steps = cf_signin.parse_flow({'flow': 'wait_cf|click:今日打卡|solve_arithmetic:签到|wait_result'})
+        self.assertEqual(steps, [('wait_cf', ''), ('click', '今日打卡'),
+                                 ('solve_arithmetic', '签到'), ('wait_result', '')])
 
     def test_bocchi_clicks_before_challenge(self):
         steps = cf_signin.parse_flow({'flow': 'click:签到|wait_cf|wait_result'})
@@ -2054,7 +2176,7 @@ class FlowTests(unittest.TestCase):
 
     def test_flow_text_is_readable(self):
         self.assertEqual(cf_signin.flow_text(cf_signin.PRESETS[1]['target']),
-                         '点「签到」 → 等人机验证 → 等签到结果')
+                         '点「签到」 → 等人机验证 → 等结果关键词')
 
     def test_every_preset_declares_flow(self):
         for item in cf_signin.PRESETS:
@@ -2276,18 +2398,42 @@ class WebSigninBrowserTests(unittest.TestCase):
             'steps': json.dumps([
                 {'type': 'wait_cf'},
                 {'type': 'click', 'text': ' 立即签到 '},
+                {'type': 'solve_arithmetic', 'text': ' 签到 '},
                 {'type': 'click', 'text': '  '},
                 {'type': 'follow_return_url'},
                 {'type': 'wait_result'},
             ], ensure_ascii=False),
         })
-        self.assertEqual([step['type'] for step in steps], ['wait_cf', 'click', 'click', 'wait_result'])
+        self.assertEqual([step['type'] for step in steps], ['wait_cf', 'click', 'solve_arithmetic', 'click', 'wait_result'])
         self.assertEqual(steps[1]['text'], '立即签到')
-        self.assertEqual(steps[2]['text'], '签到')
+        self.assertEqual(steps[3]['text'], '签到')
+
+    def test_web_steps_preserve_element_text_check_and_reject_ambiguous_config(self):
+        steps = web_signin_browser.steps_of({
+            'steps': [{'type': 'wait_element_text', 'selector': '#status',
+                      'text': '已签到', 'match': 'exact'}],
+        }, strict=True)
+        self.assertEqual(steps, [{'type': 'wait_element_text', 'selector': '#status',
+                                  'text': '已签到', 'match': 'exact'}])
+        with self.assertRaisesRegex(ValueError, '选择器和期望文本'):
+            web_signin_browser.steps_of({
+                'steps': [{'type': 'wait_element_text', 'selector': '#status'}],
+            }, strict=True)
+
+    def test_web_result_check_reuses_shared_keyword_fallback_when_unconfigured(self):
+        self.assertTrue(asyncio.run(web_signin_browser._result_matches(
+            object(), '今日已签到', {'success_kw': '已签到'})))
 
     def test_empty_steps_keep_legacy_http_flow(self):
         self.assertEqual(web_signin_browser.steps_of({'steps': ''}), [])
         self.assertEqual(web_signin_browser.steps_of({'steps': '[]'}), [])
+
+    def test_web_arithmetic_step_reuses_the_shared_source_step(self):
+        with patch.object(cf_signin, "_step_solve_arithmetic", new=AsyncMock(return_value="ok")) as run_step:
+            result = asyncio.run(web_signin_browser._solve_arithmetic_step(
+                object(), {"confirm": "签到"}, "签到", lambda _message: None))
+        self.assertEqual(result, "ok")
+        run_step.assert_awaited_once()
 
     def test_login_form_fallback_requires_both_visible_fields(self):
         page = SimpleNamespace()
@@ -2298,8 +2444,81 @@ class WebSigninBrowserTests(unittest.TestCase):
                           new=AsyncMock(side_effect=[object(), None])):
             self.assertFalse(asyncio.run(web_signin_browser._login_form_visible(page, {})))
 
+    def test_form_login_requires_auth_or_same_origin_navigation(self):
+        page = SimpleNamespace(url='https://example.com/login')
+        with patch.object(web_signin_browser, '_authenticated_session', new=AsyncMock(return_value=False)), \
+                patch.object(web_signin_browser, '_login_form_visible', new=AsyncMock(return_value=False)):
+            # 隐藏/移除密码框但仍停在登录页，不能冒充登录成功。
+            self.assertFalse(asyncio.run(web_signin_browser._form_login_confirmed(
+                page, 'https://example.com', 'https://example.com/login', {})))
+        page.url = 'https://example.com/dashboard'
+        with patch.object(web_signin_browser, '_authenticated_session', new=AsyncMock(return_value=False)), \
+                patch.object(web_signin_browser, '_login_form_visible', new=AsyncMock(return_value=False)):
+            self.assertTrue(asyncio.run(web_signin_browser._form_login_confirmed(
+                page, 'https://example.com', 'https://example.com/login', {})))
+
+    def test_form_login_refuses_cross_origin_even_if_auth_probe_would_pass(self):
+        page = SimpleNamespace(url='https://attacker.example/login')
+        probe = AsyncMock(return_value=True)
+        with patch.object(web_signin_browser, '_authenticated_session', new=probe):
+            self.assertFalse(asyncio.run(web_signin_browser._form_login_confirmed(
+                page, 'https://example.com', 'https://example.com/login', {}, 'token')))
+        probe.assert_not_awaited()
+
+    def test_form_login_does_not_even_read_or_fill_fields_on_cross_origin_page(self):
+        page = SimpleNamespace(url='https://attacker.example/login')
+        fields = AsyncMock()
+        with patch.object(web_signin_browser, '_first_visible', new=fields):
+            with self.assertRaisesRegex(RuntimeError, '拒绝填写账号密码'):
+                asyncio.run(web_signin_browser._form_login(
+                    page, {'username': 'secret', 'password': 'secret'}, [],
+                    lambda _message: None, site='https://example.com'))
+        fields.assert_not_awaited()
+
+    def test_form_login_stops_if_cf_wait_redirects_away_before_submit(self):
+        for with_submit in (True, False):
+            with self.subTest(with_submit=with_submit):
+                page = SimpleNamespace(url='https://example.com/login',
+                                       wait_for_timeout=AsyncMock())
+                user = SimpleNamespace(fill=AsyncMock())
+                password = SimpleNamespace(fill=AsyncMock(), press=AsyncMock())
+                submit = SimpleNamespace(click=AsyncMock(), is_visible=AsyncMock(return_value=True)) \
+                    if with_submit else None
+                fields = AsyncMock(side_effect=[user, password, submit])
+
+                async def redirect_during_cf(*_args):
+                    page.url = 'https://attacker.example/login'
+
+                with patch.object(web_signin_browser, '_first_visible', new=fields), \
+                     patch.object(web_signin_browser, '_wait_cf_stage', new=AsyncMock(
+                         side_effect=redirect_during_cf)):
+                    with self.assertRaisesRegex(RuntimeError, '验证期间跳转到不同源'):
+                        asyncio.run(web_signin_browser._form_login(
+                            page, {'username': 'user', 'password': 'pass'}, ['login'],
+                            lambda _message: None, site='https://example.com'))
+                if submit is not None:
+                    submit.click.assert_not_awaited()
+                else:
+                    password.press.assert_not_awaited()
+
+    def test_form_login_token_alone_does_not_confirm_fallback(self):
+        page = SimpleNamespace(url='https://example.com/checkin')
+        with patch.object(web_signin_browser, '_authenticated_session', new=AsyncMock(return_value=False)), \
+                patch.object(web_signin_browser, '_login_form_visible', new=AsyncMock(return_value=False)):
+            self.assertFalse(asyncio.run(web_signin_browser._form_login_confirmed(
+                page, 'https://example.com', 'https://example.com/login', {}, 'fallback-token')))
+
+    def test_relogin_navigation_is_stopped_when_destination_changes_origin(self):
+        page = SimpleNamespace(
+            url='https://attacker.example/checkin',
+            goto=AsyncMock(), wait_for_timeout=AsyncMock())
+        with self.assertRaisesRegex(RuntimeError, '不同源'):
+            asyncio.run(web_signin_browser._goto_same_origin(
+                page, 'https://example.com/checkin', 'https://example.com'))
+        page.goto.assert_awaited_once()
+
     def test_api_returns_status_and_data_from_browser_response_object(self):
-        page = SimpleNamespace(evaluate=AsyncMock(return_value={
+        page = SimpleNamespace(url='https://example.com/login', evaluate=AsyncMock(return_value={
             'status': 200, 'data': {'accessToken': 'test-token'}
         }))
         status, data = asyncio.run(web_signin_browser._api(
@@ -2309,7 +2528,7 @@ class WebSigninBrowserTests(unittest.TestCase):
         self.assertEqual(data, {'accessToken': 'test-token'})
 
     def test_api_reports_unexpected_browser_response_shape(self):
-        page = SimpleNamespace(evaluate=AsyncMock(return_value=None))
+        page = SimpleNamespace(url='https://example.com/login', evaluate=AsyncMock(return_value=None))
         status, data = asyncio.run(web_signin_browser._api(
             page, 'https://example.com', 'GET', '/api/auth/me'))
         self.assertEqual(status, 0)
@@ -2349,13 +2568,15 @@ class WebSigninBrowserTests(unittest.TestCase):
         body = self.b['WebSigninIn'](
             site='https://example.com/', username='u', password='p', run_at='08:30',
             ua_preset='not-a-preset', ua='Mozilla/5.0\r\nTelegram-WebView',
-            steps=[{'type': 'wait_cf'}, {'type': 'follow_return_url'}],
+            steps=[{'type': 'wait_cf'}, {'type': 'solve_arithmetic', 'text': '签到'},
+                   {'type': 'follow_return_url'}],
         )
         data = self.b['_web_signin_payload'](body)
         self.assertEqual(data['ua_preset'], 'web_default')
         self.assertNotIn('\n', data['ua'])
         self.assertNotIn('\r', data['ua'])
-        self.assertEqual(json.loads(data['steps']), [{'type': 'wait_cf', 'text': ''}])
+        self.assertEqual(json.loads(data['steps']), [
+            {'type': 'wait_cf', 'text': ''}, {'type': 'solve_arithmetic', 'text': '签到'}])
 
 
 class WebSigninWiringTests(unittest.TestCase):

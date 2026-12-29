@@ -680,11 +680,11 @@ def normalize_target(raw, existing_id=""):
                       else _text(raw, "confirm", DEFAULTS["confirm"], 40))
     row["success_kw"] = _text(raw, "success_kw", DEFAULTS["success_kw"], 200)
     row["auto"] = bool(raw.get("auto"))
-    row["steps"] = normalize_steps(raw.get("steps"))
+    row["steps"] = normalize_steps(raw.get("steps"), strict=True)
     if not row["steps"]:
         row["steps"] = normalize_steps(
             [part for part in re.split(r"[|,，;；\n]+", str(raw.get("flow") or "")) if part.strip()],
-            row.get("confirm") or "")
+            row.get("confirm") or "", strict=True)
     row["flow"] = steps_text(row["steps"]) or str(raw.get("flow") or "").strip()[:200]
     row["run_at"] = _clock_text(raw.get("run_at"), DEFAULTS["run_at"])
     row["run_end"] = _clock_text(raw.get("run_end"), DEFAULTS["run_end"])
@@ -2397,7 +2397,7 @@ def _is_loading_page(text):
     return any(hint in str(text or "") for hint in PAGE_LOADING_HINTS)
 
 
-async def _wait_for_sign_area(page, target, log, timeout=30):
+async def _wait_for_sign_area(page, target, log, timeout=30, success_check=None):
     """等签到按钮/结果真正渲染出来；加载页绝不能当成“没有按钮”。"""
     if not callable(getattr(page, "locator", None)):
         return await _page_text(page)
@@ -2407,7 +2407,8 @@ async def _wait_for_sign_area(page, target, log, timeout=30):
     loading_noted = False
     while time.monotonic() < deadline:
         text = await _page_text(page)
-        if _hit_success(text, target):
+        matched = await success_check() if success_check else _hit_success(text, target)
+        if matched:
             return text
         loading = _is_loading_page(text)
         if loading and not loading_noted:
@@ -2426,6 +2427,15 @@ async def _wait_for_sign_area(page, target, log, timeout=30):
 
 
 SUCCESS_FALLBACK = ("签到成功", "已经签到", "已签到", "今日已签到")
+
+
+def _response_summary(body):
+    """浏览器 API 响应可能含一次性登录令牌，只记录大小，不记录正文。"""
+    try:
+        size = len(str(body or "").encode("utf-8", errors="replace"))
+    except Exception:  # noqa: BLE001
+        size = 0
+    return "%d 字节，正文已隐藏" % size
 
 API_SKIP = ("challenges.cloudflare", "cdn-cgi", "google-analytics", "googletagmanager",
             "cloudflareinsights", "sentry.io", "doubleclick")
@@ -2452,11 +2462,36 @@ def _api_path(url):
 
 
 def _hit_success(text, target):
-    """先按用户配的关键词，再兜底「已经签到」这类重复签到的提示（重复也算签到成功）。"""
+    """先按用户关键词，再兜底明确的重复签到提示；跳过日历里的状态图例。"""
+    text = str(text or "")
     words = _split(target.get("success_kw"))
-    if any(word in text for word in words):
-        return True
-    return any(word in text for word in SUCCESS_FALLBACK if word not in words)
+    # 签到日历会常驻显示「已签到 / 补签 / 漏签」图例；单独命中“已签到”
+    # 不能证明今天已经签到，更不能在点击按钮前直接把整个流程判成功。
+    for word in words:
+        if word == "已签到" and not _has_non_legend_occurrence(text, word):
+            continue
+        if word and word in text:
+            return True
+    for word in SUCCESS_FALLBACK:
+        if word == "已签到" or word in words:
+            continue
+        if word in text:
+            return True
+    return False
+
+
+def _has_non_legend_occurrence(text, word):
+    """Only ignore a calendar legend occurrence, not a real status elsewhere on the page."""
+    text = str(text or "")
+    start = 0
+    while True:
+        index = text.find(word, start)
+        if index < 0:
+            return False
+        nearby = text[max(0, index - 18):index + len(word) + 18]
+        if not any(label in nearby for label in ("补签", "漏签")):
+            return True
+        start = index + len(word)
 
 
 async def _clearance_domain(page):
@@ -2628,28 +2663,39 @@ async def _click_confirm(page, target, log, allow_fallback=True):
     return False, found_text
 
 
-STEP_LABELS = {"wait_cf": "等人机验证", "click": "点「%s」", "wait_result": "等签到结果",
-               "follow_return_url": "回机器人"}
-STEP_TYPES = ("wait_cf", "click", "wait_result", "follow_return_url")
-STEP_NAMES = {"wait_cf": "等人机验证", "click": "点击按钮", "wait_result": "等签到结果",
+STEP_LABELS = {"wait_cf": "等人机验证", "click": "点「%s」",
+               "solve_arithmetic": "解算算术验证码并点「%s」", "wait_result": "等结果关键词",
+               "wait_element_text": "等指定元素文本", "follow_return_url": "回机器人"}
+STEP_TYPES = ("wait_cf", "click", "solve_arithmetic", "wait_result",
+              "wait_element_text", "follow_return_url")
+STEP_NAMES = {"wait_cf": "等人机验证", "click": "点击按钮",
+              "solve_arithmetic": "解算算术验证码", "wait_result": "等结果关键词",
+              "wait_element_text": "等指定元素文本",
               "follow_return_url": "回机器人"}
 STEP_ALIASES = {
     "wait_cf": "wait_cf", "wait": "wait_cf", "cf": "wait_cf", "verify": "wait_cf",
     "验证": "wait_cf", "等人机验证": "wait_cf", "等验证": "wait_cf",
     "click": "click", "点": "click", "点击": "click", "tap": "click",
+    "solve_arithmetic": "solve_arithmetic", "solve_math": "solve_arithmetic",
+    "算术验证码": "solve_arithmetic", "解算算术验证码": "solve_arithmetic",
     "wait_result": "wait_result", "result": "wait_result", "等结果": "wait_result",
-    "等签到结果": "wait_result",
+    "等签到结果": "wait_result", "等结果关键词": "wait_result",
+    "wait_element_text": "wait_element_text", "element_text": "wait_element_text",
+    "check_element_text": "wait_element_text", "检测元素文本": "wait_element_text",
+    "检查元素文本": "wait_element_text", "等指定元素文本": "wait_element_text",
     "follow_return_url": "follow_return_url", "follow_return": "follow_return_url",
     "return_url": "follow_return_url", "return": "follow_return_url",
     "回机器人": "follow_return_url", "返回机器人": "follow_return_url",
     "follow": "follow_return_url",
 }
-STEP_HELP = ("wait_cf=等人机验证 / click:文字=点页面按钮 / wait_result=等签到结果 / "
+STEP_HELP = ("wait_cf=等人机验证 / click:文字=点页面按钮 / "
+             "solve_arithmetic:按钮文字=解算页面四则运算并点提交 / "
+             "wait_result=按成功关键词判断 / wait_element_text:JSON=按唯一元素文本判断 / "
              "follow_return_url=回机器人")
 
 
-def normalize_steps(raw, fallback_text=""):
-    """前端提交的步骤数组 → [{"type":..., "text":...}]；认不出的丢掉。"""
+def normalize_steps(raw, fallback_text="", strict=False):
+    """前端步骤数组规范化；指定元素文本时必须同时给出选择器和期望文本。"""
     out = []
     for item in (raw if isinstance(raw, list) else []):
         if isinstance(item, str):
@@ -2657,18 +2703,44 @@ def normalize_steps(raw, fallback_text=""):
             head, _, arg = token.partition(":")
             name = STEP_ALIASES.get(head.strip().lower()) or STEP_ALIASES.get(head.strip(), "")
             text = arg.strip()
+            if name == "wait_element_text":
+                try:
+                    parsed = json.loads(text)
+                except (TypeError, ValueError):
+                    parsed = {}
+                item = parsed if isinstance(parsed, dict) else {}
+                text = str(item.get("text") or "").strip()
         elif isinstance(item, dict):
             name = STEP_ALIASES.get(str(item.get("type") or "").strip().lower(), "")
             text = str(item.get("text") or "").strip()
         else:
             continue
-        if name == "click":
-            text = (text or fallback_text or "").strip()[:40]
+        if name in ("click", "solve_arithmetic"):
+            text = (text or fallback_text or ("签到" if name == "solve_arithmetic" else "")).strip()[:40]
             if not text:
                 continue
-            out.append({"type": "click", "text": text})
+            out.append({"type": name, "text": text})
+        elif name == "wait_element_text":
+            selector = str(item.get("selector") or "").strip() if isinstance(item, dict) else ""
+            text = text.strip()
+            match = str(item.get("match") or "exact").strip().lower() if isinstance(item, dict) else "exact"
+            if not selector or not text:
+                if strict:
+                    raise ValueError("元素文本步骤需要填写选择器和期望文本")
+                continue
+            if len(selector) > 300 or len(text) > 200:
+                if strict:
+                    raise ValueError("元素选择器最多 300 字，期望文本最多 200 字")
+                selector, text = selector[:300], text[:200]
+            if match not in ("exact", "contains"):
+                if strict:
+                    raise ValueError("元素文本匹配方式只能是完全相同或包含")
+                match = "exact"
+            out.append({"type": name, "selector": selector, "text": text, "match": match})
         elif name in ("wait_cf", "wait_result", "follow_return_url"):
             out.append({"type": name, "text": ""})
+    if strict and sum(step.get("type") == "wait_element_text" for step in out) > 1:
+        raise ValueError("每条流程最多配置一个元素文本检查步骤")
     return out[:12]
 
 
@@ -2676,8 +2748,12 @@ def steps_text(steps):
     """步骤数组 → 旧版字符串（数据库/日志里兼容用）。"""
     parts = []
     for step in steps or []:
-        if step.get("type") == "click":
-            parts.append("click:%s" % step.get("text", ""))
+        if step.get("type") in ("click", "solve_arithmetic"):
+            parts.append("%s:%s" % (step.get("type"), step.get("text", "")))
+        elif step.get("type") == "wait_element_text":
+            parts.append("wait_element_text:" + json.dumps({
+                "selector": step.get("selector", ""), "text": step.get("text", ""),
+                "match": step.get("match", "exact")}, ensure_ascii=False, separators=(",", ":")))
         else:
             parts.append(str(step.get("type") or ""))
     return "|".join(parts)
@@ -2695,9 +2771,16 @@ def default_flow(target):
 def parse_flow(target):
     """「wait_cf|click:立即签到|wait_result」→ 步骤列表；认不出的片段直接丢掉。"""
     target = target or {}
-    saved = [(item.get("type"), item.get("text") or "")
-             for item in (target.get("steps") or [])
-             if isinstance(item, dict) and item.get("type") in STEP_TYPES]
+    saved = []
+    for item in target.get("steps") or []:
+        if not isinstance(item, dict) or item.get("type") not in STEP_TYPES:
+            continue
+        if item.get("type") == "wait_element_text":
+            normalized = normalize_steps([item])
+            if normalized:
+                saved.append(("wait_element_text", normalized[0]))
+        else:
+            saved.append((item.get("type"), item.get("text") or ""))
     if saved:
         return saved
     raw = str(target.get("flow") or "").strip()
@@ -2711,11 +2794,19 @@ def parse_flow(target):
         else:
             head, arg = part, ""
         name = STEP_ALIASES.get(head.strip().lower()) or STEP_ALIASES.get(head.strip(), "")
-        if name == "click":
-            # 只写 click 没写文字：按目标的确认按钮兜底，别凭空空点
+        if name in ("click", "solve_arithmetic"):
+            # 只写动作没写文字：按目标确认按钮兜底，别凭空空点。
             arg = arg.strip() or str((target or {}).get("confirm") or "立即签到").strip()
             if arg:
-                steps.append(("click", arg))
+                steps.append((name, arg))
+        elif name == "wait_element_text":
+            try:
+                config = json.loads(arg.strip())
+            except (TypeError, ValueError):
+                config = {}
+            normalized = normalize_steps([{"type": name, **config}]) if isinstance(config, dict) else []
+            if normalized:
+                steps.append((name, normalized[0]))
         elif name:
             steps.append((name, ""))
     return steps or default_flow(target)
@@ -2734,12 +2825,19 @@ def flow_text(target):
     """日志 / 面板里展示的中文流程。"""
     out = []
     for name, arg in parse_flow(target):
+        if name == "wait_element_text":
+            out.append("元素 %s %s「%s」" % (
+                arg.get("selector") or "(空选择器)",
+                "完全匹配" if arg.get("match") == "exact" else "包含",
+                arg.get("text") or ""))
+            continue
         label = STEP_LABELS[name]
         out.append(label % arg if "%s" in label else label)
     return " → ".join(out)
 
 
-_PHASE_LABELS = {"wait_cf": "等人机验证", "click": "点签到", "wait_result": "等签到结果",
+_PHASE_LABELS = {"wait_cf": "等人机验证", "click": "点页面按钮",
+                 "wait_result": "等结果关键词", "wait_element_text": "等指定元素文本",
                  "follow_return_url": "回机器人"}
 
 
@@ -2903,6 +3001,69 @@ async def _step_click(page, target, arg, log, deadline=None):
     return await _page_text(page)
 
 
+_ARITHMETIC_QUESTION_RE = re.compile(
+    r"(?<!\d)(-?\d{1,5}\s*[+＋\-−×xX*/÷]\s*-?\d{1,5}\s*=\s*\?)")
+
+
+def solve_arithmetic(question):
+    """仅解简单整数四则运算；表达式先白名单校验，再用空内置环境计算。"""
+    text = str(question or "").translate(str.maketrans(
+        {"×": "*", "÷": "/", "＋": "+", "－": "-", "−": "-"}))
+    tokens = re.findall(r"\d+(?:\.\d+)?|[+\-*/]", text)
+    while tokens and tokens[0] in "+-*/":
+        tokens.pop(0)
+    while tokens and tokens[-1] in "+-*/":
+        tokens.pop()
+    if not tokens or len(tokens) % 2 == 0:
+        return None
+    expression = "".join(tokens)
+    if ("**" in expression or "//" in expression or
+            not re.fullmatch(r"[0-9.+\-*/]+", expression)):
+        return None
+    try:
+        value = eval(expression, {"__builtins__": {}}, {})
+    except Exception:
+        return None
+    if not isinstance(value, (int, float)) or value != int(value):
+        return None
+    return int(value)
+
+
+async def _step_solve_arithmetic(page, target, submit_text, log, deadline=None):
+    """仅在明确配置后，读取算术题、填写唯一答案框并复用源点击逻辑提交。"""
+    text = await _page_text(page)
+    match = _ARITHMETIC_QUESTION_RE.search(text)
+    if not match:
+        raise RuntimeError("页面未找到可识别的算术验证码题目")
+    answer = solve_arithmetic(match.group(1))
+    if answer is None:
+        raise RuntimeError("页面算术验证码题目无法解析")
+    answer_input = None
+    for selector in ('input[placeholder*="答案"]', 'input[aria-label*="答案"]',
+                     'input[type="number"]'):
+        try:
+            locator = page.locator(selector).first
+            if await locator.count() and await locator.is_visible():
+                answer_input = locator
+                break
+        except Exception:
+            continue
+    if answer_input is None:
+        try:
+            candidates = page.locator("input:visible")
+            if await candidates.count() == 1:
+                answer_input = candidates.first
+        except Exception:
+            answer_input = None
+    if answer_input is None:
+        raise RuntimeError("已识别算术题，但找不到唯一可见答案输入框")
+    await answer_input.fill(str(answer))
+    log("已识别并填写页面算术题，按流程提交答案")
+    return await _step_click(
+        page, target, str(submit_text or "签到").strip()[:40] or "签到", log,
+        deadline=deadline)
+
+
 async def _step_wait_result(page, target, log, timeout=90, deadline=None):
     """步骤三：盯结果文字（自己交卷的站和点完才交卷的站都适用）。"""
     started = time.monotonic()
@@ -2928,6 +3089,49 @@ async def _step_wait_result(page, target, log, timeout=90, deadline=None):
         await asyncio.sleep(2)
     log("等了 %d 秒没看到签到结果" % timeout)
     return text
+
+
+def _normalized_element_text(value):
+    return re.sub(r"\s+", " ", str(value or "")).strip()
+
+
+async def _element_text_matches(page, selector, expected, match="exact"):
+    """Match one visible, uniquely selected element; never fall back to body text here."""
+    selector = str(selector or "").strip()
+    expected = _normalized_element_text(expected)
+    if not selector or not expected:
+        return False
+    locator = page.locator(selector)
+    count = await locator.count()
+    if count < 1 or count > 100:
+        return False
+    visible = []
+    for index in range(count):
+        item = locator.nth(index) if count > 1 else locator
+        if await item.is_visible():
+            visible.append(item)
+            if len(visible) > 1:
+                return False
+    if len(visible) != 1:
+        return False
+    actual = _normalized_element_text(await visible[0].inner_text())
+    if match == "contains":
+        return expected in actual
+    return actual == expected
+
+
+async def _step_wait_element_text(page, step, log, timeout=90, deadline=None):
+    selector = str((step or {}).get("selector") or "").strip()
+    expected = str((step or {}).get("text") or "").strip()
+    match = str((step or {}).get("match") or "exact").strip().lower()
+    timeout = _budget_timeout(deadline, timeout)
+    until = time.monotonic() + timeout
+    while time.monotonic() < until:
+        if await _element_text_matches(page, selector, expected, match):
+            log("指定元素文本已匹配（%s）" % ("完全相同" if match == "exact" else "包含"))
+            return await _page_text(page)
+        await asyncio.sleep(min(1.0, max(0.05, until - time.monotonic())))
+    raise TimeoutError("等待指定元素文本超时（选择器未唯一匹配或内容不符）")
 
 
 _AI_CANDIDATES_JS = r"""() => {
@@ -3363,7 +3567,7 @@ def _return_target(url, fallback_bot=""):
     if not raw:
         raise RuntimeError("return_url 为空")
     if not _return_url_allowed(raw, fallback_bot):
-        raise RuntimeError("return_url 不是有效的机器人链接：%s" % raw[:120])
+        raise RuntimeError("return_url 不是有效的机器人链接")
     if raw.startswith("tg://"):
         parsed = urlsplit(raw)
         query = parse_qs(parsed.query)
@@ -3390,7 +3594,7 @@ async def _follow_return_url(client, target, url, log):
     before = await client.get_messages(entity, limit=1)
     before_id = max([int(getattr(item, "id", 0) or 0) for item in (before or [])] or [0])
     command = "/start" + ((" " + payload) if payload else "")
-    log("回机器人：%s 发 %s" % (bot, command[:80]))
+    log("回机器人：%s 已发送一次性签到命令（参数已隐藏）" % bot)
     await client.send_message(entity, command)
     deadline = time.monotonic() + 45
     latest = ""
@@ -3436,7 +3640,7 @@ async def _capture_return_response(response, state, log):
     if state is not None:
         state["return_url"] = url
     if url != old:
-        log("验证接口返回 return_url：%s" % url[:160])
+        log("验证接口返回了有效的一次性机器人跳转地址")
 
 
 def _schedule_return_capture(response, state, log):
@@ -3464,8 +3668,8 @@ async def _step_follow_return_url(state, follow_return, target, log, deadline=No
     if not _return_url_allowed(url, str(target.get("bot") or "")):
         if state is not None:
             state.pop("return_url", None)
-        raise RuntimeError("return_url 不是有效的机器人链接：%s" % url[:120])
-    log("回机器人：使用验证接口返回的 %s" % url[:120])
+        raise RuntimeError("return_url 不是有效的机器人链接")
+    log("回机器人：使用验证接口提供的一次性地址")
     return await follow_return(url)
 
 
@@ -3500,6 +3704,22 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
                       follow_return=None, ai_click=None):
     """按 flow 一步步走：页面加载 → 各步骤 → 判定结果。每个站顺序不同，各配各的。"""
     steps = parse_flow(target)
+    element_step = next((arg for name, arg in steps if name == "wait_element_text"), None)
+
+    async def page_success(page_text):
+        if element_step:
+            return await _element_text_matches(
+                page, element_step.get("selector"), element_step.get("text"),
+                element_step.get("match", "exact"))
+        return _hit_success(page_text, target)
+
+    async def element_success():
+        if not element_step:
+            return False
+        return await _element_text_matches(
+            page, element_step.get("selector"), element_step.get("text"),
+            element_step.get("match", "exact"))
+
     ai_mode = control_mode(target) == "ai"
     diag = current_diag()
     if isinstance(diag, dict):
@@ -3547,14 +3767,14 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
                 body = await resp.text()
             except Exception:  # noqa: BLE001
                 body = "<无法读取>"
-            hits.append((_api_path(resp.url), resp.status, body[:200]))
+            hits.append((_api_path(resp.url), resp.status, _response_summary(body)))
             url = _extract_return_url(body, str(target.get("bot") or ""))
             if url:
                 old = str((state or {}).get("return_url") or "")
                 if state is not None:
                     state["return_url"] = url
                 if url != old:
-                    log("验证接口返回 return_url：%s" % url[:160])
+                    log("验证接口返回了有效的一次性机器人跳转地址")
         try:
             asyncio.ensure_future(_grab())
         except Exception:  # noqa: BLE001
@@ -3604,10 +3824,10 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
         if state is not None and str(state.get("return_url") or "").strip():
             pending_url = str(state.get("return_url") or "").strip()
             if not _return_url_allowed(pending_url, str(target.get("bot") or "")):
-                log("页面加载时忽略无效 return_url：%s" % pending_url[:120])
+                log("页面加载时忽略了无效的一次性机器人跳转地址")
                 state.pop("return_url", None)
         text = await _page_text(page)
-        if _hit_success(text, target):
+        if await page_success(text):
             if shot_dir and attempt == 1:
                 shots.append(await _shot(page, shot_dir, "1-open"))
             log("页面已显示签到结果，不用往下走")
@@ -3618,7 +3838,7 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
             for _ in range(6):
                 if await _is_login_wall(page, target, text):
                     break
-                if _hit_success(text, target):
+                if await page_success(text):
                     break
                 if await _confirm_enabled(page, str(target.get("confirm") or "立即签到")):
                     break
@@ -3631,11 +3851,13 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
         if login_wall:
             log("登录墙：流程第一步就是点登录/注册，先让流程点一次")
         elif any(name == "click" for name, _ in steps) and not ai_mode:
-            text = await _wait_for_sign_area(page, target, log, timeout=30)
+            text = await _wait_for_sign_area(
+                page, target, log, timeout=30,
+                success_check=element_success if element_step else None)
             if shot_dir and attempt == 1:
                 await _scroll_to_top(page)
                 shots.append(await _shot(page, shot_dir, "1-open"))
-            if _hit_success(text, target):
+            if await page_success(text):
                 log("页面已显示签到结果，不用往下走")
                 break
         elif shot_dir and attempt == 1:
@@ -3645,7 +3867,7 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
         clicked = False
         try:
             for name, arg in steps:
-                if name == "click":
+                if name in ("click", "solve_arithmetic"):
                     clicked = True
                 if name == "wait_cf" and skip_pending and not clicked:
                     skip_pending = False
@@ -3685,14 +3907,23 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
                         login_click_pending = False
                         if await _is_login_wall(page, target, text):
                             raise LoginRequired(LOGIN_WALL_MESSAGE)
+                elif name == "solve_arithmetic":
+                    text = await _step_solve_arithmetic(page, target, arg, log,
+                                                        deadline=deadline)
+                elif name == "wait_element_text":
+                    text = await _step_wait_element_text(page, arg, log, deadline=deadline)
                 elif name == "follow_return_url":
                     text = await _step_follow_return_url(state, follow_return, target, log,
                                                          deadline=deadline)
                 else:
-                    text = await _step_wait_result(page, target, log, deadline=deadline)
-                if _hit_success(text, target):
+                    if element_step:
+                        text = await _step_wait_element_text(page, element_step, log,
+                                                             deadline=deadline)
+                    else:
+                        text = await _step_wait_result(page, target, log, deadline=deadline)
+                if await page_success(text):
                     break
-            if deadline is not None and not _hit_success(text, target) and _budget_left(deadline) <= 1:
+            if deadline is not None and not await page_success(text) and _budget_left(deadline) <= 1:
                 raise TimeoutError("阶段预算用完（卡在%s）" % phase)
             break
         except LoginRequired:
@@ -3707,7 +3938,8 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
             navigate = True
     if shot_dir:
         shots.append(await _shot(page, shot_dir, "3-result"))
-    if not _hit_success(text, target) and ("请求异常" in text or "请重新打开页面" in text):
+    success = await page_success(text)
+    if not success and ("请求异常" in text or "请重新打开页面" in text):
         if not await _clearance_value(page):
             log("服务端拒绝且没有 cf_clearance：下次要拿到通行证才点")
             target["_need_clearance"] = True
@@ -3716,9 +3948,9 @@ async def _drive_page(page, url, target, log, shot_dir, shots, navigate=True,
     if "频繁" in text or "稍后重试" in text:
         log("站点返回频控：这次别再重试，隔一段时间再来")
     for path, status, body in hits:
-        log("签到接口 %s %s：%s" % (path, status, body.replace("\n", " ")[:160]))
+        log("签到接口 %s HTTP %s：%s" % (path, status, body))
     log("页面结果：%s" % text[:120])
-    return {"ok": _hit_success(text, target), "text": text[:400], "shots": shots}
+    return {"ok": success, "text": text[:400], "shots": shots}
 
 
 def _free_port():
