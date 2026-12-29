@@ -160,7 +160,7 @@ class AssistantTests(unittest.TestCase):
         self.assertIsNone(self.requests[0][2].get('max_tokens'))
         self.assertIn('[内置项目知识库 · 事实参考]',prompt)
         self.assertIn('先写中文名',prompt)
-        self.assertIn('MiniApp / Cloudflare 网页签到原理',prompt)
+        self.assertIn('MiniApp / Cloudflare 网页流程原理',prompt)
         aid=self.task(type='link_register',groups='')
         self.reply=json.dumps({'analysis':'链接模式可能需要调整','suggestions':[
             {'field':'link_limit','value':3,'reason':'串行接力上限'},
