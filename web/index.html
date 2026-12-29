@@ -18756,7 +18756,8 @@ function logRow(h){
   const addRaw=html=>{steps.push({raw:html})};
   if(h.action==='web_signin'){
     add('时间',new Date(h.ts*1000).toLocaleString('zh-CN'));
-    add('站点',d.name||d.site||h.content);
+    add('站点',d.name||h.content);
+    add('网址',d.site||'');
     add('状态',h.ok?'成功':'失败');
     if(!h.ok)add('失败原因',h.reply||'网页流程失败');
   }else if(h.action==='signin'){
