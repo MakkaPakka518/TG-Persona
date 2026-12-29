@@ -112,6 +112,8 @@
 - 失败退避按 60、120、240…秒递增，最高 3600 秒；Telegram `FloodWait` 优先遵守服务器要求。
 - `last_at` 只记录成功时间；失败时间、失败原因、下次重试时间分别存储，失败不会伪装成成功。
 - 签到按“当天 + 时间段槽位”记录成功掩码；每个窗口独立判断是否已完成。任务可配置任意多个时间段（`signin_windows`，JSON `[[开始,结束],...]`，最多 12 个，每个同日 `[开始,结束)` 开始早于结束），旧的 `signin_second_*` 仍兼容。`signin_window_mode` 决定单任务执行方式：`all` 每个时间段各签一次、需要填满所有槽位；`random`（新建任务默认）每天在配置的时间段中按“任务 ID + 日期”确定性随机选一个，当天只签一次、只在被选中窗口内入队（重启不漂移、不重复）。已有任务保存的 `all` 不会被静默改成 `random`。
+- BOT 签到（仅 `type=signin`，不含 `signin_poem`）支持周期随机跳过：任务配置 `signin_skip_enabled`（0/1）、`signin_skip_min_days` / `signin_skip_max_days`（1–365 且 min≤max，默认 7/11）；全局统一时间配置 `signin_global_skip_enabled`、`signin_global_skip_min_days`、`signin_global_skip_max_days`。语义为连续正常签到 N 天后下一天跳过（N 在 min..max 随机，等价于第 min+1..max+1 天中的一天跳过），每轮结束后再随机下一轮；跳过日不入队、不执行、不计失败，统一汇总单列「周期跳过」，手动执行不受影响。
+- 周期跳过生效范围：跟随统一时间的任务在统一时间开启且全局跳过开启时用全局配置（优先于任务自身配置），否则可用任务自身配置；独立任务只用任务配置且不受全局跳过影响；全局统一时间关闭时全局跳过不生效。`signin_skip_key` / `signin_skip_next` / `signin_skip_last` 是运行时状态字段，不放进 `_AUTO_COLS`，不算任务可编辑配置；任务跳过配置变更、统一跳过设置变更或修改时间窗口时清空状态，下一次调度按当天重新随机；离线错过跳过日不补跳，从恢复当天重新排下一轮。
 - 跟随统一时间时，全局 `signin_global_window_mode` 优先于任务模式：`all`（默认）每个有效时间段各执行一次；`random` 在完整有效时间段列表中每天随机选一个执行一次；`task` 沿用任务的 `signin_window_mode`（任务 `all` 就全执行，任务 `random` 就只执行一次）。全局规则作用于统一第一/第二段与任务额外段合并后的完整列表；独立任务不受影响。
 - 批量补签走 `POST /api/autos/signin-retry`：候选只含启用中的 `signin`/`signin_poem`，今天有失败或 `unconfirmed` 记录、且今天没有成功记录；`last_at=今天` 直接跳过。日志缺失时用 `last_attempt>=今天零点` 且 `last_status in (failed,unconfirmed)` 兜底；手动停止/中断不补。排队复用 `_queue_auto(manual=True)`，因此绕过时间窗口和成功掩码。
 - 签到结果判定默认 `result_mode=auto`：除本轮新回复外，还会按 id 重新读取点击过的原消息，比较正文和内联按钮文案；只有相对点击前快照发生变化才算证据。适合成功后不弹窗、不发新消息、只把按钮改成「签到成功」的 bot。`result_mode=reply` 仅看新回复，供旧行为回退。
@@ -221,6 +223,7 @@
 - `signin_independent`：1 表示不跟随全局统一签到窗口；`signin_windows` 可配置任意多个时间段，`signin_window_mode` 决定单任务 `all`（每段各签一次）或 `random`（每日随机选一段只签一次，新建默认）。旧任务的 `signin_second_enabled` + 第二时间段仍兼容。
 - 全局「统一执行时间」本身也支持第二时间段：`signin_global_second_enabled` + `signin_global_second_start/end`。跟随统一的任务会继承统一下的第一、第二时间段，任务自己的额外时段仍追加；全局第二段的时间范围在保存时同样校验同日且开始早于结束。
 - `signin_global_window_mode`：`all`（默认，每个时间段各一次）/ `random`（完整有效时间段中随机一个，每天一次）/ `task`（跟随单任务 `signin_window_mode`）。该规则仅对跟随统一的任务生效；保存后清空已排的 `signin_plans`，但不中断正在执行的任务。
+- 周期跳过相关任务字段：`signin_skip_enabled`、`signin_skip_min_days`、`signin_skip_max_days`；统一设置字段：`signin_global_skip_enabled`、`signin_global_skip_min_days`、`signin_global_skip_max_days`。`list_autos` 额外返回 `skip_today`、`skip_next_day`、`skip_scope`、`effective_skip_enabled`、`effective_skip_min_days`、`effective_skip_max_days` 供卡片展示，但不要写回数据库。
 - `retries` 0–5；`enabled` 只能由用户确认后开启。
 
 新建 BOT 签到可展开「从消息建任务」。填写 Bot 用户名后，`GET /api/autos/signin-replies` 只读取当前已登录账号对应 Bot 私聊的最近 12 条消息，返回其中收到的回复正文和可见按钮文字。用户可从一条回复选成功提示，也可选同一 Bot 另一条回复里的按钮；填表保留手填命令和排期，草稿经用户保存时写入 `enabled=0`。读取和填表均不会发送消息、点击按钮或保存任务。

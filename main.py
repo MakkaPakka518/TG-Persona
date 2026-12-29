@@ -487,6 +487,12 @@ def db_init(database=None):
         ("signin_second_end", "TEXT DEFAULT '12:30'"),
         ("signin_windows", "TEXT DEFAULT ''"),
         ("signin_window_mode", "TEXT DEFAULT 'random'"),
+        ("signin_skip_enabled", "INTEGER DEFAULT 0"),
+        ("signin_skip_min_days", "INTEGER DEFAULT 7"),
+        ("signin_skip_max_days", "INTEGER DEFAULT 11"),
+        ("signin_skip_key", "TEXT DEFAULT ''"),
+        ("signin_skip_next", "TEXT DEFAULT ''"),
+        ("signin_skip_last", "TEXT DEFAULT ''"),
         ("signin_success_mask", "INTEGER DEFAULT 0"),
         ("signin_attempt_slot", "INTEGER DEFAULT -1"),
         ("signin_schedule_day", "TEXT DEFAULT ''"),
@@ -739,6 +745,7 @@ GLOBAL_SETTING_KEYS = {"tz", "theme", "theme_color", "ui_component", "ui_dock", 
                        "signin_global_enabled", "signin_global_start", "signin_global_end",
                        "signin_global_second_enabled", "signin_global_second_start", "signin_global_second_end",
                        "signin_global_window_mode",
+                       "signin_global_skip_enabled", "signin_global_skip_min_days", "signin_global_skip_max_days",
                        "auto_backup_enabled", "auto_backup_time", "auto_backup_account",
                        "auto_backup_caption_password", "auto_backup_password",
                        "auto_backup_last_run", "auto_backup_last_error", "auto_backup_last_file",
@@ -12274,6 +12281,143 @@ def _signin_windows(a):
     return windows
 
 
+SIGNIN_SKIP_DAY_DEFAULT_MIN = 7
+SIGNIN_SKIP_DAY_DEFAULT_MAX = 11
+
+
+def _signin_skip_days_value(value, default):
+    try:
+        days = int(value)
+    except (TypeError, ValueError):
+        return default
+    return days if 1 <= days <= 365 else default
+
+
+def _global_signin_skip():
+    min_days = _signin_skip_days_value(get_setting("signin_global_skip_min_days", SIGNIN_SKIP_DAY_DEFAULT_MIN),
+                                       SIGNIN_SKIP_DAY_DEFAULT_MIN)
+    max_days = _signin_skip_days_value(get_setting("signin_global_skip_max_days", SIGNIN_SKIP_DAY_DEFAULT_MAX),
+                                       SIGNIN_SKIP_DAY_DEFAULT_MAX)
+    if min_days > max_days:
+        min_days, max_days = SIGNIN_SKIP_DAY_DEFAULT_MIN, SIGNIN_SKIP_DAY_DEFAULT_MAX
+    return {"enabled": get_setting("signin_global_skip_enabled", "0") == "1",
+            "min_days": min_days, "max_days": max_days}
+
+
+def _task_signin_skip(a):
+    try:
+        enabled = int(a["signin_skip_enabled"] or 0) == 1
+    except (KeyError, IndexError, TypeError, ValueError):
+        enabled = False
+    try:
+        min_days = _signin_skip_days_value(a["signin_skip_min_days"], SIGNIN_SKIP_DAY_DEFAULT_MIN)
+        max_days = _signin_skip_days_value(a["signin_skip_max_days"], SIGNIN_SKIP_DAY_DEFAULT_MAX)
+    except (KeyError, IndexError, TypeError):
+        min_days, max_days = SIGNIN_SKIP_DAY_DEFAULT_MIN, SIGNIN_SKIP_DAY_DEFAULT_MAX
+    if min_days > max_days:
+        min_days, max_days = SIGNIN_SKIP_DAY_DEFAULT_MIN, SIGNIN_SKIP_DAY_DEFAULT_MAX
+    return {"enabled": bool(enabled and str(a["type"] or "") == "signin"),
+            "min_days": min_days, "max_days": max_days}
+
+
+def _effective_signin_skip(a):
+    """Skip policy for BOT signin only: global applies to tasks following unified time."""
+    empty = {"enabled": False, "min_days": SIGNIN_SKIP_DAY_DEFAULT_MIN,
+             "max_days": SIGNIN_SKIP_DAY_DEFAULT_MAX, "scope": "", "key": ""}
+    if str(a["type"] or "") != "signin":
+        return empty
+    global_cfg = _global_signin_skip()
+    if _follows_global_signin(a) and global_cfg["enabled"]:
+        return dict(global_cfg, scope="global",
+                    key="g:%d:%d" % (global_cfg["min_days"], global_cfg["max_days"]))
+    task_cfg = _task_signin_skip(a)
+    if task_cfg["enabled"]:
+        return dict(task_cfg, scope="task", key="t:%d:%d" % (task_cfg["min_days"], task_cfg["max_days"]))
+    return empty
+
+
+def _signin_skip_date(value):
+    try:
+        return datetime.strptime(str(value or ""), "%Y-%m-%d").date()
+    except (TypeError, ValueError):
+        return None
+
+
+def _next_signin_skip_date(today, min_days, max_days):
+    _ = _signin_skip_date(today)
+    if _ is None:
+        return ""
+    gap = random.randint(min_days, max_days) + 1
+    return (_ + timedelta(days=gap)).strftime("%Y-%m-%d")
+
+
+def _signin_skip_state(a, today):
+    """Resolve/advance this task's skip-day plan; return (skipped_today, cfg)."""
+    cfg = _effective_signin_skip(a)
+    if not cfg["enabled"]:
+        return False, cfg
+    try:
+        stored_key = str(a["signin_skip_key"] or "")
+        next_day = str(a["signin_skip_next"] or "")
+        last_day = str(a["signin_skip_last"] or "")
+    except (KeyError, IndexError, TypeError):
+        stored_key, next_day, last_day = "", "", ""
+    valid_next = _signin_skip_date(next_day)
+    today_date = _signin_skip_date(today)
+    changed = False
+    skipped = False
+    if stored_key != cfg["key"] or valid_next is None:
+        stored_key = cfg["key"]
+        last_day = ""
+        next_day = _next_signin_skip_date(today, cfg["min_days"], cfg["max_days"])
+        changed = True
+    elif today_date is not None and today_date > valid_next:
+        next_day = _next_signin_skip_date(today, cfg["min_days"], cfg["max_days"])
+        changed = True
+    elif today == next_day:
+        skipped = True
+        last_day = today
+        next_day = _next_signin_skip_date(today, cfg["min_days"], cfg["max_days"])
+        changed = True
+    if changed and "id" in a.keys():
+        db = get_account_db()
+        db.execute("UPDATE automations SET signin_skip_key=?,signin_skip_next=?,signin_skip_last=? WHERE id=?",
+                   (stored_key, next_day, last_day, a["id"]))
+        db.commit()
+    return skipped, cfg
+
+
+def _signin_skip_info(a, today):
+    cfg = _effective_signin_skip(a)
+    info = {"skip_today": False, "skip_next_day": "", "skip_scope": "",
+            "effective_skip_enabled": False, "effective_skip_min_days": cfg["min_days"],
+            "effective_skip_max_days": cfg["max_days"]}
+    if not cfg["enabled"]:
+        return info
+    try:
+        stored_key = str(a["signin_skip_key"] or "")
+        next_day = str(a["signin_skip_next"] or "")
+        last_day = str(a["signin_skip_last"] or "")
+    except (KeyError, IndexError, TypeError):
+        stored_key, next_day, last_day = "", "", ""
+    info["effective_skip_enabled"] = True
+    info["skip_scope"] = cfg["scope"]
+    if stored_key == cfg["key"]:
+        info["skip_next_day"] = next_day if _signin_skip_date(next_day) else ""
+        info["skip_today"] = bool(last_day == today)
+    return info
+
+
+def _signin_skipped_today(a, today):
+    cfg = _effective_signin_skip(a)
+    if not cfg["enabled"]:
+        return False
+    try:
+        return str(a["signin_skip_key"] or "") == cfg["key"] and str(a["signin_skip_last"] or "") == today
+    except (KeyError, IndexError, TypeError):
+        return False
+
+
 def _signin_window_spans(a):
     spans = []
     for start, end in _signin_windows(a):
@@ -12372,10 +12516,13 @@ def _maybe_notify_global_signin_summary():
         return False
     current = now_local()
     latest_end = max((end for row in rows for _, end in _signin_window_spans(row)), default=0)
-    groups = {"success": [], "unconfirmed": [], "failed": [], "stopped": [], "not_run": []}
+    groups = {"success": [], "unconfirmed": [], "failed": [], "stopped": [], "skipped": [], "not_run": []}
     pending = []
     scheduled_pending = []
     for row in rows:
+        if row["type"] == "signin" and _signin_skipped_today(row, today):
+            groups["skipped"].append(row["name"])
+            continue
         mask, required = _signin_mask(row, today), _signin_required_mask(row)
         scheduled_slot = _signin_scheduled_slot(row, today)
         if required and mask == required:
@@ -12402,11 +12549,14 @@ def _maybe_notify_global_signin_summary():
     # Mark first so concurrent task completions cannot duplicate the aggregate push.
     set_setting("signin_summary_day", today)
     total = len(rows)
-    lines = ["本轮共 %d 个：成功 %d · 待确认 %d · 失败 %d · 已停止 %d · 未执行 %d" % (
+    first_line = "本轮共 %d 个：成功 %d · 待确认 %d · 失败 %d · 已停止 %d · 未执行 %d" % (
         total, len(groups["success"]), len(groups["unconfirmed"]), len(groups["failed"]),
-        len(groups["stopped"]), len(groups["not_run"]))]
+        len(groups["stopped"]), len(groups["not_run"]))
+    if groups["skipped"]:
+        first_line += " · 周期跳过 %d" % len(groups["skipped"])
+    lines = [first_line]
     for key, label in (("unconfirmed", "待确认"), ("failed", "失败"),
-                       ("stopped", "已停止"), ("not_run", "未执行")):
+                       ("stopped", "已停止"), ("skipped", "周期跳过"), ("not_run", "未执行")):
         line = _summary_names(label, groups[key])
         if line:
             lines.append(line)
@@ -12613,6 +12763,10 @@ async def _execute_auto_body(aid, manual=False, trigger_context=None):
         now = int(time.time())
         current = now_local()
         today = current.strftime("%Y-%m-%d")
+        if not manual and str(a["type"]) == "signin":
+            skipped, _skip_cfg = _signin_skip_state(a, today)
+            if skipped:
+                return result
         if _is_signin_type(a["type"]):
             if manual:
                 signin_slot = _signin_slot(a, current, allow_outside=True, success_mask=_signin_mask(a, today))
@@ -12763,6 +12917,14 @@ def _signin_tick():
             runtime.signin_plans.pop(key, None)
     db = get_account_db()
     for a in db.execute("SELECT * FROM automations WHERE enabled=1 AND type IN ('signin','signin_poem') ORDER BY id DESC").fetchall():
+        skipped, _skip_cfg = _signin_skip_state(a, today)
+        if skipped:
+            for key in [k for k in runtime.signin_plans if len(k) >= 2 and k[0] == a["id"] and k[1] == today]:
+                runtime.signin_plans.pop(key, None)
+            db.execute("UPDATE automations SET signin_schedule_day='',signin_schedule_slot=-1 "
+                       "WHERE id=? AND (signin_schedule_day!='' OR signin_schedule_slot!=-1)", (a["id"],))
+            db.commit()
+            continue
         if a["id"] in runtime.auto_tasks:
             continue
         mask = _signin_mask(a, today)
@@ -16695,6 +16857,9 @@ class AutoIn(BaseModel):
     signin_second_end: str = Field("12:30", max_length=5)
     signin_windows: str = Field("", max_length=4000)   # JSON: [["08:00","09:00"],["12:00","13:00"]]
     signin_window_mode: str = Field("random", max_length=8)  # all=每个时段都签 random=每天随机选一个
+    signin_skip_enabled: int = Field(0, ge=0, le=1)   # 仅 BOT 签到：周期随机跳过开关
+    signin_skip_min_days: int = Field(7, ge=1, le=365)   # 连续正常签到最少天数
+    signin_skip_max_days: int = Field(11, ge=1, le=365)  # 连续正常签到最多天数
     result_delay: float = Field(0, ge=0, le=120)  # 操作后等待多久开始判定
     result_timeout: int = Field(30, ge=1, le=300) # 轮询最终结果上限（秒）
     result_mode: str = Field("auto", max_length=16)  # auto=新回复+消息/按钮变化；reply=只看新回复
@@ -16848,6 +17013,14 @@ def _valid_auto(body: AutoIn):
             raise HTTPException(400, "第二时间段须为同日且开始早于结束")
         if body.signin_window_mode not in ("all", "random"):
             raise HTTPException(400, "多时间段执行方式只能为全部执行或每日随机一个")
+        if body.signin_skip_enabled not in (0, 1):
+            raise HTTPException(400, "周期跳过开关只能为 0 或 1")
+        try:
+            skip_min, skip_max = int(body.signin_skip_min_days), int(body.signin_skip_max_days)
+        except (TypeError, ValueError):
+            raise HTTPException(400, "周期跳过天数须为 1–365 的整数") from None
+        if not (1 <= skip_min <= 365 and 1 <= skip_max <= 365 and skip_min <= skip_max):
+            raise HTTPException(400, "周期跳过天数须为 1–365，且最小天数不能大于最大天数")
         _signin_windows_payload(body)
         mode = body.signin_recognition_mode.strip()
         if mode not in ("", "none", "captcha", "image", "poem", "text", "emoji", "math"):
@@ -16991,7 +17164,7 @@ def _valid_auto(body: AutoIn):
 
 _AUTO_COLS = ("type,name,target,command,win_start,win_end,click_btn,btn_text,btn_emoji,click_times,click_interval,"
               "success_kw,fail_kw,points_pat,is_chat,retries,signin_captcha,"
-              "groups,keywords,action,reply_text,poll_interval,custom_steps,custom_trigger,chain_retry,cooldown,cooldown_unlimited,success_window_seconds,enabled,command_delay,button_delay,refresh_buttons,button_mode,popup_success_kw,popup_fail_kw,signin_independent,signin_second_enabled,signin_second_start,signin_second_end,signin_windows,signin_window_mode,icon_url,result_delay,result_timeout,result_mode,scheduled_at,history_first,"
+              "groups,keywords,action,reply_text,poll_interval,custom_steps,custom_trigger,chain_retry,cooldown,cooldown_unlimited,success_window_seconds,enabled,command_delay,button_delay,refresh_buttons,button_mode,popup_success_kw,popup_fail_kw,signin_independent,signin_second_enabled,signin_second_start,signin_second_end,signin_windows,signin_window_mode,signin_skip_enabled,signin_skip_min_days,signin_skip_max_days,icon_url,result_delay,result_timeout,result_mode,scheduled_at,history_first,"
               "link_mode,link_limit,link_wait,existing_kw,success_reply_enabled,success_reply_text,success_reply_delay,announcement_kw,announcement_button,ai_provider_ids,signin_recognition_mode,signin_image_prompt,signin_image_action,signin_captcha_source,keep_window,ai_flock_enabled,ai_flock_minutes,ai_flock_prompt,ai_flock_provider_ids,ai_flock_reaction,ai_flock_context_messages,ai_flock_message_chars,ai_flock_skill_chars,ai_flock_max_tokens,ai_flock_knowledge_chars,ai_flock_knowledge_on_demand,cc_username,cc_email,cc_last_code,signin_poem_mode,poem_box_wait,poem_delete_on_success,poem_guard_enabled,poem_guard_bot,poem_guard_btn_text,poem_guard_btn_emoji,poem_guard_wait")
 
 
@@ -17046,7 +17219,8 @@ def _auto_vals(body: AutoIn, extra=None):
         body.enabled, body.command_delay, body.button_delay, body.refresh_buttons, body.button_mode,
         body.popup_success_kw.strip(), body.popup_fail_kw.strip(), body.signin_independent,
         body.signin_second_enabled, body.signin_second_start.strip(), body.signin_second_end.strip(),
-        _signin_windows_payload(body), body.signin_window_mode, body.icon_url.strip(),
+        _signin_windows_payload(body), body.signin_window_mode,
+        body.signin_skip_enabled, int(body.signin_skip_min_days), int(body.signin_skip_max_days), body.icon_url.strip(),
         body.result_delay, body.result_timeout, body.result_mode, body.scheduled_at.strip(), body.history_first,
         body.link_mode, body.link_limit, body.link_wait, existing_kw,
         body.success_reply_enabled, body.success_reply_text.strip(), body.success_reply_delay,
@@ -17292,7 +17466,11 @@ async def list_autos():
         start, end = _effective_signin_window(row)
         mask = _signin_mask(row, today) if _is_signin_type(row["type"]) else 0
         required = _signin_required_mask(row) if _is_signin_type(row["type"]) else 0
-        output.append(dict(row, signed_today=bool(_is_signin_type(row["type"]) and required and mask == required),
+        skip_info = _signin_skip_info(row, today) if row["type"] == "signin" else {
+            "skip_today": False, "skip_next_day": "", "skip_scope": "",
+            "effective_skip_enabled": False, "effective_skip_min_days": SIGNIN_SKIP_DAY_DEFAULT_MIN,
+            "effective_skip_max_days": SIGNIN_SKIP_DAY_DEFAULT_MAX}
+        output.append(dict(row, **skip_info, signed_today=bool(_is_signin_type(row["type"]) and required and mask == required),
             signin_done_slots=bin(mask).count("1"), signin_total_slots=len(_signin_window_spans(row)) if _is_signin_type(row["type"]) else 0,
             effective_windows=_signin_windows(row) if _is_signin_type(row["type"]) else [(start, end)],
             effective_window_mode=_signin_window_mode(row) if _is_signin_type(row["type"]) else "",
@@ -17386,10 +17564,14 @@ async def update_auto(aid: int, body: AutoIn):
         ("signin_second_start", body.signin_second_start.strip()),
         ("signin_second_end", body.signin_second_end.strip()),
         ("signin_windows", _signin_windows_payload(body)),
-        ("signin_window_mode", body.signin_window_mode)))
+        ("signin_window_mode", body.signin_window_mode),
+        ("signin_skip_enabled", body.signin_skip_enabled),
+        ("signin_skip_min_days", int(body.signin_skip_min_days)),
+        ("signin_skip_max_days", int(body.signin_skip_max_days))))
     if schedule_changed:
         set_setting("signin_summary_day", "")
-        get_account_db().execute("UPDATE automations SET signin_schedule_day='',signin_schedule_slot=-1 WHERE id=?", (aid,))
+        get_account_db().execute("UPDATE automations SET signin_schedule_day='',signin_schedule_slot=-1,"
+                                 "signin_skip_key='',signin_skip_next='',signin_skip_last='' WHERE id=?", (aid,))
         get_account_db().commit()
     _reset_auto_schedule(aid, clear_success=changed)
     return {"ok": True}
@@ -19626,6 +19808,7 @@ SETTING_KEYS = ["tz", "log_keep_days", "cooldown", "delay", "ignore_bots", "api_
                 "signin_global_enabled", "signin_global_start", "signin_global_end",
                 "signin_global_second_enabled", "signin_global_second_start", "signin_global_second_end",
                 "signin_global_window_mode",
+                "signin_global_skip_enabled", "signin_global_skip_min_days", "signin_global_skip_max_days",
                 "auto_backup_enabled", "auto_backup_time", "auto_backup_account",
                 "auto_backup_caption_password", "auto_backup_last_run", "auto_backup_last_error",
                 "auto_backup_last_file"]
@@ -19639,6 +19822,7 @@ DEFAULTS = {"cooldown": "20", "delay": "1.0 3.0", "ignore_bots": "1", "theme": "
             "signin_global_enabled": "0", "signin_global_start": "00:05", "signin_global_end": "00:41",
             "signin_global_second_enabled": "0", "signin_global_second_start": "12:00", "signin_global_second_end": "12:30",
             "signin_global_window_mode": "all",
+            "signin_global_skip_enabled": "0", "signin_global_skip_min_days": "7", "signin_global_skip_max_days": "11",
             "auto_backup_enabled": "0", "auto_backup_time": "04:30", "auto_backup_account": "default",
             "auto_backup_caption_password": "0", "auto_backup_last_run": "", "auto_backup_last_error": "",
             "auto_backup_last_file": "",
@@ -20265,14 +20449,17 @@ async def update_settings(body: dict):
             raise HTTPException(400, f"时区无效:{name}(例: Asia/Shanghai)")
     global_keys = ("signin_global_enabled", "signin_global_start", "signin_global_end",
                    "signin_global_second_enabled", "signin_global_second_start", "signin_global_second_end",
-                   "signin_global_window_mode")
+                   "signin_global_window_mode", "signin_global_skip_enabled",
+                   "signin_global_skip_min_days", "signin_global_skip_max_days")
+    global_defaults = {"signin_global_skip_enabled": "0", "signin_global_skip_min_days": "7",
+                       "signin_global_skip_max_days": "11"}
     if any(key in body for key in global_keys):
-        previous = {key: get_setting(key, DEFAULTS[key]) for key in global_keys}
+        previous = {key: get_setting(key, DEFAULTS.get(key, global_defaults.get(key, ""))) for key in global_keys}
         values = dict(previous)
         for key in global_keys:
             if key in body:
                 value = body[key]
-                if key in ("signin_global_enabled", "signin_global_second_enabled"):
+                if key in ("signin_global_enabled", "signin_global_second_enabled", "signin_global_skip_enabled"):
                     if value is True or value == 1 or value == "1":
                         value = "1"
                     elif value is False or value == 0 or value == "0":
@@ -20283,6 +20470,14 @@ async def update_settings(body: dict):
                     value = str(value or "").strip()
                     if value not in ("all", "random", "task"):
                         raise HTTPException(400, "统一执行规则只能为每个时间段各一次、随机一个时间段或跟随单任务设置")
+                elif key in ("signin_global_skip_min_days", "signin_global_skip_max_days"):
+                    try:
+                        days = int(value)
+                    except (TypeError, ValueError):
+                        raise HTTPException(400, "统一周期跳过天数须为 1–365 的整数") from None
+                    if not 1 <= days <= 365:
+                        raise HTTPException(400, "统一周期跳过天数须为 1–365")
+                    value = str(days)
                 elif not isinstance(value, str):
                     raise HTTPException(400, "统一时间格式应为 HH:MM")
                 values[key] = str(value).strip()
@@ -20294,6 +20489,13 @@ async def update_settings(body: dict):
             s_end = _win_minutes(values["signin_global_second_end"])
             if s_start is None or s_end is None or s_start >= s_end:
                 raise HTTPException(400, "统一签到第二时间段须同日开始早于结束")
+        try:
+            skip_min_days = int(values["signin_global_skip_min_days"])
+            skip_max_days = int(values["signin_global_skip_max_days"])
+        except (TypeError, ValueError):
+            raise HTTPException(400, "统一周期跳过天数须为 1–365 的整数") from None
+        if not (1 <= skip_min_days <= 365 and 1 <= skip_max_days <= 365 and skip_min_days <= skip_max_days):
+            raise HTTPException(400, "统一周期跳过天数须为 1–365，且最小天数不能大于最大天数")
         root = get_root_db()
         if root.in_transaction:
             raise HTTPException(409, "数据库正在写入，请稍后保存统一时间")
@@ -20312,7 +20514,8 @@ async def update_settings(body: dict):
                     try:
                         with use_runtime(runtime):
                             db = get_account_db()
-                            db.execute("UPDATE automations SET signin_schedule_day='',signin_schedule_slot=-1 "
+                            db.execute("UPDATE automations SET signin_schedule_day='',signin_schedule_slot=-1,"
+                                       "signin_skip_key='',signin_skip_next='',signin_skip_last='' "
                                        "WHERE type IN ('signin','signin_poem') AND signin_independent=0")
                             db.commit()
                     except Exception:  # noqa: BLE001
