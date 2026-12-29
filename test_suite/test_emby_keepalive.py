@@ -38,13 +38,15 @@ class FakeEmby:
                  items=None, search_items=None, series_items=None,
                  media_sources=None, fail_sources=None, fail_items=None,
                  history_items=None, content_bytes=12 * 1024 * 1024,
-                 stream_redirect_to=""):
+                 stream_redirect_to="", playing_status=204, progress_status=204):
         self.requests = []
         self.request_urls = []
         self.stream_redirect_to = stream_redirect_to
         self.request_headers = []
         self.bodies = []
         self.stream_status = stream_status
+        self.playing_status = playing_status
+        self.progress_status = progress_status
         self.login_ok = login_ok
         self.cached_token_valid = cached_token_valid
         self.play_session = play_session
@@ -150,9 +152,10 @@ class FakeEmby:
             return httpx.Response(206, content=self.content,
                                   headers={"Content-Range": "bytes 0-1/999"})
         if path == "/emby/Sessions/Playing":
-            return httpx.Response(204)
+            return httpx.Response(self.playing_status)
         if path == "/emby/Sessions/Playing/Progress":
-            return httpx.Response(204)
+            return httpx.Response(self.progress_status,
+                                  text="heartbeat rejected" if self.progress_status >= 400 else "")
         if path == "/emby/Sessions/Playing/Stopped":
             return httpx.Response(204)
         if path == "/emby/Sessions/Capabilities/Full":
@@ -1312,15 +1315,17 @@ class QuotaRunTests(unittest.IsolatedAsyncioTestCase):
         db = make_db()
         account = account_row(db, duration_mode="quota", quota_minutes=70,
                               quota_mode="calendar")
-        midnight = ka.local_midnight()
+        with patch.object(ka, "_now", return_value=2_000_000_000):
+            midnight = ka.local_midnight()
         # 昨天看过 70 分钟：滚动窗口会算进来，1 天自然日必须清零。
         for finished in (midnight - 3600, midnight - 7200):
             db.execute("INSERT INTO emby_runs(account_id,ok,msg,item,play_sec,bytes,steps_json,finished_at) "
                        "VALUES(?,?,?,?,?,?,?,?)",
                        (account["id"], 1, "ok", "片", 2100, 0, "[]", finished))
         db.commit()
-        rolling = ka.quota_progress(db, account["id"], 1, 70, "rolling")
-        calendar = ka.quota_progress(db, account["id"], 1, 70, "calendar")
+        with patch.object(ka, "_now", return_value=midnight + 3600):
+            rolling = ka.quota_progress(db, account["id"], 1, 70, "rolling")
+            calendar = ka.quota_progress(db, account["id"], 1, 70, "calendar")
         self.assertGreater(rolling["watched_sec"], 0)
         self.assertEqual(calendar["watched_sec"], 0)
         self.assertEqual(calendar["remaining_sec"], 70 * 60)
@@ -1387,22 +1392,25 @@ class QuotaRunTests(unittest.IsolatedAsyncioTestCase):
         db = make_db()
         account = account_row(db, duration_mode="quota", quota_days=21,
                               quota_minutes=20, quota_mode="calendar")
-        midnight = ka.local_midnight()
-        # 20 分钟都是 20 天前（窗口第一天）看的 → 明天 00:00 这条掉出窗口。
-        db.execute("INSERT INTO emby_runs(account_id,ok,msg,item,play_sec,bytes,steps_json,finished_at) "
-                   "VALUES(?,?,?,?,?,?,?,?)",
-                   (account["id"], 1, "ok", "片", 1200, 0, "[]", midnight - 20 * 86400 + 3600))
-        db.commit()
-        self.assertEqual(ka.quota_next_free_at(db, account["id"], 21, 20, "calendar"),
-                         midnight + 86400 + 60)
-        # 换成今天看满：要等 21 天后这条掉出去。
-        db.execute("DELETE FROM emby_runs")
-        db.execute("INSERT INTO emby_runs(account_id,ok,msg,item,play_sec,bytes,steps_json,finished_at) "
-                   "VALUES(?,?,?,?,?,?,?,?)",
-                   (account["id"], 1, "ok", "片", 1200, 0, "[]", midnight + 3600))
-        db.commit()
-        self.assertEqual(ka.quota_next_free_at(db, account["id"], 21, 20, "calendar"),
-                         midnight + 21 * 86400 + 60)
+        now = int(time.time())
+        midnight = ka.local_midnight(now)
+        # 固定本测试时钟，避免相邻调用跨自然日边界时出现假失败。
+        with patch.object(ka, "_now", return_value=now):
+            # 20 分钟都是 20 天前（窗口第一天）看的 → 明天 00:00 这条掉出窗口。
+            db.execute("INSERT INTO emby_runs(account_id,ok,msg,item,play_sec,bytes,steps_json,finished_at) "
+                       "VALUES(?,?,?,?,?,?,?,?)",
+                       (account["id"], 1, "ok", "片", 1200, 0, "[]", midnight - 20 * 86400 + 3600))
+            db.commit()
+            self.assertEqual(ka.quota_next_free_at(db, account["id"], 21, 20, "calendar"),
+                             midnight + 86400 + 60)
+            # 换成今天看满：要等 21 天后这条掉出去。
+            db.execute("DELETE FROM emby_runs")
+            db.execute("INSERT INTO emby_runs(account_id,ok,msg,item,play_sec,bytes,steps_json,finished_at) "
+                       "VALUES(?,?,?,?,?,?,?,?)",
+                       (account["id"], 1, "ok", "片", 1200, 0, "[]", midnight + 3600))
+            db.commit()
+            self.assertEqual(ka.quota_next_free_at(db, account["id"], 21, 20, "calendar"),
+                             midnight + 21 * 86400 + 60)
 
     def test_quota_next_free_at_waits_for_oldest_record_to_expire(self):
         db = make_db()
@@ -2744,6 +2752,32 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ka.minimum_stream_bytes(10, 500 * 1000,
                                                  2 * 1024 * 1024), 1024 * 1024)
         self.assertEqual(ka.minimum_stream_bytes(60, 0, 0), 1024 * 1024)
+
+    async def test_playing_accepts_any_successful_http_status(self):
+        self.fake = FakeEmby(playing_status=202)
+        account = account_row(self.db, duration_mode="range", dur_min_sec=60,
+                              dur_max_sec=60, stream_cap_mb=1024)
+        result = await self._run(account)
+        self.assertTrue(result["ok"], result)
+        started = next(step for step in result["steps"] if step["name"] == "开始观看")
+        self.assertTrue(started["ok"])
+        self.assertIn("HTTP 202", started["detail"])
+
+    async def test_all_failed_heartbeats_report_established_session_and_http_status(self):
+        for status in (401, 500):
+            with self.subTest(status=status):
+                self.fake = FakeEmby(progress_status=status)
+                account = account_row(self.db, name="心跳失败-%s" % status,
+                                      duration_mode="range", dur_min_sec=60,
+                                      dur_max_sec=60, stream_cap_mb=1024)
+                with patch.object(ka, "HEARTBEAT_SEC", 1):
+                    result = await self._run(account)
+                self.assertFalse(result["ok"])
+                self.assertEqual(result["reason"], "heartbeat_failed")
+                self.assertIn("播放会话已建立", result["msg"])
+                self.assertIn("运行约", result["msg"])
+                heartbeat = next(step for step in result["steps"] if step["name"] == "本次观看结束")
+                self.assertIn("首次失败 HTTP %s" % status, heartbeat["detail"])
 
     async def test_expired_token_relogin(self):
         account = account_row(self.db)
