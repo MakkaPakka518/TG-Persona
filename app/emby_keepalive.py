@@ -675,6 +675,11 @@ def _now() -> int:
     return int(time.time())
 
 
+def _monotonic() -> float:
+    """Monotonic clock seam for elapsed playback-session diagnostics."""
+    return time.monotonic()
+
+
 def first_run_at(now: Optional[int] = None) -> int:
     """新加入任务首次观看的时刻：3 分钟内随机，避免所有新任务同时启动。"""
     base = int(now if now is not None else _now())
@@ -3974,6 +3979,7 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                     await live_stream.stop()
                 return {"ok": False, "msg": "播放会话建立失败", "reason": "session_failed",
                         "play_sec": 0, "bytes": state["bytes"], "item": state["item"]}
+            session_started = _monotonic()
 
             if plan_meta.get("buffer_ticks"):
                 steps.append({"name": "起播缓冲", "ok": True,
@@ -4072,6 +4078,7 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                           steps=list(steps), progress=task_progress(watched_total, state.get("task_total_sec")),
                           item=state["item"], bytes=state["bytes"], watched_sec=watched_total)
             disconnect = None
+            observed_sec = max(0, int(round(_monotonic() - session_started)))
             if live_stream is not None:
                 state["bytes"] = live_stream.bytes
 
@@ -4107,7 +4114,6 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                 return {"ok": False, "msg": "任务已被取消（会话已收尾）", "reason": "cancelled",
                         "play_sec": 0, "bytes": state["bytes"], "item": state["item"]}
             if hb_ok == 0:
-                observed_sec = watched_steps * HEARTBEAT_SEC
                 return {"ok": False,
                         "msg": "播放会话已建立，但播放进度心跳全部失败；运行约 %ss，观看记录未确认（%s；拉流 %.2fMB）" % (
                             observed_sec, heartbeat_detail, stream_bytes / 1048576.0),

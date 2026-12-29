@@ -1315,17 +1315,15 @@ class QuotaRunTests(unittest.IsolatedAsyncioTestCase):
         db = make_db()
         account = account_row(db, duration_mode="quota", quota_minutes=70,
                               quota_mode="calendar")
-        with patch.object(ka, "_now", return_value=2_000_000_000):
-            midnight = ka.local_midnight()
+        midnight = ka.local_midnight()
         # 昨天看过 70 分钟：滚动窗口会算进来，1 天自然日必须清零。
         for finished in (midnight - 3600, midnight - 7200):
             db.execute("INSERT INTO emby_runs(account_id,ok,msg,item,play_sec,bytes,steps_json,finished_at) "
                        "VALUES(?,?,?,?,?,?,?,?)",
                        (account["id"], 1, "ok", "片", 2100, 0, "[]", finished))
         db.commit()
-        with patch.object(ka, "_now", return_value=midnight + 3600):
-            rolling = ka.quota_progress(db, account["id"], 1, 70, "rolling")
-            calendar = ka.quota_progress(db, account["id"], 1, 70, "calendar")
+        rolling = ka.quota_progress(db, account["id"], 1, 70, "rolling")
+        calendar = ka.quota_progress(db, account["id"], 1, 70, "calendar")
         self.assertGreater(rolling["watched_sec"], 0)
         self.assertEqual(calendar["watched_sec"], 0)
         self.assertEqual(calendar["remaining_sec"], 70 * 60)
@@ -1392,25 +1390,22 @@ class QuotaRunTests(unittest.IsolatedAsyncioTestCase):
         db = make_db()
         account = account_row(db, duration_mode="quota", quota_days=21,
                               quota_minutes=20, quota_mode="calendar")
-        now = int(time.time())
-        midnight = ka.local_midnight(now)
-        # 固定本测试时钟，避免相邻调用跨自然日边界时出现假失败。
-        with patch.object(ka, "_now", return_value=now):
-            # 20 分钟都是 20 天前（窗口第一天）看的 → 明天 00:00 这条掉出窗口。
-            db.execute("INSERT INTO emby_runs(account_id,ok,msg,item,play_sec,bytes,steps_json,finished_at) "
-                       "VALUES(?,?,?,?,?,?,?,?)",
-                       (account["id"], 1, "ok", "片", 1200, 0, "[]", midnight - 20 * 86400 + 3600))
-            db.commit()
-            self.assertEqual(ka.quota_next_free_at(db, account["id"], 21, 20, "calendar"),
-                             midnight + 86400 + 60)
-            # 换成今天看满：要等 21 天后这条掉出去。
-            db.execute("DELETE FROM emby_runs")
-            db.execute("INSERT INTO emby_runs(account_id,ok,msg,item,play_sec,bytes,steps_json,finished_at) "
-                       "VALUES(?,?,?,?,?,?,?,?)",
-                       (account["id"], 1, "ok", "片", 1200, 0, "[]", midnight + 3600))
-            db.commit()
-            self.assertEqual(ka.quota_next_free_at(db, account["id"], 21, 20, "calendar"),
-                             midnight + 21 * 86400 + 60)
+        midnight = ka.local_midnight()
+        # 20 分钟都是 20 天前（窗口第一天）看的 → 明天 00:00 这条掉出窗口。
+        db.execute("INSERT INTO emby_runs(account_id,ok,msg,item,play_sec,bytes,steps_json,finished_at) "
+                   "VALUES(?,?,?,?,?,?,?,?)",
+                   (account["id"], 1, "ok", "片", 1200, 0, "[]", midnight - 20 * 86400 + 3600))
+        db.commit()
+        self.assertEqual(ka.quota_next_free_at(db, account["id"], 21, 20, "calendar"),
+                         midnight + 86400 + 60)
+        # 换成今天看满：要等 21 天后这条掉出去。
+        db.execute("DELETE FROM emby_runs")
+        db.execute("INSERT INTO emby_runs(account_id,ok,msg,item,play_sec,bytes,steps_json,finished_at) "
+                   "VALUES(?,?,?,?,?,?,?,?)",
+                   (account["id"], 1, "ok", "片", 1200, 0, "[]", midnight + 3600))
+        db.commit()
+        self.assertEqual(ka.quota_next_free_at(db, account["id"], 21, 20, "calendar"),
+                         midnight + 21 * 86400 + 60)
 
     def test_quota_next_free_at_waits_for_oldest_record_to_expire(self):
         db = make_db()
@@ -2770,11 +2765,12 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
                 account = account_row(self.db, name="心跳失败-%s" % status,
                                       duration_mode="range", dur_min_sec=60,
                                       dur_max_sec=60, stream_cap_mb=1024)
-                with patch.object(ka, "HEARTBEAT_SEC", 1):
+                with patch.object(ka, "HEARTBEAT_SEC", 1), \
+                     patch.object(ka, "_monotonic", side_effect=[50.0, 70.4]):
                     result = await self._run(account)
                 self.assertFalse(result["ok"])
                 self.assertEqual(result["reason"], "heartbeat_failed")
-                self.assertGreater(result["observed_sec"], 0)
+                self.assertEqual(result["observed_sec"], 20)
                 self.assertEqual(result["play_sec"], 0)
                 self.assertIn("运行约 %ss" % result["observed_sec"], result["msg"])
                 self.assertIn("播放会话已建立", result["msg"])
