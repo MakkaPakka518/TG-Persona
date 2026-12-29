@@ -31,6 +31,14 @@ except ImportError:          # pragma: no cover - 缺 httpx 时由上层报错
 
 log = logging.getLogger("persona.emby")
 
+def _http_ok(status) -> bool:
+    """Emby/Jellyfin 播放操作以任意 2xx 表示成功。"""
+    try:
+        return 200 <= int(status) < 300
+    except (TypeError, ValueError):
+        return False
+
+
 TICK_SEC = 20                 # 调度循环间隔
 HEARTBEAT_SEC = 10            # 播放心跳间隔（真实播放器节奏）
 HB_FIRST_SLOW_P = 0.35        # 首跳偶尔拖到 17~20 秒，贴近真实起播
@@ -665,6 +673,11 @@ def _migrate_per_task_config(db) -> None:
 
 def _now() -> int:
     return int(time.time())
+
+
+def _monotonic() -> float:
+    """Monotonic clock seam for elapsed playback-session diagnostics."""
+    return time.monotonic()
 
 
 def first_run_at(now: Optional[int] = None) -> int:
@@ -3956,9 +3969,9 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                                      session_url(base, api_path(protocol, "/Sessions/Playing"),
                                                  profile, token, user_id),
                                      dict(headers, **{"Content-Type": "application/json"}), body)
-                start_ok = r["status"] in (200, 204)
-                step("开始观看", start_ok, "《%s》 · 从 %s 起播" % (
-                    state["item"], fmt_pos(state["start_ticks"])))
+                start_ok = _http_ok(r["status"])
+                step("开始观看", start_ok, "《%s》 · 从 %s 起播（HTTP %s）" % (
+                    state["item"], fmt_pos(state["start_ticks"]), r["status"]))
             except Exception as error:
                 step("开始观看", False, type(error).__name__)
             if not start_ok:
@@ -3966,6 +3979,7 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                     await live_stream.stop()
                 return {"ok": False, "msg": "播放会话建立失败", "reason": "session_failed",
                         "play_sec": 0, "bytes": state["bytes"], "item": state["item"]}
+            session_started = _monotonic()
 
             if plan_meta.get("buffer_ticks"):
                 steps.append({"name": "起播缓冲", "ok": True,
@@ -3977,6 +3991,7 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
             # 7) 心跳 + 单条长连接持续取流
             hb_ok = 0
             hb_fail = 0
+            heartbeat_failure = ""
             hb_skipped = 0
             watched_steps = 0
             stream_warned = False
@@ -4043,12 +4058,16 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                                                          profile, token, user_id),
                                              dict(headers, **{"Content-Type": "application/json"}),
                                              _session_body(state, user_id, profile, beat_pos))
-                        if r["status"] in (200, 204):
+                        if _http_ok(r["status"]):
                             hb_ok += 1
                         else:
                             hb_fail += 1
-                    except Exception:
+                            if not heartbeat_failure:
+                                heartbeat_failure = "HTTP %s" % r.get("status", "无响应")
+                    except Exception as error:
                         hb_fail += 1
+                        if not heartbeat_failure:
+                            heartbeat_failure = type(error).__name__
                 elapsed = watched_steps * HEARTBEAT_SEC
                 watched_total = _as_int(state.get("task_watched_before")) + elapsed
                 _update_job(db, job_id, steps=steps, elapsed=elapsed, bytes_read=state["bytes"])
@@ -4059,6 +4078,7 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                           steps=list(steps), progress=task_progress(watched_total, state.get("task_total_sec")),
                           item=state["item"], bytes=state["bytes"], watched_sec=watched_total)
             disconnect = None
+            observed_sec = max(0, int(round(_monotonic() - session_started)))
             if live_stream is not None:
                 state["bytes"] = live_stream.bytes
 
@@ -4078,6 +4098,8 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                 stream_note = "，最低要求 %.2fMB" % (min_stream / 1048576.0)
             heartbeat_detail = "心跳 %d 成功 / %d 失败，丢拍 %d" % (
                 hb_ok, hb_fail, hb_skipped)
+            if heartbeat_failure:
+                heartbeat_detail += "；首次失败 %s" % heartbeat_failure
             step("本次观看结束", hb_ok > 0 and stream_ok,
                  "已看 %ss（%s；拉流 %.2fMB%s）%s" % (
                      play_sec, heartbeat_detail, stream_bytes / 1048576.0,
@@ -4093,10 +4115,11 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                         "play_sec": 0, "bytes": state["bytes"], "item": state["item"]}
             if hb_ok == 0:
                 return {"ok": False,
-                        "msg": "播放心跳全部失败，观看记录未建立（%s；拉流 %.2fMB）" % (
-                            heartbeat_detail, stream_bytes / 1048576.0),
-                        "reason": "session_failed",
-                        "play_sec": 0, "bytes": stream_bytes, "item": state["item"]}
+                        "msg": "播放会话已建立，但播放进度心跳全部失败；运行约 %ss，观看记录未确认（%s；拉流 %.2fMB）" % (
+                            observed_sec, heartbeat_detail, stream_bytes / 1048576.0),
+                        "reason": "heartbeat_failed", "play_sec": 0,
+                        "observed_sec": observed_sec, "heartbeat_failure": heartbeat_failure,
+                        "bytes": stream_bytes, "item": state["item"]}
             if not stream_ok:
                 if stream_bytes <= 0:
                     reason, msg = "no_data", "心跳成功但未收到任何媒体数据"
@@ -4119,6 +4142,7 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
         # 9) 按模式串起来：quota / 继续观看 / 指定剧集不够时长就继续下一集，
         #    其余模式保持原逻辑只播一部。
         total_play = 0
+        total_observed = 0
         total_bytes = 0
         done_items: List[str] = []
         stream_kinds: List[str] = []
@@ -4154,6 +4178,7 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
             state["last_selection"] = chosen
             one = await watch_one(seq, budget, used_ids, chosen)
             total_play += _as_int(one.get("play_sec"))
+            total_observed += _as_int(one.get("observed_sec"))
             total_bytes += _as_int(one.get("bytes"))
             if one.get("item"):
                 done_items.append(str(one["item"]))
@@ -4206,9 +4231,14 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                     "series_id": str(state.get("series_id") or ""),
                     "watch_next_episode_label": ""}
         if total_play <= 0:
-            return {"ok": False, "msg": "本次未能建立观看会话", "steps": steps,
-                    "reason": stop_reason or "session_failed", "item": item_label,
-                    "play_sec": 0, "bytes": total_bytes,
+            reason = stop_reason or "session_failed"
+            if reason == "heartbeat_failed":
+                msg = "播放会话已建立，但播放进度心跳失败；运行约 %ss，观看记录未确认" % total_observed
+            else:
+                msg = "本次未能建立观看会话"
+            return {"ok": False, "msg": msg, "steps": steps,
+                    "reason": reason, "item": item_label,
+                    "play_sec": 0, "observed_sec": total_observed, "bytes": total_bytes,
                     "series_finished": bool(state.get("series_finished")),
                     "series_finished_name": str(state.get("series_finished_name") or "")[:160],
                     "series_id": str(state.get("series_id") or ""),
@@ -4342,7 +4372,7 @@ async def _stop(client, base: str, headers: dict, token: str, state: dict, user_
                                          profile, token, user_id),
                              dict(headers, **{"Content-Type": "application/json"}),
                              _session_body(state, user_id, profile, state["end_ticks"]))
-        step("正在退出播放", r["status"] in (200, 204),
+        step("正在退出播放", _http_ok(r["status"]),
              "Stopped → %s%s" % (r["status"], "（任务取消）" if cancelled else ""))
     except Exception as error:
         step("正在退出播放", False, type(error).__name__)
@@ -4361,7 +4391,7 @@ async def _stop(client, base: str, headers: dict, token: str, state: dict, user_
                 client, "POST",
                 _played_items_url(protocol, base, user_id, state["item_id"], token),
                 dict(headers, **{"Content-Type": "application/json"}))
-            step("已标记看完", r["status"] in (200, 204),
+            step("已标记看完", _http_ok(r["status"]),
                  "PlayedItems → %s（%s 官方标记已看接口）" % (r["status"], protocol_label(protocol)))
         except Exception as error:
             step("已标记看完", False, type(error).__name__)
@@ -4374,7 +4404,7 @@ async def _stop(client, base: str, headers: dict, token: str, state: dict, user_
                              dict(headers, **{"Content-Type": "application/json"}),
                              {"Played": False, "PlayCount": 0, "ResumePositionTicks": 0,
                               "PlaybackPositionTicks": 0, "PlayedPercentage": 0})
-        step("已清除观看记录", r["status"] in (200, 204),
+        step("已清除观看记录", _http_ok(r["status"]),
              "已重置播放状态/播放次数/续播进度（UserData → %s）" % r["status"])
     except Exception as error:
         step("已清除观看记录", False, type(error).__name__)
@@ -4622,7 +4652,7 @@ async def _report_capabilities(client, base: str, headers: dict, token: str,
         r = await _json_call(
             client, "POST", base + api_path(protocol, "/Sessions/Capabilities/Full"),
             dict(headers, **{"Content-Type": "application/json"}), body)
-        return r["status"] in (200, 204)
+        return _http_ok(r["status"])
     except Exception:
         return False
 
