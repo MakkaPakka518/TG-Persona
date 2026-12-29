@@ -475,6 +475,7 @@
 - Web UA 预设是 `web_default`、`web_windows`、`web_mac`、`web_android`、`web_iphone`、`custom`；全部是真实浏览器网页 UA，不复用 MiniApp 的 Telegram WebView UA。默认使用官方 Chrome Linux 146；自定义 UA 按 Android/iPhone/Windows/Mac 自动匹配窗口、触摸和 DPR。
 - 登录、验证码、签到接口路径目前仍固定为叶子 emby 的路径；`browser_url` 只改浏览器打开的签到页，`login_url` 只改登录页，不改接口。不同站点的接口路径适配仍属于后续工作。
 - 网页签到没有 `follow_return` 回调、没有 AI 操控模式，也不做「回机器人」；定时与手动执行都走 `_web_signin_run_core()`，步骤非空时直接 await 浏览器流程，避免香港机 Python 3.8 不支持 `asyncio.to_thread`。
+- Web 签到结果统一写入「日志-签到」：每条显示站点、完整网址、时间和成功/失败状态，失败时显示流程返回的具体原因；即时通知复用全局成功/失败开关、每日汇总和静默时段设置，不绕过「设置-通知与时区」。
 
 ### 6.6 实例与资源（本机指标）
 

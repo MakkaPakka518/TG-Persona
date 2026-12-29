@@ -2684,6 +2684,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 #tab-logs .logrow .tm{font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums}
 #tab-logs .log-tags{display:flex;align-items:center;gap:5px;margin-top:7px;min-width:0;overflow:hidden}
 #tab-logs .log-tags span{display:inline-block;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 8px;border:1px solid var(--hair);border-radius:999px;background:var(--panel2);color:var(--sub);font-size:10.5px;line-height:1.25}
+#tab-logs .log-tags span.log-url-tag{max-width:100%;overflow-wrap:anywhere;white-space:normal;text-overflow:clip}
 #tab-logs .log-date{display:flex;align-items:center;gap:9px;padding:15px 2px 8px;color:var(--dim);font-size:10.5px;font-weight:600;letter-spacing:.02em;white-space:nowrap}
 #tab-logs #logList .log-date:first-child{padding-top:4px}
 #tab-logs .log-date::after{content:"";flex:1;height:1px;background:var(--hair)}
@@ -18701,16 +18702,19 @@ function logDayInfo(ts){
 }
 function logTags(h,title){
   const d=h.detail||{},out=[],seen=new Set();
-  const add=v=>{
+  const add=(v,limit=18)=>{
     if(v===undefined||v===null||typeof v==='object')return;
     let text=String(v).replace(/\s+/g,' ').trim();
     if(!text||text==='—'||text==='undefined'||text==='null')return;
     if(title&&title.includes(text))return;
-    if(text.length>18)text=text.slice(0,17)+'…';
+    if(limit&&text.length>limit)text=text.slice(0,limit-1)+'…';
     if(seen.has(text))return;
     seen.add(text);out.push(text);
   };
-  add(d.bot);add(d.account);add(d.sender);add(d.site);add(d.item);add(d.rule);add(d.group);
+  add(d.bot);add(d.account);add(d.sender);
+  if(h.action==='web_signin'&&d.site)add(d.site,0);
+  else add(d.site);
+  add(d.item);add(d.rule);add(d.group);
   if(d.cf)add('MiniApp');
   if(h.action==='game')add(d.answer);
   return out.slice(0,4);
@@ -18759,6 +18763,7 @@ function logRow(h){
   const ok=pending?'pending':okv===1?'ok':(okv===0?'no':'old');
   let title='';
   if(h.action==='signin') title=(d.task||'签到')+(d.bot?(' · '+d.bot):'');
+  else if(h.action==='web_signin') title='Web签到 · '+(d.name||h.content||'未命名');
   else if(h.action==='scheduled_register') title=(d.task||'定时抢注')+(d.bot?('（'+d.bot+'）'):'');
   else if(['link_register','button_register','code_register','whitelist_register'].includes(h.action)) title=(d.task||LOG_KINDS[h.action])+(d.bot?('（'+d.bot+'）'):'');
   else if(h.action==='custom') title=(d.task||'自定义任务');
@@ -18770,7 +18775,13 @@ function logRow(h){
   const steps=[];
   const add=(k,v)=>{if(v)steps.push({k:k,v:v})};
   const addRaw=html=>{steps.push({raw:html})};
-  if(h.action==='signin'){
+  if(h.action==='web_signin'){
+    add('时间',new Date(h.ts*1000).toLocaleString('zh-CN'));
+    add('站点',d.name||h.content);
+    add('网址',d.site||'');
+    add('状态',h.ok?'成功':'失败');
+    if(!h.ok)add('失败原因',h.reply||'网页流程失败');
+  }else if(h.action==='signin'){
     add('时间',new Date(h.ts*1000).toLocaleString('zh-CN'));
     add('目标',d.bot||h.chat_id);
     add('指令',d.command||h.content);
@@ -18882,7 +18893,7 @@ function logRow(h){
   return dateHead+'<div class="logitem '+ok+open+'" data-log-id="'+esc(logId)+'">'+
     '<div class="logrow"><span class="st '+ok+'">'+(pending?'待确认':ok==='ok'?'成功':(ok==='no'?'失败':'记录'))+'</span>'+
     '<span class="t">'+esc(title)+'</span><span class="tm">'+fmt(h.ts)+'</span></div>'+
-    (tags.length?'<div class="log-tags">'+tags.map(t=>'<span title="'+esc(t)+'">'+esc(t)+'</span>').join('')+'</div>':'')+
+    (tags.length?'<div class="log-tags">'+tags.map(t=>'<span class="'+(/^https?:\/\//i.test(t)?'log-url-tag':'')+'" title="'+esc(t)+'">'+esc(t)+'</span>').join('')+'</div>':'')+
     '<div class="logdetail">'+logSummary(h,ok)+logSteps(steps,ok)+'</div></div>';
 }
 let logQ='', logQtimer=null;
