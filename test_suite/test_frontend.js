@@ -3716,6 +3716,7 @@ async function test(name,fn){
   });
   await test('网页签到流程可配置并只提供真实网页 UA',async()=>{
     assert(js.includes("else if(h.action==='web_signin')")&&js.includes("add('网址',d.site||'')"),'Web 日志要显示完整网址');
+    assert(js.includes("if(h.action==='web_signin'&&d.site)add(d.site,0)")&&html.includes('log-url-tag'),'Web 日志标签不能截断网址');
     assert(html.includes('id="wUaPreset"'),'网页签到要有 UA 预设');
     assert(html.includes('id="wUA"'),'网页签到要有可编辑 UA');
     assert(html.includes('id="wSuccess"'),'网页签到要能改成功关键词');
